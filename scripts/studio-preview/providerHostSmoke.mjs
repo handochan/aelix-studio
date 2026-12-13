@@ -431,16 +431,18 @@ async function qualifyHost() {
   try {
     await native.getByRole('button', { name: strings.startConversation, exact: true }).click();
     await expect(input).toBeVisible({ timeout: 30000 });
-    await input.fill('Verify unreachable endpoint');
-    await page.getByTestId('sendbox-send-btn').click();
-    // The connection error text is peer detail too (see the rejected-key check above).
-    await expect(page.getByText(/USER_AGENT_TURN_FAILED_AFTER_DISPATCH/).last()).toBeVisible({ timeout: 30000 });
   } catch (error) {
     conversationStartRequests = await observation.failureReceipt().catch(() => undefined);
     throw error;
   } finally {
     observation.dispose();
   }
+
+  trace('unreachable_endpoint_send');
+  await input.fill('Verify unreachable endpoint');
+  await page.getByTestId('sendbox-send-btn').click();
+  // The connection error text is peer detail too (see the rejected-key check above).
+  await expect(page.getByText(/USER_AGENT_TURN_FAILED_AFTER_DISPATCH/).last()).toBeVisible({ timeout: 30000 });
 
   // Operator setup uses the authenticated Electron renderer. The WebUI
   // below must obtain its own browser session before accessing native auth.
