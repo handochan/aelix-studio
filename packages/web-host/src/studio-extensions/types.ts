@@ -127,7 +127,38 @@ export type ExtensionCommand =
    * The extensions of the user's terminal `aelix`, read only (2026-11-22 user decision 4);
    * see `TerminalCliListing`. Needs neither the Studio runtime nor the change lock.
    */
-  | { action: 'list_terminal' };
+  | { action: 'list_terminal' }
+  | TerminalCommand;
+
+/**
+ * A change to the user's terminal `aelix` (D04 stage 2, Studio #165). Each runs that
+ * environment's own `aelix`: `extension install|remove … --yes` for installs and removals, and
+ * control-v1 `selections/list|set` (aelix-ai #624) of `aelix --mode rpc` for the state and for
+ * turning an extension off or on, which native saves in the `extensions` list of its global
+ * `settings.json`. Studio owns neither the environment nor that file: it cannot check or undo a
+ * change there, and says what changed instead (`TerminalChangeResult`).
+ *
+ * `environmentId` is a listed environment's `id`. `confirmed` is the user's confirmation of
+ * this one change; without it nothing runs (`CONFIRMATION_REQUIRED`). `terminal_state` needs it
+ * too: reading the state starts that CLI with its extensions, whose code runs.
+ *
+ * Installs take the sources and settings of Studio installs: online ones the proxy, its
+ * credentials (`proxyCredentials`, as for `install`) and private Git; a file import runs
+ * offline. Git subdirectories are not offered here (`UNSUPPORTED`).
+ */
+export type TerminalCommand =
+  | {
+      action: 'terminal_install';
+      environmentId: string;
+      source: ExtensionSource;
+      proxyCredentials?: ProxyCredentials;
+      confirmed: true;
+    }
+  | { action: 'terminal_remove'; environmentId: string; name: string; confirmed: true }
+  | { action: 'terminal_set_enabled'; environmentId: string; key: string; enabled: boolean; confirmed: true }
+  | { action: 'terminal_state'; environmentId: string; confirmed: true };
+
+export type TerminalAction = TerminalCommand['action'];
 
 /** Where an installed distribution came from. Only file imports retain wheel bytes. */
 export type FileExtensionOrigin = { kind: 'file'; artifact: string; wheel: string; sha256: string };
@@ -184,6 +215,8 @@ export type ExtensionListing = {
 };
 
 export type ExtensionPhase =
+  /** A terminal change that ran to its end; its `terminal` result says what it did. */
+  | 'completed'
   | 'checking'
   | 'preparing'
   | 'installing'
@@ -275,11 +308,22 @@ export type ExtensionFailureCode =
   | 'INVALID_INPUT'
   | 'UNSUPPORTED'
   | 'NOT_FOUND'
+  /** A terminal change came without the user's confirmation; nothing ran. */
+  | 'CONFIRMATION_REQUIRED'
+  /**
+   * The terminal environment is not one the listing finds now as a readable CLI environment,
+   * or it lies inside Studio's own runtime or extension state, which this path never touches.
+   */
+  | 'TERMINAL_ENVIRONMENT_UNAVAILABLE'
+  /** That CLI has no extension selection (an `aelix` before control-v1 `selections`, aelix-ai #624). */
+  | 'SELECTIONS_UNSUPPORTED'
+  /** Native refused to change the selection; its reason is in `detail`. */
+  | 'SELECTION_REFUSED'
   | 'INTERNAL';
 
 export type ExtensionOperation = {
   operationId: string;
-  action: 'install' | 'update' | 'upgrade' | 'remove';
+  action: 'install' | 'update' | 'upgrade' | 'remove' | TerminalAction;
   phase: ExtensionPhase;
   code?: ExtensionFailureCode;
   /** Reasons in plain English, for logs and support. The screen maps `code` to its own text. */
@@ -288,6 +332,49 @@ export type ExtensionOperation = {
   output?: string;
   /** The generation that became current. */
   generation?: string;
+  /** A terminal change: what native answered and what changed in that environment. */
+  terminal?: TerminalChangeResult;
+};
+
+/** One row of native's extension selection (`selections/list`, kind `extension`). */
+export type TerminalSelection = {
+  /** Native's opaque key; `terminal_set_enabled` takes it. */
+  key: string;
+  label: string;
+  /** The names native matches it by (plugin id, entry point, distribution, file stem). */
+  identities: string[];
+  /** On in the saved settings. */
+  on: boolean;
+  /** What a run would do now, `inForce` in native's words. */
+  inForce: boolean;
+  /**
+   * Why native refuses to change it (a built-in that stays on, a status row), in native's
+   * words; null when it can change.
+   */
+  refusal: string | null;
+  /** A problem native reports for it (a broken manifest, an import error), in its words. */
+  problem: string | null;
+};
+
+/** A distribution added, removed or changed by a terminal change, read from the files before and after. */
+export type TerminalDistributionChange = { name: string; before: string | null; after: string | null };
+
+export type TerminalChangeResult = {
+  environmentId: string;
+  /**
+   * Native's exit code for an install or removal: 0 done, 3 installed but its manifest is not
+   * bound (the extension loads by code only).
+   */
+  exitCode?: number;
+  /** Distributions whose version changed, appeared or went, sorted by name. */
+  changes: TerminalDistributionChange[];
+  /**
+   * After an install or removal: the CLI still starts (`aelix extension list` exits 0). False
+   * says the change may have broken it; the screen shows how to repair it by hand.
+   */
+  cliStarts?: boolean;
+  /** The extension selection after the change, or as read (`terminal_state`). */
+  selections?: TerminalSelection[];
 };
 
 export type ExtensionRollback = { current: string; previous: string | null; revision: number };
@@ -332,6 +419,11 @@ export type TerminalCliIssue =
  */
 export type TerminalCliEnvironment = {
   status: 'listed' | 'not_a_venv' | 'unresolved_launcher' | 'no_cli' | 'unreadable';
+  /**
+   * `listed` only: what a terminal change names this environment by (`TerminalCommand`). It
+   * stands for the real path without telling it, and holds for this Studio process only.
+   */
+  id?: string;
   location: string;
   /** Every way it was found, in this order: uv tool, pipx, launcher. */
   foundBy: TerminalCliFoundBy[];
@@ -364,7 +456,7 @@ export type TerminalGlobalExtension = { name: string; kind: TerminalGlobalExtens
  * The extensions of the user's terminal `aelix`, read from files only (ADR 9): nothing is
  * executed and no network is used. Studio does not know which `aelix` a terminal runs (that
  * depends on the shell's PATH), so every environment found is listed; none found is an empty
- * list with `searched`. Studio cannot install, remove or check these; that is ADR 9 phase 2.
+ * list with `searched`. Changes to a `listed` environment go through `TerminalCommand`.
  */
 export type TerminalCliListing = {
   environments: TerminalCliEnvironment[];

@@ -1284,6 +1284,59 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   - **정확한 TOML 해석.** `pyproject.toml`은 위 판정 규칙만 적용한다. 규칙 밖의 TOML 오류로 native가 파일을 읽지 못하는
     경우는 구별하지 않는다.
 
+### 터미널 CLI 관리 (2단계, Studio #165)
+
+8.2의 A8·A9를 미룬 2단계다. 읽기 전용 목록이 찾은 `listed` 환경에 사용자가 고른 변경 하나를 그 환경의 `aelix`로
+실행한다. 요청·응답의 정본은 `types.ts`의 `TerminalCommand`·`TerminalChangeResult`이고, 구현은
+`packages/web-host/src/studio-extensions/terminal/manage/`다.
+
+- **대상.** 목록의 환경마다 불투명한 `id`(이 프로세스의 무작위 키로 만든 실제 경로의 HMAC)를 붙인다. 답에는 가린
+  경로만 가므로 변경은 이 ID로 환경을 고른다. helper는 변경마다 다시 스캔해 ID가 지금도 `listed`인지, 실제 경로가
+  그대로인지, 그 환경 자신의 `bin/aelix`(Windows `Scripts\aelix.exe`)가 있는지, CLI를 가진 site 디렉터리가 그 안에
+  있는지 본다. Studio runtime 번들이나 helper 상태 디렉터리 안(또는 그것을 품은) 환경은 거부한다
+  (`TERMINAL_ENVIRONMENT_UNAVAILABLE`). 관리·번들 runtime은 이 경로로 바뀌지 않는다.
+- **동의.** 요청마다 `confirmed: true`가 있어야 한다. 화면은 변경마다 무엇을 어디에 하는지와 "Studio가 검증하거나
+  되돌리지 못한다"(A8 (나))를 보여 주고 확인을 받는다. 표시 없는 요청은 아무것도 실행하지 않고
+  `CONFIRMATION_REQUIRED`다. 상태 읽기도 그 CLI와 확장 코드를 실행하므로 같은 확인을 받는다.
+- **설치.** `aelix extension install <대상> --yes`, 이름은 `--index-url`과 함께다. 출처와 설정은 Studio 설치와 같다.
+  온라인 설치 끔과 Studio 정책, 공개 PyPI 기본(A7), proxy와 인증 relay, 비공개 Git, Git 전송 정책, 출력의 인증 정보
+  가림을 그대로 적용한다. 파일 반입은 요청한 wheel과 그 폴더의 wheel을 변경 전용 임시 디렉터리에 복사해 5.9의 정적
+  검사(wheel만, 직접 참조 거부, 확장, 시작 코드 없음)를 하고 그 사본을 `--offline`, `PIP_NO_INDEX`, find-links, 죽은
+  proxy로 설치한다. 번들 이름·버전 검사(B1·B2의 번들 부분)는 하지 않는다. 그 환경은 번들에 묶여 있지 않다. Git 하위
+  경로는 이 PR에서 `UNSUPPORTED`로 답하고, 1b의 확인하는 fetch를 터미널 경로로 넓히는 #165 후속 PR이 낸다
+  (오케스트레이터 지시, 완료 조건에 남아 있다). Studio가 가져와 확인하는 1b 절차는 변경 잠금과 helper 상태 디렉터리에
+  묶여 있다.
+- **제거.** 1b와 같이 native가 그 배포판으로만 읽는 이름(`nativeHandle`)으로 `aelix extension remove <이름> --yes`를
+  실행한다. CLI 자신의 배포판(`aelix`, `aelix-coding-agent`, `aelix-ai`, `aelix-agent-core`)은 거부한다. 전역 디렉터리
+  항목은 native 명령이 없어 제거하지 않는다(끄기는 된다).
+- **끄기·켜기와 상태.** aelix-ai #624(ADR-0305)의 control-v1을 쓴다. 그 환경의 `aelix --offline --mode rpc --no-session`을
+  작업 디렉터리가 빈 임시 디렉터리인 채로 띄워 `selections/list {kind: "extension"}`을 묻고, 끄기·켜기면 같은 프로세스에서
+  `selections/set {kind: "extension", scope: "global", changes: [{key, on}]}`을 보낸 뒤 다시 묻는다. native가 자기 writer로
+  `<agent dir>/settings.json`의 `extensions`를 쓴다. Studio는 그 파일을 열지 않는다. extension 종류는 다음 실행에
+  적용되고(ADR-0305 D8), 터미널의 `aelix`는 실행마다 새로 시작한다. 프로젝트 scope는 쓰지 않는다. `selections`가 없는
+  CLI(#624 이전)는 `SELECTIONS_UNSUPPORTED`, native가 거부한 행은 `SELECTION_REFUSED`와 native 문장이다.
+  `--no-extensions`로 띄우면 확장 행이 잠기므로(ADR-0305 D8) 확장을 로드한 채로 띄운다. 그 코드가 하는 일(접속 포함)은
+  사용자가 터미널에서 `aelix`를 띄울 때와 같고 Studio가 막지 못한다.
+- **환경 변수.** 5.4의 허용 목록 환경에서 번들에 묶는 값(`PYTHONPATH`, `PIP_CONSTRAINT`)을 뺀다. `AELIX_CODING_AGENT_DIR`은
+  목록이 쓰는 그 CLI의 agent dir(`AELIX_CODING_AGENT_DIR` 또는 `~/.aelix/agent`)이다. 그래서 native의 설치 기록과
+  `extensions` 목록이 터미널이 읽는 곳에 남는다. 사용자 pip 설정(`PIP_CONFIG_FILE=/dev/null`)과 환경 proxy는 따르지
+  않는다. 온라인 설치는 1b와 같이 변경 전용 홈을 쓴다.
+- **uv tool 환경.** pip이 없는 환경에서 native는 `PATH`의 첫 절대 경로 `uv`로 설치한다. Studio는 사용자 셸의 PATH를
+  모르므로 이 프로세스의 PATH와 uv가 보통 설치되는 곳(`~/.local/bin`, `~/.cargo/bin`, Homebrew, `/usr/local/bin`)에서 찾아
+  그 디렉터리를 PATH 맨 앞에 둔다. uv에는 같은 규칙을 uv의 변수로 준다: `UV_NO_CONFIG`, `UV_PYTHON_DOWNLOADS=never`,
+  변경 디렉터리 안의 캐시, 반입이면 `UV_OFFLINE`·`UV_NO_INDEX`·`UV_FIND_LINKS`, 이름이면 `UV_INDEX_URL`.
+- **결과와 되돌리기.** 세대가 없으므로 후보·검증·전환이 없다. 판정은 native 종료 코드다(install 0·3 성공, 1 실패,
+  2 실행 안 됨, remove는 0만 성공). 변경 전후 그 site 디렉터리의 배포판을 파일로 읽어 추가·제거·버전이 바뀐 것을 결과
+  (`changes`)에 넣는다. 실패해도 넣는다. 설치·제거 뒤 `aelix extension list`가 0으로 끝나는지(`cliStarts`) 본다. native에는
+  되돌리기가 없고 pip이 바꾼 의존성을 되돌릴 방법도 없으므로 Studio는 자동으로 되돌리지 않는다. 화면은 바뀐 것과
+  직접 고치는 방법을 보여 준다.
+- **출력.** 설치 도구 출력은 1b처럼 URL 인증 정보와 relay token을 가린 뒤, 목록과 같은 규칙으로 홈 경로와 사용자
+  이름을 가린다. 선택 행의 이름·문장도 같다.
+- **동시 실행.** 한 Studio 프로세스 안에서는 Studio 변경과 같이 하나씩이다(`BUSY`). Studio 상태가 아니므로 변경
+  잠금을 잡지 않는다. 다른 Studio 프로세스나 터미널에서 같은 환경을 동시에 바꾸는 것은 막지 못한다.
+- **Windows.** 대상 규칙과 `aelix.exe` 실행은 같지만 Windows Job Object로 묶지 않는다(번들 launcher가 없다). Git 설치는
+  1b와 같이 내지 않는다. 실기 확인은 하지 않았다.
+
 ## 10. 확인하지 않은 것
 
 - **Windows 기업 정책.** AppLocker처럼 사용자 영역 실행을 막는 정책, 최대 경로 정책을 바꾼 환경,
@@ -1301,7 +1354,8 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   helper 구현을 따른다.
 - **대조를 넣은 뒤의 재구축과 전부 차단한 반입.** 5.5의 요청 대조를 넣은 뒤로는 기록을 다시 설치하는 재구축과
   네트워크를 전부 막은 반입을 다시 실행하지 않았다. 둘은 2차 절차로 실행했다.
-- **사용자의 터미널 CLI를 실행하는 목록·설치·제거.** 실행하지 않았다. 읽기 전용 목록은 파일만 읽는다(9절).
+- **사용자의 터미널 CLI 변경의 Windows·Linux 실기, pipx 환경, 공개 PyPI 이름 설치.** 9절 "터미널 CLI 관리"의 실제 확인은
+  macOS의 uv tool 환경(redirect한 HOME, aelix-ai v0.1.1)에서만 했다.
 - **터미널 CLI 목록의 Windows·Linux 실기, pipx 설치.** macOS의 uv tool 설치만 실제로 읽었다. pipx·Linux·Windows는
   소스에서 정한 경로와 그 배치를 흉내 낸 시험이다. Windows의 단계별 링크 해석(`lstat`·`readlink`)과 junction도
   macOS에서 win32 규칙으로 흉내 냈을 뿐이다. 한계로 수용한 것은 9절에 있다.

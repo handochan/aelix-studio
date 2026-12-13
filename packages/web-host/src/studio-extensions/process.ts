@@ -277,8 +277,11 @@ export type RunOptions = {
   secrets?: readonly string[];
   /** Written to the child once it has started. The input stays open until `closeInput` says so. */
   input?: string;
-  /** Called per complete stdout line; return true to close the input and let the child finish. */
-  closeInput?: (line: string) => boolean;
+  /**
+   * Called per complete stdout line; return true to close the input and let the child finish.
+   * `write` sends the child more input while it stays open, for a conversation of requests.
+   */
+  closeInput?: (line: string, write: (text: string) => void) => boolean;
   /** How long a stopped child gets before it is killed. */
   graceMs?: number;
   /** Longest stdout line `closeInput` waits for; a child that exceeds it is stopped. */
@@ -336,7 +339,7 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
     while (inputOpen && (end = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, end);
       pending = pending.slice(end + 1);
-      if (options.closeInput(line)) {
+      if (options.closeInput(line, (text) => child.write(text))) {
         inputOpen = false;
         child.end();
       }

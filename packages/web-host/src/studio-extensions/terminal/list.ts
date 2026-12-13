@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { TerminalCliEnvironment, TerminalCliFoundBy, TerminalCliListing } from '../types.js';
@@ -35,6 +36,40 @@ export type TerminalListingOptions = {
   username?: string;
   deadlineMs?: number;
 };
+
+/** Keys the environment IDs of this process: an ID says nothing about the path it stands for. */
+const ID_KEY = randomBytes(32);
+
+/**
+ * The ID of a `listed` environment: a keyed hash of its real path, the same for every scan of
+ * this process and meaningless outside it. Replies hide paths, so a change names its target
+ * environment by this ID; the helper finds the path again in a fresh scan (`knownEnvironment`).
+ */
+export function environmentId(location: string, platform: NodeJS.Platform): string {
+  return opaqueId(`environment:${environmentKey(location, platform)}`);
+}
+
+/**
+ * A keyed hash of `text` for this process: what replies carry in place of a value that can
+ * hold a path (an environment, a native selection key), so it can be matched again here.
+ */
+export function opaqueId(text: string): string {
+  return createHmac('sha256', ID_KEY).update(text).digest('hex').slice(0, 32);
+}
+
+/** What the last scan found for an ID: the real environment directory and its launchers. */
+export type KnownEnvironment = { location: string; launchers: string[] };
+
+/** The `listed` environments of the last scan that answered, by ID, with their real paths. */
+let known = new Map<string, KnownEnvironment>();
+
+/**
+ * The real location of an environment the most recent scan listed, or undefined. Callers scan
+ * again first (`listTerminalCli`) so the answer is no older than the request.
+ */
+export function knownEnvironment(id: string): KnownEnvironment | undefined {
+  return known.get(id);
+}
 
 /** What replies hide: the home directory (as written and as its real path) and the user name. */
 export type Masks = { homes: string[]; username?: string; platform: NodeJS.Platform };
@@ -277,7 +312,7 @@ async function scanListing(
     try {
       const venv = await readCliVenv(scan, entry.location);
       if (typeof venv === 'string') return { ...base, status: venv === 'unreadable' ? 'unreadable' : 'no_cli' };
-      return { ...base, ...venv };
+      return { ...base, ...venv, id: environmentId(entry.location, platform) };
     } catch (error) {
       if (error instanceof ScanStopped) throw error;
       // Nothing of the error: its text can hold paths and file names.
@@ -349,7 +384,15 @@ export function listTerminalCli(options: TerminalListingOptions = {}): Promise<T
   const answer = Promise.race([work, timeout]).then((finished) => {
     clearTimeout(timer);
     // A copy: reading that goes on until the scan stops must not change the answer.
-    const result = sanitize(structuredClone(listing), masks);
+    const snapshot = structuredClone(listing);
+    known = new Map(
+      snapshot.environments.flatMap((environment) =>
+        environment.status === 'listed' && environment.id
+          ? [[environment.id, { location: environment.location, launchers: environment.launchers }] as const]
+          : []
+      )
+    );
+    const result = sanitize(snapshot, masks);
     result.timedOut = !finished;
     result.environments.sort(
       (a, b) =>

@@ -51,13 +51,18 @@ export type {
   StudioExtensionsRequest,
   StudioExtensionsTransport,
   StudioExtensionsTransportCode,
+  TerminalAction,
+  TerminalChangeResult,
   TerminalCliEnvironment,
   TerminalCliExtension,
   TerminalCliFoundBy,
   TerminalCliIssue,
   TerminalCliListing,
+  TerminalCommand,
+  TerminalDistributionChange,
   TerminalGlobalExtension,
   TerminalGlobalExtensionKind,
+  TerminalSelection,
 } from './studio-extensions/index.js';
 
 // Backend launcher exports (M4)

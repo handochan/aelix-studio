@@ -1,0 +1,58 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { managementEnvironment, type OnlineAccess } from '../../flow/environment.js';
+import type { TerminalTarget } from './target.js';
+
+export type TerminalEnvironmentOptions = {
+  /** The change's own directory: the uv cache and, for online installs, temporary files. */
+  work: string;
+  /** For a file import: the directory of the copied wheel set, the only place an installer may look. */
+  offlineLinks?: string;
+  /** For a name or Git install: Studio's index, a private home and what the user's settings give. */
+  online?: { indexUrl: string; home: string; access?: OnlineAccess };
+};
+
+/**
+ * The environment of a run of the user's terminal `aelix` (D04 stage 2).
+ *
+ * It is the allow-listed management environment of Studio installs (ADR 5.4) without what
+ * binds a generation to the bundle (`PYTHONPATH`, `PIP_CONSTRAINT`): the user's pip settings,
+ * environment proxies and `PIP_*` stay out, offline imports keep their dead proxy, and online
+ * installs get Studio's index, proxy, private Git and Git transport rules only.
+ *
+ * The agent directory is the one that CLI uses itself, so native keeps its install records
+ * and its `extensions` list where the terminal reads them.
+ *
+ * An environment without pip (a uv tool environment) installs with `uv`: native takes the
+ * first absolute `uv` on `PATH`, so the one found goes first. uv gets the same rules in its
+ * own words: no configuration files, no Python downloads, its cache in the change's directory,
+ * and for an import neither index nor network.
+ */
+export function terminalEnvironment(
+  base: Record<string, string>,
+  platform: NodeJS.Platform,
+  target: TerminalTarget,
+  options: TerminalEnvironmentOptions
+): Record<string, string> {
+  const environment = managementEnvironment(base, platform, {
+    agentDirectory: target.agentDirectory,
+    ...(options.offlineLinks === undefined ? {} : { offlineLinksUrl: pathToFileURL(options.offlineLinks).href }),
+    ...(options.online === undefined ? {} : { online: { ...options.online, work: options.work } }),
+  });
+  if (target.hasPip || !target.uv) return environment;
+  const separator = platform === 'win32' ? ';' : ':';
+  const pathName = Object.keys(environment).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
+  const directory = (platform === 'win32' ? path.win32 : path.posix).dirname(target.uv);
+  environment[pathName] = [directory, environment[pathName]].filter(Boolean).join(separator);
+  Object.assign(environment, {
+    UV_NO_CONFIG: '1',
+    UV_PYTHON_DOWNLOADS: 'never',
+    UV_CACHE_DIR: path.join(options.work, 'uv-cache'),
+    UV_KEYRING_PROVIDER: 'disabled',
+    UV_NO_PROGRESS: '1',
+  });
+  if (options.offlineLinks !== undefined)
+    Object.assign(environment, { UV_OFFLINE: '1', UV_NO_INDEX: '1', UV_FIND_LINKS: options.offlineLinks });
+  if (options.online) environment.UV_INDEX_URL = options.online.indexUrl;
+  return environment;
+}

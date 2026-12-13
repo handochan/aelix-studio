@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { FlowContext } from '../flow/candidate.js';
 import { baseEnvironment } from '../flow/environment.js';
@@ -29,7 +31,8 @@ import {
 import { parseOnlineSource } from '../flow/online/source.js';
 import { redactUrlCredentials, spawnChild, windowsChildSpawn, type Spawn } from '../process.js';
 import { locateLayout, resolveBundle, verifyLayout } from '../store/layout.js';
-import { listTerminalCli, type TerminalListingOptions } from '../terminal/list.js';
+import { listTerminalCli, type Masks, type TerminalListingOptions } from '../terminal/list.js';
+import { changeTerminal, type TerminalRequest } from '../terminal/manage/run.js';
 import { isManagedId } from '../launch/managedCatalog.js';
 import {
   ExtensionFailure,
@@ -40,6 +43,7 @@ import {
   type ExtensionSettingsState,
   type ExtensionSource,
   type ProxyCredentials,
+  type TerminalCommand,
 } from '../types.js';
 
 export type ExtensionServiceOptions = {
@@ -84,9 +88,20 @@ export const RUNTIME_HINT =
 type StartingChange = { owner: string; abort: AbortController; online: boolean };
 type Tracked = StartingChange & { state: ExtensionOperation; done: Promise<void> };
 
-function usesNetwork(change: MutationRequest): boolean {
-  return change.action === 'upgrade' || (change.action === 'install' && change.source.kind !== 'file');
+function usesNetwork(change: MutationRequest | TerminalRequest): boolean {
+  return (
+    change.action === 'upgrade' ||
+    ((change.action === 'install' || change.action === 'terminal_install') && change.source.kind !== 'file')
+  );
 }
+
+const TERMINAL_ACTIONS = new Set<string>([
+  'terminal_install',
+  'terminal_remove',
+  'terminal_set_enabled',
+  'terminal_state',
+]);
+const ENVIRONMENT_ID = /^[0-9a-f]{32}$/;
 
 const TIMEOUTS: FlowContext['timeouts'] = {
   lockMs: 30_000,
@@ -114,8 +129,9 @@ const ACTIONS = new Set([
   'poll',
   'cancel',
   'list_terminal',
+  ...TERMINAL_ACTIONS,
 ]);
-const FINISHED = new Set(['switched', 'already_latest', 'failed', 'cancelled']);
+const FINISHED = new Set(['switched', 'already_latest', 'completed', 'failed', 'cancelled']);
 const fail = (code: ExtensionFailureCode, detail?: string[]): ExtensionReply => ({
   ok: false,
   code,
@@ -242,6 +258,7 @@ export class ExtensionService {
       // Read only, from files: no runtime, no lock, no generation (ADR 9).
       // One scan for the whole process, shared with the hosts' answer before a service exists.
       if (command.action === 'list_terminal') return { ok: true, data: await listTerminalCli(this.options.terminal) };
+      if (TERMINAL_ACTIONS.has(command.action)) return await this.terminal(owner, command as TerminalCommand);
       if (command.action === 'list') {
         const context = await this.context();
         return context ? { ok: true, data: await describe(context) } : fail('RUNTIME_UNAVAILABLE', [RUNTIME_HINT]);
@@ -369,6 +386,128 @@ export class ExtensionService {
     }
   }
 
+  /**
+   * A change to the user's terminal CLI (D04 stage 2): checked here, then run as an operation
+   * like an install. It needs neither the runtime nor the change lock: it changes no Studio
+   * state. It shares the one-change-at-a-time rule of this process with Studio changes.
+   */
+  private async terminal(owner: string, command: TerminalCommand): Promise<ExtensionReply> {
+    const change = parseTerminal(command);
+    if (!change) return fail('INVALID_INPUT');
+    if ((command as { confirmed?: unknown }).confirmed !== true) return fail('CONFIRMATION_REQUIRED');
+    const abort = new AbortController();
+    const online = usesNetwork(change);
+    const entry = { owner, abort, online };
+    this.starting.add(entry);
+    try {
+      const stored = await this.storedSettings();
+      if (change.action === 'terminal_install') {
+        if (online) {
+          if (!this.onlineAllowed()) return fail('ONLINE_INSTALL_DISABLED');
+          const { settings, unreadable } = stored;
+          if (unreadable) return fail('SETTINGS_UNREADABLE');
+          if (!settings.onlineInstall) return fail('ONLINE_INSTALL_DISABLED');
+          if (change.proxyCredentials && settings.proxy === null)
+            return fail('INVALID_INPUT', ['proxy credentials were sent, but no proxy is set']);
+          if (change.proxyCredentials) change.proxyCredentialsFor = settings.proxy ?? undefined;
+          if (settings.proxy !== null && settings.proxyAuthentication && !change.proxyCredentials) {
+            const layout = await locateLayout(this.options.root);
+            if (!(await hasSavedCredentials(layout, this.vault, settings.proxy, stored.credentialId)))
+              return fail('PROXY_CREDENTIALS_REQUIRED');
+          }
+        } else if (change.proxyCredentials)
+          return fail('INVALID_INPUT', ['a file import runs offline and takes no proxy credentials']);
+        if (this.platform === 'win32' && change.source.kind === 'git') return fail('UNSUPPORTED_PLATFORM');
+      }
+      if (abort.signal.aborted) return fail('CANCELLED');
+      if (this.changing) return fail('BUSY');
+      this.changing = true;
+      const env = this.options.env ?? process.env;
+      const tracked: Tracked = {
+        owner,
+        online,
+        state: { operationId: randomUUID(), action: change.action, phase: 'checking' },
+        abort,
+        done: Promise.resolve(),
+      };
+      this.operation = tracked;
+      const layout = await locateLayout(this.options.root);
+      tracked.done = this.runTerminal(tracked, change, {
+        spawn: this.options.spawn ?? spawnChild,
+        platform: this.platform,
+        base: baseEnvironment(env, this.platform),
+        timeouts: { ...TIMEOUTS, ...this.options.timeouts },
+        signal: abort.signal,
+        user: privateGitEnvironment(env, this.platform),
+        layout,
+        vault: this.vault,
+        settings: stored,
+        target: { listing: this.options.terminal, owned: [this.options.runtime, this.options.root] },
+        masks: this.terminalMasks(),
+        progress: (phase) => {
+          tracked.state = { ...tracked.state, phase };
+        },
+      });
+      return { ok: true, data: { ...tracked.state } };
+    } finally {
+      this.starting.delete(entry);
+    }
+  }
+
+  /** What terminal replies hide, as the listing does: the home directory and the user name. */
+  private terminalMasks(): Masks {
+    const home = this.options.terminal?.home ?? os.homedir();
+    let real = home;
+    try {
+      real = realpathSync(home);
+    } catch {
+      // A home that cannot be resolved is masked as written.
+    }
+    let username = this.options.terminal?.username;
+    if (username === undefined)
+      try {
+        username = os.userInfo().username;
+      } catch {
+        // No account name to hide.
+      }
+    return { homes: [home, real], username, platform: this.options.terminal?.platform ?? this.platform };
+  }
+
+  private async runTerminal(
+    tracked: Tracked,
+    change: TerminalRequest,
+    context: Parameters<typeof changeTerminal>[0]
+  ): Promise<void> {
+    try {
+      const { result, failure } = await changeTerminal(context, change);
+      tracked.state = failure
+        ? {
+            operationId: tracked.state.operationId,
+            action: tracked.state.action,
+            phase: failure.code === 'CANCELLED' ? 'cancelled' : 'failed',
+            code: failure.code,
+            ...(failure.detail.length > 0 ? { detail: failure.detail.map(redactUrlCredentials) } : {}),
+            ...(failure.output ? { output: redactUrlCredentials(failure.output) } : {}),
+            terminal: result,
+          }
+        : { ...tracked.state, phase: 'completed', terminal: result };
+    } catch (error) {
+      const failure = error instanceof ExtensionFailure ? error : undefined;
+      if (!failure) this.unexpected(error);
+      const code = failure?.code ?? 'INTERNAL';
+      tracked.state = {
+        operationId: tracked.state.operationId,
+        action: tracked.state.action,
+        phase: code === 'CANCELLED' ? 'cancelled' : 'failed',
+        code,
+        ...(failure && failure.detail.length > 0 ? { detail: failure.detail.map(redactUrlCredentials) } : {}),
+        ...(failure?.output ? { output: redactUrlCredentials(failure.output) } : {}),
+      };
+    } finally {
+      this.changing = false;
+    }
+  }
+
   private control(owner: string, command: Extract<ExtensionCommand, { operationId: string }>): ExtensionReply {
     const tracked = this.operation;
     if (!tracked || tracked.owner !== owner || tracked.state.operationId !== command.operationId)
@@ -470,4 +609,23 @@ function parseChange(command: ExtensionCommand): MutationRequest | undefined {
   if ((command as Record<string, unknown>).proxyCredentials !== undefined)
     throw new ExtensionFailure('INVALID_INPUT', ['an update runs offline and takes no proxy credentials']);
   return source.kind === 'file' && isName(command.name) ? { action: 'update', name: command.name, source } : undefined;
+}
+
+/** Validate a terminal change's fields; the confirmation is checked after the shape. */
+function parseTerminal(command: TerminalCommand): TerminalRequest | undefined {
+  const { environmentId } = command;
+  if (typeof environmentId !== 'string' || !ENVIRONMENT_ID.test(environmentId)) return undefined;
+  if (command.action === 'terminal_state') return { action: 'terminal_state', environmentId };
+  if (command.action === 'terminal_remove')
+    return isName(command.name) ? { action: 'terminal_remove', environmentId, name: command.name } : undefined;
+  if (command.action === 'terminal_set_enabled') {
+    const { key, enabled } = command;
+    if (typeof key !== 'string' || key === '' || key.length > 8192 || typeof enabled !== 'boolean') return undefined;
+    return { action: 'terminal_set_enabled', environmentId, key, enabled };
+  }
+  const source = parseSource(command.source);
+  if (!source) return undefined;
+  const proxyCredentials =
+    command.proxyCredentials === undefined ? undefined : parseProxyCredentials(command.proxyCredentials);
+  return { action: 'terminal_install', environmentId, source, ...(proxyCredentials ? { proxyCredentials } : {}) };
 }
