@@ -28,7 +28,7 @@ const RowState: React.FC<{ row: ResourceRow; effect: SessionSelections['effect']
   return (
     <div
       className='flex flex-wrap items-center gap-4px text-11px text-t-secondary'
-      data-testid={`aelix-tool-state-${row.key}`}
+      data-testid={`aelix-tool-state-${row.label}`}
     >
       <span>
         {t(`${KEY}.row.saved`, { value: flag(t, row.saved) })}
@@ -43,7 +43,7 @@ const RowState: React.FC<{ row: ResourceRow; effect: SessionSelections['effect']
       )}
       {row.lock && (
         <Tooltip content={lockReason(t, row.lock.reason)}>
-          <Tag size='small' icon={<Lock size={12} />} data-testid={`aelix-tool-lock-${row.key}`}>
+          <Tag size='small' icon={<Lock size={12} />} data-testid={`aelix-tool-lock-${row.label}`}>
             {lockReason(t, row.lock.reason)}
           </Tag>
         </Tooltip>
@@ -54,7 +54,7 @@ const RowState: React.FC<{ row: ResourceRow; effect: SessionSelections['effect']
         </Tag>
       )}
       {row.mismatches.map((mismatch) => (
-        <Tag key={mismatch.reason} size='small' color='orange' data-testid={`aelix-tool-mismatch-${row.key}`}>
+        <Tag key={mismatch.reason} size='small' color='orange' data-testid={`aelix-tool-mismatch-${row.label}`}>
           {t(`${KEY}.row.mismatch`, { reason: mismatchLabel(t, mismatch.reason) })}
         </Tag>
       ))}
@@ -79,6 +79,7 @@ function initialDraft(tools: SessionSelections): Set<string> {
 /** What the user saw when they started editing, to tell when the list changed underneath. */
 function signature(tools: SessionSelections): string {
   return JSON.stringify([
+    tools.bindingId,
     tools.items.map((row) => [row.key, row.loaded, row.lock, row.inForce]),
     tools.toolOverride,
     tools.activeTools,
@@ -97,7 +98,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
   const [draft, setDraft] = useState<Set<string>>(new Set());
   const [editMode, setEditMode] = useState<'edit' | 'explicit-empty' | null>(null);
   const dirty = editMode !== null;
-  const [editBase, setEditBase] = useState<string | null>(null);
+  const [editBase, setEditBase] = useState<{ bindingId: string; signature: string } | null>(null);
   const blocked = writeBlockedText(t, controls);
 
   // Follow fresh reads only while the user has not started editing; keep their draft otherwise.
@@ -106,6 +107,15 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
     setDraft(initialDraft(tools));
     setEditBase(null);
   }, [tools, dirty]);
+
+  const bindingId = availability.kind === 'ready' ? availability.capabilities.bindingId : undefined;
+  const replacedBinding = editBase !== null && editBase.bindingId !== bindingId;
+  useEffect(() => {
+    if (replacedBinding) {
+      setEditMode(null);
+      setEditBase(null);
+    }
+  }, [replacedBinding]);
 
   // Any accepted write (Save, inherit, a decision-2 reselect, a restore) supersedes the draft,
   // so a stale draft cannot be saved over it.
@@ -129,10 +139,10 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
   // Inherit returns only through a profile write, which resets the conversation override.
   const active = profiles?.activeRef ?? null;
   const canInherit = override !== null && capabilities.profilesUse && (active !== null || !profiles?.activeAgent);
-  const listChanged = dirty && tools !== undefined && editBase !== null && signature(tools) !== editBase;
+  const listChanged = dirty && tools !== undefined && editBase !== null && signature(tools) !== editBase.signature;
 
   const edit = (update: (previous: Set<string>) => Set<string>, mode: 'edit' | 'explicit-empty' = 'edit') => {
-    if (!dirty && tools) setEditBase(signature(tools));
+    if (!dirty && tools) setEditBase({ bindingId: tools.bindingId, signature: signature(tools) });
     setDraft(update);
     setEditMode(mode);
   };
@@ -188,7 +198,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
                 checked={row.lock ? row.lock.value : draft.has(row.key)}
                 disabled={row.loaded !== true || row.lock !== null || Boolean(blocked)}
                 onChange={(checked: boolean) => toggle(row.key, checked)}
-                data-testid={`aelix-tool-${row.key}`}
+                data-testid={`aelix-tool-${row.label}`}
               >
                 <span className='text-13px text-t-primary'>{row.label}</span>
                 {row.loaded !== true && (
@@ -256,7 +266,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
             <Button
               size='small'
               disabled={Boolean(blocked)}
-              onClick={() => void controls.applyProfile(active, { inheritTools: true })}
+              onClick={() => void controls.applyProfile(active, capabilities.bindingId, { inheritTools: true })}
               data-testid='aelix-tools-inherit'
             >
               {t(`${KEY}.tools.inherit`)}
@@ -280,12 +290,13 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
             size='small'
             type='primary'
             loading={controls.writing === 'tools'}
-            disabled={!changed || !complete || Boolean(blocked)}
-            onClick={() =>
-              void controls.saveTools(saveNames).then((saved) => {
+            disabled={!changed || !complete || listChanged || replacedBinding || Boolean(blocked)}
+            onClick={() => {
+              if (!tools || listChanged || replacedBinding) return;
+              void controls.saveTools(saveNames, tools).then((saved) => {
                 if (saved) setEditMode(null);
-              })
-            }
+              });
+            }}
             data-testid='aelix-tools-save'
           >
             {t(`${KEY}.tools.save`)}

@@ -140,7 +140,7 @@ const ProfilePanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }
               <Button
                 size='small'
                 disabled={Boolean(blocked)}
-                onClick={() => void controls.applyProfile(null)}
+                onClick={() => void controls.applyProfile(null, capabilities.bindingId)}
                 data-testid='aelix-profile-clear'
               >
                 {t(`${KEY}.profile.clear`)}
@@ -154,7 +154,7 @@ const ProfilePanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }
                 type='primary'
                 loading={controls.writing === 'profile'}
                 disabled={!selected || Boolean(blocked) || sameRef(selected.ref, active)}
-                onClick={() => selected && void controls.applyProfile(selected.ref)}
+                onClick={() => selected && void controls.applyProfile(selected.ref, capabilities.bindingId)}
                 data-testid='aelix-profile-apply'
               >
                 {t(`${KEY}.profile.apply`)}

@@ -29,7 +29,7 @@ export type AelixDefaultsPanelProps = {
 /** Discovery state, tagged with the conversation and client it belongs to. */
 type ProjectState = { conversationId: string; client: NativeResources } & (
   | { status: 'loading' }
-  | { status: 'ready'; target: SelectionTarget }
+  | { status: 'ready'; target: Extract<SelectionTarget, { scope: 'project' }> }
   | { status: 'failed'; failure: ResourceFailure; openError?: unknown }
 );
 
@@ -158,7 +158,14 @@ const AelixDefaultsPanel: React.FC<AelixDefaultsPanelProps> = ({
         conversationId,
         client,
         status: 'ready',
-        target: { scope: 'project', conversationId, client, session, canWrite: reply.data.selectionsSet },
+        target: {
+          scope: 'project',
+          conversationId,
+          client,
+          session,
+          bindingId: reply.data.bindingId,
+          canWrite: reply.data.selectionsSet,
+        },
       });
     }
   }, [client, conversationId, projectView, workspaceStatus]);
@@ -218,7 +225,7 @@ const AelixDefaultsPanel: React.FC<AelixDefaultsPanelProps> = ({
     }
     return (
       <SelectionList
-        key={`project:${conversationId}:${kind}`}
+        key={`project:${conversationId}:${project.target.bindingId}:${kind}`}
         target={project.target}
         kind={kind}
         onRediscover={() => void discover()}

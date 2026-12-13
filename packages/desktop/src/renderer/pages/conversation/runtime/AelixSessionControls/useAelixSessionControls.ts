@@ -91,12 +91,12 @@ export type AelixSessionControls = {
    * `inheritTools` marks a profile write made to return this conversation's tools to inherited.
    * Resolves true only when the runtime accepted the profile.
    */
-  applyProfile: (ref: ProfileRef | null, options?: { inheritTools?: boolean }) => Promise<boolean>;
+  applyProfile: (ref: ProfileRef | null, bindingId: string, options?: { inheritTools?: boolean }) => Promise<boolean>;
   /** Resolves true only when the runtime accepted the selection. */
-  saveTools: (names: readonly string[]) => Promise<boolean>;
-  reselect: () => Promise<void>;
-  keepCurrent: () => void;
-  restore: (choice: RestoreChoice) => Promise<void>;
+  saveTools: (names: readonly string[], snapshot: SessionSelections) => Promise<boolean>;
+  reselect: (bindingId: string) => Promise<void>;
+  keepCurrent: (bindingId: string) => void;
+  restore: (choice: RestoreChoice, bindingId: string) => Promise<void>;
   dismissNotice: () => void;
   dismissRecovery: () => void;
 };
@@ -124,6 +124,21 @@ const INITIAL: State = {
   previewName: null,
   writing: null,
   acceptedWrites: 0,
+};
+
+const clearBindingView: Partial<State> = {
+  profiles: undefined,
+  tools: undefined,
+  skills: undefined,
+  preview: undefined,
+  previewName: null,
+  previewFailure: undefined,
+  profilesFailure: undefined,
+  toolsFailure: undefined,
+  conflict: undefined,
+  conflictBaseline: undefined,
+  recovery: undefined,
+  notice: undefined,
 };
 
 type Session = { conversationId: string; resources: NativeSessionResources };
@@ -179,7 +194,7 @@ async function completeSelections(
   return page;
 }
 
-function refusalNotice(failure: ResourceFailure, target: WriteTarget): ControlsNotice {
+function refusalNotice(failure: ResourceFailure, target: WriteTarget, tools?: SessionSelections): ControlsNotice {
   if (failure.status === 'unknown') return { tone: 'warning', key: 'outcomeUnknown' };
   if (failure.status === 'detached') return { tone: 'info', key: 'openFirst' };
   if (failure.status === 'stale') return { tone: 'warning', key: 'stale' };
@@ -189,9 +204,16 @@ function refusalNotice(failure: ResourceFailure, target: WriteTarget): ControlsN
     case 'busy':
       return { tone: 'warning', key: 'busy' };
     case 'tool-locked':
-      return { tone: 'error', key: 'toolLocked', values: { name: failure.key ?? '' } };
-    case 'tool-unavailable':
-      return { tone: 'error', key: 'toolUnavailable', values: { name: failure.key ?? '' } };
+    case 'tool-unavailable': {
+      const label = tools?.items.find((row) => row.key === failure.key)?.label;
+      return label
+        ? {
+            tone: 'error',
+            key: failure.reason === 'tool-locked' ? 'toolLocked' : 'toolUnavailable',
+            values: { name: label },
+          }
+        : { tone: 'error', key: 'toolsFailed' };
+    }
     case 'profile-unavailable':
       return { tone: 'error', key: 'profileUnavailable', values: { name: failure.name ?? '' } };
     case 'profile-refused':
@@ -223,6 +245,7 @@ export function useAelixSessionControls({
   const appliedRef = useLatestRef(onProfileApplied);
   const readRun = useRef(0);
   const writingRef = useRef(false);
+  const discovering = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     setState(INITIAL);
@@ -246,6 +269,11 @@ export function useAelixSessionControls({
   }, [conversationId, enabled]);
 
   const current = useCallback((target: Session) => sessionRef.current === target, [sessionRef]);
+
+  const isBindingCurrent = useCallback(
+    (target: Session, bindingId: string) => current(target) && target.resources.currentBindingId() === bindingId,
+    [current]
+  );
 
   const patch = useCallback(
     (target: Session, update: Partial<State> | ((previous: State) => Partial<State>)) => {
@@ -295,27 +323,30 @@ export function useAelixSessionControls({
     const target = sessionRef.current;
     if (!target || writingRef.current) return;
     const run = ++readRun.current;
+    discovering.current = run;
     patch(target, (previous) =>
       previous.availability.kind === 'ready' ? {} : { availability: { kind: 'checking' } as const }
     );
-    const found = await target.resources.discover();
-    if (readRun.current !== run || !current(target)) return;
-    if (found.status !== 'success') {
-      const availability = availabilityFor(found);
-      if (!availability) return;
-      patch(target, {
-        availability,
-        profiles: undefined,
-        tools: undefined,
-        skills: undefined,
-        preview: undefined,
-        profilesFailure: undefined,
-        toolsFailure: undefined,
-      });
-      return;
+    try {
+      const found = await target.resources.discover();
+      if (readRun.current !== run || !current(target)) return;
+      if (found.status !== 'success') {
+        const availability = availabilityFor(found);
+        if (!availability) return;
+        patch(target, { ...clearBindingView, availability });
+        return;
+      }
+      patch(target, (previous) => ({
+        ...(previous.availability.kind === 'ready' &&
+        previous.availability.capabilities.bindingId === found.data.bindingId
+          ? {}
+          : clearBindingView),
+        availability: { kind: 'ready', capabilities: found.data },
+      }));
+      await readLists(target, found.data, run);
+    } finally {
+      if (discovering.current === run) discovering.current = undefined;
     }
-    patch(target, { availability: { kind: 'ready', capabilities: found.data } });
-    await readLists(target, found.data, run);
   }, [current, patch, readLists, sessionRef]);
 
   // Discover on mount and again whenever the host turn state moves, which covers the first
@@ -355,16 +386,19 @@ export function useAelixSessionControls({
   const inspect = useCallback(
     async (name: string) => {
       const target = sessionRef.current;
-      if (!target) return;
+      const bindingId = target?.resources.currentBindingId();
+      const { availability } = stateRef.current;
+      if (!target || !bindingId || availability.kind !== 'ready' || availability.capabilities.bindingId !== bindingId)
+        return;
       patch(target, { previewName: name, preview: undefined, previewFailure: undefined });
       const shown = await target.resources.showProfile(name);
-      if (stateRef.current.previewName !== name) return;
+      if (!isBindingCurrent(target, bindingId) || stateRef.current.previewName !== name) return;
       patch(target, {
         preview: shown.status === 'success' ? shown.data : undefined,
         previewFailure: shown.status === 'success' ? undefined : shown,
       });
     },
-    [patch, sessionRef, stateRef]
+    [isBindingCurrent, patch, sessionRef, stateRef]
   );
 
   const baseline = useCallback((): Baseline => {
@@ -376,11 +410,20 @@ export function useAelixSessionControls({
     };
   }, [stateRef]);
 
-  const writable = useCallback(() => {
-    const { availability } = stateRef.current;
-    if (availability.kind !== 'ready' || writingRef.current || hostRef.current !== 'idle') return undefined;
-    return availability.capabilities;
-  }, [hostRef, stateRef]);
+  const writable = useCallback(
+    (target: Session, bindingId: string) => {
+      const { availability } = stateRef.current;
+      return (
+        availability.kind === 'ready' &&
+        availability.capabilities.bindingId === bindingId &&
+        discovering.current === undefined &&
+        !writingRef.current &&
+        hostRef.current === 'idle' &&
+        isBindingCurrent(target, bindingId)
+      );
+    },
+    [hostRef, isBindingCurrent, stateRef]
+  );
 
   /** Show the lists the write reported, finishing pagination from the exact DTO it returned. */
   const settleLists = useCallback(
@@ -433,7 +476,8 @@ export function useAelixSessionControls({
       outcome: ResourceFailure | { status: 'success' },
       before: Baseline,
       done: ControlsNotice,
-      reselected = false
+      reselected = false,
+      toolSnapshot?: SessionSelections
     ) => {
       if (outcome.status === 'success') {
         patch(target, (previous) => ({
@@ -474,7 +518,7 @@ export function useAelixSessionControls({
         return;
       }
       // A one-off `unsupported` refusal is reported, but only a missing capability disables the control.
-      patch(target, { notice: refusalNotice(outcome, kind) });
+      patch(target, { notice: refusalNotice(outcome, kind, toolSnapshot) });
       const availability = availabilityFor(outcome);
       if (outcome.status === 'detached' || outcome.status === 'unauthenticated') {
         if (availability) patch(target, { availability });
@@ -517,10 +561,14 @@ export function useAelixSessionControls({
   );
 
   const applyProfileWith = useCallback(
-    async (ref: ProfileRef | null, before: Baseline, options: ApplyOptions = {}): Promise<boolean> => {
+    async (
+      ref: ProfileRef | null,
+      bindingId: string,
+      before: Baseline,
+      options: ApplyOptions = {}
+    ): Promise<boolean> => {
       const target = sessionRef.current;
-      const capabilities = writable();
-      if (!target || !capabilities) return false;
+      if (!target || !writable(target, bindingId)) return false;
       // Hold the write lock across the preview too, so a second click or a change of mind
       // while the show is in flight cannot start another write.
       writingRef.current = true;
@@ -529,7 +577,8 @@ export function useAelixSessionControls({
       try {
         if (options.verify && ref) {
           const checked = await verifyRef(target, ref);
-          if (!current(target) || (options.verify.stillWanted && !options.verify.stillWanted())) return false;
+          if (!isBindingCurrent(target, bindingId) || (options.verify.stillWanted && !options.verify.stillWanted()))
+            return false;
           if (checked.status === 'failure') {
             patch(target, { notice: refusalNotice(checked.failure, 'profile') });
             return false;
@@ -539,13 +588,19 @@ export function useAelixSessionControls({
             return false;
           }
         }
-        report = await target.resources.useProfile(capabilities.bindingId, ref);
+        report = await target.resources.useProfile(bindingId, ref);
       } finally {
         writingRef.current = false;
         patch(target, { writing: null });
       }
       if (!current(target)) return false;
+      if (!isBindingCurrent(target, bindingId)) {
+        await refresh();
+        if (report.outcome.status === 'unknown') patch(target, { notice: refusalNotice(report.outcome, 'profile') });
+        return false;
+      }
       await settleLists(target, report.refresh);
+      if (!isBindingCurrent(target, bindingId)) return false;
       if (report.outcome.status === 'success' || report.outcome.status === 'unknown') appliedRef.current?.();
       await settle(
         target,
@@ -562,17 +617,21 @@ export function useAelixSessionControls({
       patch(target, { preview: undefined, previewName: null });
       return true;
     },
-    [appliedRef, current, patch, sessionRef, settle, settleLists, verifyRef, writable]
+    [appliedRef, current, isBindingCurrent, patch, refresh, sessionRef, settle, settleLists, verifyRef, writable]
   );
 
   const applyProfile = useCallback(
-    (ref: ProfileRef | null, options?: { inheritTools?: boolean }) => {
+    (ref: ProfileRef | null, bindingId: string, options?: { inheritTools?: boolean }) => {
+      const { profiles, preview } = stateRef.current;
+      if (profiles?.bindingId !== bindingId) return Promise.resolve(false);
+      if (!options?.inheritTools && ref && !sameRef(preview?.ref ?? null, ref)) return Promise.resolve(false);
+      if (options?.inheritTools && !sameRef(profiles.activeRef, ref)) return Promise.resolve(false);
       const before = baseline();
-      if (!options?.inheritTools) return applyProfileWith(ref, before);
+      if (!options?.inheritTools) return applyProfileWith(ref, bindingId, before);
       // "Use inherited tools" reapplies the active profile, which the user has not just previewed.
       // The interim runtime applies only a freshly shown ref, so inspect it first.
       const target = sessionRef.current;
-      return applyProfileWith(ref, before, {
+      return applyProfileWith(ref, bindingId, before, {
         done: { tone: 'success', key: 'toolsInherited' },
         verify: {
           onMismatch: (shown) => {
@@ -592,20 +651,30 @@ export function useAelixSessionControls({
         },
       });
     },
-    [applyProfileWith, baseline, patch, sessionRef]
+    [applyProfileWith, baseline, patch, sessionRef, stateRef]
   );
 
   const saveTools = useCallback(
-    async (names: readonly string[]) => {
+    async (names: readonly string[], snapshot: SessionSelections) => {
       const target = sessionRef.current;
-      const capabilities = writable();
-      if (!target || !capabilities) return false;
+      const { bindingId } = snapshot;
+      if (
+        !target ||
+        !writable(target, bindingId) ||
+        stateRef.current.tools !== snapshot ||
+        target.resources.peekSelections('tool') !== snapshot
+      )
+        return false;
       const before = baseline();
-      const report = await runWrite(target, 'tools', () =>
-        target.resources.setActiveTools(capabilities.bindingId, names)
-      );
+      const report = await runWrite(target, 'tools', () => target.resources.setActiveTools(bindingId, names));
       if (!report || !current(target)) return false;
+      if (!isBindingCurrent(target, bindingId)) {
+        await refresh();
+        if (report.outcome.status === 'unknown') patch(target, { notice: refusalNotice(report.outcome, 'tools') });
+        return false;
+      }
       await settleLists(target, undefined, report.refresh);
+      if (!isBindingCurrent(target, bindingId)) return false;
       await settle(
         target,
         'tools',
@@ -613,51 +682,58 @@ export function useAelixSessionControls({
         before,
         names.length === 0
           ? { tone: 'success', key: 'toolsSavedEmpty' }
-          : { tone: 'success', key: 'toolsSaved', values: { count: names.length } }
+          : { tone: 'success', key: 'toolsSaved', values: { count: names.length } },
+        false,
+        snapshot
       );
       return report.outcome.status === 'success';
     },
-    [baseline, current, runWrite, sessionRef, settle, settleLists, writable]
+    [baseline, current, isBindingCurrent, patch, refresh, runWrite, sessionRef, settle, settleLists, stateRef, writable]
   );
 
-  const reselect = useCallback(async () => {
-    const { conflict, conflictBaseline } = stateRef.current;
-    const candidate = conflict?.candidate;
-    const target = sessionRef.current;
-    if (!conflict || !candidate || !target) return;
-    const before = conflictBaseline ?? baseline();
-    // One explicit choice; the runtime asks for the single standard approval in the conversation.
-    await applyProfileWith(candidate, before, {
-      reselected: true,
-      verify: {
-        // "Keep current environment" during the preview withdraws the choice.
-        stillWanted: () => stateRef.current.conflict === conflict,
-        onMismatch: (shown) => {
-          const original = conflict.recovery ? conflict.recovery.original : before.profile;
-          changedAgain(target, { ...conflict, recorded: candidate, candidate: shown }, before, original);
+  const reselect = useCallback(
+    async (bindingId: string) => {
+      const { conflict, conflictBaseline } = stateRef.current;
+      const candidate = conflict?.candidate;
+      const target = sessionRef.current;
+      if (!conflict || !candidate || !target) return;
+      const before = conflictBaseline ?? baseline();
+      // One explicit choice; the runtime asks for the single standard approval in the conversation.
+      await applyProfileWith(candidate, bindingId, before, {
+        reselected: true,
+        verify: {
+          // "Keep current environment" during the preview withdraws the choice.
+          stillWanted: () => stateRef.current.conflict === conflict,
+          onMismatch: (shown) => {
+            const original = conflict.recovery ? conflict.recovery.original : before.profile;
+            changedAgain(target, { ...conflict, recorded: candidate, candidate: shown }, before, original);
+          },
         },
-      },
-    });
-  }, [applyProfileWith, baseline, changedAgain, sessionRef, stateRef]);
+      });
+    },
+    [applyProfileWith, baseline, changedAgain, sessionRef, stateRef]
+  );
 
-  const keepCurrent = useCallback(() => {
-    const target = sessionRef.current;
-    const { conflict, conflictBaseline } = stateRef.current;
-    if (!target || !conflict) return;
-    patch(target, {
-      conflict: undefined,
-      conflictBaseline: undefined,
-      recovery: { failure: conflict, baseline: conflictBaseline ?? baseline() },
-    });
-  }, [baseline, patch, sessionRef, stateRef]);
+  const keepCurrent = useCallback(
+    (bindingId: string) => {
+      const target = sessionRef.current;
+      const { conflict, conflictBaseline } = stateRef.current;
+      if (!target || !conflict || !isBindingCurrent(target, bindingId)) return;
+      patch(target, {
+        conflict: undefined,
+        conflictBaseline: undefined,
+        recovery: { failure: conflict, baseline: conflictBaseline ?? baseline() },
+      });
+    },
+    [baseline, isBindingCurrent, patch, sessionRef, stateRef]
+  );
 
   const restore = useCallback(
-    async (choice: RestoreChoice) => {
+    async (choice: RestoreChoice, bindingId: string) => {
       const target = sessionRef.current;
-      const capabilities = writable();
-      const { recovery, profiles } = stateRef.current;
-      if (!target || !capabilities || !recovery) return;
-      const plan = withToolState(restorePlan(recovery, profiles), stateRef.current.tools);
+      const { recovery, profiles, tools } = stateRef.current;
+      if (!target || !writable(target, bindingId) || !recovery) return;
+      const plan = withToolState(restorePlan(recovery, profiles), tools);
       const profileStep = choice.profile && plan.profile.restorable ? plan.profile : undefined;
       const toolStep = choice.tools && plan.tools.restorable ? plan.tools : undefined;
       if (!profileStep && !toolStep) return;
@@ -671,13 +747,13 @@ export function useAelixSessionControls({
           if (checked.status === 'failure') failure = checked.failure;
           else if (checked.status === 'mismatch') mismatch = checked.current;
           else {
-            const report = await target.resources.useProfile(capabilities.bindingId, profileStep.ref);
+            const report = await target.resources.useProfile(bindingId, profileStep.ref);
             if (report.outcome.status !== 'success') failure = report.outcome;
             else appliedRef.current?.();
           }
         }
         if (!failure && !mismatch && toolStep?.names) {
-          const report = await target.resources.setActiveTools(capabilities.bindingId, toolStep.names);
+          const report = await target.resources.setActiveTools(bindingId, toolStep.names);
           if (report.outcome.status !== 'success') failure = report.outcome;
         }
       } finally {
@@ -686,6 +762,7 @@ export function useAelixSessionControls({
       }
       if (!current(target)) return;
       await refresh();
+      if (!isBindingCurrent(target, bindingId)) return;
       if (mismatch) {
         // The saved profile no longer resolves to the same source and revision: nothing was written.
         changedAgain(target, { ...recovery.failure, candidate: mismatch }, recovery.baseline, plan.profile.ref);
@@ -693,7 +770,7 @@ export function useAelixSessionControls({
       }
       patch(target, (previous) =>
         failure
-          ? { notice: refusalNotice(failure, 'restore') }
+          ? { notice: refusalNotice(failure, 'restore', tools) }
           : {
               notice: { tone: 'success', key: 'restored' },
               recovery: undefined,
@@ -702,7 +779,7 @@ export function useAelixSessionControls({
             }
       );
     },
-    [appliedRef, changedAgain, current, patch, refresh, sessionRef, stateRef, verifyRef, writable]
+    [appliedRef, changedAgain, current, isBindingCurrent, patch, refresh, sessionRef, stateRef, verifyRef, writable]
   );
 
   const dismissNotice = useCallback(() => {

@@ -31,6 +31,7 @@ export type SelectionTarget =
       conversationId: string;
       client: NativeResources;
       session: NativeSessionResources;
+      bindingId: string;
       canWrite: boolean;
     };
 
@@ -45,8 +46,12 @@ export type SaveNotice =
       warning: 'noChange' | 'mismatch' | null;
     }
   | { type: 'nothingToApply' }
-  | { type: 'partial'; missing: readonly string[] }
-  | { type: 'retry'; reason: 'conflict' | 'unknown' | 'stale'; changes: readonly ResourceChange[] }
+  | { type: 'partial'; missing: readonly (string | null)[] }
+  | {
+      type: 'retry';
+      reason: 'conflict' | 'unknown' | 'stale';
+      changes: readonly (ResourceChange & { label?: string })[];
+    }
   | { type: 'failure'; failure: ResourceFailure };
 
 type Write = WriteReport<GlobalWrite, GlobalSelections> | WriteReport<ProjectWrite, SessionSelections>;
@@ -125,6 +130,21 @@ export function scopeStatus(listing: Listing) {
   return listing.source === 'global' ? listing.scopes.global : listing.scopes.project;
 }
 
+function matchesTarget(target: SelectionTarget, listing: Listing): boolean {
+  return target.scope === 'global'
+    ? listing.source === 'global'
+    : listing.source === 'session' &&
+        listing.bindingId === target.bindingId &&
+        target.session.currentBindingId() === target.bindingId;
+}
+
+const staleProject: ResourceFailure = {
+  status: 'stale',
+  reason: 'EXT_STALE_BINDING',
+  action: 'rediscover',
+  retryWrite: false,
+};
+
 /**
  * Manage one scope and kind of native selections: full listing, staged edits, conditional
  * saves, conflict re-apply and previous-environment restore. Writes are only sent on an
@@ -140,16 +160,17 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
   const [recovery, setRecovery] = useState<RecoveryRecord>();
   const ticket = useRef(0);
   const submitting = useRef(false);
+  const draftListing = useRef<Listing | undefined>(undefined);
 
   const source = useMemo(() => (target ? sourceFor(target, kind) : undefined), [target, kind]);
   const recoveryTarget = useMemo<RecoveryTarget | undefined>(() => {
     if (!target) return undefined;
     return target.scope === 'global'
       ? { scope: 'global' }
-      : { scope: 'project', conversationId: target.conversationId };
+      : { scope: 'project', conversationId: target.conversationId, bindingId: target.bindingId };
   }, [target]);
   const identity = target
-    ? `${target.scope === 'global' ? 'global' : `project:${target.conversationId}`}:${kind}`
+    ? `${target.scope === 'global' ? 'global' : `project:${target.conversationId}:${target.bindingId}`}:${kind}`
     : undefined;
 
   const setNotice = useCallback(
@@ -163,20 +184,27 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
     [identity, notices]
   );
 
-  const apply = useCallback((reply: ResourceResult<Listing>) => {
-    if (reply.status === 'success') {
-      setListing(reply.data);
-      setFailure(undefined);
-    } else {
-      setListing(undefined);
-      setFailure(reply);
-    }
-  }, []);
+  const apply = useCallback(
+    (result: ResourceResult<Listing>) => {
+      const reply =
+        result.status === 'success' && target && !matchesTarget(target, result.data) ? staleProject : result;
+      if (reply.status === 'success') {
+        setListing(reply.data);
+        setFailure(undefined);
+      } else {
+        setListing(undefined);
+        setFailure(reply);
+      }
+    },
+    [target]
+  );
 
   const reload = useCallback(async () => {
     if (!source) return;
     const run = ++ticket.current;
     setLoading(true);
+    setDraft(new Map());
+    draftListing.current = undefined;
     const reply = await readRest(source, await source.list());
     if (run !== ticket.current) return;
     setLoading(false);
@@ -190,7 +218,7 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
     setSaving(false);
     setLoading(false);
     setDraft(new Map());
-    // A rediscovered binding for the same conversation and kind keeps its pending notice.
+    // Pending choices survive discovery only when the same binding returns.
     setNoticeState(identity ? notices?.get(identity) : undefined);
     setRecovery(recoveryTarget ? getRecovery(recoveryTarget, kind) : undefined);
     if (source) void reload();
@@ -203,6 +231,7 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
     async (requested: readonly ResourceChange[], mode: 'save' | 'reapply' | 'restore' = 'save') => {
       const restoring = mode === 'restore';
       if (!target || !source || !listing || !recoveryTarget || submitting.current) return;
+      if (!matchesTarget(target, listing) || (mode === 'save' && draftListing.current !== listing)) return;
       const changes = effectiveChanges(listing, requested);
       if (changes.length === 0) {
         // Re-apply or restore found every value already matching (or no longer changeable).
@@ -231,6 +260,12 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
           });
           return;
         }
+        if (!matchesTarget(target, snapshot)) {
+          setSaving(false);
+          setDraft(new Map());
+          apply(staleProject);
+          return;
+        }
         const report = await source.write(snapshot, changes);
         const fresh = report.refresh
           ? await readRest(source, report.refresh)
@@ -239,6 +274,10 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
         setSaving(false);
         setLoading(false);
         apply(fresh);
+        const retryChanges = changes.map((change) => ({
+          ...change,
+          label: snapshot.items.find((row) => row.key === change.key)?.label,
+        }));
 
         const { outcome } = report;
         if (outcome.status === 'success') {
@@ -283,7 +322,7 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
           setDraft(new Map());
           setNotice({
             type: 'partial',
-            missing: [...missing].map((key) => snapshot.items.find((row) => row.key === key)?.label ?? key),
+            missing: [...missing].map((key) => snapshot.items.find((row) => row.key === key)?.label ?? null),
           });
         } else if (outcome.status === 'conflict' || outcome.status === 'unknown') {
           // An unknown write may have committed; keep what it would replace so it can be restored.
@@ -291,10 +330,10 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
             rememberChange(recoveryTarget, kind, snapshot, changes, null, true);
           }
           setDraft(new Map());
-          setNotice({ type: 'retry', reason: outcome.status, changes });
+          setNotice({ type: 'retry', reason: outcome.status, changes: retryChanges });
         } else if (outcome.status === 'stale' && outcome.reason === 'cursor-stale') {
           setDraft(new Map());
-          setNotice({ type: 'retry', reason: 'stale', changes });
+          setNotice({ type: 'retry', reason: 'stale', changes: retryChanges });
         } else {
           setNotice({ type: 'failure', failure: outcome });
         }
@@ -308,15 +347,18 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
 
   const toggle = useCallback(
     (key: string, on: boolean) => {
+      if (!listing || !target || !matchesTarget(target, listing)) return;
+      const sameListing = draftListing.current === listing;
+      draftListing.current = listing;
       setDraft((previous) => {
-        const next = new Map(previous);
+        const next = new Map(sameListing ? previous : undefined);
         const saved = listing?.items.find((item) => item.key === key)?.saved;
         if (saved === on) next.delete(key);
         else next.set(key, on);
         return next;
       });
     },
-    [listing]
+    [listing, target]
   );
 
   const writable =
