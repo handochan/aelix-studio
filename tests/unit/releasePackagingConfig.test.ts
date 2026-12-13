@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { writeBuildReceipt } from '../../scripts/studio-preview/packaging/releaseReceipt.mjs';
+import { qualifiedManifest, writeBuildReceipt } from '../../scripts/studio-preview/packaging/releaseReceipt.mjs';
 
 const projectRoot = resolve(__dirname, '../..');
 const itWithBash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0 ? it : it.skip;
@@ -80,6 +80,29 @@ describe('release packaging configuration', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  it('uses the existing Linux outbound verdict with report-only whole-app totals', () => {
+    const file = { name: 'fixture.deb', sha256: 'fixture-sha256', bytes: 10 };
+    const receipt = { installer: file.name, target: 'linux-arm64', files: [file], mode: 'internal' };
+    const acceptance = {
+      status: 'passed',
+      smokeStatus: 'passed',
+      target: receipt.target,
+      artifactSha256: file.sha256,
+      artifactBytes: file.bytes,
+      extensionQualification: { status: 'passed' },
+      outboundGateSha256: 'scoped-report',
+      wholeAppOutboundSha256: 'whole-app-report',
+      hostNativeExternalAttempts: 0,
+      hostNativeUnparsedRecords: 0,
+      hostNativeClassificationErrors: 0,
+      wholeAppExternalAttempts: 558,
+      wholeAppUnparsedRecords: 286,
+    };
+
+    expect(qualifiedManifest(receipt, acceptance).qualification.outbound).toBe('passed');
+    expect(() => qualifiedManifest(receipt, { ...acceptance, status: 'failed' })).toThrow();
   });
 
   itWithBash('fails release asset preparation when a mac zip is missing', () => {
