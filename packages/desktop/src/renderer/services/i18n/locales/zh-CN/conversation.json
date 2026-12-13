@@ -854,8 +854,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "正在 CLI 中运行",
-      "body": "此会话已在 Aelix CLI 或其他 Aelix 进程中打开。在该进程关闭会话之前，Studio 中只能查看。"
+      "title": "正在其他位置使用",
+      "body": "此会话已在其他 Aelix 进程中打开，例如 Aelix CLI 或另一个 Studio 对话或窗口。在那里关闭该会话之前，此处只能查看。"
+    },
+    "cli": {
+      "title": "正在 Aelix CLI 中使用",
+      "body": "此会话已在 Aelix CLI 中打开。在 CLI 关闭该会话之前，Studio 中只能查看。"
+    },
+    "studio": {
+      "title": "正在另一个 Studio 对话中使用",
+      "body": "此会话已在另一个 Aelix Studio 对话或窗口中打开。在关闭那个对话或从那里切换到其他对话之前，此处只能查看。"
     },
     "other": {
       "title": "正被其他进程使用",
