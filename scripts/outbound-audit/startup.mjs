@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
+import { launchWithIdentity } from '../studio-preview/host-release/verification.mjs';
 
 export function isolatedAppEnvironment(root, source = process.env) {
   const environment = {};
@@ -504,6 +505,36 @@ export async function qualifyOfflineMcp(page) {
   }
 }
 
+function readStartupIdentity(electron) {
+  const { app } = electron ?? this;
+  return {
+    pid: process.pid,
+    name: app.getName(),
+    userData: app.getPath('userData'),
+    logs: app.getPath('logs'),
+  };
+}
+
+/** Qualify the same main process and first window under the existing startup allowances. */
+export async function launchAuditedStudio(launch, report) {
+  const launchTimeoutMs = 60000;
+  const windowTimeoutMs = 30000;
+  let page;
+  const { app, identity } = await launchWithIdentity((remaining) => launch(Math.min(remaining, launchTimeoutMs)), {
+    launchNumber: 1,
+    launchTimeoutMs: launchTimeoutMs + windowTimeoutMs,
+    readIdentity: readStartupIdentity,
+    async firstWindow(owner, remaining) {
+      page = await owner.firstWindow({ timeout: Math.min(remaining, windowTimeoutMs) });
+    },
+    record({ status, firstWindowWait, identityFailedAt, identityProtocol, identityRetry }) {
+      if (status !== 'identified' && status !== 'failed') return;
+      report.startupIdentity = { status, firstWindowWait, identityFailedAt, identityProtocol, identityRetry };
+    },
+  });
+  return { app, page, identity };
+}
+
 async function main() {
   const executablePath = process.env.PROVIDER_APP_EXECUTABLE;
   const output = process.argv[2];
@@ -547,14 +578,14 @@ async function main() {
   };
   let app;
   try {
-    app = await electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout: 60000 });
-    const paths = await app.evaluate(({ app }) => ({
-      name: app.getName(),
-      userData: app.getPath('userData'),
-      logs: app.getPath('logs'),
-    }));
+    const launched = await launchAuditedStudio(
+      (timeout) => electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout }),
+      report
+    );
+    app = launched.app;
+    const { page, identity } = launched;
+    const paths = { name: identity.name, userData: identity.userData, logs: identity.logs };
     assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
-    const page = await app.firstWindow();
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
     await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveTitle('Aelix Studio');

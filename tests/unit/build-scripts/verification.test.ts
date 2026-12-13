@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { launchAuditedStudio } from '../../../scripts/outbound-audit/startup.mjs';
 import { createProcessTimeline } from '../../../scripts/studio-preview/host-release/probes/processTimeline.mjs';
 import { observeProviderConversationStart } from '../../../scripts/studio-preview/host-release/probes/providerConversationDiagnostics.mjs';
 import {
@@ -359,7 +360,9 @@ type InspectorRequest = {
 
 function inspectorApplication(
   replies: Array<
-    { code: number; message: string } | { pid: number; backendOverride?: string; resourcesPath?: string } | 'hang'
+    | { code: number; message: string }
+    | { pid: number; backendOverride?: string; resourcesPath?: string; name?: string; userData?: string; logs?: string }
+    | 'hang'
   >,
   { unrelatedError = false, beforeSyncResponse = () => {} } = {}
 ) {
@@ -836,6 +839,28 @@ describe('Electron launch evidence and identity retry', () => {
       { params: { functionDeclaration: readIdentity.toString(), awaitPromise: false } },
     ]);
     expect(launch).toHaveBeenCalledOnce();
+    await closeElectron(app);
+  });
+
+  it('uses the original inspector to recover the production startup profile read', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const paths = { name: 'Aelix Studio', userData: '/owned/profile', logs: '/owned/profile/logs' };
+    const identity = { pid: 123, ...paths };
+    const { app, launch, synchronousReads } = inspectorApplication([collected, identity]);
+    const report = {};
+    const result = await launchAuditedStudio(launch, report);
+
+    expect(result).toEqual({ app, page: {}, identity });
+    expect(launch).toHaveBeenCalledExactlyOnceWith(60000);
+    expect(app.firstWindow).toHaveBeenCalledExactlyOnceWith({ timeout: 30000 });
+    expect(synchronousReads).toMatchObject([{ params: { awaitPromise: false } }]);
+    expect(report).toMatchObject({
+      startupIdentity: {
+        status: 'identified',
+        identityProtocol: { errors: [expect.objectContaining(collected)] },
+        identityRetry: { outcome: 'passed' },
+      },
+    });
     await closeElectron(app);
   });
 
