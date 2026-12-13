@@ -158,7 +158,7 @@ function profileScope(value: unknown): ProfileRef['scope'] {
 
 function profileRevision(value: unknown): string {
   const revision = text(value);
-  requireValid(/^sha256:[0-9a-f]{64}$/.test(revision));
+  requireValid(revision.length === 71 && /^sha256:[0-9a-f]{64}$/.test(revision));
   return revision;
 }
 
@@ -586,14 +586,23 @@ function exactFields(row: Record<string, unknown>, ...fields: string[]) {
   requireValid(Object.keys(row).length === fields.length && fields.every((field) => Object.hasOwn(row, field)));
 }
 
+function startupProfileName(value: unknown): string {
+  const name = profileName(value);
+  // Host #89 validates both public name fields with the same D16 grammar.
+  const credential =
+    /(?:^|[^\p{L}\p{N}_])(?:["']?(?:ap[iİı][_ -]?key|password|passwd|secret|(?:access|refresh|auth)[_ -]?token|author[iİı]zat[iİı]on)["']?[ \t]*=|bearer[ \t]+|(?:sk-(?:proj-|ant-)?|gh[pousr]_|g[iİı]thub_pat_|xox[baprs]-)[a-zİı0-9_-]{8,})/iu;
+  requireValid(name === name.trim() && !/\p{C}/u.test(name) && !credential.test(name));
+  return name;
+}
+
 function startupProfileRef(value: unknown): ProfileRef {
   const row = record(value);
   exactFields(row, 'name', 'scope', 'revision');
-  const ref = profileRef(row);
-  const credential =
-    /(?:^|[^\p{L}\p{N}_])(?:["']?(?:api[_ -]?key|password|passwd|secret|(?:access|refresh|auth)[_ -]?token|authorization)["']?\s*=|bearer\s+|(?:sk-(?:proj-|ant-)?|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{8,})/iu;
-  requireValid(ref.name === ref.name.trim() && !/\p{C}/u.test(ref.name) && !credential.test(ref.name));
-  return ref;
+  return {
+    name: startupProfileName(row.name),
+    scope: profileScope(row.scope),
+    revision: profileRevision(row.revision),
+  };
 }
 
 /** Validate the public ACP error fragment from a standard session open. */
@@ -605,8 +614,7 @@ export function loadRecovery(value: unknown): ResourceFailure {
   switch (data.kind) {
     case 'profile_unavailable': {
       exactFields(data, 'kind', 'profile');
-      const name = text(data.profile);
-      requireValid(name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name));
+      const name = startupProfileName(data.profile);
       return {
         status: 'recovery-required',
         reason: 'profile-unavailable',

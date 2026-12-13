@@ -655,7 +655,16 @@ describe('host ACP application error display', () => {
       'tools/set_active',
     ],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'profile_unavailable', profile: 'team' }, 'Restore the profile'],
-    ['USER_AGENT_OPERATION_REFUSED', { kind: 'extension_owned_by_launch', source: '/operator/extension' }, 'extension'],
+    [
+      'USER_AGENT_OPERATION_REFUSED',
+      { kind: 'extension_owned_by_launch', source: '/operator/extension' },
+      '^This extension is controlled by the launch configuration\\. Change that configuration to manage it\\.$',
+    ],
+    [
+      'USER_AGENT_OPERATION_REFUSED',
+      { kind: 'extension_owned_by_launch', source: '/operator/extension', detail: 'peer' },
+      'agent refused this operation',
+    ],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'runtime_control_required', required: 1 }, 'runtime controls'],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'client_action_required' }, 'requested action in Studio'],
     [
@@ -720,21 +729,25 @@ describe('host ACP application error display', () => {
     expect(screen.getByText(enConversation.agentError.codes.USER_AGENT_OPERATION_REFUSED.body)).toBeInTheDocument();
   });
   it.each(['/private/operator/extension.py', String.raw`C:\private\operator\extension.py`])(
-    'shows only a source basename in the body and Butler prompt: %s',
+    'keeps the launch guidance without the source in the body and Butler prompt: %s',
     async (source) => {
       talkToButlerMock.mockClear();
       const message = buildTips('error', 'failure', {
         code: 'USER_AGENT_OPERATION_REFUSED',
         message: `Launch owns ${source}`,
+        protocol_code: -32004,
         detail: JSON.stringify({ source }),
         data: { kind: 'extension_owned_by_launch', source },
       });
       const before = JSON.stringify(message);
       const { container } = render(<MessageTips message={message} />);
+      expect(
+        screen.getByText(enConversation.agentError.codes.USER_AGENT_OPERATION_REFUSED.extensionOwnedByLaunch)
+      ).toBeInTheDocument();
       expect(container.textContent).not.toContain(source);
       await userEvent.click(screen.getByRole('button', { name: 'settings.talkToButler.solveWithButler' }));
       const prompt = talkToButlerMock.mock.calls[0][0].prompt as string;
-      expect(prompt).toContain('extension.py');
+      expect(prompt).not.toContain('extension.py');
       expect(prompt).not.toContain(source);
       expect(prompt).not.toContain(JSON.stringify(source).slice(1, -1));
       expect(JSON.stringify(message)).toBe(before);
@@ -1158,7 +1171,15 @@ describe.each(['live stream', 'history row', 'serialized history row', 'HTTP sen
         { kind: 'managed_extension_not_applied', reason: 'unexpectedly_loaded' },
         refusedCopy.managedExtensionNotApplied,
       ],
-      [{ kind: 'profile_unavailable', profile: peerText }, refusedCopy.body],
+      [
+        { kind: 'profile_unavailable', profile: '리뷰 전용' },
+        refusedCopy.profileUnavailable.replace('{{profile}}', '리뷰 전용'),
+      ],
+      [{ kind: 'profile_unavailable', profile: peerText + '/private' }, refusedCopy.body],
+      [{ kind: 'profile_unavailable', profile: '가'.repeat(257) }, refusedCopy.body],
+      [{ kind: 'profile_unavailable', profile: 'quiet', detail: peerText }, refusedCopy.body],
+      [{ kind: 'extension_owned_by_launch', source: '/path/' + peerText }, refusedCopy.extensionOwnedByLaunch],
+      [{ kind: 'extension_owned_by_launch', source: '/path/x', detail: peerText }, refusedCopy.body],
       [{ kind: 'restrictions_unenforceable', methods: [peerText] }, refusedCopy.body],
       [
         {
@@ -1183,6 +1204,18 @@ describe.each(['live stream', 'history row', 'serialized history row', 'HTTP sen
       );
       expect(screen.getByText(copy as string)).toBeInTheDocument();
       expect(container).not.toHaveTextContent(peerText);
+    });
+
+    it('rejects startup data in an envelope with a different numeric ACP code', () => {
+      renderGuidance(
+        tipFrom({
+          code: 'USER_AGENT_OPERATION_REFUSED',
+          message: peerText,
+          protocol_code: -32003,
+          data: { kind: 'profile_unavailable', profile: '리뷰 전용' },
+        })
+      );
+      expect(screen.getByText(refusedCopy.body)).toBeInTheDocument();
     });
 
     it('shows the model selection guidance', () => {

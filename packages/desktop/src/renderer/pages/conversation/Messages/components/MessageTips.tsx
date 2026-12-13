@@ -118,31 +118,35 @@ const MessageTips: React.FC<{ message: IMessageTips }> = ({ message }) => {
         : {};
     const lockedBy = errorData.lockedBy;
     const refusedKind = errorData.kind;
-    const rawSource = typeof errorData.source === 'string' ? errorData.source : '';
-    const source =
-      rawSource
-        .trim()
-        .replace(/[\\/]+$/, '')
-        .split(/[\\/]/)
-        .pop() ?? '';
     const refused = errorCode === 'USER_AGENT_OPERATION_REFUSED';
+    const dataKeys = Object.keys(errorData).length;
+    // Extension-management refusals keep fixed guidance only for the exact ACP shape; peer text
+    // such as the launch-owned source reference is never displayed.
+    const exactRefusal = refused && structuredError.protocol_code === -32004;
+    const launchOwned =
+      exactRefusal &&
+      refusedKind === 'extension_owned_by_launch' &&
+      dataKeys === 2 &&
+      typeof errorData.source === 'string' &&
+      errorData.source.trim() !== '';
     const bodyVariant =
       errorCode === 'USER_AGENT_SESSION_LOCKED' && (lockedBy === 'native' || lockedBy === 'acp')
         ? lockedBy === 'native'
           ? 'bodyNative'
           : 'bodyAcp'
         : refused
-          ? refusedKind === 'extension_owned_by_launch' && source
-            ? 'extensionOwnedByLaunch'
-            : refusedKind === 'client_action_required'
-              ? 'clientActionRequired'
+          ? exactRefusal && refusedKind === 'client_action_required' && dataKeys === 1
+            ? 'clientActionRequired'
+            : launchOwned
+              ? 'extensionOwnedByLaunch'
               : 'body'
           : structuredError.workspacePath
             ? 'bodyWithPath'
             : 'body';
     const action = errorData.action;
     const studioExtensionAction =
-      errorCode === 'USER_AGENT_OPERATION_REFUSED' &&
+      exactRefusal &&
+      dataKeys === 2 &&
       refusedKind === 'studio_extension_management_required' &&
       (action === 'install' || action === 'update' || action === 'remove')
         ? action
@@ -154,8 +158,9 @@ const MessageTips: React.FC<{ message: IMessageTips }> = ({ message }) => {
         : errorCode
           ? t(`conversation.agentError.codes.${errorCode}.${bodyVariant}`, {
               workspacePath: structuredError.workspacePath,
-              source,
-              defaultValue: structuredError.message || content,
+              defaultValue: refused
+                ? t('conversation.agentError.codes.USER_AGENT_OPERATION_REFUSED.body')
+                : structuredError.message || content,
             })
           : structuredError.message || content);
     const ownershipLabel = displayOwnership
