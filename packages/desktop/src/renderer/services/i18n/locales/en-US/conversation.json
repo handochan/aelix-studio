@@ -963,6 +963,7 @@
       "readFailed": "Could not read these settings.",
       "busy": "Available when Aelix is idle.",
       "notIdle": "Available once the conversation is open and idle.",
+      "rereading": "Checking the current settings…",
       "writing": "Another change is in progress.",
       "applying": "Applying... If Aelix asks for approval, answer it in the conversation.",
       "saving": "Saving..."

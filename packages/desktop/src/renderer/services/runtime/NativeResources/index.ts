@@ -67,6 +67,11 @@ export type NativeResources = ReturnType<typeof createNativeResources>;
 export type NativeSessionResources = ReturnType<NativeResources['session']>;
 export type NativeGlobalResources = NativeResources['global'];
 
+/** A contract label fit to show, or undefined when it is missing or blank. */
+export function shownLabel(label: string | null | undefined): string | undefined {
+  return label && label.trim() !== '' ? label : undefined;
+}
+
 /**
  * Convert the numeric ACP code and structured data from a standard session-open error.
  */

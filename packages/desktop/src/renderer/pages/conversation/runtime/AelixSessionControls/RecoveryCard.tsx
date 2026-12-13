@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type {
-  ProfileCatalogView,
-  SessionProfiles,
-  SessionSelections,
+import {
+  shownLabel,
+  type ProfileCatalogView,
+  type SessionProfiles,
+  type SessionSelections,
 } from '@/renderer/services/runtime/NativeResources';
 import { Button, Checkbox, Tooltip } from '@arco-design/web-react';
 import React, { useState } from 'react';
@@ -34,7 +35,7 @@ function overrideLabel(
   if (value === null) return t(`${KEY}.tools.inherited`);
   if (value.length === 0) return t(`${KEY}.tools.none`);
   return value
-    .map((name) => tools?.items.find((row) => row.key === name)?.label ?? t(`${KEY}.tools.unknownTool`))
+    .map((name) => shownLabel(tools?.items.find((row) => row.key === name)?.label) ?? t(`${KEY}.tools.unknownTool`))
     .join(', ');
 }
 

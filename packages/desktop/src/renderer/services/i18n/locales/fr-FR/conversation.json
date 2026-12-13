@@ -963,6 +963,7 @@
       "readFailed": "Impossible de lire ces paramètres.",
       "busy": "Disponible quand Aelix est inactif.",
       "notIdle": "Disponible quand la conversation est ouverte et inactive.",
+      "rereading": "Vérification des réglages actuels…",
       "writing": "Une autre modification est en cours.",
       "applying": "Application... Si Aelix demande une approbation, répondez dans la conversation.",
       "saving": "Enregistrement..."

@@ -636,6 +636,7 @@ export type I18nKey =
   | 'conversation.aelixControls.status.notIdle'
   | 'conversation.aelixControls.status.openFirst'
   | 'conversation.aelixControls.status.readFailed'
+  | 'conversation.aelixControls.status.rereading'
   | 'conversation.aelixControls.status.saving'
   | 'conversation.aelixControls.status.signIn'
   | 'conversation.aelixControls.status.updateRequired'

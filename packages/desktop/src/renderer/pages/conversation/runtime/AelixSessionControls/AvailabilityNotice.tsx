@@ -80,6 +80,7 @@ export function writeBlockedText(
   if (controls.writing) return t(`${KEY}.status.writing`);
   if (controls.writeBlocked === 'busy') return t(`${KEY}.status.busy`);
   if (controls.writeBlocked === 'not-idle') return t(`${KEY}.status.notIdle`);
+  if (controls.writeBlocked === 'checking') return t(`${KEY}.status.rereading`);
   return null;
 }
 

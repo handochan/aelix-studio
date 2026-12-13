@@ -964,6 +964,7 @@
       "readFailed": "Diese Einstellungen konnten nicht gelesen werden.",
       "busy": "Verfügbar, wenn Aelix untätig ist.",
       "notIdle": "Verfügbar, sobald die Unterhaltung geöffnet und untätig ist.",
+      "rereading": "Aktuelle Einstellungen werden geprüft…",
       "writing": "Eine andere Änderung läuft gerade.",
       "applying": "Wird angewendet... Wenn Aelix um Zustimmung bittet, antworte in der Unterhaltung.",
       "saving": "Wird gespeichert..."

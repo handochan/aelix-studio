@@ -963,6 +963,7 @@
       "readFailed": "無法讀取這些設定。",
       "busy": "Aelix 閒置時可用。",
       "notIdle": "對話開啟且閒置時可用。",
+      "rereading": "正在檢查目前設定…",
       "writing": "另一項變更正在進行中。",
       "applying": "正在套用... 若 Aelix 要求核准，請在對話中回應。",
       "saving": "正在儲存..."

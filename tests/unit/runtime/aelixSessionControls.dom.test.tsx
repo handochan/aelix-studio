@@ -489,8 +489,23 @@ describe('Aelix conversation controls: tools', () => {
     );
     act(() => reconnectHandlers.forEach((reconnect) => reconnect()));
     await settle();
+    expect(screen.getByTestId('aelix-tools-save')).toBeDisabled();
+    expect(screen.getByTestId('aelix-controls-blocked')).toHaveTextContent(`${K}.status.rereading`);
     fireEvent.click(screen.getByTestId('aelix-tools-save'));
     expect(postsOf(SET_TOOLS)).toEqual([]);
+  });
+
+  it('says the profile is being re-read instead of ignoring Apply during a same-binding refresh', async () => {
+    render(<Routed />);
+    await settle();
+    await openPanel('profile');
+    await inspect('writer');
+    replies.set(LIST, () => new Promise(() => {}));
+    act(() => reconnectHandlers.forEach((reconnect) => reconnect()));
+    await settle();
+    expect(screen.getByTestId('aelix-profile-apply')).toBeDisabled();
+    expect(screen.getByTestId('aelix-controls-blocked')).toHaveTextContent(`${K}.status.rereading`);
+    expect(postsOf(USE)).toEqual([]);
   });
 
   it('does not apply a profile preview from the previous binding while the new catalog is loading', async () => {
@@ -1031,13 +1046,20 @@ describe('Aelix conversation controls: legacy name-only recovery', () => {
       bindingId: 'b-21',
       complete: true,
       toolOverride: [],
-      items: [{ ...(toolList().items as Json[])[0], key: 'opaque:read', label: 'Read files' }],
+      items: [
+        { ...(toolList().items as Json[])[0], key: 'opaque:read', label: 'Read files' },
+        { ...(toolList().items as Json[])[0], key: 'opaque:blank', label: '  ' },
+      ],
     } as unknown as SessionSelections;
     const { container } = render(
       <RecoveryCard
         recovery={{
           failure: declined,
-          baseline: { profile: null, activeAgent: 'quiet', toolOverride: ['opaque:read', 'opaque:gone'] },
+          baseline: {
+            profile: null,
+            activeAgent: 'quiet',
+            toolOverride: ['opaque:read', 'opaque:gone', 'opaque:blank'],
+          },
         }}
         profiles={catalog(null, 'quiet')}
         tools={tools}
@@ -1049,7 +1071,7 @@ describe('Aelix conversation controls: legacy name-only recovery', () => {
     );
     const pick = screen.getByTestId('aelix-recovery-pick-tools');
     expect(pick).toHaveTextContent('Read files');
-    expect(pick).toHaveTextContent(`${K}.tools.unknownTool`);
+    expect(pick).toHaveTextContent(`Read files, ${K}.tools.unknownTool, ${K}.tools.unknownTool`);
     expect(container.innerHTML).not.toContain('opaque:');
   });
 });

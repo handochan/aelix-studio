@@ -78,8 +78,8 @@ export type AelixSessionControls = {
   writing: WriteTarget | null;
   /** Counts accepted writes (profile, tools, restore) so editors can drop drafts made before them. */
   acceptedWrites: number;
-  /** Writes only run while the conversation is idle and attached. */
-  writeBlocked: 'busy' | 'not-idle' | null;
+  /** Writes only run while the conversation is idle and attached, and not while it is re-read. */
+  writeBlocked: 'busy' | 'not-idle' | 'checking' | null;
   notice?: ControlsNotice;
   conflict?: ResourceFailure;
   recovery?: RecoveryState;
@@ -117,7 +117,7 @@ type State = Omit<
   | 'restore'
   | 'dismissNotice'
   | 'dismissRecovery'
-> & { conflictBaseline?: Baseline };
+> & { conflictBaseline?: Baseline; rereading?: boolean };
 
 const INITIAL: State = {
   availability: { kind: 'checking' },
@@ -325,7 +325,9 @@ export function useAelixSessionControls({
     const run = ++readRun.current;
     discovering.current = run;
     patch(target, (previous) =>
-      previous.availability.kind === 'ready' ? {} : { availability: { kind: 'checking' } as const }
+      previous.availability.kind === 'ready'
+        ? { rereading: true }
+        : { availability: { kind: 'checking' } as const, rereading: true }
     );
     try {
       const found = await target.resources.discover();
@@ -345,7 +347,10 @@ export function useAelixSessionControls({
       }));
       await readLists(target, found.data, run);
     } finally {
-      if (discovering.current === run) discovering.current = undefined;
+      if (discovering.current === run) {
+        discovering.current = undefined;
+        patch(target, { rereading: false });
+      }
     }
   }, [current, patch, readLists, sessionRef]);
 
@@ -792,7 +797,8 @@ export function useAelixSessionControls({
     if (target) patch(target, { recovery: undefined });
   }, [patch, sessionRef]);
 
-  const writeBlocked = hostState === 'busy' ? 'busy' : hostState === 'idle' ? null : 'not-idle';
+  const writeBlocked =
+    hostState === 'busy' ? 'busy' : hostState !== 'idle' ? 'not-idle' : state.rereading ? 'checking' : null;
 
   return useMemo(
     () => ({

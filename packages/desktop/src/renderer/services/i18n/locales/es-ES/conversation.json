@@ -964,6 +964,7 @@
       "readFailed": "No se pudo leer esta configuración.",
       "busy": "Disponible cuando Aelix esté inactivo.",
       "notIdle": "Disponible cuando la conversación esté abierta e inactiva.",
+      "rereading": "Comprobando la configuración actual…",
       "writing": "Hay otro cambio en curso.",
       "applying": "Aplicando... Si Aelix pide aprobación, respóndela en la conversación.",
       "saving": "Guardando..."

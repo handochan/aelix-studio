@@ -7,7 +7,12 @@
 import { Alert, Button, Spin, Switch, Tag, Typography } from '@arco-design/web-react';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ResourceFailure, ResourceKind, ResourceRow } from '@/renderer/services/runtime/NativeResources';
+import {
+  shownLabel,
+  type ResourceFailure,
+  type ResourceKind,
+  type ResourceRow,
+} from '@/renderer/services/runtime/NativeResources';
 import { diagnosticLabel, failureLabel, lockReasonLabel, mismatchLabel, scopeReasonLabel, type Label } from './labels';
 import ProjectApproval from './ProjectApproval';
 import RecoveryModal from './RecoveryModal';
@@ -48,7 +53,7 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
   const { listing, failure, loading, saving, draft, notice, recovery, writable } = state;
   const label = ({ key, values }: Label) => t(key, values);
   const unknownSelection = t(`${P}.unknownValue`);
-  const labelFor = (key: string | null | undefined) => listing?.items.find((row) => row.key === key)?.label;
+  const labelFor = (key: string | null | undefined) => shownLabel(listing?.items.find((row) => row.key === key)?.label);
   const failureText = (error: ResourceFailure) => label(failureLabel(error, labelFor(error.key) ?? unknownSelection));
   const onOff = (on: boolean | null | undefined) =>
     on === true ? t(`${P}.on`) : on === false ? t(`${P}.off`) : t(`${P}.retry.missing`);
@@ -79,7 +84,7 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
           type='warning'
           data-testid='aelix-partial-save'
           content={t(`${P}.saved.partial`, {
-            keys: current.missing.map((name) => name ?? unknownSelection).join(', '),
+            keys: current.missing.map((name) => shownLabel(name) ?? unknownSelection).join(', '),
           })}
           closable
           onClose={state.dismissNotice}
@@ -117,7 +122,7 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
             <span>{t(`${P}.retry.${current.reason}`)}</span>
             {current.changes.map((change) => {
               const row = listing?.items.find((item) => item.key === change.key);
-              const name = row?.label ?? change.label ?? unknownSelection;
+              const name = shownLabel(row?.label) ?? shownLabel(change.label) ?? unknownSelection;
               return (
                 <div key={change.key} data-testid={`aelix-retry-row-${name}`} className='text-12px'>
                   <span className='font-medium text-t-primary'>{name}</span>
@@ -237,21 +242,22 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
       ) : (
         <div className='flex flex-col gap-6px'>
           {listing.items.map((row) => {
+            const name = shownLabel(row.label) ?? unknownSelection;
             const staged = draft.get(row.key);
             const checked = staged ?? row.saved === true;
             const editable = writable && row.role === 'item' && row.lock === null && row.saved !== null && !saving;
             return (
               <div
                 key={row.key}
-                data-testid={`aelix-row-${row.label}`}
+                data-testid={`aelix-row-${name}`}
                 className='flex items-center justify-between gap-12px rd-8px bg-base px-12px py-8px'
               >
                 <div className='min-w-0 flex-1'>
                   <div className='flex flex-wrap items-center gap-6px'>
-                    <Typography.Text className='text-13px text-t-primary'>{row.label}</Typography.Text>
+                    <Typography.Text className='text-13px text-t-primary'>{name}</Typography.Text>
                     {row.decidedBy ? <Tag size='small'>{t(`${P}.decidedBy.${row.decidedBy}`)}</Tag> : null}
                     {row.lock ? (
-                      <Tag size='small' color='orange' data-testid={`aelix-lock-${row.label}`}>
+                      <Tag size='small' color='orange' data-testid={`aelix-lock-${name}`}>
                         {t(`${P}.lock.title`, {
                           value: onOff(row.lock.value),
                           reason: label(lockReasonLabel(row.lock.reason)),
@@ -264,14 +270,14 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
                       </Tag>
                     ) : null}
                     {row.mismatches.length > 0 ? (
-                      <Tag size='small' color='gold' data-testid={`aelix-mismatch-${row.label}`}>
+                      <Tag size='small' color='gold' data-testid={`aelix-mismatch-${name}`}>
                         {t(`${P}.mismatch`, {
                           reason: row.mismatches.map((issue) => label(mismatchLabel(issue.reason))).join(', '),
                         })}
                       </Tag>
                     ) : null}
                     {row.pending ? (
-                      <Tag size='small' color='arcoblue' data-testid={`aelix-pending-${row.label}`}>
+                      <Tag size='small' color='arcoblue' data-testid={`aelix-pending-${name}`}>
                         {pendingLabel(listing.effect)}
                       </Tag>
                     ) : null}
@@ -282,7 +288,7 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
                     ) : null}
                   </div>
                   {listing.source === 'session' && row.role === 'item' ? (
-                    <div className='mt-2px text-12px text-t-secondary' data-testid={`aelix-effective-${row.label}`}>
+                    <div className='mt-2px text-12px text-t-secondary' data-testid={`aelix-effective-${name}`}>
                       {effectiveText(row, t).join(' · ')}
                     </div>
                   ) : null}
@@ -290,8 +296,8 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
                 {row.role === 'item' ? (
                   <Switch
                     size='small'
-                    aria-label={row.label}
-                    data-testid={`aelix-switch-${row.label}`}
+                    aria-label={name}
+                    data-testid={`aelix-switch-${name}`}
                     checked={checked}
                     disabled={!editable}
                     onChange={(on) => state.toggle(row.key, on)}

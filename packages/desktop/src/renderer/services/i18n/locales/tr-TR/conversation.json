@@ -965,6 +965,7 @@
       "readFailed": "Bu ayarlar okunamadı.",
       "busy": "Aelix boştayken kullanılabilir.",
       "notIdle": "Sohbet açık ve boştayken kullanılabilir.",
+      "rereading": "Geçerli ayarlar denetleniyor…",
       "writing": "Başka bir değişiklik sürüyor.",
       "applying": "Uygulanıyor... Aelix onay isterse sohbette yanıtlayın.",
       "saving": "Kaydediliyor..."
