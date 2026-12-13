@@ -26,7 +26,21 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
   const { description, title, action, call_id, command_type } = content;
   const options = Array.isArray(content.options) ? content.options : [];
   const manual = isStudioManualCallId(call_id);
-  const displayTitle = title || description || t('messages.permissionRequest');
+  // The Host's public Confirmation projects the approval kind to command_type.
+  const purpose = manual
+    ? command_type === 'read'
+      ? 'profile'
+      : command_type === 'edit'
+        ? 'project'
+        : undefined
+    : undefined;
+  const displayTitle = purpose
+    ? t(`conversation.aelixControls.manualApproval.${purpose}.title`)
+    : manual
+      ? t('messages.permissionRequest')
+      : title || description || t('messages.permissionRequest');
+  const displayDescription =
+    purpose === 'project' ? t('conversation.aelixControls.manualApproval.project.description') : description;
 
   const panelOptions = useMemo<PermissionPanelOption[]>(
     () =>
@@ -40,13 +54,19 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
           {
             id: `${value || fallbackId}:${index}`,
             value,
-            label: t(label, { ...option?.params, defaultValue: label }),
+            label: manual
+              ? purpose
+                ? t(
+                    `conversation.aelixControls.manualApproval.${purpose}.${intent === 'allow-once' ? 'allow' : 'reject'}`
+                  )
+                : t(intent === 'allow-once' ? 'common.confirm' : 'common.cancel')
+              : t(label, { ...option?.params, defaultValue: label }),
             intent,
             testId: `message-permission-option-${value || fallbackId}`,
           },
         ];
       }),
-    [manual, options, t]
+    [manual, options, purpose, t]
   );
 
   const handleConfirm = useCallback(
@@ -68,9 +88,9 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
       requestKey={`${message.id}:${call_id}`}
       testIdPrefix='message-permission'
       title={displayTitle}
-      description={description && description !== displayTitle ? description : undefined}
+      description={displayDescription && displayDescription !== displayTitle ? displayDescription : undefined}
       operationKind={normalizePermissionOperationKind(action)}
-      detail={command_type}
+      detail={manual ? undefined : command_type}
       options={panelOptions}
       onConfirm={handleConfirm}
     />

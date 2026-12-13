@@ -401,7 +401,7 @@
         "body": "The agent refused this operation. Check the details and configuration before continuing.",
         "restrictionsUnenforceable": "The requested restrictions cannot be enforced: {{methods}}. Review the restrictions before continuing.",
         "profileUnavailable": "The profile is unavailable: {{profile}}. Restore the profile or start a new session.",
-        "extensionOwnedByLaunch": "This extension is controlled by the launch configuration: {{source}}. Change that configuration to manage it.",
+        "extensionOwnedByLaunch": "This extension is controlled by the launch configuration. Change that configuration to manage it.",
         "runtimeControlRequired": "This operation requires runtime control. Use the session runtime controls.",
         "clientActionRequired": "This operation requires a client action. Complete the requested action in Studio.",
         "profileReselectionRequired": "Restore the original profile, then reopen this conversation.",
@@ -876,6 +876,19 @@
     "paused": "Sending and the Draft Box stay paused until a check succeeds."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "Use the changed profile?",
+        "allow": "Use this profile once",
+        "reject": "Restore the original profile"
+      },
+      "project": {
+        "title": "Create project settings?",
+        "allow": "Create once",
+        "reject": "Decline",
+        "description": "Create .aelix/settings.json in this project."
+      }
+    },
     "profile": {
       "label": "Profile",
       "title": "Profile",
@@ -909,6 +922,7 @@
       "skills": "Skills in use: {{skills}}",
       "inherit": "Use inherited tools",
       "selectNone": "Select none",
+      "unknownTool": "Unavailable tool",
       "save": "Save for this conversation",
       "listChanged": "The tool list changed while you were editing. Review your selection before saving.",
       "discard": "Discard my changes",

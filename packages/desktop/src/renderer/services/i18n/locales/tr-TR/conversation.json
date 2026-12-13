@@ -384,7 +384,7 @@
         "body": "Ajan bu işlemi reddetti. Ayrıntıları ve yapılandırmayı kontrol edin.",
         "restrictionsUnenforceable": "İstenen kısıtlamalar uygulanamıyor: {{methods}}. Kısıtlamaları gözden geçirin.",
         "profileUnavailable": "Profil kullanılamıyor: {{profile}}. Profili geri yükleyin veya yeni bir oturum başlatın.",
-        "extensionOwnedByLaunch": "Bu uzantı başlatma yapılandırmasıyla yönetiliyor: {{source}}. Bu yapılandırmayı değiştirin.",
+        "extensionOwnedByLaunch": "Bu uzantı başlatma yapılandırmasıyla yönetiliyor. Bu yapılandırmayı değiştirin.",
         "runtimeControlRequired": "Bu işlem çalışma zamanı denetimi gerektiriyor. Oturumun çalışma zamanı denetimlerini kullanın.",
         "clientActionRequired": "Bu işlem istemci eylemi gerektiriyor. Studio’da istenen eylemi tamamlayın.",
         "profileReselectionRequired": "Özgün profili geri yükleyin, ardından bu konuşmayı yeniden açın.",
@@ -878,6 +878,19 @@
     "paused": "Bir denetim başarılı olana kadar gönderme ve taslak kutusu duraklatılmış kalır."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "Değiştirilen profil kullanılsın mı?",
+        "allow": "Bu profili bir kez kullan",
+        "reject": "Özgün profili geri yükle"
+      },
+      "project": {
+        "title": "Proje ayarları oluşturulsun mu?",
+        "allow": "Bir kez oluştur",
+        "reject": "Reddet",
+        "description": "Bu projede .aelix/settings.json dosyası oluşturulur."
+      }
+    },
     "profile": {
       "label": "Profil",
       "title": "Profil",
@@ -911,6 +924,7 @@
       "skills": "Kullanılan beceriler: {{skills}}",
       "inherit": "Devralınan araçları kullan",
       "selectNone": "Hiçbirini seçme",
+      "unknownTool": "Kullanılamayan araç",
       "save": "Bu sohbet için kaydet",
       "listChanged": "Siz düzenlerken araç listesi değişti. Kaydetmeden önce seçiminizi gözden geçirin.",
       "discard": "Değişikliklerimi at",

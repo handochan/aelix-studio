@@ -401,7 +401,7 @@
         "body": "代理程式拒絕了此操作。請檢查詳細資訊和設定後再繼續。",
         "restrictionsUnenforceable": "無法執行要求的限制：{{methods}}。繼續前請檢查限制設定。",
         "profileUnavailable": "設定檔無法使用：{{profile}}。請還原設定檔或開始新的工作階段。",
-        "extensionOwnedByLaunch": "此擴充功能由啟動設定管理：{{source}}。請在該設定中修改。",
+        "extensionOwnedByLaunch": "此擴充功能由啟動設定管理。請在該設定中修改。",
         "runtimeControlRequired": "此操作需要執行階段控制。請使用工作階段的執行階段控制項。",
         "clientActionRequired": "此操作需要用戶端動作。請在 Studio 中完成要求的動作。",
         "profileReselectionRequired": "還原原本的設定檔，然後重新開啟此對話。",
@@ -876,6 +876,19 @@
     "paused": "在檢查成功之前，傳送和草稿匣將保持暫停。"
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "使用變更後的設定檔？",
+        "allow": "僅使用一次",
+        "reject": "還原原本的設定檔"
+      },
+      "project": {
+        "title": "建立專案設定？",
+        "allow": "僅建立一次",
+        "reject": "拒絕",
+        "description": "在此專案中建立 .aelix/settings.json。"
+      }
+    },
     "profile": {
       "label": "設定檔",
       "title": "設定檔",
@@ -909,6 +922,7 @@
       "skills": "使用中的技能：{{skills}}",
       "inherit": "使用繼承的工具",
       "selectNone": "全部取消",
+      "unknownTool": "無法使用的工具",
       "save": "儲存到此對話",
       "listChanged": "編輯期間工具清單已變更。儲存前請檢查你的選擇。",
       "discard": "捨棄我的變更",

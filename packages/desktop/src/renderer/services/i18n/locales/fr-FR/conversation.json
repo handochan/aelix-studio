@@ -401,7 +401,7 @@
         "body": "L’agent a refusé cette opération. Vérifiez les détails et la configuration.",
         "restrictionsUnenforceable": "Les restrictions demandées ne peuvent pas être appliquées : {{methods}}. Vérifiez les restrictions.",
         "profileUnavailable": "Profil indisponible : {{profile}}. Restaurez-le ou démarrez une nouvelle session.",
-        "extensionOwnedByLaunch": "Cette extension est gérée par la configuration de lancement : {{source}}. Modifiez cette configuration.",
+        "extensionOwnedByLaunch": "Cette extension est gérée par la configuration de lancement. Modifiez cette configuration.",
         "runtimeControlRequired": "Cette opération nécessite le contrôle de l’exécution. Utilisez les commandes d’exécution de la session.",
         "clientActionRequired": "Cette opération nécessite une action du client. Effectuez l’action demandée dans Studio.",
         "profileReselectionRequired": "Rétablissez le profil d’origine, puis rouvrez cette conversation.",
@@ -876,6 +876,19 @@
     "paused": "L'envoi et la boîte de brouillons restent en pause jusqu'à ce qu'une vérification réussisse."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "Utiliser le profil modifié ?",
+        "allow": "Utiliser ce profil une fois",
+        "reject": "Rétablir le profil d’origine"
+      },
+      "project": {
+        "title": "Créer les paramètres du projet ?",
+        "allow": "Créer une fois",
+        "reject": "Refuser",
+        "description": "Le fichier .aelix/settings.json sera créé dans ce projet."
+      }
+    },
     "profile": {
       "label": "Profil",
       "title": "Profil",
@@ -909,6 +922,7 @@
       "skills": "Compétences utilisées : {{skills}}",
       "inherit": "Utiliser les outils hérités",
       "selectNone": "Ne rien sélectionner",
+      "unknownTool": "Outil indisponible",
       "save": "Enregistrer pour cette conversation",
       "listChanged": "La liste des outils a changé pendant la modification. Vérifiez votre sélection avant d'enregistrer.",
       "discard": "Annuler mes modifications",

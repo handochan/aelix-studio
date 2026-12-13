@@ -9,6 +9,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMessageAcpPermission, IMessagePermission } from '@/common/chat/chatLib';
 import MessageAcpPermission from '@/renderer/pages/conversation/Messages/acp/MessageAcpPermission';
+import ko from '@/renderer/services/i18n/locales/ko-KR/conversation.json';
 import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import MessagePermission from '@/renderer/pages/conversation/Messages/components/MessagePermission';
 
@@ -39,7 +40,19 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
+    t: (key: string, options?: { defaultValue?: string }) => {
+      const parts = key.split('.');
+      const purpose = parts[3];
+      const field = parts[4];
+      if (
+        parts[2] === 'manualApproval' &&
+        (purpose === 'profile' || purpose === 'project') &&
+        (field === 'title' || field === 'allow' || field === 'reject')
+      ) {
+        return ko.aelixControls.manualApproval[purpose][field];
+      }
+      return options?.defaultValue ?? key;
+    },
   }),
 }));
 
@@ -117,6 +130,30 @@ describe('permission message adapters', () => {
         always_allow: false,
       })
     );
+  });
+
+  it.each([
+    ['read', 'Use the changed profile?', 'Use this profile once', 'Restore the original profile', 'profile'],
+    ['edit', 'Create project settings?', 'Create once', 'Decline', 'project'],
+  ])('localizes fixed text for a bound %s card from the English peer', (kind, title, allow, reject, purpose) => {
+    const id = 'studio-manual-localized-fixture';
+    const message = makeGenericMessage();
+    message.content = {
+      id,
+      call_id: id,
+      title,
+      command_type: kind,
+      description: 'Before → After',
+      options: [
+        { label: allow, value: 'allow-once' },
+        { label: reject, value: 'reject-once' },
+      ],
+    };
+    render(<MessagePermission message={message} />);
+    const copy = ko.aelixControls.manualApproval[purpose as 'profile' | 'project'];
+    expect(screen.getByText(copy.title)).toBeInTheDocument();
+    expect(screen.getByTestId('message-permission-option-allow-once')).toHaveTextContent(copy.allow);
+    expect(screen.getByTestId('message-permission-option-reject-once')).toHaveTextContent(copy.reject);
   });
 
   it('keeps the generic payload exact and defaults confirmation to proceed_once', async () => {

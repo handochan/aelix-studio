@@ -401,7 +401,7 @@
         "body": "代理拒绝了此操作。请检查详情和配置后再继续。",
         "restrictionsUnenforceable": "无法执行请求的限制：{{methods}}。继续前请检查限制设置。",
         "profileUnavailable": "配置文件不可用：{{profile}}。请恢复配置文件或开始新会话。",
-        "extensionOwnedByLaunch": "此扩展由启动配置控制：{{source}}。请在该配置中修改。",
+        "extensionOwnedByLaunch": "此扩展由启动配置控制。请在该配置中修改。",
         "runtimeControlRequired": "此操作需要运行时控制。请使用会话运行时控件。",
         "clientActionRequired": "此操作需要客户端操作。请在 Studio 中完成请求的操作。",
         "profileReselectionRequired": "恢复原来的配置文件，然后重新打开此对话。",
@@ -876,6 +876,19 @@
     "paused": "在检查成功之前，发送和草稿箱将保持暂停。"
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "使用更改后的配置文件？",
+        "allow": "仅使用一次",
+        "reject": "恢复原来的配置文件"
+      },
+      "project": {
+        "title": "创建项目设置？",
+        "allow": "仅创建一次",
+        "reject": "拒绝",
+        "description": "在此项目中创建 .aelix/settings.json。"
+      }
+    },
     "profile": {
       "label": "配置",
       "title": "配置",
@@ -909,6 +922,7 @@
       "skills": "正在使用的技能：{{skills}}",
       "inherit": "使用继承的工具",
       "selectNone": "全部取消",
+      "unknownTool": "不可用的工具",
       "save": "保存到本对话",
       "listChanged": "编辑期间工具列表已更改。保存前请检查你的选择。",
       "discard": "放弃我的更改",

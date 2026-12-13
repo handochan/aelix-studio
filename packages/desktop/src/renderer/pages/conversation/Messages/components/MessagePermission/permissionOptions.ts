@@ -1,3 +1,9 @@
+/**
+ * @license
+ * Copyright 2025 AionUi (aionui.com)
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 export function studioManualIntent(value: string) {
   if (value === 'allow-once') return 'allow-once';
   if (value === 'reject-once') return 'reject-once';

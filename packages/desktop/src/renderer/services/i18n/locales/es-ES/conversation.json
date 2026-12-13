@@ -401,7 +401,7 @@
         "body": "El agente rechazó esta operación. Revise los detalles y la configuración.",
         "restrictionsUnenforceable": "No se pueden aplicar las restricciones solicitadas: {{methods}}. Revise las restricciones.",
         "profileUnavailable": "Perfil no disponible: {{profile}}. Restáurelo o inicie una nueva sesión.",
-        "extensionOwnedByLaunch": "Esta extensión se controla desde la configuración de inicio: {{source}}. Modifíquela allí.",
+        "extensionOwnedByLaunch": "Esta extensión se controla desde la configuración de inicio. Modifíquela allí.",
         "runtimeControlRequired": "Esta operación requiere control de ejecución. Use los controles de ejecución de la sesión.",
         "clientActionRequired": "Esta operación requiere una acción del cliente. Complete la acción solicitada en Studio.",
         "profileReselectionRequired": "Restaura el perfil original y vuelve a abrir esta conversación.",
@@ -877,6 +877,19 @@
     "paused": "El envío y la bandeja de borradores seguirán en pausa hasta que una comprobación tenga éxito."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "¿Usar el perfil modificado?",
+        "allow": "Usar este perfil una vez",
+        "reject": "Restaurar el perfil original"
+      },
+      "project": {
+        "title": "¿Crear los ajustes del proyecto?",
+        "allow": "Crear una vez",
+        "reject": "Rechazar",
+        "description": "Se creará .aelix/settings.json en este proyecto."
+      }
+    },
     "profile": {
       "label": "Perfil",
       "title": "Perfil",
@@ -910,6 +923,7 @@
       "skills": "Habilidades en uso: {{skills}}",
       "inherit": "Usar herramientas heredadas",
       "selectNone": "No seleccionar ninguna",
+      "unknownTool": "Herramienta no disponible",
       "save": "Guardar para esta conversación",
       "listChanged": "La lista de herramientas cambió mientras editabas. Revisa tu selección antes de guardar.",
       "discard": "Descartar mis cambios",
