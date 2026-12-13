@@ -141,7 +141,7 @@ describe('useAcpMessage', () => {
     );
   });
 
-  it('shows an untethered manual load approval without starting a turn', async () => {
+  it('leaves an untethered manual load approval to confirmation recovery without starting a turn', async () => {
     vi.mocked(getConversationOrNull).mockResolvedValue(null);
     const { result } = renderHook(() => useAcpMessage('conv-1'));
     await waitFor(() => expect(result.current.hasHydratedRunningState).toBe(true));
@@ -163,7 +163,9 @@ describe('useAcpMessage', () => {
         data,
       })
     );
-    expect(addOrUpdateMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'permission', content: data }));
+    expect(addOrUpdateMessageMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'permission', content: data })
+    );
     expect(result.current.running).toBe(false);
   });
 

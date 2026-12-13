@@ -272,11 +272,8 @@ export const useAcpMessage = (
         return;
       }
 
-      if (message.type === 'permission' && isStudioManualCallId(message.msg_id)) {
-        const card = transformMessage(message);
-        if (card) mergeLiveMessage(card);
-        return;
-      }
+      // Bound cards have their own ordered stream/list reconciliation, independent of turns.
+      if (message.type === 'permission' && isStudioManualCallId(message.msg_id)) return;
 
       if (isErrorTipMessage(message)) {
         turnFinishedRef.current = true;

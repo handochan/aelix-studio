@@ -490,9 +490,7 @@ function ensureWs(): void {
     const isReconnect = wsHasOpened;
     wsHasOpened = true;
     wsReconnectAttempt = 0;
-    if (isReconnect) {
-      dispatchWsEvent(REALTIME_RECONNECTED_EVENT, { timestamp: Date.now() });
-    }
+    dispatchWsEvent(isReconnect ? REALTIME_RECONNECTED_EVENT : 'realtime.connected', { timestamp: Date.now() });
   });
 
   current.addEventListener('close', (e) => {
