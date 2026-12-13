@@ -681,6 +681,7 @@
       "PROXY_CHANGED": "Die Proxy-Adresse hat sich inzwischen geändert. Geben Sie die Zugangsdaten für den neuen Proxy ein.",
       "GIT_FETCH_FAILED": "Das Git-Repository oder die angeforderte Revision konnte nicht abgerufen werden.",
       "SUBDIRECTORY_INVALID": "Das Unterverzeichnis fehlt im Repository oder ist kein einfacher Ordner.",
+      "PRIVATE_GIT_INLINE_SECRET": "Eine Git-Anmeldeeinstellung enthält selbst ein Passwort oder Token, das Studio nicht aus der Ausgabe des Installers heraushalten kann. Bewahren Sie es in einem Credential-Helper oder dem Systemschlüsselbund auf oder schalten Sie privates Git aus.",
       "BUNDLE_CHANGED": "Die installierten Erweiterungen gehören zu einer anderen Studio-Version. Richten Sie sie zuerst neu ein.",
       "BUSY": "Eine andere Änderung läuft. Versuchen Sie es erneut, wenn sie beendet ist.",
       "CONFLICT": "Die Erweiterungen haben sich inzwischen geändert. Versuchen Sie es erneut.",

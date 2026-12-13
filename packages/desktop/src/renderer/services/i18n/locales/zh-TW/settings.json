@@ -691,6 +691,7 @@
       "PROXY_CHANGED": "期間代理伺服器位址已變更。請輸入新代理伺服器的憑證。",
       "GIT_FETCH_FAILED": "無法取得 Git 儲存庫或要求的修訂版本。",
       "SUBDIRECTORY_INVALID": "儲存庫中沒有該子目錄，或它不是一般資料夾。",
+      "PRIVATE_GIT_INLINE_SECRET": "某個 Git 憑證設定本身含有密碼或權杖，Studio 無法讓它不出現在安裝程式的輸出中。請將其保存在憑證協助程式或系統鑰匙圈中，或關閉私有 Git。",
       "BUNDLE_CHANGED": "已安裝的擴充屬於另一個 Studio 版本。請先重新設定。",
       "BUSY": "另一項變更正在進行，請在其結束後重試。",
       "CONFLICT": "期間擴充已變更，請重試。",

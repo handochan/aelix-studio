@@ -413,18 +413,22 @@ async function onlineEnvironment(
   const cwd = path.join(directory, 'install-work');
   const home = path.join(directory, 'install-home');
   await Promise.all([mkdir(cwd), mkdir(home, { mode: 0o700 })]);
+  const access = await onlineAccess(context, settings, proxy, source, home);
   const env = managementEnvironment(context.base, context.platform, {
     agentDirectory,
     nativeSite: context.bundle.nativeSite,
     constraintsUrl,
-    online: {
-      indexUrl: onlineIndex(source),
-      home,
-      work: cwd,
-      access: await onlineAccess(context, settings, proxy, source, home),
-    },
+    online: { indexUrl: onlineIndex(source), home, work: cwd, access },
   });
-  return { env, cwd };
+  // What every run with this environment masks: the values of private Git's credential entries.
+  return { env, cwd, secrets: access.privateGit?.secrets ?? [] };
+}
+
+/** The context of the runs that get an installer environment: they mask its secrets too. */
+function maskingFor(context: FlowContext, installer: { secrets: readonly string[] }): FlowContext {
+  return installer.secrets.length > 0
+    ? { ...context, secrets: [...(context.secrets ?? []), ...installer.secrets] }
+    : context;
 }
 
 function runPip(
@@ -440,7 +444,7 @@ function runPip(
     : ['-m', 'pip'];
   return runToExit(
     context.spawn,
-    { command: python, args: ['-P', '-B', ...pip, ...args], ...installer },
+    { command: python, args: ['-P', '-B', ...pip, ...args], env: installer.env, cwd: installer.cwd },
     { timeoutMs: context.timeouts.installerMs, signal: context.signal, redact: true, secrets: context.secrets, input }
   );
 }
@@ -867,7 +871,7 @@ export async function mutate(
         );
         const origin = parent?.distributions[upgrade]?.origin;
         const fetched = await fetchForInstall(
-          online,
+          maskingFor(online, installer),
           lock,
           installer.env,
           source,
@@ -914,9 +918,10 @@ export async function mutate(
           proxy,
           candidate.paths.directory
         )
-      : { env: isolated, cwd: candidate.paths.directory };
+      : { env: isolated, cwd: candidate.paths.directory, secrets: [] };
+    const installing = maskingFor(online, installerEnvironment);
     if (!checkout && source?.kind === 'git' && source.subdirectory !== undefined)
-      checkout = (await fetchForInstall(online, lock, installerEnvironment.env, source, relay)).checkout;
+      checkout = (await fetchForInstall(installing, lock, installerEnvironment.env, source, relay)).checkout;
     if (upgrade && source?.kind === 'git') refuseSharedFiles(candidate.paths.site, initial.snapshot, upgrade, platform);
     let native = prepared.native;
     if (checkout) native = ['extension', 'install', checkout.directory, '--yes'];
@@ -934,7 +939,7 @@ export async function mutate(
     }
     const installer = resolvedArchive
       ? await runPip(
-          { ...online, secrets: [...(online.secrets ?? []), resolvedArchive.privateQuery] },
+          { ...installing, secrets: [...(installing.secrets ?? []), resolvedArchive.privateQuery] },
           candidate.paths.python,
           installerEnvironment,
           ['install', '--studio-archive-stdin'],
@@ -942,7 +947,7 @@ export async function mutate(
           resolvedArchive.requirement + '\n'
         )
       : await runManagement(
-          online,
+          installing,
           candidate,
           installerEnvironment.env,
           native,
