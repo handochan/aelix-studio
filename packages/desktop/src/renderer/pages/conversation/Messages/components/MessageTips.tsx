@@ -118,10 +118,6 @@ const MessageTips: React.FC<{ message: IMessageTips }> = ({ message }) => {
         : {};
     const lockedBy = errorData.lockedBy;
     const refusedKind = errorData.kind;
-    const methods = Array.isArray(errorData.methods)
-      ? errorData.methods.filter((item): item is string => typeof item === 'string' && !!item.trim()).join(', ')
-      : '';
-    const profile = typeof errorData.profile === 'string' ? errorData.profile.trim() : '';
     const rawSource = typeof errorData.source === 'string' ? errorData.source : '';
     const source =
       rawSource
@@ -129,52 +125,21 @@ const MessageTips: React.FC<{ message: IMessageTips }> = ({ message }) => {
         .replace(/[\\/]+$/, '')
         .split(/[\\/]/)
         .pop() ?? '';
-    const hasRefusalContext =
-      refusedKind === 'restrictions_unenforceable'
-        ? !!methods
-        : refusedKind === 'profile_unavailable'
-          ? !!profile
-          : refusedKind === 'extension_owned_by_launch'
-            ? !!source
-            : true;
-    // Redact the launch-owned source only at display/diagnosis time. Persisted
-    // protocol data and the original error remain untouched.
-    const displayDetail = (value?: string) => {
-      if (
-        errorCode !== 'USER_AGENT_OPERATION_REFUSED' ||
-        refusedKind !== 'extension_owned_by_launch' ||
-        !rawSource ||
-        !source
-      ) {
-        return value;
-      }
-      // Technical detail can contain the JSON-escaped spelling of a Windows path.
-      return [JSON.stringify(rawSource).slice(1, -1), rawSource].reduce(
-        (text, fullPath) => text?.split(fullPath).join(source),
-        value
-      );
-    };
+    const refused = errorCode === 'USER_AGENT_OPERATION_REFUSED';
     const bodyVariant =
       errorCode === 'USER_AGENT_SESSION_LOCKED' && (lockedBy === 'native' || lockedBy === 'acp')
         ? lockedBy === 'native'
           ? 'bodyNative'
           : 'bodyAcp'
-        : errorCode === 'USER_AGENT_OPERATION_REFUSED' &&
-            hasRefusalContext &&
-            typeof refusedKind === 'string' &&
-            [
-              'restrictions_unenforceable',
-              'profile_unavailable',
-              'extension_owned_by_launch',
-              'runtime_control_required',
-              'client_action_required',
-            ].includes(refusedKind)
-          ? refusedKind.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase())
-          : errorCode === 'USER_AGENT_OPERATION_REFUSED'
-            ? 'body'
-            : structuredError.workspacePath
-              ? 'bodyWithPath'
-              : 'body';
+        : refused
+          ? refusedKind === 'extension_owned_by_launch' && source
+            ? 'extensionOwnedByLaunch'
+            : refusedKind === 'client_action_required'
+              ? 'clientActionRequired'
+              : 'body'
+          : structuredError.workspacePath
+            ? 'bodyWithPath'
+            : 'body';
     const action = errorData.action;
     const studioExtensionAction =
       errorCode === 'USER_AGENT_OPERATION_REFUSED' &&
@@ -189,8 +154,6 @@ const MessageTips: React.FC<{ message: IMessageTips }> = ({ message }) => {
         : errorCode
           ? t(`conversation.agentError.codes.${errorCode}.${bodyVariant}`, {
               workspacePath: structuredError.workspacePath,
-              methods,
-              profile,
               source,
               defaultValue: structuredError.message || content,
             })
@@ -207,15 +170,16 @@ const MessageTips: React.FC<{ message: IMessageTips }> = ({ message }) => {
         : structuredError.retryable
           ? t('conversation.agentError.retryable')
           : t('conversation.agentError.notRetryable');
-    const resolutionHint = structuredError.resolution
-      ? `${t('conversation.agentError.resolutionPrefix')}${t(
-          `conversation.agentError.resolution.${structuredError.resolution.kind}`
-        )}`
-      : null;
+    const resolutionHint =
+      !refused && structuredError.resolution
+        ? `${t('conversation.agentError.resolutionPrefix')}${t(
+            `conversation.agentError.resolution.${structuredError.resolution.kind}`
+          )}`
+        : null;
     const detailParts = [
       errorCode ? `${t('conversation.agentError.errorCode')}: ${errorCode}` : '',
       structuredError.protocol_code !== undefined ? `ACP: ${structuredError.protocol_code}` : '',
-      displayDetail(structuredError.detail || structuredError.message),
+      refused ? undefined : structuredError.detail || structuredError.message,
     ].filter(Boolean);
     const feedbackTags: Record<string, string> = {};
     if (errorCode) {

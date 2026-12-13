@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "실행 설정에서 관리하는 확장입니다: {{source}}. 해당 설정에서 변경하세요.",
         "runtimeControlRequired": "런타임 제어가 필요한 작업입니다. 세션의 런타임 제어를 사용하세요.",
         "clientActionRequired": "클라이언트 동작이 필요한 작업입니다. Studio에서 요청된 동작을 완료하세요.",
+        "profileReselectionRequired": "원래 프로필을 복원한 뒤 이 대화를 다시 여세요.",
+        "managedExtensionConflict": "확장이 이 대화의 관리형 구성과 충돌합니다. 충돌을 해결한 뒤 대화를 다시 여세요.",
+        "managedExtensionNotApplied": "꺼진 관리형 확장이 로드되었습니다. 실행 설정을 확인한 뒤 이 대화를 다시 여세요.",
         "modelSelectionRequired": {
           "title": "먼저 모델을 선택하세요",
           "body": "선택된 모델이 없어 메시지를 보내지 않았습니다. 모델을 선택한 뒤 다시 보내세요.",

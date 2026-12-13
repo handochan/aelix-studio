@@ -9,6 +9,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMessageAcpPermission, IMessagePermission } from '@/common/chat/chatLib';
 import MessageAcpPermission from '@/renderer/pages/conversation/Messages/acp/MessageAcpPermission';
+import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import MessagePermission from '@/renderer/pages/conversation/Messages/components/MessagePermission';
 
 const { genericInvoke, acpInvoke } = vi.hoisted(() => ({
@@ -89,6 +90,33 @@ describe('permission message adapters', () => {
     vi.clearAllMocks();
     genericInvoke.mockResolvedValue(undefined);
     acpInvoke.mockResolvedValue(undefined);
+  });
+
+  it('requires a one-shot click on the bound profile-reselection card', () => {
+    const approval = d16.find(({ id }) => id === 'load-drift-open')!.acpToClient!.params!;
+    const id = 'studio-manual-profile-fixture';
+    const message = makeGenericMessage();
+    message.content = {
+      id,
+      call_id: id,
+      title: approval.toolCall!.title,
+      description: approval.toolCall!.rawInput!.description,
+      options: [
+        ...approval.options!.map(({ name, optionId }) => ({ label: name, value: optionId })),
+        { label: 'Always allow', value: 'proceed_always' },
+      ],
+    };
+    render(<MessagePermission message={message} />);
+    expect(screen.queryByText('Always allow')).toBeNull();
+    expect(genericInvoke).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('message-permission-option-reject-once'));
+    expect(genericInvoke).toHaveBeenCalledWith(
+      expect.objectContaining({
+        call_id: id,
+        data: { value: 'reject-once' },
+        always_allow: false,
+      })
+    );
   });
 
   it('keeps the generic payload exact and defaults confirmation to proceed_once', async () => {

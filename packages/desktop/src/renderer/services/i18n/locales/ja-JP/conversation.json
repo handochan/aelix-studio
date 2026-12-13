@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "この拡張機能は起動設定で管理されています：{{source}}。その設定を変更してください。",
         "runtimeControlRequired": "この操作にはランタイム制御が必要です。セッションのランタイム操作を使用してください。",
         "clientActionRequired": "この操作にはクライアント側の操作が必要です。Studio で要求された操作を完了してください。",
+        "profileReselectionRequired": "元のプロファイルを復元してから、この会話を開き直してください。",
+        "managedExtensionConflict": "拡張機能がこの会話の管理対象の構成と競合しています。競合を解消してから、会話を開き直してください。",
+        "managedExtensionNotApplied": "無効な管理対象の拡張機能が読み込まれました。起動設定を確認してから、この会話を開き直してください。",
         "modelSelectionRequired": {
           "title": "先にモデルを選択してください",
           "body": "モデルが選択されていないため、メッセージは送信されませんでした。モデルを選択してから、もう一度送信してください。",

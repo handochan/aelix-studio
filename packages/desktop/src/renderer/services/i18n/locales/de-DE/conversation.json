@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "Diese Erweiterung wird durch die Startkonfiguration verwaltet: {{source}}. Ändern Sie diese Konfiguration.",
         "runtimeControlRequired": "Dieser Vorgang erfordert Laufzeitsteuerung. Verwenden Sie die Laufzeitsteuerung der Sitzung.",
         "clientActionRequired": "Dieser Vorgang erfordert eine Client-Aktion. Führen Sie die angeforderte Aktion in Studio aus.",
+        "profileReselectionRequired": "Stellen Sie das ursprüngliche Profil wieder her und öffnen Sie dann diese Unterhaltung erneut.",
+        "managedExtensionConflict": "Eine Erweiterung steht im Konflikt mit der verwalteten Konfiguration dieser Unterhaltung. Beheben Sie den Konflikt und öffnen Sie die Unterhaltung erneut.",
+        "managedExtensionNotApplied": "Eine deaktivierte verwaltete Erweiterung wurde geladen. Prüfen Sie die Starteinstellungen und öffnen Sie diese Unterhaltung erneut.",
         "modelSelectionRequired": {
           "title": "Wählen Sie zuerst ein Modell",
           "body": "Ihre Nachricht wurde nicht gesendet, weil kein Modell ausgewählt ist. Wählen Sie ein Modell und senden Sie die Nachricht erneut.",

@@ -68,8 +68,7 @@ export type NativeSessionResources = ReturnType<NativeResources['session']>;
 export type NativeGlobalResources = NativeResources['global'];
 
 /**
- * Convert a structured session/load RPC error from the existing open flow when it is
- * available. Pass the error object itself. H1 only exposes the RPC code for relay errors.
+ * Convert the numeric ACP code and structured data from a standard session-open error.
  */
 export function parseProfileLoadRecovery(error: unknown): ResourceFailure | undefined {
   return decode(loadRecovery, error);

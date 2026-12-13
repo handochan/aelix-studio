@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "Cette extension est gérée par la configuration de lancement : {{source}}. Modifiez cette configuration.",
         "runtimeControlRequired": "Cette opération nécessite le contrôle de l’exécution. Utilisez les commandes d’exécution de la session.",
         "clientActionRequired": "Cette opération nécessite une action du client. Effectuez l’action demandée dans Studio.",
+        "profileReselectionRequired": "Rétablissez le profil d’origine, puis rouvrez cette conversation.",
+        "managedExtensionConflict": "Une extension entre en conflit avec la configuration gérée de cette conversation. Résolvez le conflit, puis rouvrez la conversation.",
+        "managedExtensionNotApplied": "Une extension gérée désactivée a été chargée. Vérifiez les paramètres de démarrage, puis rouvrez cette conversation.",
         "modelSelectionRequired": {
           "title": "Choisissez d’abord un modèle",
           "body": "Votre message n’a pas été envoyé, car aucun modèle n’est sélectionné. Choisissez un modèle, puis renvoyez votre message.",

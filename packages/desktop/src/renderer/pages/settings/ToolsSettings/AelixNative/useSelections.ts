@@ -19,13 +19,20 @@ import type {
   WriteReport,
 } from '@/renderer/services/runtime/NativeResources';
 import { forgetRestored, getRecovery, rememberChange, type RecoveryRecord, type RecoveryTarget } from './recoveryStore';
+import { isCurrentSettingsClient, syncRecoveryRuntime } from './useNativeClient';
 
 export type Listing = GlobalSelections | SessionSelections;
 
 /** The scope a panel reads and writes. Project scope goes through the open conversation. */
 export type SelectionTarget =
   | { scope: 'global'; client: NativeResources }
-  | { scope: 'project'; conversationId: string; session: NativeSessionResources; canWrite: boolean };
+  | {
+      scope: 'project';
+      conversationId: string;
+      client: NativeResources;
+      session: NativeSessionResources;
+      canWrite: boolean;
+    };
 
 export type SavedMessage = 'applied' | 'deferred' | 'notApplied' | 'restart' | 'nextWorker';
 
@@ -38,6 +45,7 @@ export type SaveNotice =
       warning: 'noChange' | 'mismatch' | null;
     }
   | { type: 'nothingToApply' }
+  | { type: 'partial'; missing: readonly string[] }
   | { type: 'retry'; reason: 'conflict' | 'unknown' | 'stale'; changes: readonly ResourceChange[] }
   | { type: 'failure'; failure: ResourceFailure };
 
@@ -131,6 +139,7 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
   const [notice, setNoticeState] = useState<SaveNotice>();
   const [recovery, setRecovery] = useState<RecoveryRecord>();
   const ticket = useRef(0);
+  const submitting = useRef(false);
 
   const source = useMemo(() => (target ? sourceFor(target, kind) : undefined), [target, kind]);
   const recoveryTarget = useMemo<RecoveryTarget | undefined>(() => {
@@ -185,12 +194,15 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
     setNoticeState(identity ? notices?.get(identity) : undefined);
     setRecovery(recoveryTarget ? getRecovery(recoveryTarget, kind) : undefined);
     if (source) void reload();
-    else ticket.current++;
+    return () => {
+      ticket.current++;
+    };
   }, [identity, kind, notices, recoveryTarget, reload, source]);
 
   const submit = useCallback(
-    async (requested: readonly ResourceChange[], restoring = false) => {
-      if (!source || !listing || !recoveryTarget || saving) return;
+    async (requested: readonly ResourceChange[], mode: 'save' | 'reapply' | 'restore' = 'save') => {
+      const restoring = mode === 'restore';
+      if (!target || !source || !listing || !recoveryTarget || submitting.current) return;
       const changes = effectiveChanges(listing, requested);
       if (changes.length === 0) {
         // Re-apply or restore found every value already matching (or no longer changeable).
@@ -200,57 +212,98 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
       }
       const snapshot = listing;
       const run = ++ticket.current;
+      submitting.current = true;
       setSaving(true);
-      const report = await source.write(snapshot, changes);
-      const fresh = report.refresh
-        ? await readRest(source, report.refresh)
-        : await readRest(source, await source.list());
-      if (run !== ticket.current) return;
-      setSaving(false);
-      setLoading(false);
-      apply(fresh);
+      try {
+        const currentRuntime = await syncRecoveryRuntime(target.client);
+        if (run !== ticket.current || !isCurrentSettingsClient(target.client)) return;
+        const trackRecovery = currentRuntime === 'current';
+        if (!trackRecovery && (target.scope === 'global' || mode !== 'save')) {
+          setSaving(false);
+          setNotice({
+            type: 'failure',
+            failure: {
+              status: 'invalid-response',
+              reason: 'RUNTIME_UNAVAILABLE',
+              action: 'refresh',
+              retryWrite: false,
+            },
+          });
+          return;
+        }
+        const report = await source.write(snapshot, changes);
+        const fresh = report.refresh
+          ? await readRest(source, report.refresh)
+          : await readRest(source, await source.list());
+        if (run !== ticket.current || !isCurrentSettingsClient(target.client)) return;
+        setSaving(false);
+        setLoading(false);
+        apply(fresh);
 
-      const { outcome } = report;
-      if (outcome.status === 'success') {
-        const { data } = outcome;
-        const revision = data.scope === 'global' ? data.revision : null;
-        // Only what the store reports as saved can be restored later.
-        const saved = data.changed.map(({ key, saved: on }) => ({ key, on }));
-        if (restoring) {
-          // Forget only items the store reports as restored; keep the rest for another try.
-          const mismatched = new Set(data.mismatches.map((issue) => issue.key));
-          forgetRestored(
-            recoveryTarget,
-            kind,
-            saved.filter((change) => !mismatched.has(change.key)).map((change) => change.key),
-            revision
+        const { outcome } = report;
+        if (outcome.status === 'success') {
+          const { data } = outcome;
+          const revision = data.scope === 'global' ? data.revision : null;
+          // Only what the store reports as saved can be restored later.
+          const saved = data.changed.map(({ key, saved: on }) => ({ key, on }));
+          if (restoring) {
+            // Forget only items the store reports as restored; keep the rest for another try.
+            const mismatched = new Set(data.mismatches.map((issue) => issue.key));
+            forgetRestored(
+              recoveryTarget,
+              kind,
+              saved.filter((change) => !mismatched.has(change.key)).map((change) => change.key),
+              revision
+            );
+          } else if (trackRecovery) {
+            rememberChange(recoveryTarget, kind, snapshot, saved, revision, false);
+          }
+          setDraft(new Map());
+          setNotice({
+            type: 'saved',
+            message: savedMessage(data),
+            restored: restoring,
+            warning: data.mismatches.length > 0 ? 'mismatch' : saved.length === 0 ? 'noChange' : null,
+          });
+        } else if (outcome.reason === 'selection-missing' && outcome.written?.length) {
+          const missing = new Set(
+            outcome.mismatches?.flatMap(({ key, reason }) => (key && reason === 'missing' ? [key] : []))
           );
+          // The refusal means some values may already have been written. Use the fresh project
+          // listing to identify observable saved changes and keep missing rows out of the draft.
+          const observed =
+            fresh.status === 'success'
+              ? changes.filter(
+                  ({ key, on }) =>
+                    !missing.has(key) &&
+                    fresh.data.items.some((row) => row.key === key && row.saved === on && row.decidedBy === 'project')
+                )
+              : [];
+          if (!restoring && trackRecovery) rememberChange(recoveryTarget, kind, snapshot, observed, null, true);
+          setDraft(new Map());
+          setNotice({
+            type: 'partial',
+            missing: [...missing].map((key) => snapshot.items.find((row) => row.key === key)?.label ?? key),
+          });
+        } else if (outcome.status === 'conflict' || outcome.status === 'unknown') {
+          // An unknown write may have committed; keep what it would replace so it can be restored.
+          if (outcome.status === 'unknown' && !restoring && trackRecovery) {
+            rememberChange(recoveryTarget, kind, snapshot, changes, null, true);
+          }
+          setDraft(new Map());
+          setNotice({ type: 'retry', reason: outcome.status, changes });
+        } else if (outcome.status === 'stale' && outcome.reason === 'cursor-stale') {
+          setDraft(new Map());
+          setNotice({ type: 'retry', reason: 'stale', changes });
         } else {
-          rememberChange(recoveryTarget, kind, snapshot, saved, revision, false);
+          setNotice({ type: 'failure', failure: outcome });
         }
-        setDraft(new Map());
-        setNotice({
-          type: 'saved',
-          message: savedMessage(data),
-          restored: restoring,
-          warning: data.mismatches.length > 0 ? 'mismatch' : saved.length === 0 ? 'noChange' : null,
-        });
-      } else if (outcome.status === 'conflict' || outcome.status === 'unknown') {
-        // An unknown write may have committed; keep what it would replace so it can be restored.
-        if (outcome.status === 'unknown' && !restoring) {
-          rememberChange(recoveryTarget, kind, snapshot, changes, null, true);
-        }
-        setDraft(new Map());
-        setNotice({ type: 'retry', reason: outcome.status, changes });
-      } else if (outcome.status === 'stale' && outcome.reason === 'cursor-stale') {
-        setDraft(new Map());
-        setNotice({ type: 'retry', reason: 'stale', changes });
-      } else {
-        setNotice({ type: 'failure', failure: outcome });
+        setRecovery(getRecovery(recoveryTarget, kind));
+      } finally {
+        submitting.current = false;
       }
-      setRecovery(getRecovery(recoveryTarget, kind));
     },
-    [apply, kind, listing, recoveryTarget, saving, setNotice, source]
+    [apply, kind, listing, recoveryTarget, setNotice, source, target]
   );
 
   const toggle = useCallback(
@@ -283,8 +336,8 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
     discard: () => setDraft(new Map()),
     dismissNotice: () => setNotice(undefined),
     save: () => submit([...draft].map(([key, on]) => ({ key, on }))),
-    reapply: (changes: readonly ResourceChange[]) => submit(changes),
-    restore: (changes: readonly ResourceChange[]) => submit(changes, true),
+    reapply: (changes: readonly ResourceChange[]) => submit(changes, 'reapply'),
+    restore: (changes: readonly ResourceChange[]) => submit(changes, 'restore'),
   };
 }
 

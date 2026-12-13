@@ -434,6 +434,20 @@ describe('Aelix conversation controls: tools', () => {
     expect(screen.getByTestId('aelix-tools-pill')).toHaveTextContent(`${K}.tools.none`);
   });
 
+  it('can replace an inherited empty list with an explicit empty override', async () => {
+    state.activeTools = [];
+    render(<Routed />);
+    await settle();
+    await openPanel('tools');
+    expect(postsOf(SELECTIONS).find((post) => post.payload.kind === 'tool')).toBeDefined();
+    fireEvent.click(screen.getByTestId('aelix-tools-none'));
+    fireEvent.click(screen.getByTestId('aelix-tools-save'));
+    await settle();
+
+    expect(postsOf(SET_TOOLS).map((post) => post.payload.names)).toEqual([[]]);
+    expect(screen.getByTestId('aelix-tools-mode')).toHaveTextContent(`${K}.tools.modeNone`);
+  });
+
   it('keeps an unsaved draft when the list is read again and says the list changed', async () => {
     const view = render(<Routed />);
     await settle();

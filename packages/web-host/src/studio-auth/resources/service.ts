@@ -66,10 +66,11 @@ function bounded(value: unknown, max: number): value is string {
 }
 
 /** Rebuild allowlisted commands so the same write has the same digest across wire encodings. */
-function parse(input: unknown): NativeResourcesCommand | 'SCOPE_DENIED' | undefined {
+function parse(input: unknown): NativeResourcesCommand | { action: 'runtime/identity' } | 'SCOPE_DENIED' | undefined {
   if (!record(input)) return;
   const keys = (...allowed: string[]) => Object.keys(input).every((key) => allowed.includes(key));
   const { action, cursor, limit, kind, scope, name, changes, expectedRevision, requestId } = input;
+  if (action === 'runtime/identity') return keys('action') ? { action } : undefined;
   if (action === 'profiles/show') {
     if (keys('action', 'name') && bounded(name, 256) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name))
       return { action, name };
@@ -370,6 +371,25 @@ export class NativeResourcesService {
     }
     if (admitted === 'SCOPE_DENIED') return { ok: false, code: admitted };
     if (!admitted) return { ok: false, code: 'INVALID_INPUT' };
+    if (admitted.action === 'runtime/identity') {
+      const runtime = selectResourceRuntime(this.options.runtime);
+      if (!runtime?.seal) return { ok: true, data: { runtimeId: null } };
+      const root = normalizeStudioAgentDir(this.options.env);
+      const env = launchEnvironment(this.options.env ?? process.env, root);
+      const runtimeId = createHmac('sha256', this.secret)
+        .update(
+          JSON.stringify([
+            canonical(runtime.root),
+            runtime.seal,
+            root,
+            canonical(root),
+            canonical(env.AELIX_SETTINGS_PATH || path.join(root, 'settings.json')),
+            canonical(env.AELIX_MCP_CONFIG || path.join(root, 'mcp.json')),
+          ])
+        )
+        .digest('hex');
+      return { ok: true, data: { runtimeId } };
+    }
     const command = admitted;
     const now = Date.now();
     for (const [id, receipt] of this.receipts) if (receipt.expires <= now) this.receipts.delete(id);

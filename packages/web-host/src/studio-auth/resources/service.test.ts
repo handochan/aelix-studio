@@ -149,6 +149,27 @@ describe('D16 global resources service', () => {
     );
   });
 
+  it('keeps the opaque runtime ID stable across settings writes and changes it for a new root or runtime', async () => {
+    const env = { AELIX_CODING_AGENT_DIR: root };
+    const resources = new NativeResourcesService({ runtime, env });
+    const identity = () => resources.request('desktop:test', { action: 'runtime/identity' });
+    try {
+      const initial = await identity();
+      expect(initial).toMatchObject({ ok: true, data: { runtimeId: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+      await writeFile(path.join(root, 'settings.json'), '{}');
+      expect(await identity()).toEqual(initial);
+
+      env.AELIX_CODING_AGENT_DIR = path.join(root, 'another-agent-dir');
+      const changedRoot = await identity();
+      expect(changedRoot).not.toEqual(initial);
+      await writeFile(path.join(runtime, 'launch.cjs'), '// replacement');
+      expect(await identity()).not.toEqual(changedRoot);
+      expect(mockSpawn).not.toHaveBeenCalled();
+    } finally {
+      resources.dispose();
+    }
+  });
+
   it.each([
     'helper-profile-show',
     'helper-skills',

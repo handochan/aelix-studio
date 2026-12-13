@@ -45,6 +45,17 @@ export const buildSendFailureError = (error: unknown, message: string): AgentStr
       error.details && typeof error.details === 'object' && !Array.isArray(error.details)
         ? (error.details as Record<string, unknown>)
         : {};
+    if (error.code === 'USER_AGENT_OPERATION_REFUSED') {
+      return {
+        message: '',
+        code: error.code,
+        ownership: 'user_agent',
+        ...(typeof details.protocol_code === 'number' ? { protocol_code: details.protocol_code } : {}),
+        data: details.data,
+        retryable: false,
+        feedback_recommended: false,
+      };
+    }
     return {
       message,
       code: error.code,

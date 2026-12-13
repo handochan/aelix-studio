@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "This extension is controlled by the launch configuration: {{source}}. Change that configuration to manage it.",
         "runtimeControlRequired": "This operation requires runtime control. Use the session runtime controls.",
         "clientActionRequired": "This operation requires a client action. Complete the requested action in Studio.",
+        "profileReselectionRequired": "Restore the original profile, then reopen this conversation.",
+        "managedExtensionConflict": "An extension conflicts with this conversation’s managed configuration. Resolve the conflict, then reopen the conversation.",
+        "managedExtensionNotApplied": "A disabled managed extension was loaded. Check the launch settings, then reopen this conversation.",
         "modelSelectionRequired": {
           "title": "Choose a model first",
           "body": "Your message was not sent because no model is selected. Choose a model, then send your message again.",

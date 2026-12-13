@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "Esta extensión se controla desde la configuración de inicio: {{source}}. Modifíquela allí.",
         "runtimeControlRequired": "Esta operación requiere control de ejecución. Use los controles de ejecución de la sesión.",
         "clientActionRequired": "Esta operación requiere una acción del cliente. Complete la acción solicitada en Studio.",
+        "profileReselectionRequired": "Restaura el perfil original y vuelve a abrir esta conversación.",
+        "managedExtensionConflict": "Una extensión entra en conflicto con la configuración administrada de esta conversación. Resuelve el conflicto y vuelve a abrir la conversación.",
+        "managedExtensionNotApplied": "Se cargó una extensión administrada desactivada. Revisa los ajustes de inicio y vuelve a abrir esta conversación.",
         "modelSelectionRequired": {
           "title": "Elige un modelo primero",
           "body": "Tu mensaje no se envió porque no hay ningún modelo seleccionado. Elige un modelo y vuelve a enviar el mensaje.",

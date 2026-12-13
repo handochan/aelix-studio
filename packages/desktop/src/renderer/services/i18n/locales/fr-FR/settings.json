@@ -1795,6 +1795,7 @@
       "other": "{{code}}"
     },
     "saved": {
+      "partial": "Certaines modifications du projet ont peut-être été enregistrées. Éléments absents de la liste de sélection : {{keys}}. Vérifiez les valeurs actuelles avant de réenregistrer.",
       "applied": "Enregistré et appliqué. Prend effet à partir de la prochaine requête.",
       "deferred": "Enregistré. En attente jusqu'à la prochaine requête.",
       "notApplied": "Enregistré, mais la conversation en cours ne l'a pas encore appliqué.",

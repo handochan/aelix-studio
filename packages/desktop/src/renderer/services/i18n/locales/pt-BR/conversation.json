@@ -410,6 +410,9 @@
         "extensionOwnedByLaunch": "Esta extensão é controlada pela configuração de inicialização: {{source}}. Altere essa configuração.",
         "runtimeControlRequired": "Esta operação exige controle de execução. Use os controles de execução da sessão.",
         "clientActionRequired": "Esta operação exige uma ação do cliente. Conclua a ação solicitada no Studio.",
+        "profileReselectionRequired": "Restaure o perfil original e reabra esta conversa.",
+        "managedExtensionConflict": "Uma extensão entra em conflito com a configuração gerenciada desta conversa. Resolva o conflito e reabra a conversa.",
+        "managedExtensionNotApplied": "Uma extensão gerenciada desativada foi carregada. Confira as configurações de inicialização e reabra esta conversa.",
         "modelSelectionRequired": {
           "title": "Escolha um modelo primeiro",
           "body": "Sua mensagem não foi enviada porque nenhum modelo está selecionado. Escolha um modelo e envie a mensagem novamente.",

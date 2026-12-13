@@ -384,18 +384,23 @@ export function useAelixSessionControls({
 
   /** Show the lists the write reported, finishing pagination from the exact DTO it returned. */
   const settleLists = useCallback(
-    async (target: Session, profileRefresh?: ResourceResult<SessionProfiles>) => {
+    async (
+      target: Session,
+      profileRefresh?: ResourceResult<SessionProfiles>,
+      toolRefresh?: ResourceResult<SessionSelections>
+    ) => {
       const { resources } = target;
       const run = ++readRun.current;
       const [profileList, toolList, skillList] = await Promise.all([
         profileRefresh ? completeProfiles(resources, profileRefresh) : undefined,
-        completeSelections(resources, peek(resources, 'tool')),
+        completeSelections(resources, toolRefresh ?? peek(resources, 'tool')),
         completeSelections(resources, peek(resources, 'skill')),
       ]);
       if (readRun.current !== run) return;
       patch(target, (previous) => ({
         profiles: profileList?.status === 'success' ? resources.profileView() : previous.profiles,
-        tools: toolList?.status === 'success' ? toolList.data : previous.tools,
+        tools: toolList?.status === 'success' ? toolList.data : toolRefresh ? undefined : previous.tools,
+        toolsFailure: toolList && toolList.status !== 'success' ? toolList : undefined,
         skills: skillList?.status === 'success' ? skillList.data : previous.skills,
       }));
     },
@@ -600,7 +605,7 @@ export function useAelixSessionControls({
         target.resources.setActiveTools(capabilities.bindingId, names)
       );
       if (!report || !current(target)) return false;
-      await settleLists(target);
+      await settleLists(target, undefined, report.refresh);
       await settle(
         target,
         'tools',

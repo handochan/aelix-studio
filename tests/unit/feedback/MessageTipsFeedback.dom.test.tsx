@@ -15,6 +15,7 @@ import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import d16 from '@renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import koConversation from '@renderer/services/i18n/locales/ko-KR/conversation.json';
 
 const enConversation = JSON.parse(
@@ -648,10 +649,14 @@ describe('host ACP application error display', () => {
       { kind: 'studio_extension_management_required', action: 'install' },
       'cancel it before continuing',
     ],
-    ['USER_AGENT_OPERATION_REFUSED', { kind: 'restrictions_unenforceable', methods: ['tools/write'] }, 'tools/write'],
+    [
+      'USER_AGENT_OPERATION_REFUSED',
+      { kind: 'restrictions_unenforceable', methods: ['tools/set_active'] },
+      'tools/set_active',
+    ],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'profile_unavailable', profile: 'team' }, 'Restore the profile'],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'extension_owned_by_launch', source: '/operator/extension' }, 'extension'],
-    ['USER_AGENT_OPERATION_REFUSED', { kind: 'runtime_control_required' }, 'runtime controls'],
+    ['USER_AGENT_OPERATION_REFUSED', { kind: 'runtime_control_required', required: 1 }, 'runtime controls'],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'client_action_required' }, 'requested action in Studio'],
     [
       'USER_AGENT_OPERATION_REFUSED',
@@ -684,7 +689,10 @@ describe('host ACP application error display', () => {
       />
     );
     expect(screen.getByText(new RegExp(expected as string))).toBeInTheDocument();
-    expect(screen.getByText(/ACP: -32004/)).toHaveTextContent('ACP original detail');
+    expect(screen.getByText(/ACP: -32004/)).toHaveTextContent(
+      code === 'USER_AGENT_OPERATION_REFUSED' ? 'ACP: -32004' : 'ACP original detail'
+    );
+    if (code === 'USER_AGENT_OPERATION_REFUSED') expect(screen.queryByText(/ACP original detail/)).toBeNull();
     expect(screen.queryByRole('button', { name: /retry|reconnect/i })).not.toBeInTheDocument();
   });
   it.each([
@@ -1126,6 +1134,56 @@ describe.each(['live stream', 'history row', 'serialized history row', 'HTTP sen
       if ((message as IMessageTips | undefined)?.type !== 'tips') throw new Error('Expected an error tip');
       return message as IMessageTips;
     };
+
+    const profileMissing = d16.find((row) => row.id === 'load-profile-missing')!.response!.error!.data;
+    const original = d16.find((row) => row.id === 'profile-ref')!.vectors![0].ref;
+    const peerText = 'raw peer startup details';
+    it.each([
+      [profileMissing, refusedCopy.profileUnavailable.replace('{{profile}}', 'quiet')],
+      [
+        {
+          kind: 'profile_reselection_required',
+          reason: 'unanswered',
+          recovery: { action: 'restore-original-and-reopen', original },
+        },
+        refusedCopy.profileReselectionRequired,
+      ],
+      [
+        { kind: 'restrictions_unenforceable', methods: ['agents/use'] },
+        refusedCopy.restrictionsUnenforceable.replace('{{methods}}', 'agents/use'),
+      ],
+      [{ kind: 'runtime_control_required', required: 1 }, refusedCopy.runtimeControlRequired],
+      [{ kind: 'managed_extension_conflict' }, refusedCopy.managedExtensionConflict],
+      [
+        { kind: 'managed_extension_not_applied', reason: 'unexpectedly_loaded' },
+        refusedCopy.managedExtensionNotApplied,
+      ],
+      [{ kind: 'profile_unavailable', profile: peerText }, refusedCopy.body],
+      [{ kind: 'restrictions_unenforceable', methods: [peerText] }, refusedCopy.body],
+      [
+        {
+          kind: 'profile_reselection_required',
+          reason: 'unanswered',
+          recovery: { action: 'restore-original-and-reopen', original: null },
+        },
+        refusedCopy.body,
+      ],
+      [{ kind: 'unknown', detail: peerText }, refusedCopy.body],
+    ])('renders the safe startup copy for $kind', (data, copy) => {
+      const { container } = renderGuidance(
+        tipFrom({
+          code: 'USER_AGENT_OPERATION_REFUSED',
+          protocol_code: -32004,
+          ownership: 'user_agent',
+          retryable: false,
+          message: peerText,
+          data,
+          detail: peerText,
+        })
+      );
+      expect(screen.getByText(copy as string)).toBeInTheDocument();
+      expect(container).not.toHaveTextContent(peerText);
+    });
 
     it('shows the model selection guidance', () => {
       renderGuidance(tipFrom(modelRefusal()));

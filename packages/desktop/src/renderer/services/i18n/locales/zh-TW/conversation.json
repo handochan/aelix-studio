@@ -404,6 +404,9 @@
         "extensionOwnedByLaunch": "此擴充功能由啟動設定管理：{{source}}。請在該設定中修改。",
         "runtimeControlRequired": "此操作需要執行階段控制。請使用工作階段的執行階段控制項。",
         "clientActionRequired": "此操作需要用戶端動作。請在 Studio 中完成要求的動作。",
+        "profileReselectionRequired": "還原原本的設定檔，然後重新開啟此對話。",
+        "managedExtensionConflict": "某個擴充功能與此對話的受管理設定衝突。解決衝突後重新開啟對話。",
+        "managedExtensionNotApplied": "已停用的受管理擴充功能遭到載入。請檢查啟動設定，然後重新開啟此對話。",
         "modelSelectionRequired": {
           "title": "請先選擇模型",
           "body": "尚未選擇模型，因此訊息未傳送。請選擇模型後再次傳送。",

@@ -9,6 +9,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ResourceKind, ResourceRow } from '@/renderer/services/runtime/NativeResources';
 import { diagnosticLabel, failureLabel, lockReasonLabel, mismatchLabel, scopeReasonLabel, type Label } from './labels';
+import ProjectApproval from './ProjectApproval';
 import RecoveryModal from './RecoveryModal';
 import {
   scopeStatus,
@@ -64,6 +65,17 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
           ]
             .filter(Boolean)
             .join(' ')}
+          closable
+          onClose={state.dismissNotice}
+        />
+      );
+    }
+    if (current.type === 'partial') {
+      return (
+        <Alert
+          type='warning'
+          data-testid='aelix-partial-save'
+          content={t(`${P}.saved.partial`, { keys: current.missing.join(', ') })}
           closable
           onClose={state.dismissNotice}
         />
@@ -208,6 +220,9 @@ const SelectionList: React.FC<SelectionListProps> = ({ target, kind, onRediscove
         />
       ) : null}
       {notice ? renderNotice(notice) : null}
+      {target.scope === 'project' ? (
+        <ProjectApproval key={target.conversationId} conversationId={target.conversationId} active={saving} />
+      ) : null}
 
       {listing.items.length === 0 ? (
         <div className='py-16px text-center text-13px text-t-secondary'>{t(`${P}.empty`)}</div>

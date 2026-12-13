@@ -62,7 +62,7 @@ const RowState: React.FC<{ row: ResourceRow; effect: SessionSelections['effect']
   );
 };
 
-/** The names a save would send: editable loaded rows from the draft, locked rows as their lock holds them. */
+/** The opaque tool keys accepted by the session override method. */
 function namesFor(rows: readonly ResourceRow[], draft: ReadonlySet<string>): string[] {
   return rows
     .filter((row) => row.role === 'item' && row.loaded === true)
@@ -95,7 +95,8 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
   const { availability, tools, skills, profiles } = controls;
   const navigate = useNavigate();
   const [draft, setDraft] = useState<Set<string>>(new Set());
-  const [dirty, setDirty] = useState(false);
+  const [editMode, setEditMode] = useState<'edit' | 'explicit-empty' | null>(null);
+  const dirty = editMode !== null;
   const [editBase, setEditBase] = useState<string | null>(null);
   const blocked = writeBlockedText(t, controls);
 
@@ -110,7 +111,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
   // so a stale draft cannot be saved over it.
   const acceptedWrites = controls.acceptedWrites;
   useEffect(() => {
-    if (acceptedWrites > 0) setDirty(false);
+    if (acceptedWrites > 0) setEditMode(null);
   }, [acceptedWrites]);
 
   const rows = tools?.items ?? [];
@@ -123,16 +124,17 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
   const override = tools?.toolOverride ?? null;
   const complete = tools?.complete === true;
   const baselineNames = tools ? namesFor(rows, initialDraft(tools)) : [];
-  const changed = dirty && !sameNames(saveNames, baselineNames);
+  const changed =
+    dirty && (!sameNames(saveNames, baselineNames) || (editMode === 'explicit-empty' && override === null));
   // Inherit returns only through a profile write, which resets the conversation override.
   const active = profiles?.activeRef ?? null;
   const canInherit = override !== null && capabilities.profilesUse && (active !== null || !profiles?.activeAgent);
   const listChanged = dirty && tools !== undefined && editBase !== null && signature(tools) !== editBase;
 
-  const edit = (update: (previous: Set<string>) => Set<string>) => {
+  const edit = (update: (previous: Set<string>) => Set<string>, mode: 'edit' | 'explicit-empty' = 'edit') => {
     if (!dirty && tools) setEditBase(signature(tools));
     setDraft(update);
-    setDirty(true);
+    setEditMode(mode);
   };
   const toggle = (key: string, checked: boolean) =>
     edit((previous) => {
@@ -163,7 +165,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
           data-testid='aelix-tools-list-changed'
           content={t(`${KEY}.tools.listChanged`)}
           action={
-            <Button size='mini' onClick={() => setDirty(false)} data-testid='aelix-tools-discard'>
+            <Button size='mini' onClick={() => setEditMode(null)} data-testid='aelix-tools-discard'>
               {t(`${KEY}.tools.discard`)}
             </Button>
           }
@@ -241,7 +243,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
             {t(`${KEY}.tools.settingsDirty`)}
             {/* The list-changed warning already offers Discard; show only one. */}
             {!listChanged && (
-              <Button size='mini' type='text' onClick={() => setDirty(false)} data-testid='aelix-settings-discard'>
+              <Button size='mini' type='text' onClick={() => setEditMode(null)} data-testid='aelix-settings-discard'>
                 {t(`${KEY}.tools.discard`)}
               </Button>
             )}
@@ -263,8 +265,12 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
         )}
         <Button
           size='small'
-          disabled={Boolean(blocked) || rows.every((row) => row.lock !== null || !draft.has(row.key))}
-          onClick={() => edit(() => new Set())}
+          disabled={
+            Boolean(blocked) ||
+            !complete ||
+            (override !== null && rows.every((row) => row.lock !== null || !draft.has(row.key)))
+          }
+          onClick={() => edit(() => new Set(), 'explicit-empty')}
           data-testid='aelix-tools-none'
         >
           {t(`${KEY}.tools.selectNone`)}
@@ -277,7 +283,7 @@ const ToolsPanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) 
             disabled={!changed || !complete || Boolean(blocked)}
             onClick={() =>
               void controls.saveTools(saveNames).then((saved) => {
-                if (saved) setDirty(false);
+                if (saved) setEditMode(null);
               })
             }
             data-testid='aelix-tools-save'

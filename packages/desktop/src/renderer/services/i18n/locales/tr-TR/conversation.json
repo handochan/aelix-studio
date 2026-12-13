@@ -387,6 +387,9 @@
         "extensionOwnedByLaunch": "Bu uzantı başlatma yapılandırmasıyla yönetiliyor: {{source}}. Bu yapılandırmayı değiştirin.",
         "runtimeControlRequired": "Bu işlem çalışma zamanı denetimi gerektiriyor. Oturumun çalışma zamanı denetimlerini kullanın.",
         "clientActionRequired": "Bu işlem istemci eylemi gerektiriyor. Studio’da istenen eylemi tamamlayın.",
+        "profileReselectionRequired": "Özgün profili geri yükleyin, ardından bu konuşmayı yeniden açın.",
+        "managedExtensionConflict": "Bir uzantı bu konuşmanın yönetilen yapılandırmasıyla çakışıyor. Çakışmayı giderip konuşmayı yeniden açın.",
+        "managedExtensionNotApplied": "Devre dışı bir yönetilen uzantı yüklendi. Başlatma ayarlarını kontrol edip bu konuşmayı yeniden açın.",
         "modelSelectionRequired": {
           "title": "Önce bir model seçin",
           "body": "Model seçilmediği için mesajınız gönderilmedi. Bir model seçip mesajınızı yeniden gönderin.",

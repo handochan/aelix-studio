@@ -10,6 +10,8 @@ import { tokenUsageFromAcpUsage, useAcpMessage } from '@/renderer/pages/conversa
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { resetConversationTurnClockForTests } from '@/renderer/pages/conversation/utils/conversationTurnClock';
 import { resetEnsureConversationRuntimeStateForTests } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
+import { BackendHttpError } from '@/common/adapter/httpBridge';
+import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 import contextControls from '../../fixtures/aelix-context-controls.json';
 
@@ -107,6 +109,62 @@ describe('useAcpMessage', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it('adds the startup refusal from HTTP ensure even when no live error arrives', async () => {
+    const fixture = d16.find(({ id }) => id === 'load-profile-missing')!.response!.error!;
+    const code = 'USER_AGENT_OPERATION_REFUSED';
+    ensureRuntimeInvokeMock.mockRejectedValue(
+      new BackendHttpError({
+        method: 'POST',
+        path: '/api/conversations/conv-1/runtime/ensure',
+        status: 502,
+        body: {
+          success: false,
+          code,
+          error: fixture.message,
+          details: { code, protocol_code: fixture.code, data: fixture.data },
+        },
+      })
+    );
+    vi.mocked(getConversationOrNull).mockResolvedValue(null);
+    renderHook(() => useAcpMessage('conv-1'));
+    await waitFor(() =>
+      expect(addOrUpdateMessageMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'tips',
+          content: expect.objectContaining({
+            error: expect.objectContaining({ code, protocol_code: -32004, data: fixture.data }),
+          }),
+        })
+      )
+    );
+  });
+
+  it('shows an untethered manual load approval without starting a turn', async () => {
+    vi.mocked(getConversationOrNull).mockResolvedValue(null);
+    const { result } = renderHook(() => useAcpMessage('conv-1'));
+    await waitFor(() => expect(result.current.hasHydratedRunningState).toBe(true));
+    const approval = d16.find(({ id }) => id === 'load-drift-open')!.acpToClient!.params!;
+    const id = 'studio-manual-profile-fixture';
+    const data = {
+      id,
+      call_id: id,
+      title: approval.toolCall!.title,
+      description: approval.toolCall!.rawInput!.description,
+      options: approval.options!.map(({ name, optionId }) => ({ label: name, value: optionId })),
+    };
+    act(() =>
+      responseStreamHandlerRef.current?.({
+        type: 'permission',
+        conversation_id: 'conv-1',
+        turn_id: '',
+        msg_id: id,
+        data,
+      })
+    );
+    expect(addOrUpdateMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'permission', content: data }));
+    expect(result.current.running).toBe(false);
   });
 
   it('completes hydration when the conversation lookup fails', async () => {
