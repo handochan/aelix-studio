@@ -649,6 +649,14 @@
       "truncatedGlobal": "No se leyeron todas las entradas.",
       "searched": "Ubicaciones revisadas"
     },
+    "gitDiagnostic": {
+      "authentication": "Falló la autenticación de Git. Compruebe la cuenta o la clave SSH de este repositorio.",
+      "helper": "Falló el asistente de credenciales de Git. Revise su configuración para este repositorio.",
+      "network": "Git no pudo conectarse al repositorio remoto. Compruebe la red y el proxy.",
+      "repository": "Git no pudo encontrar el repositorio.",
+      "revision": "Git no pudo encontrar la revisión solicitada.",
+      "withheld": "Studio ha ocultado el diagnóstico de Git privado. Ejecute el mismo comando de Git en su terminal para ver los detalles."
+    },
     "errors": {
       "NOT_A_WHEEL": "Este archivo no es un wheel de Python (.whl).",
       "INVALID_WHEEL": "No se pudo leer este wheel.",
@@ -679,7 +687,7 @@
       "PROXY_CHANGED": "La dirección del proxy cambió mientras tanto. Introduce las credenciales del nuevo proxy.",
       "GIT_FETCH_FAILED": "No se pudo obtener el repositorio Git o la revisión pedida.",
       "SUBDIRECTORY_INVALID": "El subdirectorio no existe en el repositorio o no es una carpeta normal.",
-      "PRIVATE_GIT_INLINE_SECRET": "Un ajuste de credenciales de Git contiene en sí mismo una contraseña o un token que Studio no puede mantener fuera de la salida del instalador. Guárdalo en un asistente de credenciales o en el llavero del sistema, o desactiva Git privado.",
+      "PRIVATE_GIT_INLINE_SECRET": "Una opción de credenciales de Git contiene una contraseña o un token. Guárdelo en un asistente de credenciales o en el llavero del sistema.",
       "BUNDLE_CHANGED": "Las extensiones instaladas pertenecen a otra versión de Studio. Configúralas de nuevo primero.",
       "BUSY": "Hay otro cambio en curso. Inténtalo de nuevo cuando termine.",
       "CONFLICT": "Las extensiones cambiaron mientras tanto. Inténtalo de nuevo.",

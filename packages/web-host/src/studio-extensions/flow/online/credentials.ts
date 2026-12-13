@@ -1,7 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { runToExit } from '../../process.js';
-import { ExtensionFailure } from '../../types.js';
+import { runToExit, type RunOptions, type RunResult, type Spawn, type SpawnSpec } from '../../process.js';
+import { ExtensionFailure, type PrivateGitDiagnostic } from '../../types.js';
 import type { FlowContext } from '../candidate.js';
 
 /**
@@ -22,13 +21,6 @@ export type PrivateGitAccess = {
   dbusSessionBusAddress?: string;
   /** `credential.*` entries in the order Git read them: name, value. */
   credentials: [string, string][];
-  /**
-   * What the entries' values look like in output, raw and in the forms a tool may print them
-   * in (`credentialSecrets`). Every run that gets the entries masks these.
-   */
-  secrets?: string[];
-  /** A value cannot be masked reliably: runs that get the entries show `WITHHELD_OUTPUT` instead. */
-  withhold?: true;
 };
 
 /** The only variables of the user's environment the helper keeps for private Git. */
@@ -96,265 +88,129 @@ export async function privateGitAccess(
     GIT_TERMINAL_PROMPT: '0',
   };
   if (user.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = user.XDG_CONFIG_HOME;
-  const result = await runToExit(
+  const result = await runPrivateGit(
     context.spawn,
     { command: 'git', args: ['config', '--null', '--get-regexp', '^credential\\.'], env, cwd },
     { timeoutMs, signal: context.signal, tailLimit: OUTPUT_LIMIT }
   );
   if (result.cancelled) throw new ExtensionFailure('CANCELLED');
   // Exit 1 means no entry; anything else, or output that may have been cut, means none is used.
-  if (result.code === 0 && result.output.length < OUTPUT_LIMIT)
-    access.credentials = parseCredentialEntries(result.output);
-  access.credentials = passedCredentials(access.credentials);
+  if (result.code === 0 && result.stdout.length < OUTPUT_LIMIT)
+    access.credentials = parseCredentialEntries(result.stdout);
   refuseInlineSecrets(access.credentials);
-  const { secrets, withhold } = credentialSecrets(access.credentials);
-  access.secrets = secrets;
-  if (withhold) access.withhold = true;
   return access;
 }
 
-/** Shorter pieces of a helper command are syntax or flags, not secrets: masking them would hide every message. */
-const SECRET_MINIMUM = 4;
-
-/**
- * The `credential.*` settings private Git passes on, by their last name part (lower-cased, as
- * Git reports names): Git's own (gitcredentials(7)) and Git Credential Manager's documented
- * ones, without those that hold a proxy address or write a trace. Any other entry is dropped:
- * Git does not read it, and it could hold anything.
- */
-const PASSED_SETTINGS = new Set([
-  'helper',
-  'username',
-  'usehttppath',
-  'interactive',
-  'protectprotocol',
-  'sanitizeprompt',
-  // Git Credential Manager.
-  'credentialstore',
-  'cacheoptions',
-  'plaintextstorepath',
-  'gpgpassstorepath',
-  'namespace',
-  'provider',
-  'authority',
-  'guiprompt',
-  'guisoftwarerendering',
-  'autodetecttimeout',
-  'allowwindowsauth',
-  'githubauthmodes',
-  'gitlabauthmodes',
-  'bitbucketauthmodes',
-  'azreposcredentialtype',
-  'msauthflow',
-  'msauthusebroker',
-  'msauthusedefaultaccount',
-]);
-
-/** The last name part of a setting: `credential.<url>.helper` → `helper`. */
-const settingName = (name: string): string => name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-
-/** Where the pieces of a value end: whitespace, quotes, and shell, option or assignment punctuation. */
-const PIECE_END = /[\s'"`=;|&(){}<>,$!:\\]+/;
-
-/** A `credential.helper` or `credential.<url>.helper` entry: a command Git runs. */
 const HELPER = /^credential\.(?:.+\.)?helper$/i;
-
-/** A URL that carries a password in its user information. */
 const URL_PASSWORD = /[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/i;
+// Match only credential-bearing names, so an unrelated switch cannot consume the next option.
+const SECRET_NAME = '(?:[\\w-]*?(?:password|passwd|token|secret|api[-_]?key|access[-_]?key)|credential)';
+const SECRET_FIELD = new RegExp('^' + SECRET_NAME + '$', 'i');
+const ASSIGNMENT = new RegExp(`(?:^|[\\s;{(!])(['"]?)(?:--${SECRET_NAME}[= \\t]+|${SECRET_NAME}=)`, 'gi');
+const DEFAULT_VALUE = /\$\{(\w+):?[-=]([^}]+)\}/g;
 
-/**
- * A password or token written as a literal into a command: `password=…`, `--token …` and the
- * like, where what follows is not a variable or command the shell expands when the helper runs.
- */
-const SECRET_WORD = '(?:password|passwd|token|secret|api[-_]?key|access[-_]?key)';
-const INLINE_SECRET = new RegExp(
-  `(?:^|[\\s'"{;(!])(?:${SECRET_WORD}=|--${SECRET_WORD}[=\\s]+)['"]?(?![$\`'"\\s]|$)`,
-  'i'
-);
-
-/** The entries private Git passes on (`PASSED_SETTINGS`), in their order. */
-export function passedCredentials(entries: readonly [string, string][]): [string, string][] {
-  return entries.filter(([name]) => PASSED_SETTINGS.has(settingName(name)));
+function hasInlineSecret(command: string): boolean {
+  // A default in TOKEN_FILE describes a path. A literal default in TOKEN is a credential.
+  for (const [, name, value] of command.matchAll(DEFAULT_VALUE))
+    if (SECRET_FIELD.test(name) && !/^[$`]/.test(value)) return true;
+  for (const match of command.matchAll(ASSIGNMENT)) {
+    const rest = command.slice(match.index + match[0].length);
+    // Quotes may surround the whole assignment or just the value. Whitespace inside
+    // quotes is part of the credential, and a single-quoted dollar sign is literal.
+    const quote = match[1] || (/^['"]/.test(rest) ? rest[0] : '');
+    const start = quote && !match[1] ? 1 : 0;
+    const end = quote ? rest.indexOf(quote, start) : rest.search(/[\s'";]/);
+    const value = rest.slice(start, end < 0 ? undefined : end);
+    if (!value) continue;
+    if (quote === "'" || !/^[$`]/.test(value)) return true;
+    for (const [, , fallback] of value.matchAll(DEFAULT_VALUE)) if (!/^[$`]/.test(fallback)) return true;
+  }
+  // In a here-document whitespace and quotes after '=' are field data. With a quoted
+  // delimiter even a leading '$' is a literal, not a lookup in a credential store.
+  if (command.includes('<<')) {
+    const quoted = /<<-?\s*['"\\]/.test(command);
+    for (const [, field, value] of command.matchAll(/^\t*([\w-]+)=(.+)$/gm))
+      if (SECRET_FIELD.test(field) && (quoted || !/^[$`]/.test(value))) return true;
+  }
+  return false;
 }
 
-/**
- * Refuse credential entries that carry a secret in the setting itself: a password in the user
- * information of a URL (in a name or a value), and a password or token written literally into a
- * helper command. A secret a helper reads from its store when Git asks never enters a setting.
- *
- * @throws ExtensionFailure `PRIVATE_GIT_INLINE_SECRET`; the detail names no value.
- */
-export function refuseInlineSecrets(entries: readonly [string, string][]): void {
+/** Refuse settings with an inline credential before any helper or installer runs. */
+function refuseInlineSecrets(entries: readonly [string, string][]): void {
   for (const [name, value] of entries) {
-    const inline =
-      URL_PASSWORD.test(name) || URL_PASSWORD.test(value) || (HELPER.test(name) && INLINE_SECRET.test(value));
-    if (inline)
-      throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET', [
-        'a Git credential setting holds a password or token in the setting itself',
-      ]);
+    const field = name.slice(name.lastIndexOf('.') + 1);
+    if (
+      URL_PASSWORD.test(name) ||
+      URL_PASSWORD.test(value) ||
+      (value !== '' && SECRET_FIELD.test(field)) ||
+      (HELPER.test(name) && hasInlineSecret(value))
+    )
+      throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
   }
 }
 
-/** JSON escaping as Python writes it by default (`ensure_ascii`): every non-ASCII character as `\uXXXX`. */
-const asciiJson = (piece: string): string =>
-  JSON.stringify(piece)
-    .slice(1, -1)
-    .replace(/[\u0080-\uffff]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
-
-/**
- * The forms a piece of a value can take in output: as written, inside a JSON string (as
- * JavaScript and as Python write it), shell-escaped, percent-encoded, and in Base64 (standard
- * and URL-safe) at each of the three byte alignments it can have inside a longer encoded text
- * (an `Authorization: Basic` header, say), keeping only the characters that depend on the piece
- * alone.
- */
-function derivedForms(piece: string): string[] {
-  const forms = new Set([
-    piece,
-    JSON.stringify(piece).slice(1, -1),
-    asciiJson(piece),
-    // Shell quoting, and the escaping of every other character (`re.escape`, `printf %q`).
-    piece.replace(/[^\w\-.,:/@%+=]/g, '\\$&'),
-    piece.replace(/[^\w]/g, '\\$&'),
-  ]);
-  const encoded = encodeURIComponent(piece);
-  forms.add(encoded);
-  forms.add(encoded.replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase()));
-  for (const alphabet of ['base64', 'base64url'] as const)
-    for (const shift of [0, 1, 2]) {
-      const bytes = Buffer.concat([Buffer.alloc(shift), Buffer.from(piece, 'utf8')]);
-      forms.add(bytes.toString(alphabet).slice([0, 2, 3][shift], Math.floor((bytes.length * 8) / 6)));
-    }
-  return [...forms].filter((form) => form.length >= SECRET_MINIMUM && !/\s/.test(form));
-}
-
-/** Git's words for true and false, and numbers: what a boolean or numeric setting holds. */
-const PLAIN_VALUE = /^(?:true|false|yes|no|on|off|\d+)$/i;
-
-/** The settings whose value is a name of the user, masked whole whatever its length. */
-const NAME_SETTINGS = new Set(['username', 'namespace']);
-
-/**
- * What the values of private Git's credential entries look like in output (`derivedForms`):
- *
- * - a user name (`username`, `namespace`): the whole value;
- * - any other value: every whitespace-free word of it, and every piece (`PIECE_END`, without
- *   leading or trailing dashes) of at least four characters; shorter pieces of a command are its syntax. A boolean or a number is no
- *   secret.
- *
- * `withhold` is set when a value cannot be masked without hiding the messages around it (a
- * user name shorter than four characters) or the values give more than `SECRETS_LIMIT` masks: then no output of a run that gets the entries is
- * shown, only a fixed reason. Names are not included: a URL in a name is the address of the
- * repository, which messages need, and the user information in it is masked as in every URL.
- */
-export function credentialSecrets(entries: readonly [string, string][]): { secrets: string[]; withhold: boolean } {
-  const pieces = new Set<string>();
-  let withhold = false;
-  for (const [name, value] of entries) {
-    const trimmed = value.trim();
-    if (trimmed === '') continue;
-    if (NAME_SETTINGS.has(settingName(name))) {
-      if (trimmed.length < SECRET_MINIMUM) withhold = true;
-      pieces.add(trimmed);
-      continue;
-    }
-    if (PLAIN_VALUE.test(trimmed)) continue;
-    for (const word of value.split(/\s+/)) {
-      pieces.add(word);
-      // An option's or a default's dashes (`--token`, `${TOKEN:-value}`) are not part of the value.
-      for (const piece of word.split(PIECE_END)) pieces.add(piece.replace(/^-+|-+$/g, ''));
-    }
-  }
-  const secrets = new Set<string>();
-  for (const piece of pieces)
-    if (piece.length >= SECRET_MINIMUM) for (const form of derivedForms(piece)) secrets.add(form);
-  // A user name too short to mask on its own is masked as written anyway, for what it is worth.
-  for (const [name, value] of entries)
-    if (NAME_SETTINGS.has(settingName(name)) && value.trim() !== '') secrets.add(value.trim());
-  if (secrets.size > SECRETS_LIMIT) return { secrets: [], withhold: true };
-  return { secrets: [...secrets], withhold };
-}
-
-/**
- * The most masks private Git's values give; beyond it the output is withheld instead, which
- * keeps the masking of every chunk bounded.
- */
-export const SECRETS_LIMIT = 512;
-
-/** What replaces the output of a run whose private Git values cannot be masked reliably. */
-export const WITHHELD_OUTPUT =
-  '[output withheld: a private Git credential value is too short to be masked reliably in it]';
-
-const shellQuote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
-
-/**
- * A credential helper as Git should run it for Studio: the same command, run as Git runs it
- * (gitcredentials(7), "Custom helpers": `!` is a shell snippet, an absolute path runs as
- * written, any other name gets `git credential-` before it; Git appends the operation and runs
- * the text through the shell with no arguments), with what it prints filtered:
- *
- * - its own error output is discarded: it can hold what it read from its store in any form;
- * - of its standard output only `key=value` lines reach Git: Git quotes a line without `=` in
- *   its `invalid credential line` warning, which would put whatever the helper printed there in
- *   Git's own output;
- * - when it fails, Git's output gets a fixed line instead: it could not be started (exit 126 or
- *   127), or its exit status.
- *
- * Git appends ` <operation>` to the value; the wrapper's last argument is the command quoted
- * with a trailing space, so the inner shell gets exactly `<command> <operation>`, as Git would
- * have run it. An empty value (the reset) stays empty.
- */
-export function quietHelper(value: string): string {
-  if (value === '') return value;
+/** Git appends the operation to this command. Redirect once in that shell; stdout and status belong to the helper. */
+function quietHelper(value: string): string {
+  if (!value) return value;
   const command = value.startsWith('!')
     ? value.slice(1)
     : path.posix.isAbsolute(value)
       ? value
       : `git credential-${value}`;
-  return [
-    '!studio_quiet_helper() {',
-    '{ sh -c "$1$2" studio-helper 2>/dev/null; echo "studio_helper_status=$?"; } |',
-    'while IFS= read -r line || [ -n "$line" ]; do',
-    'case "$line" in',
-    'studio_helper_status=0) ;;',
-    'studio_helper_status=126|studio_helper_status=127) echo "aelix-studio: the Git credential helper could not be started" >&2 ;;',
-    'studio_helper_status=*) echo "aelix-studio: the Git credential helper failed with exit status ${line#studio_helper_status=}" >&2 ;;',
-    `*=*) printf '%s\\n' "$line" ;;`,
-    'esac',
-    'done',
-    `}; studio_quiet_helper ${shellQuote(command + ' ')}`,
-  ].join('\n');
+  // Git appends the operation, then uses the complete command as sh -c's $0, with no $@.
+  const prefix = "'" + (command + ' ').replaceAll("'", "'\\''") + "'";
+  return `!f() { exec /bin/sh -c "$1$2" "$1$2" 2>/dev/null; }; f ${prefix}`;
 }
 
-/** The entries as Git gets them for Studio: helpers run quietly (`quietHelper`). */
-export function installerCredentials(entries: readonly [string, string][]): [string, string][] {
+/** The validated settings in Git order, with only helper stderr redirected. For Studio's network Git environment. */
+export function gitCredentialEntries(entries: readonly [string, string][]): [string, string][] {
+  refuseInlineSecrets(entries);
   return entries.map(([name, value]) => [name, HELPER.test(name) ? quietHelper(value) : value]);
 }
 
-/**
- * Put the variables only Git may get (private Git's credential entries, agent socket, session
- * bus and SSH command) in a `git` of the change's own, which sets them and runs the real Git
- * (`/usr/bin:/bin`, as before). Its directory goes first on the installer's `PATH`: pip finds Git
- * by name, so Git gets them, and pip, native and every build backend run without them. The
- * values are in a file of the directory (mode 0600), never in an environment or a command
- * line of anything but Git. The caller removes the directory once the installer ended.
- *
- * @returns the directory to put first on `PATH`
- */
-export async function writeGitShim(directory: string, variables: Record<string, string>): Promise<string> {
-  await mkdir(directory, { mode: 0o700 });
-  const values = path.join(directory, 'git-environment.sh');
-  await writeFile(
-    values,
-    Object.entries(variables)
-      .map(([name, value]) => `export ${name}=${shellQuote(value)}\n`)
-      .join(''),
-    { mode: 0o600, flag: 'wx' }
-  );
-  await writeFile(
-    path.join(directory, 'git'),
-    `#!/bin/sh\n. ${shellQuote(values)}\nPATH=/usr/bin:/bin\nexport PATH\nexec git "$@"\n`,
-    { mode: 0o700, flag: 'wx' }
-  );
-  return directory;
+function classifyGitFailure(text: string): PrivateGitDiagnostic {
+  if (
+    /^(?:warning: invalid credential line:|fatal: (?:bad boolean config value .* for '(?:quit|continue)'|credential helper .* told us to quit))/im.test(
+      text
+    )
+  )
+    return 'helper';
+  if (
+    /^fatal: (?:Authentication failed for |could not read (?:Username|Password) for )|^[^\n]+: Permission denied \(publickey[,)]/im.test(
+      text
+    )
+  )
+    return 'authentication';
+  if (/^fatal: repository '[^\n]+' (?:not found|does not exist)$/im.test(text)) return 'repository';
+  if (/^fatal: (?:couldn't find remote ref |remote error: upload-pack: not our ref )/im.test(text)) return 'revision';
+  if (
+    /^fatal: unable to access '[^\n]+': (?:Could not resolve (?:host|proxy)|Failed to connect|Connection timed out)|^ssh: (?:Could not resolve hostname|connect to host .*: (?:Connection refused|Operation timed out))/im.test(
+      text
+    )
+  )
+    return 'network';
+  return 'withheld';
+}
+
+type PrivateGitResult = RunResult & { gitDiagnostic?: PrivateGitDiagnostic };
+
+/** Run private Git with a bounded, process-local diagnostic tail. Only stdout is available for protocol parsing. */
+export async function runPrivateGit(
+  spawn: Spawn,
+  spec: SpawnSpec,
+  options: Pick<RunOptions, 'timeoutMs' | 'signal' | 'tailLimit' | 'input'>
+): Promise<PrivateGitResult> {
+  try {
+    const result = await runToExit(spawn, spec, options);
+    return {
+      ...result,
+      output: '',
+      ...(result.code === 0 || result.timedOut || result.cancelled
+        ? {}
+        : { gitDiagnostic: classifyGitFailure(result.output) }),
+    };
+  } catch {
+    // A process adapter's exception can include argv, the environment, or output.
+    throw new ExtensionFailure('GIT_FETCH_FAILED', [], undefined, 'withheld');
+  }
 }

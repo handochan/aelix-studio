@@ -259,13 +259,13 @@ export type ExtensionFailureCode =
    * The credentials it carried were for the earlier address and were not used: ask again.
    */
   | 'PROXY_CHANGED'
-  /** Studio could not fetch the repository or find the requested revision. Git's text is in `output`. */
+  /** Studio could not fetch the repository or find the requested revision. Only public Git may include a transcript. */
   | 'GIT_FETCH_FAILED'
   /** The subdirectory is not a real directory inside the fetched repository (missing, a file, a link). */
   | 'SUBDIRECTORY_INVALID'
   /**
    * Private Git is on and a Git credential setting holds a password or token in the setting
-   * itself (or is a helper Studio cannot run with its messages withheld). Nothing ran.
+   * itself. The credential helper and installer have not run.
    */
   | 'PRIVATE_GIT_INLINE_SECRET'
   /** The generation could not be used with the current bundle. */
@@ -282,6 +282,8 @@ export type ExtensionFailureCode =
   | 'NOT_FOUND'
   | 'INTERNAL';
 
+export type PrivateGitDiagnostic = 'authentication' | 'helper' | 'network' | 'repository' | 'revision' | 'withheld';
+
 export type ExtensionOperation = {
   operationId: string;
   action: 'install' | 'update' | 'upgrade' | 'remove';
@@ -291,6 +293,8 @@ export type ExtensionOperation = {
   detail?: string[];
   /** The end of the installer output, length-limited. */
   output?: string;
+  /** Value-free classification of a private Git failure, localized by the client. */
+  gitDiagnostic?: PrivateGitDiagnostic;
   /** The generation that became current. */
   generation?: string;
 };
@@ -464,7 +468,8 @@ export class ExtensionFailure extends Error {
   constructor(
     readonly code: ExtensionFailureCode,
     readonly detail: string[] = [],
-    readonly output?: string
+    readonly output?: string,
+    readonly gitDiagnostic?: PrivateGitDiagnostic
   ) {
     super(detail[0] ?? code);
     this.name = 'ExtensionFailure';

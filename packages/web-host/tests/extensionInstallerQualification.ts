@@ -698,6 +698,26 @@ async function qualifyUpgrades(payload: string, scratch: string, checks: string[
     await change({ action: 'upgrade', name: subName }, 'already_latest');
     assert.deepEqual(await list(), afterGit);
     checks.push('Git upgrade: root and checked subdirectory reinstall same-version wheels at the new commit');
+
+    // Upgrade an existing public root install after opting in. The bundled native/pip
+    // now installs the local checkout. Its rewritten PEP 610 record must pass the next upgrade.
+    const settings = await service.request(owner, { action: 'set_settings', settings: { privateGit: true } });
+    assert(settings.ok, 'could not enable private Git for the upgrade qualification');
+    const privateCommit = await stage('private-checkout');
+    const operation = await change({ action: 'upgrade', name: gitName });
+    assert(operation.generation);
+    const site = generationPaths(layout, operation.generation, binding.binding.pythonMinor).site;
+    const info = path.join(site, 'studio_upgrade_git-0.1.0.dist-info', 'direct_url.json');
+    assert.deepEqual(JSON.parse(await readFile(info, 'utf8')), {
+      url: pathToFileURL(repo).href,
+      vcs_info: { vcs: 'git', commit_id: privateCommit, requested_revision: 'main' },
+    });
+    assert.match(
+      await readFile(path.join(site, 'studio_upgrade_git', '__init__.py'), 'utf8'),
+      /REVISION = "private-checkout"/
+    );
+    await change({ action: 'upgrade', name: gitName }, 'already_latest');
+    checks.push('Private Git root upgrade: same-version code, PEP 610 URL and commit, unchanged ref');
   } finally {
     await service.dispose();
     server.closeAllConnections();

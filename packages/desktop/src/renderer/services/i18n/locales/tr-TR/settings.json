@@ -661,6 +661,14 @@
       "truncatedGlobal": "Tüm öğeler okunmadı.",
       "searched": "Bakılan konumlar"
     },
+    "gitDiagnostic": {
+      "authentication": "Git kimlik doğrulaması başarısız oldu. Bu depo için hesabı veya SSH anahtarını kontrol edin.",
+      "helper": "Git kimlik bilgisi yardımcısı başarısız oldu. Bu depo için yardımcı ayarlarını kontrol edin.",
+      "network": "Git uzak depoya bağlanamadı. Ağ ve proxy ayarlarını kontrol edin.",
+      "repository": "Git depoyu bulamadı.",
+      "revision": "Git istenen revizyonu bulamadı.",
+      "withheld": "Studio, özel Git tanı iletisini gizledi. Ayrıntıları görmek için aynı Git komutunu terminalinizde çalıştırın."
+    },
     "errors": {
       "NOT_A_WHEEL": "Bu dosya bir Python wheel (.whl) değil.",
       "INVALID_WHEEL": "Bu wheel okunamadı.",
@@ -691,7 +699,7 @@
       "PROXY_CHANGED": "Bu arada proxy adresi değişti. Yeni proxy'nin kimlik bilgilerini girin.",
       "GIT_FETCH_FAILED": "Git deposu ya da istenen revizyon alınamadı.",
       "SUBDIRECTORY_INVALID": "Alt dizin depoda yok ya da düz bir klasör değil.",
-      "PRIVATE_GIT_INLINE_SECRET": "Bir Git kimlik bilgisi ayarının kendisi bir parola veya belirteç içeriyor; Studio bunu yükleyici çıktısından uzak tutamaz. Bir kimlik bilgisi yardımcısında veya sistem anahtar zincirinde saklayın ya da özel Git'i kapatın.",
+      "PRIVATE_GIT_INLINE_SECRET": "Git kimlik bilgisi ayarlarından biri parola veya belirteç içeriyor. Bu değeri kimlik bilgisi yardımcısında veya sistem anahtar zincirinde saklayın.",
       "BUNDLE_CHANGED": "Kurulu uzantılar başka bir Studio sürümüne ait. Önce yeniden ayarlayın.",
       "BUSY": "Başka bir değişiklik sürüyor. Bitince yeniden deneyin.",
       "CONFLICT": "Bu arada uzantılar değişti. Yeniden deneyin.",

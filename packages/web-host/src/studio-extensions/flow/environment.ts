@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { installerCredentials, type PrivateGitAccess } from './online/credentials.js';
+import { gitCredentialEntries, type PrivateGitAccess } from './online/credentials.js';
 
 /**
  * The environment of every process the helper starts (D04 ADR 5.4).
@@ -86,30 +86,9 @@ export type OnlineAccess = {
    * it there and as `http.proxy`.
    */
   proxy?: string;
-  /**
-   * Present when the user turned private Git on, in the environment of a Git run only (Studio's
-   * own Git, and the variables of `gitShim`). An installer never gets it: it gets `gitShim`.
-   */
+  /** Present when the user turned private Git on. */
   privateGit?: PrivateGitAccess;
-  /**
-   * A directory with a `git` of the change's own (`writeGitShim`), put first on `PATH`: how the
-   * Git that pip runs gets private Git while pip and the build do not.
-   */
-  gitShim?: string;
 };
-
-/**
- * What a Git run with private Git gets beyond the installer environment without it: the
- * variables to put in a `git` of the change's own (`writeGitShim`). `PATH` stays the shim's.
- */
-export function privateGitVariables(
-  withPrivateGit: Record<string, string>,
-  without: Record<string, string>
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(withPrivateGit).filter(([name, value]) => name !== 'PATH' && without[name] !== value)
-  );
-}
 
 /** The isolated SSH command: no user configuration, keys or agent; known hosts still checked. */
 const ISOLATED_SSH =
@@ -225,9 +204,7 @@ export function managementEnvironment(
       ['protocol.ssh.allow', privateGit ? 'always' : 'user'],
       ['protocol.git.allow', 'user'],
       ['protocol.file.allow', 'user'],
-      // Helpers run with their own error output discarded: what they print can hold what they
-      // read from their store, in forms no mask can know.
-      ...installerCredentials(privateGit?.credentials ?? []),
+      ...gitCredentialEntries(privateGit?.credentials ?? []),
       // Git hands a proxy's credentials to the credential helpers once a request succeeds
       // (`credential_approve`). With private Git those are the user's own, and one may store
       // the relay's token. An empty helper for the proxy, after the user's entries, clears them
@@ -238,7 +215,7 @@ export function managementEnvironment(
       HOME: home,
       XDG_CONFIG_HOME: home,
       TMPDIR: work,
-      PATH: access?.gitShim ? `${access.gitShim}:/usr/bin:/bin` : '/usr/bin:/bin',
+      PATH: '/usr/bin:/bin',
       PIP_INDEX_URL: indexUrl,
       PIP_KEYRING_PROVIDER: 'disabled',
       NETRC: nullDevice(platform),

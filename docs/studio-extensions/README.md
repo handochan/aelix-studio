@@ -642,7 +642,7 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     확인(1a′)에서 실제 lock holder로 봉인 파일 저장과 삭제]**
 - **비공개 Git.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로 기본
   꺼짐이다. 꺼져 있으면 위의 격리 그대로다. 켜도 이름 설치는 PR #77의 격리 그대로다(로그인할 저장소가 없다).
-  git 설치(pip이 git source를 설치할 때와 Studio의 하위 경로 fetch)에만 다음을 더한다. 사용자의 `SSH_AUTH_SOCK`, 사용자 SSH
+  비공개 git 설치에서 Studio가 저장소를 가져올 때만 다음을 더한다. 사용자의 `SSH_AUTH_SOCK`, 사용자 SSH
   설정과 키(`-F /dev/null`과 `IdentityFile=none` 등을 빼고 `BatchMode=yes`·`StrictHostKeyChecking=yes`·
   `UpdateHostKeys=no`는 명령행에 남긴다. 명령행이 설정보다 우선한다), 사용자 Git 설정 중 `credential.*` 항목
   (`/usr/bin:/bin`의 `git`으로 사용자 `HOME`에서 저장소 밖 디렉터리를 기준으로 읽어 하나씩 넘긴다. 다른 Git 설정은
@@ -654,33 +654,22 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
   내지 않으므로 비공개 Git도 적용하지 않는다. 처음 접속하는 SSH host는 터미널에서 한 번 접속해 known-hosts에
   넣어야 한다. **[실행: 단위 시험과 실제 Git 설정 읽기. 실제 SSH agent와 HTTPS credential helper로 비공개 저장소
   설치는 실행하지 않았다]**
-- **비공개 Git 인증 정보와 출력(#173).** 인증 정보는 그것이 필요한 Git 실행에만 가고, 응답·화면·로그로 나가는 출력에는
-  가린 형태로만 남는다.
-  - **넘기는 설정의 범위.** `credential.*` 중 Git 자신의 항목(`helper`, `username`, `useHttpPath`, `interactive`,
-    `protectProtocol`, `sanitizePrompt`)과 Git Credential Manager가 문서화한 항목만 넘긴다(proxy 주소·trace 항목 제외).
-    나머지는 Git이 읽지 않으므로 버린다.
-  - **거절.** Git 인증 helper와 설치 도구를 실행하기 전에 `PRIVATE_GIT_INLINE_SECRET`으로 거절한다: 이름이나 값의 URL
-    사용자 정보에 든 암호, helper 명령에 문자 그대로 적은 `password=`·`token=`·`--token …` 같은 값(셸이 펼치는
-    `$…`·`` `…` ``는 제외). 비밀은 helper가 Git이 물을 때 저장소에서 읽어 오므로 설정에 들어가지 않는다.
-  - **전달 범위.** Studio 자신의 Git 중 원격에 닿는 명령(`clone`, `fetch`, `checkout`, `submodule`)만 비공개 Git 환경을
-    받는다. clone을 읽는 명령(`rev-parse`, `cat-file`, `ls-tree`)은 받지 않는다. 설치 도구(native, pip, 빌드 백엔드)는
-    격리 환경 그대로이고, pip이 이름으로 찾는 `git`만 그 변경 전용 `git`(설치 home의 `studio-git/git`, 0700)이 된다. 그
-    `git`이 같은 디렉터리의 0600 파일에서 `GIT_CONFIG_*`·`SSH_AUTH_SOCK`·세션 버스·SSH 명령을 읽어 설정하고 `/usr/bin:/bin`의
-    Git을 실행한다. 설치가 끝나면 지운다. Studio가 checkout한 하위 경로를 로컬 경로로 설치할 때는 그 `git`도 없다.
-  - **helper 실행.** helper는 Git과 같은 명령 문자열(`!` snippet, 절대 경로, `git credential-<이름>`)에 Git이 붙이는 동작을
-    그대로 붙여 셸로 실행한다. helper 자신의 stderr는 버리고, stdout은 `key=value` 줄만 Git에 넘긴다(Git은 `=` 없는 줄을
-    `invalid credential line` 경고에 그대로 인용한다). 실패하면 고정 문구("could not be started", 종료 상태)만 남긴다.
-  - **가림.** 그 환경을 받는 실행의 출력은 값마다 가린 뒤 꼬리를 자른다. 사용자 이름(`username`·`namespace`)은 값 전체,
-    helper 명령은 공백 없는 낱말과 4자 이상 조각(공백·따옴표·셸 구두점으로 나누고 앞뒤 `-`를 뗀 것)을 원문, JSON(JavaScript와
-    Python의 `\uXXXX`), 셸 escape, percent-encoding, 세 정렬의 Base64(standard·URL-safe) 형태로 가린다. 겹치는 일치는 한
-    구간으로 합쳐 가린다. 참·거짓·숫자 값은 가리지 않는다. 4자보다 짧은 사용자 이름처럼 가릴 수 없는 값이 있거나 가림이
-    512개를 넘으면 그 실행의 출력은 고정 사유(`WITHHELD_OUTPUT`)로 바꾼다. 가림은 보여 주는 출력에만 적용한다. 판정에 쓰는
-    stdout은 원문이다(commit hash에 가림 낱말이 들어 있어도 같은 revision을 고른다).
-  - **범위.** 설치·업그레이드·WebUI 경로가 같은 서비스와 poll 응답을 쓴다. 되돌리기는 온라인 단계가 없다. 공유 함수는
-    `flow/online/credentials.ts`에 있고 터미널 CLI 경로는 #171에서 쓴다. **[실행: 실제 Git의 `credential fill`과 실제
-    helper(인자로 받은 시험 값을 stderr에 여러 인용 형태로 씀, 저장소 값을 `=` 없이 stdout에 씀, 인수 기록, 시작 실패),
-    Git이 값을 인용하는 메시지, 변경 전용 `git`이 pip 환경 밖에서만 값을 주는지, 가림 낱말이 든 commit의 revision 선택,
-    서비스 poll 응답과 하위 경로 설치의 환경 단위 시험. 설치 앱으로 실제 비공개 저장소를 쓰는 확인은 하지 않았다]**
+- **비공개 Git 인증 정보와 출력(#173).** 비공개 Git을 켜면 Studio가 루트와 하위 경로 모두 staging에 clone하고
+  ref를 확인한다. 네트워크에 닿는 `clone`·`fetch`·`checkout`·`submodule`에만 인증 환경을 준다. 루트 설치는
+  전체 submodule을, 하위 경로 설치는 해당 경로에 필요한 submodule을 초기화한다. 전체 Git 객체를 가져오므로
+  로컬 빌드가 과거 blob을 읽을 때도 추가 fetch가 필요 없다.
+  - Git 인증 helper와 설치 도구를 실행하기 전에 사용자 설정의 인라인 암호·토큰(인증 필드를 담은 heredoc 포함)을
+    `PRIVATE_GIT_INLINE_SECRET`으로 거절한다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
+    Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버린다.
+  - Git 작업용 HOME·임시 디렉터리는 빌드 전에 잠금 보유자가 삭제한다. 설치 도구에는 확인한 로컬 복사본과 별도의
+    격리 환경을 준다. 인증 설정·helper·agent·세션 버스 주소를 설치 환경이나 설정 파일에 복사하지 않는다.
+  - 설치기가 기록한 PEP 610 로컬 경로가 복사본의 설치 대상과 일치하는지 확인한 뒤 저장소 URL·커밋·요청한 ref와
+    선택적 하위 경로를 기록한다. 업그레이드는 이 기록과 활성 세대의 출처를 먼저 대조한다.
+  - private Git의 실패 응답은 Git 원문 없이 인증·helper·네트워크·저장소·revision 오류 분류만 전달하고 화면에서
+    번역한다. 로컬 빌드가 Git 진단을 다시 출력할 수 있어 설치 도구의 혼합 출력에도 같은 기준을 적용한다. 분류할 수 없으면 터미널에서 같은 Git 명령을 실행하도록 안내한다. Git stdout 원문은 내부 판정에만 쓴다.
+    공개 Git, 이름·파일 설치 및 오프라인 되돌리기는 기존 경로를 따른다.
+  - WebUI도 같은 서비스 응답을 쓴다. 터미널 CLI(#171)가 재사용할 설정 읽기·helper 변환·비공개 Git 실행 함수는
+    `flow/online/credentials.ts`에 있다.
 - **Git 하위 경로.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로
   지원한다. 요청은 URL fragment가 아니라 별도 필드(`subdirectory`)로 받는다. `#subdirectory=` 등 URL fragment는
   여전히 pip 실행 전에 거절한다. 필드는 `/`로 이은 일반 이름만 받는다(`.`·`..`·빈 이름·절대 경로·드라이브·

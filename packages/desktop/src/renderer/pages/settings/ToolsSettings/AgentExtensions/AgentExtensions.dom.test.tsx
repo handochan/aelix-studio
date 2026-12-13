@@ -13,6 +13,7 @@ import type {
   StudioExtensionsRequest,
   TerminalCliListing,
 } from '@aionui/web-host';
+import OperationView from './dialogs/OperationView';
 import { Message } from '@arco-design/web-react';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React, { useLayoutEffect } from 'react';
@@ -819,6 +820,23 @@ describe('the agent extensions screen', () => {
     expect(ready).toHaveClass('!bg-success-light-1', '!text-success-6');
     expect(unbound).toHaveClass('!bg-warning-light-1', '!text-warning-6');
     expect(ready.getAttribute('style') ?? '').not.toContain('color');
+  });
+
+  it('shows the localized private Git classification without rendering installer output', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'GIT_FETCH_FAILED',
+      gitDiagnostic: 'withheld',
+      output: 'fixture-only Git text',
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(
+      'settings.agentExtensions.gitDiagnostic.withheld'
+    );
+    expect(screen.queryByText('settings.agentExtensions.progress.output')).toBeNull();
+    expect(screen.queryByText('fixture-only Git text')).toBeNull();
   });
 
   describe('a change in progress', () => {

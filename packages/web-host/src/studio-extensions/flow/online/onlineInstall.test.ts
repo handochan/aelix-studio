@@ -23,7 +23,11 @@ import { generationPaths, locateLayout } from '../../store/layout';
 import { readPointer } from '../../store/pointer';
 import type { ExtensionListing, ExtensionOperation, ExtensionReply, ExtensionSettingsState } from '../../types';
 
-import { quietHelper } from './credentials';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { spawnChild } from '../../process';
+import * as checkout from './checkout';
+import { gitCredentialEntries } from './credentials';
 import { readResolutionReport } from './indexPip';
 
 const run = promisify(execFile);
@@ -677,64 +681,11 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(Object.values(env)).not.toContain('osxkeychain');
       expect(env).toMatchObject({ GIT_CONFIG_KEY_4: 'protocol.ssh.allow', GIT_CONFIG_VALUE_4: 'user' });
     });
-
-    it('when on, gives the agent and the user credential helpers to Git alone, never to pip or the build', async () => {
-      service = start({ env: { ...user, GIT_SSH_COMMAND: 'ssh -i /elsewhere', DBUS_SESSION_BUS_ADDRESS: 'x' } });
-      answerGitConfig();
-      data(await save({ privateGit: true }));
-      const url = 'https://git.invalid/owner/demo.git';
-      const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-git' });
-      let gitOnly = '';
-      runtime.install = async (venv, _wheel, spec) => {
-        // What the Git that pip finds first on PATH sets before it runs the real one.
-        gitOnly = await readFile(path.join(spec.env.PATH.split(':')[0], 'git-environment.sh'), 'utf8');
-        await installWheel(venv, wheel);
-        await writeFile(
-          path.join(venv.site, 'demo_git-0.1.0.dist-info', 'direct_url.json'),
-          JSON.stringify({ url, vcs_info: { vcs: 'git', commit_id: '2'.repeat(40) } })
-        );
-        return 0;
-      };
-      const request = { action: 'install', source: { kind: 'git', url: 'git+' + url } };
-      expect(await settle(await service.request(OWNER, request))).toMatchObject({ phase: 'switched' });
-      const lookup = spawn.calls.find((call) => call.command === 'git');
-      expect(lookup?.env.HOME).toBe('/Users/someone');
-      const env = installer()?.env ?? {};
-      // The installer (native, pip and every build it runs) keeps the isolated Git and SSH.
-      for (const name of ['SSH_AUTH_SOCK', 'GCM_INTERACTIVE', 'DBUS_SESSION_BUS_ADDRESS'])
-        expect(env).not.toHaveProperty(name);
-      expect(env.GIT_SSH_COMMAND).toContain('-o IdentityAgent=none');
-      expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
-      expect(env).toMatchObject({ GIT_CONFIG_KEY_4: 'protocol.ssh.allow', GIT_CONFIG_VALUE_4: 'user' });
-      expect(env.PATH).toMatch(/install-home\/studio-git:\/usr\/bin:\/bin$/);
-      // Git gets them from its own file.
-      expect(gitOnly).toContain("export SSH_AUTH_SOCK='/private/tmp/agent.sock'");
-      expect(gitOnly).toContain('GCM_INTERACTIVE=');
-      expect(gitOnly).toContain(quietHelper('osxkeychain').split('\n')[0]);
-      expect(gitOnly).toContain(
-        "export GIT_SSH_COMMAND='/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no'"
-      );
-      expect(gitOnly.includes('DBUS_SESSION_BUS_ADDRESS')).toBe(process.platform === 'linux');
-      // The installer's home keeps nothing of it once the installer ended.
-      const home = path.dirname(env.PATH.split(':')[0]);
-      expect(await readdir(home).catch(() => [])).not.toContain('studio-git');
-    });
   });
 
   describe('private Git credential values (Studio #173)', () => {
     const user = { PATH: '/usr/bin', HOME: '/Users/someone' };
     const VALUE = 's3cr3t+Studio/Test:Value';
-    const header = Buffer.from(`someone:${VALUE}`).toString('base64');
-    /** What the installer prints, and the part of each form that must not reach the reply. */
-    const forms = [
-      { printed: `'${VALUE}'`, hidden: VALUE },
-      { printed: `"${VALUE}"`, hidden: VALUE },
-      { printed: `account=${VALUE}`, hidden: VALUE },
-      { printed: JSON.stringify({ account: VALUE }), hidden: VALUE },
-      { printed: encodeURIComponent(VALUE), hidden: encodeURIComponent(VALUE) },
-      { printed: VALUE.replace(/[^\w]/g, '\\$&'), hidden: VALUE.replace(/[^\w]/g, '\\$&') },
-      { printed: `Authorization: Basic ${header}`, hidden: header.slice(12, 28) },
-    ];
     const answer = (entries: string): void => {
       runtime.git = (spec, child) => {
         if (spec.args[0] === 'config') child.print(entries);
@@ -749,27 +700,64 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         })
       );
 
-    it('keeps them out of a failed install: the poll answer carries only masked output', async () => {
-      service = start({ env: user });
-      answer(`credential.helper\n/opt/helper --account ${VALUE}\0`);
-      data(await save({ privateGit: true }));
-      runtime.install = async (_venv, _wheel, _spec, print) => {
-        for (const { printed } of forms) print(`error: ${printed}\n`);
-        return 1;
-      };
-      const state = await install();
-      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
-      expect(state.output).toContain('error: ***');
-      for (const { hidden } of forms) {
-        expect(state.output).not.toContain(hidden);
-        expect((state.detail ?? []).join(' ')).not.toContain(hidden);
+    it('withholds real Git and helper diagnostics from the failure, service logs and poll model', async () => {
+      const server = createServer((_req, res) =>
+        res.writeHead(401, { 'www-authenticate': 'Basic realm="fixture"' }).end()
+      );
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+      const helper = path.join(scratch, 'fixture-helper');
+      const marker = path.join(scratch, 'helper-ran');
+      const log = vi.fn();
+      const fetch = vi.spyOn(checkout, 'fetchGitSource');
+      try {
+        await writeFile(
+          helper,
+          `#!/bin/sh\necho "$1 $2" > '${marker}'\necho '${VALUE}' >&2\nprintf 'quit=%s\\n' '${VALUE}'\nexit 37\n`,
+          { mode: 0o700 }
+        );
+        // Use a loopback origin; the service accepts only HTTPS, SSH, Git or file source URLs.
+        service = start({
+          log,
+          env: { HOME: scratch },
+          spawn: (spec) => {
+            if (spec.command !== 'git' || spec.args[0] !== 'clone') return spawn(spec);
+            return spawnChild({
+              ...spec,
+              args: [
+                '-c',
+                'protocol.http.allow=always',
+                '-c',
+                `url.${local}.insteadOf=https://git.invalid/`,
+                ...spec.args,
+              ],
+            });
+          },
+        });
+        await writeFile(
+          path.join(scratch, '.gitconfig'),
+          `[credential]\n helper =\n helper = "${helper} qZ"\n username = x y\n`
+        );
+        data(await save({ privateGit: true }));
+        const state = await install();
+        expect(await readFile(marker, 'utf8')).toBe('qZ get\n');
+        expect(state).toMatchObject({ phase: 'failed', code: 'GIT_FETCH_FAILED', gitDiagnostic: 'helper' });
+        expect(state.output).toBeUndefined();
+        const failure = await fetch.mock.results[0].value.catch((error: unknown) => error);
+        expect(failure).toMatchObject({ code: 'GIT_FETCH_FAILED', gitDiagnostic: 'helper', output: undefined });
+        for (const value of [VALUE, 'qZ', 'x y']) expect(JSON.stringify([state, failure])).not.toContain(value);
+        expect(log).not.toHaveBeenCalled();
+        expect(installer()).toBeUndefined();
+        expect(await readdir(path.join(root, 'artifacts'))).toEqual([]);
+      } finally {
+        fetch.mockRestore();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
       }
-      expect(JSON.stringify(installer()?.env)).not.toContain(VALUE);
     });
 
     it('refuses a setting that holds a password before any installer runs, naming no value', async () => {
       service = start({ env: user });
-      answer('credential.helper\n!f() { echo username=someone; echo password=hunter22; }; f\0');
+      answer("credential.helper\n!cat <<'END'\ncredential=hunter22\nEND\n:\0");
       data(await save({ privateGit: true }));
       const state = await install();
       expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_INLINE_SECRET' });
@@ -819,32 +807,73 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       source: { kind: 'git', url: 'git+' + pathToFileURL(repository).href + '@main', subdirectory },
     });
 
-    it("with private Git, gives it to Studio's own Git only: the install from the checkout gets none (Studio #173)", async () => {
-      const home = path.join(scratch, 'user-home');
-      await mkdir(home);
-      await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper = osxkeychain\n');
-      service = start({ env: { PATH: '/usr/bin', HOME: home, SSH_AUTH_SOCK: '/private/tmp/agent.sock' } });
-      data(await save({ privateGit: true }));
-      const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-sub' });
-      runtime.install = async (venv, requested) => {
-        await installWheel(venv, wheel);
-        await writeFile(
-          path.join(venv.site, 'demo_sub-0.1.0.dist-info', 'direct_url.json'),
-          JSON.stringify({ url: pathToFileURL(requested).href, dir_info: {} })
+    it.each([undefined, 'packages/demo'])(
+      'gives only Studio network Git access to the user configuration (path %s)',
+      async (subdirectory) => {
+        const home = path.join(scratch, 'user-home');
+        await mkdir(home);
+        await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper = osxkeychain\n');
+        service = start({
+          env: {
+            PATH: '/usr/bin',
+            HOME: home,
+            SSH_AUTH_SOCK: '/private/tmp/agent.sock',
+            DBUS_SESSION_BUS_ADDRESS: 'fixture-bus',
+            GIT_SSH_COMMAND: 'ssh -i /elsewhere',
+          },
+        });
+        data(await save({ privateGit: true }));
+        const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-sub' });
+        runtime.install = async (venv, requested) => {
+          await installWheel(venv, wheel);
+          await writeFile(
+            path.join(venv.site, 'demo_sub-0.1.0.dist-info', 'direct_url.json'),
+            JSON.stringify({ url: pathToFileURL(requested).href, dir_info: {} })
+          );
+          return 0;
+        };
+        expect(await settle(await service.request(OWNER, request(subdirectory)))).toMatchObject({ phase: 'switched' });
+        expect(spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'config')?.env.HOME).toBe(home);
+        const clone = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'clone');
+        expect(clone?.env.SSH_AUTH_SOCK).toBe('/private/tmp/agent.sock');
+        expect(clone?.env).toMatchObject({
+          GCM_INTERACTIVE: 'never',
+          GIT_SSH_COMMAND: '/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no',
+          GIT_CONFIG_KEY_4: 'protocol.ssh.allow',
+          GIT_CONFIG_VALUE_4: 'always',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+        });
+        expect(clone?.env.DBUS_SESSION_BUS_ADDRESS).toBe(process.platform === 'linux' ? 'fixture-bus' : undefined);
+        expect(Object.values(clone?.env ?? {})).toContain(
+          gitCredentialEntries([['credential.helper', 'osxkeychain']])[0][1]
         );
-        return 0;
+        // Reading the clone reaches no remote: no credentials there either.
+        const read = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'rev-parse');
+        expect(read?.env).not.toHaveProperty('SSH_AUTH_SOCK');
+        const env = installer()?.env ?? {};
+        expect(env).not.toHaveProperty('SSH_AUTH_SOCK');
+        expect(env.HOME).not.toBe(home);
+        expect(env.HOME).not.toBe(clone?.env.HOME);
+        expect(env.GIT_CONFIG_GLOBAL).toBe('/dev/null');
+        expect(env.GIT_SSH_COMMAND).toContain('IdentityAgent=none');
+        expect(env.GIT_CONFIG_VALUE_4).toBe('user');
+        expect(env).not.toHaveProperty('GCM_INTERACTIVE');
+        expect(env).not.toHaveProperty('DBUS_SESSION_BUS_ADDRESS');
+        expect(env.PATH).toBe('/usr/bin:/bin');
+        expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
+      }
+    );
+
+    it('withholds unrecognized Git diagnostics relayed by a local build', async () => {
+      data(await save({ privateGit: true }));
+      runtime.install = async (_venv, _target, _spec, print) => {
+        print('fatal: fixture-only backend diagnostic');
+        return 1;
       };
-      expect(await settle(await service.request(OWNER, request('packages/demo')))).toMatchObject({ phase: 'switched' });
-      const clone = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'clone');
-      expect(clone?.env.SSH_AUTH_SOCK).toBe('/private/tmp/agent.sock');
-      expect(Object.values(clone?.env ?? {})).toContain(quietHelper('osxkeychain'));
-      // Reading the clone reaches no remote: no credentials there either.
-      const read = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'rev-parse');
-      expect(read?.env).not.toHaveProperty('SSH_AUTH_SOCK');
-      const env = installer()?.env ?? {};
-      expect(env).not.toHaveProperty('SSH_AUTH_SOCK');
-      expect(env.PATH).toBe('/usr/bin:/bin');
-      expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
+      const state = await settle(await service.request(OWNER, request(undefined)));
+      expect(state).toMatchObject({ code: 'INSTALLER_FAILED', gitDiagnostic: 'withheld' });
+      expect(state.output).toBeUndefined();
+      expect(JSON.stringify(state)).not.toContain('fixture-only');
     });
 
     it('installs from a checked copy of Studio checkout and records repository, verified commit and path', async () => {
@@ -890,6 +919,91 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(record.distributions['demo-sub'].origin?.subdirectory).toBe('packages/demo');
     });
 
+    it('builds a root private checkout with real pip, records its URL and commit, and upgrades the same version', async () => {
+      const home = path.join(scratch, 'git-home');
+      const sentinel = 'fixture-account-32c918';
+      await mkdir(home);
+      await writeFile(path.join(home, '.gitconfig'), `[credential]\n username = ${sentinel}\n`);
+      service = start({ env: { HOME: home, SSH_AUTH_SOCK: path.join(home, 'fixture-agent') } });
+      data(await save({ privateGit: true }));
+      const wheel = await writeWheel(path.join(repository, 'dist'), { name: 'demo-sub' });
+      await writeFile(
+        path.join(repository, 'pyproject.toml'),
+        '[build-system]\nrequires=[]\nbuild-backend="fixture_backend"\nbackend-path=["."]\n'
+      );
+      // The backend receives only the fixture's hex encoding for its assertion. Check all
+      // Studio-owned state including the checkout, the candidate, its HOME and its work dir.
+      await writeFile(
+        path.join(repository, 'fixture_backend.py'),
+        [
+          'import os, shutil',
+          'from pathlib import Path',
+          'def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):',
+          `    marker = bytes.fromhex("${Buffer.from(sentinel).toString('hex')}")`,
+          '    assert all(marker not in value for value in os.environb.values())',
+          '    assert "SSH_AUTH_SOCK" not in os.environ and "DBUS_SESSION_BUS_ADDRESS" not in os.environ',
+          `    for base, dirs, files in os.walk(${JSON.stringify(root)}):`,
+          '        for name in files:',
+          '            file = Path(base, name)',
+          '            if not file.is_symlink() and file.is_file():',
+          '                assert marker not in file.read_bytes(), "credential in Studio state"',
+          `    wheel = Path(__file__).parent / 'dist' / ${JSON.stringify(path.basename(wheel))}`,
+          '    shutil.copy(wheel, wheel_directory)',
+          '    return wheel.name',
+        ].join('\n')
+      );
+      await git(repository, 'add', '.');
+      await git(repository, 'commit', '-qm', 'root build fixture');
+      runtime.install = async (venv, requested, spec) => {
+        expect(path.basename(requested)).toMatch(/^\.staging-source-/);
+        await run(
+          'python3',
+          [
+            '-B',
+            '-m',
+            'pip',
+            'install',
+            '--no-deps',
+            '--no-index',
+            '--no-build-isolation',
+            '--no-compile',
+            '--upgrade',
+            '--target',
+            venv.site,
+            requested,
+          ],
+          { cwd: spec.cwd, env: spec.env }
+        );
+        return 0;
+      };
+      const upgrade = async () => settle(await service.request(OWNER, { action: 'upgrade', name: 'demo-sub' }));
+      const checkOrigin = async (state: ExtensionOperation) => {
+        expect(state, JSON.stringify(state)).toMatchObject({ phase: 'switched' });
+        const layout = await locateLayout(root);
+        const { record } = await readPointer(layout);
+        if (!record) throw new Error('missing generation');
+        const site = generationPaths(layout, record.generation, record.binding.pythonMinor).site;
+        const direct = JSON.parse(
+          await readFile(path.join(site, 'demo_sub-0.1.0.dist-info', 'direct_url.json'), 'utf8')
+        );
+        const head = await git(repository, 'rev-parse', 'HEAD');
+        expect(direct).toEqual({
+          url: pathToFileURL(repository).href,
+          vcs_info: { vcs: 'git', commit_id: head, requested_revision: 'main' },
+        });
+        expect(record.distributions['demo-sub'].origin).toMatchObject({
+          url: request(undefined).source.url,
+          commit: head,
+        });
+        expect(JSON.stringify(record)).not.toContain(sentinel);
+      };
+      await checkOrigin(await settle(await service.request(OWNER, request(undefined))));
+      expect((await upgrade()).phase).toBe('already_latest');
+      await git(repository, 'commit', '--allow-empty', '-qm', 'move main without changing the version');
+      await checkOrigin(await upgrade());
+      expect((await upgrade()).phase).toBe('already_latest');
+    }, 60_000);
+
     it('reinstalls an ordinary Git extension only for the newly resolved commit', async () => {
       const name = 'demo-sub';
       const oldWheel = await writeWheel(path.join(scratch, 'wheels'), { name, version: '1.0.0' });
@@ -923,15 +1037,25 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect((await listing()).extensions[0]).toMatchObject({ version: '2.0.0', origin: { commit: installingCommit } });
     });
 
-    it.each(['url', 'commit'] as const)('rejects a valid Git %s record mutation before fetching', async (field) => {
+    it.each([
+      ['url', false],
+      ['commit', false],
+      ['url', true],
+      ['commit', true],
+    ] as const)('rejects a Git %s record mutation before fetching (private %s)', async (field, privateGit) => {
+      if (privateGit) data(await save({ privateGit }));
       const name = 'demo-sub';
       const url = pathToFileURL(repository).href;
       const wheel = await writeWheel(path.join(scratch, 'wheels'), { name });
-      runtime.install = async (venv) => {
+      runtime.install = async (venv, target) => {
         await installWheel(venv, wheel);
         await writeFile(
           path.join(venv.site, 'demo_sub-0.1.0.dist-info', 'direct_url.json'),
-          JSON.stringify({ url, vcs_info: { vcs: 'git', commit_id: commit, requested_revision: 'main' } })
+          JSON.stringify(
+            privateGit
+              ? { url: pathToFileURL(target).href, dir_info: {} }
+              : { url, vcs_info: { vcs: 'git', commit_id: commit, requested_revision: 'main' } }
+          )
         );
         return 0;
       };

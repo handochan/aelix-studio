@@ -253,13 +253,18 @@ export async function verifyUpgradeSource(
   }
 }
 
-export async function recordVerifiedSource(site: string, installed: InstalledDistribution, origin: ExtensionOrigin) {
+export async function recordVerifiedSource(
+  site: string,
+  installed: InstalledDistribution,
+  origin: ExtensionOrigin,
+  fromCheckout: boolean
+) {
   if (origin.kind === 'index') {
     await recordInstalledMetadata(site, installed, INDEX_ORIGIN_FILE, {
       indexUrl: origin.indexUrl,
       requirement: origin.requirement,
     });
-  } else if (origin.kind === 'git' && origin.subdirectory !== undefined) {
+  } else if (origin.kind === 'git' && fromCheckout) {
     const { repository, revision } = gitLocation(origin);
     await recordInstalledMetadata(site, installed, 'direct_url.json', {
       url: comparableGitUrl(repository),
@@ -278,7 +283,7 @@ function changedExtensionDistributions(before: SiteSnapshot, after: SiteSnapshot
 }
 
 /**
- * Resolve a subdirectory install against its PEP 610 provenance. native installed the checked
+ * Resolve a staged Git install against its PEP 610 provenance. native installed the checked
  * directory as a local path, so exactly one changed extension distribution must record that
  * very directory, as a plain (not editable) directory install. The origin records the
  * repository, the commit Studio checked out and the subdirectory.
@@ -307,9 +312,9 @@ export async function installedCheckoutOrigin(
     }
     if (path.resolve(recorded) === checkout.directory) matches.push(name);
   }
-  if (matches.length !== 1 || source.subdirectory === undefined)
+  if (matches.length !== 1)
     throw new ExtensionFailure('REQUEST_MISMATCH', [
-      'the checked subdirectory did not identify exactly one changed extension distribution',
+      `the checked ${source.subdirectory ? 'subdirectory' : 'directory'} did not identify exactly one changed extension distribution`,
     ]);
   return {
     distribution: matches[0],

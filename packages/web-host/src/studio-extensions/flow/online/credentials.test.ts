@@ -1,23 +1,19 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { scriptedSpawn } from '../../../../tests/fixtures/extensionRuntime';
-import { masker, runToExit, spawnChild } from '../../process';
+import { runToExit, spawnChild } from '../../process';
 import { ExtensionFailure } from '../../types';
-import { managementEnvironment, privateGitVariables } from '../environment';
+import { managementEnvironment } from '../environment';
 import {
-  credentialSecrets,
+  gitCredentialEntries,
   parseCredentialEntries,
-  passedCredentials,
   privateGitAccess,
   privateGitEnvironment,
-  quietHelper,
-  refuseInlineSecrets,
-  WITHHELD_OUTPUT,
-  writeGitShim,
+  runPrivateGit,
 } from './credentials';
 
 const run = promisify(execFile);
@@ -94,7 +90,6 @@ describe('reading the user credential configuration', () => {
     expect(access).toEqual({
       sshAuthSock: '/private/tmp/agent.sock',
       credentials: [['credential.helper', 'osxkeychain']],
-      secrets: credentialSecrets([['credential.helper', 'osxkeychain']]).secrets,
     });
     expect(spawn.calls).toEqual([
       {
@@ -175,33 +170,9 @@ describe.skipIf(process.platform === 'win32')('reading the credential configurat
   });
 });
 
-/** A stand-in secret with characters that change under JSON, percent and shell escaping. */
-const SECRET = 's3cr3t+Studio/Tëst:Value';
-
-/**
- * The forms a tool may print a value in, each with the part of it that must not survive the
- * mask: what no installer output may hold.
- */
-function printedForms(secret: string): { printed: string; hidden: string }[] {
-  const same = (form: string) => ({ printed: form, hidden: form });
-  // Inside an Authorization header, after a user name: what encodes the secret's bytes alone.
-  const header = Buffer.from(`someone:${secret}`).toString('base64');
-  const plain = Buffer.from(secret).toString('base64');
-  return [
-    same(secret),
-    same(JSON.stringify(secret).slice(1, -1)),
-    // Python's json.dumps writes non-ASCII as \uXXXX.
-    same(secret.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)),
-    same(encodeURIComponent(secret)),
-    same(secret.replace(/[^\w]/g, '\\$&')),
-    { printed: plain, hidden: plain.slice(0, 16) },
-    { printed: `Authorization: Basic ${header}`, hidden: header.slice(12, 28) },
-  ];
-}
-
 const refusal = (value: string, name = 'credential.helper'): string | undefined => {
   try {
-    refuseInlineSecrets([[name, value]]);
+    gitCredentialEntries([[name, value]]);
     return undefined;
   } catch (error) {
     return error instanceof ExtensionFailure ? error.code : 'other';
@@ -218,9 +189,10 @@ describe('what private Git refuses and passes on', () => {
     '/opt/gcm/git-credential-manager',
     '!f() { echo "password=$(cat ~/.token)"; }; f',
     '/opt/helper --token=$TOKEN',
+    '!helper "${KEYCHAIN_PATH:-/opt/keychain}" "${TOKEN_FILE:-/run/credentials}"',
     // A quoted `<<` is an argument, and a here-document runs as written (the wrapper passes the command as text).
     "!/opt/helper --label 'a<<b'",
-    '!cat <<END',
+    "!cat <<'END'\nlabel=example\nEND\n:",
     '',
   ])('keeps the helper %j: it carries no secret of its own', (value) => {
     expect(refusal(value)).toBeUndefined();
@@ -229,13 +201,23 @@ describe('what private Git refuses and passes on', () => {
   it.each([
     '!f() { echo username=someone; echo password=hunter22; }; f',
     '!echo "token=ghp_abcdefgh"',
+    "!cat <<'END'\ncredential=fixture\nEND\n:",
+    '!cat <<-END\n\toauth_refresh_token=fixture\nEND\n:',
+    '!helper --token=${TOKEN:-fixture}',
+    '!helper ${TOKEN:-fixture}',
     '/opt/helper --token abcdefgh',
+    '/opt/helper --verbose --token fixture',
+    '/opt/helper --token="  fixture"',
+    "!echo 'password=$literal'",
+    "!echo 'password=  fixture'",
+    "!cat <<'END'\ncredential=  fixture\nEND\n:",
+    "!cat <<'END'\npassword=$literal\nEND\n:",
     "/opt/helper --password='hunter22'",
     '!helper --url https://someone:hunter22@git.example.com',
   ])('refuses the helper %j before anything runs, naming no value', (value) => {
     expect(refusal(value)).toBe('PRIVATE_GIT_INLINE_SECRET');
     try {
-      refuseInlineSecrets([['credential.helper', value]]);
+      gitCredentialEntries([['credential.helper', value]]);
     } catch (error) {
       expect(JSON.stringify(error)).not.toContain('hunter22');
       expect((error as ExtensionFailure).detail.join(' ')).not.toContain('hunter22');
@@ -249,23 +231,14 @@ describe('what private Git refuses and passes on', () => {
     expect(refusal('someone', 'credential.https://git.example.com.username')).toBeUndefined();
   });
 
-  it('passes on only the settings Git and Git Credential Manager read', () => {
-    expect(
-      passedCredentials([
-        ['credential.helper', 'osxkeychain'],
-        ['credential.https://git.example.com.token', 'ghp_literal'],
-        ['credential.https://git.example.com.username', 'someone'],
-        ['credential.usehttppath', 'true'],
-        ['credential.httpproxy', 'http://someone:secret@proxy.invalid'],
-        ['credential.tracesecrets', 'true'],
-        ['credential.credentialstore', 'secretservice'],
-      ])
-    ).toEqual([
-      ['credential.helper', 'osxkeychain'],
-      ['credential.https://git.example.com.username', 'someone'],
-      ['credential.usehttppath', 'true'],
-      ['credential.credentialstore', 'secretservice'],
-    ]);
+  it('passes non-secret custom and GCM settings in order, and refuses an inline token under a URL scope', () => {
+    const entries: [string, string][] = [
+      ['credential.githubaccountfiltering', 'false'],
+      ['credential.https://example.invalid.customaccount', 'a b'],
+      ['credential.namespace', 'x'],
+    ];
+    expect(gitCredentialEntries(entries)).toEqual(entries);
+    expect(refusal('fixture', 'credential.https://example.invalid.token')).toBe('PRIVATE_GIT_INLINE_SECRET');
   });
 
   it('refuses while reading the configuration, before any helper or installer runs', async () => {
@@ -279,75 +252,21 @@ describe('what private Git refuses and passes on', () => {
   });
 });
 
-describe('what private Git masks', () => {
-  const masked = (entries: [string, string][], text: string): string => {
-    const { secrets } = credentialSecrets(entries);
-    return masker(secrets)(text);
-  };
-
-  it('derives the printed forms of every piece of a value', () => {
-    const entries: [string, string][] = [['credential.helper', `!/opt/helper --account '${SECRET}'`]];
-    for (const { printed, hidden } of printedForms(SECRET))
-      expect(masked(entries, `said ${printed} here`)).not.toContain(hidden);
-  });
-
-  it('masks a literal default of a variable expansion, a positional argument and a four-character piece', () => {
-    const entries: [string, string][] = [['credential.helper', '!/opt/helper ${TOKEN:-dflt9secret} posArg7']];
-    const text = masked(entries, `got dflt9secret and posArg7 and ${Buffer.from('dflt').toString('base64')}`);
-    expect(text).not.toContain('dflt9secret');
-    expect(text).not.toContain('posArg7');
-  });
-
-  it('masks a user name whole, and withholds the output when it is too short to mask', () => {
-    expect(credentialSecrets([['credential.https://git.example.com.username', 'someone']])).toMatchObject({
-      withhold: false,
-    });
-    expect(masked([['credential.username', 'someone']], 'user someone failed')).toBe('user *** failed');
-    expect(credentialSecrets([['credential.username', 'bob']]).withhold).toBe(true);
-    // Booleans and numbers are what their settings hold: no secret, nothing masked.
-    expect(credentialSecrets([['credential.usehttppath', 'true']]).secrets).toEqual([]);
-  });
-
-  it('withholds instead of masking when the values give more masks than it keeps', () => {
-    const many = Array.from({ length: 64 }, (_, index): [string, string] => [
-      'credential.helper',
-      `/opt/helper ${Array.from({ length: 12 }, (_, word) => `word${index}x${word}`).join(' ')}`,
-    ]);
-    expect(credentialSecrets(many)).toEqual({ secrets: [], withhold: true });
-  });
-
-  it('records the masks and the withholding with the entries it read', async () => {
+describe('private Git diagnostics', () => {
+  it.each([
+    ["fatal: Authentication failed for 'fixture-value'", 'authentication'],
+    ["fatal: repository 'fixture-value' not found", 'repository'],
+    ["fatal: couldn't find remote ref fixture-value", 'revision'],
+    ["fatal: unable to access 'fixture-value': Could not resolve host: example.invalid", 'network'],
+    ['remote: fixture-value', 'withheld'],
+  ])('returns a value-free fixed classification for %s', async (line, expected) => {
     const spawn = scriptedSpawn((_spec, child) => {
-      child.print(`credential.helper\n/opt/helper --account ${SECRET}\0credential.username\nbob\0`);
-      child.exit(0);
+      child.complain(line);
+      child.exit(1);
     });
-    const access = await privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000);
-    expect(access.secrets).toContain(SECRET);
-    expect(access.withhold).toBe(true);
-  });
-
-  it('masks overlapping secrets as one span, across chunks and the tail boundary', async () => {
-    // Two secrets that overlap ("…CDEF" and "CDEFGH…"), printed in pieces that split them.
-    const secrets = ['abcdCDEF', 'CDEFghij'];
-    const script = `for (const part of ['x abcdCD', 'EFghij y abcd', 'CDEFghij\\n']) process.stdout.write(part);`;
-    const result = await runToExit(
-      spawnChild,
-      { command: process.execPath, args: ['-e', script], env: { PATH: process.env.PATH ?? '' } },
-      { timeoutMs: 20_000, redact: true, secrets, tailLimit: 12 }
-    );
-    expect(result.output).not.toMatch(/abcd|CDEF|ghij/);
-    // The answer is read as written: a mask never changes what logic reads.
-    expect(result.stdout).toContain('CDEFghij');
-  });
-
-  it('withholds the output of a run when asked to, and still reads the answer', async () => {
-    const result = await runToExit(
-      spawnChild,
-      { command: process.execPath, args: ['-e', 'console.log("answer bob")'], env: { PATH: process.env.PATH ?? '' } },
-      { timeoutMs: 20_000, redact: true, secrets: ['bob'], withheld: WITHHELD_OUTPUT }
-    );
-    expect(result.output).toBe(WITHHELD_OUTPUT);
-    expect(result.stdout).toContain('answer bob');
+    const result = await runPrivateGit(spawn, { command: 'git', args: [], env: {} }, { timeoutMs: 1000 });
+    expect(result.gitDiagnostic).toBe(expected);
+    expect(result.output).toBe('');
   });
 });
 
@@ -378,8 +297,7 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
 
   /** `git credential fill` with private Git, as Studio's own Git runs it. */
   const fill = async (entries: [string, string][]) => {
-    refuseInlineSecrets(entries);
-    return runToExit(
+    return runPrivateGit(
       spawnChild,
       {
         command: 'git',
@@ -390,8 +308,6 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
       },
       {
         timeoutMs: 20_000,
-        redact: true,
-        secrets: credentialSecrets(entries).secrets,
         input: 'protocol=https\nhost=git.example.com\n\n',
       }
     );
@@ -402,46 +318,40 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     return file;
   };
 
-  it('keeps what the helper prints about itself out of the output, in any quoting', async () => {
-    // The helper echoes its own argument (the stand-in secret) in several forms, as a failing
-    // helper's diagnostics might, and gives Git nothing.
-    const noisy = await helper(
-      'noisy-helper',
-      [
-        'secret="$2"',
-        `printf "error: account '%s' failed\\n" "$secret" >&2`,
-        `printf 'error: account "%s"\\n' "$secret" >&2`,
-        `printf '{"account": "%s"}\\n' "$secret" >&2`,
-        `printf "account=%s\\n" "$secret" >&2`,
-        'exit 1',
-      ].join('\n')
-    );
-    const result = await fill([['credential.helper', `${noisy} --account ${SECRET}`]]);
-    expect(result.code).not.toBe(0);
-    // Git's own message and Studio's fixed line show; the helper's do not.
-    expect(result.output).toMatch(/could not read Username|terminal prompts disabled/);
-    expect(result.output).toMatch(/aelix-studio: the Git credential .*failed with exit status 1/);
-    for (const { hidden } of printedForms(SECRET)) expect(result.output).not.toContain(hidden);
-    expect(result.output).not.toContain('failed\n');
-  });
-
-  it('keeps a value the helper read from its store out of Git\'s "invalid credential line" warning', async () => {
-    // A store value printed without `key=` on stdout: Git would quote the whole line.
-    const store = await helper(
-      'store-helper',
-      'echo "ghp_FromTheStore0123"\necho username=someone\necho password=stand-in'
-    );
-    const result = await fill([['credential.helper', store]]);
-    expect(result.output).not.toContain('ghp_FromTheStore0123');
-    expect(result.stdout).toContain('username=someone');
-  });
-
-  it('masks a value Git itself quotes in its own message', async () => {
-    const result = await fill([['credential.usehttppath', SECRET]]);
-    expect(result.code).not.toBe(0);
-    expect(result.output).toContain("bad boolean config value '***'");
-    expect(result.output).not.toContain(SECRET);
-  });
+  it.each([
+    ['username=사용자\npassword=fixture\n\nquit=true\n', 0],
+    ['username=사용자\npassword=fixture', 0],
+    ['capability[]=authtype\nwwwauth[]=first\nwwwauth[]=second\nusername=사용자\npassword=fixture\n', 37],
+  ])(
+    'preserves Git’s response for a real helper, including blank lines, EOF and nonzero exit',
+    async (reply, status) => {
+      const file = await helper('framing', `printf '%s' '${reply}'\necho fixture-stderr >&2\nexit ${status}`);
+      const observed = await fill([['credential.helper', file]]);
+      const plain = await runToExit(
+        spawnChild,
+        {
+          command: 'git',
+          args: ['-c', `credential.helper=${file}`, 'credential', 'fill'],
+          env: online(access([])),
+          cwd: root,
+        },
+        { timeoutMs: 10000, input: 'protocol=https\nhost=git.example.com\n\n' }
+      );
+      expect(observed.stdout).toBe(plain.stdout);
+      expect(observed.code).toBe(plain.code);
+      expect(observed.output).toBe('');
+      // Git may ignore a helper's status; check the command it invokes as well.
+      const command = gitCredentialEntries([['credential.helper', file]])[0][1].slice(1) + ' get';
+      const direct = await runToExit(
+        spawnChild,
+        { command: '/bin/sh', args: ['-c', command], env: {}, cwd: root },
+        { timeoutMs: 10000 }
+      );
+      expect(direct.code).toBe(status);
+      expect(direct.stdout).toBe(reply);
+      expect(direct.output).toBe(reply);
+    }
+  );
 
   it('runs each helper form with the arguments Git gives it, spaces and non-ASCII included', async () => {
     const log = path.join(root, 'arguments.log');
@@ -469,45 +379,7 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     expect((await readFile(log, 'utf8')).trim().split('\n')).toEqual(['ä b|get|', 'get|', 'get|']);
   });
 
-  it('says plainly when the helper cannot be started', async () => {
-    const result = await fill([['credential.helper', path.join(root, 'missing-helper')]]);
-    expect(result.output).toMatch(/aelix-studio: the Git credential .*could not be started/);
-  });
-
-  it('gives private Git to the Git that pip runs, and nothing of it to anything else', async () => {
-    const entries: [string, string][] = [['credential.helper', `/opt/helper --account ${SECRET}`]];
-    const full = online(access(entries));
-    const plain = online({ ...access(entries), access: {} });
-    const shim = await writeGitShim(path.join(root, 'home', 'studio-git'), privateGitVariables(full, plain));
-    const installer = online({ ...access(entries), access: { gitShim: shim } });
-    // Not in the installer's environment: what pip, native and a build see.
-    expect(JSON.stringify(installer)).not.toContain(SECRET);
-    expect(installer).not.toHaveProperty('SSH_AUTH_SOCK');
-    expect(installer.PATH.split(':')[0]).toBe(shim);
-    // The Git found on that PATH gets them, as Studio's own Git does.
-    const seen = await runToExit(
-      spawnChild,
-      {
-        command: 'git',
-        args: ['config', '--get-all', 'credential.helper'],
-        env: installer,
-        cwd: path.join(root, 'work'),
-      },
-      { timeoutMs: 20_000 }
-    );
-    expect(seen.stdout).toContain(SECRET);
-    const agent = await runToExit(
-      spawnChild,
-      { command: 'sh', args: ['-c', 'echo "agent=$SSH_AUTH_SOCK"'], env: installer, cwd: path.join(root, 'work') },
-      { timeoutMs: 20_000 }
-    );
-    expect(agent.stdout.trim()).toBe('agent=');
-    const shimmed = await readFile(path.join(shim, 'git-environment.sh'), 'utf8');
-    expect(shimmed).toContain('SSH_AUTH_SOCK=');
-    expect((await stat(path.join(shim, 'git-environment.sh'))).mode & 0o077).toBe(0);
-  });
-
-  it('wraps an empty helper (the reset) as itself', () => {
-    expect(quietHelper('')).toBe('');
+  it('preserves empty helper resets', () => {
+    expect(gitCredentialEntries([['credential.helper', '']])).toEqual([['credential.helper', '']]);
   });
 });

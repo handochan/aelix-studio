@@ -661,6 +661,14 @@
       "truncatedGlobal": "未能讀取所有項目。",
       "searched": "尋找過的位置"
     },
+    "gitDiagnostic": {
+      "authentication": "Git 驗證失敗。請檢查此儲存庫使用的帳號或 SSH 金鑰。",
+      "helper": "Git 認證助手執行失敗。請檢查此儲存庫的助手設定。",
+      "network": "Git 無法連線至遠端儲存庫。請檢查網路與代理伺服器設定。",
+      "repository": "Git 找不到儲存庫。",
+      "revision": "Git 找不到指定的修訂版本。",
+      "withheld": "Studio 已隱藏私人 Git 診斷資訊。請在終端機執行相同的 Git 指令以查看詳細資訊。"
+    },
     "errors": {
       "NOT_A_WHEEL": "此檔案不是 Python wheel（.whl）。",
       "INVALID_WHEEL": "無法讀取此 wheel。",
@@ -691,7 +699,7 @@
       "PROXY_CHANGED": "期間代理伺服器位址已變更。請輸入新代理伺服器的憑證。",
       "GIT_FETCH_FAILED": "無法取得 Git 儲存庫或要求的修訂版本。",
       "SUBDIRECTORY_INVALID": "儲存庫中沒有該子目錄，或它不是一般資料夾。",
-      "PRIVATE_GIT_INLINE_SECRET": "某個 Git 憑證設定本身含有密碼或權杖，Studio 無法讓它不出現在安裝程式的輸出中。請將其保存在憑證協助程式或系統鑰匙圈中，或關閉私有 Git。",
+      "PRIVATE_GIT_INLINE_SECRET": "Git 認證設定含有密碼或權杖。請將其儲存於認證助手或系統鑰匙圈。",
       "BUNDLE_CHANGED": "已安裝的擴充屬於另一個 Studio 版本。請先重新設定。",
       "BUSY": "另一項變更正在進行，請在其結束後重試。",
       "CONFLICT": "期間擴充已變更，請重試。",

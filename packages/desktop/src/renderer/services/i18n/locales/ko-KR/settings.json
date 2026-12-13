@@ -661,6 +661,14 @@
       "truncatedGlobal": "모든 항목을 읽지는 못했습니다.",
       "searched": "찾아본 위치"
     },
+    "gitDiagnostic": {
+      "authentication": "Git 인증에 실패했습니다. 이 저장소에 사용하는 계정이나 SSH 키를 확인하세요.",
+      "helper": "Git 인증 도우미가 실패했습니다. 이 저장소의 도우미 설정을 확인하세요.",
+      "network": "Git이 원격 저장소에 연결할 수 없습니다. 네트워크와 프록시 설정을 확인하세요.",
+      "repository": "Git이 저장소를 찾을 수 없습니다.",
+      "revision": "Git이 요청한 리비전을 찾을 수 없습니다.",
+      "withheld": "Studio에서 비공개 Git 진단 내용을 숨겼습니다. 자세한 내용은 터미널에서 같은 Git 명령을 실행해 확인하세요."
+    },
     "errors": {
       "NOT_A_WHEEL": "Python wheel(.whl) 파일이 아닙니다.",
       "INVALID_WHEEL": "이 wheel을 읽을 수 없습니다.",
@@ -691,7 +699,7 @@
       "PROXY_CHANGED": "그사이 프록시 주소가 바뀌었습니다. 새 프록시의 인증 정보를 입력하세요.",
       "GIT_FETCH_FAILED": "Git 저장소나 요청한 revision을 가져오지 못했습니다.",
       "SUBDIRECTORY_INVALID": "저장소에 하위 경로가 없거나 일반 폴더가 아닙니다.",
-      "PRIVATE_GIT_INLINE_SECRET": "Git 인증 설정 자체에 암호나 토큰이 들어 있어 Studio가 설치기 출력에서 가릴 수 없습니다. 인증 helper나 시스템 키체인에 보관하거나 비공개 Git을 끄세요.",
+      "PRIVATE_GIT_INLINE_SECRET": "Git 인증 설정에 암호나 토큰이 들어 있습니다. 인증 도우미나 시스템 키체인에 보관하세요.",
       "BUNDLE_CHANGED": "설치된 확장이 다른 Studio 버전의 것입니다. 먼저 다시 설정하세요.",
       "BUSY": "다른 변경이 진행 중입니다. 끝난 뒤 다시 시도하세요.",
       "CONFLICT": "그사이 확장이 바뀌었습니다. 다시 시도하세요.",

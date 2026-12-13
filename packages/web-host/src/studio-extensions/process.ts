@@ -125,24 +125,26 @@ export function masker(secrets: readonly string[]): (text: string) => string {
   const literal = [...new Set(secrets.filter((secret) => secret.length > 0 && !/\s/.test(secret)))];
   if (literal.length === 0) return redactUrlCredentials;
   return (text) => {
-    const spans: [number, number][] = [];
-    for (const secret of literal)
-      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1))
-        spans.push([at, at + secret.length]);
-    if (spans.length === 0) return redactUrlCredentials(text);
-    spans.sort((one, other) => one[0] - other[0]);
-    let masked = '';
-    let cursor = 0;
-    let [from, to] = spans[0];
-    for (const [start, end] of spans.slice(1)) {
-      if (start <= to) to = Math.max(to, end);
-      else {
-        masked += text.slice(cursor, from) + '***';
-        cursor = to;
-        [from, to] = [start, end];
+    // Keep one furthest end per start, even for many overlapping matches. Walk the
+    // original offsets once, so masking one literal cannot expose part of another.
+    let ends: Uint32Array | undefined;
+    for (const secret of literal) {
+      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
+        ends ??= new Uint32Array(text.length);
+        ends[at] = Math.max(ends[at], at + secret.length);
       }
     }
-    masked += text.slice(cursor, from) + '***' + text.slice(to);
+    if (!ends) return redactUrlCredentials(text);
+    let masked = '';
+    let cursor = 0;
+    for (let at = 0; at < ends.length; at++) {
+      if (!ends[at]) continue;
+      masked += text.slice(cursor, at) + '***';
+      let end = ends[at];
+      while (at + 1 < ends.length && at + 1 <= end) end = Math.max(end, ends[++at]);
+      cursor = end;
+    }
+    masked += text.slice(cursor);
     return redactUrlCredentials(masked);
   };
 }
@@ -300,11 +302,6 @@ export type RunOptions = {
    * secret split across chunks is still masked whole.
    */
   secrets?: readonly string[];
-  /**
-   * When set, `output` is this text instead of what the child printed: for runs whose output
-   * cannot be masked reliably (a private Git value too short to mask, Studio #173).
-   */
-  withheld?: string;
   /** Written to the child once it has started. The input stays open until `closeInput` says so. */
   input?: string;
   /** Called per complete stdout line; return true to close the input and let the child finish. */
@@ -389,7 +386,7 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
     const exit = await child.exited;
     return {
       code: exit.code,
-      output: options.withheld ?? tail.toString(),
+      output: tail.toString(),
       stdout: answer.toString(),
       timedOut,
       cancelled,

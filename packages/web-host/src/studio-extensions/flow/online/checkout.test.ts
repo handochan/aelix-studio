@@ -411,6 +411,22 @@ except namespace['Refused'] as error:
       await git(parent, 'commit', '--quiet', '-m', 'parent');
     }, 60_000);
 
+    it('initializes all submodules for a root private checkout', async () => {
+      const { checkout } = await fetchGitSource(
+        context(),
+        directWriter(layout.root),
+        environment(),
+        { kind: 'git', url: 'git+' + pathToFileURL(parent).href },
+        30000,
+        undefined,
+        allowFile()
+      );
+      if (!checkout) throw new Error('missing root checkout');
+      expect(checkout.directory).toBe(checkout.staging);
+      expect(await readFile(path.join(checkout.directory, 'pkg/vendor/lib/code.py'), 'utf8')).toBe('inner\n');
+      expect(await readFile(path.join(checkout.directory, 'unrelated/readme'), 'utf8')).toBe('other\n');
+    });
+
     it('reports a missing subdirectory as such in a repository with submodules', async () => {
       const failure = await refusal(fetch('missing', '', { env: allowFile(), url: pathToFileURL(parent).href }));
       expect([failure.code, failure.detail]).toEqual([

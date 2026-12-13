@@ -74,9 +74,17 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
           <Alert type='info' content={t('settings.agentExtensions.progress.cancelled')} />
         )}
         {operation.phase === 'failed' && (
-          <Alert type='error' content={t(failureKey(operation.code))} data-testid='operation-failure' />
+          <Alert
+            type='error'
+            content={t(
+              operation.gitDiagnostic
+                ? `settings.agentExtensions.gitDiagnostic.${operation.gitDiagnostic}`
+                : failureKey(operation.code)
+            )}
+            data-testid='operation-failure'
+          />
         )}
-        {finished && operation.output && (
+        {finished && !operation.gitDiagnostic && operation.output && (
           <Collapse bordered={false}>
             <Collapse.Item name='output' header={t('settings.agentExtensions.progress.output')}>
               <pre className='m-0 max-h-240px overflow-auto whitespace-pre-wrap break-all text-12px text-t-secondary'>
