@@ -858,8 +858,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "Läuft in der CLI",
-      "body": "Diese Sitzung ist in der Aelix-CLI oder einem anderen Aelix-Prozess geöffnet. Studio zeigt sie schreibgeschützt an, bis dieser Prozess die Sitzung schließt."
+      "title": "An anderer Stelle in Verwendung",
+      "body": "Diese Sitzung ist in einem anderen Aelix-Prozess geöffnet, etwa in der Aelix-CLI oder in einem anderen Studio-Gespräch oder -Fenster. Diese Ansicht bleibt schreibgeschützt, bis die Sitzung dort geschlossen wird."
+    },
+    "cli": {
+      "title": "In der Aelix-CLI geöffnet",
+      "body": "Diese Sitzung ist in der Aelix-CLI geöffnet. Studio zeigt sie schreibgeschützt an, bis die CLI die Sitzung schließt."
+    },
+    "studio": {
+      "title": "In einem anderen Studio-Gespräch geöffnet",
+      "body": "Diese Sitzung ist in einem anderen Gespräch oder Fenster von Aelix Studio geöffnet. Diese Ansicht bleibt schreibgeschützt, bis das andere Gespräch geschlossen wird oder Sie dort zu einem anderen Gespräch wechseln."
     },
     "other": {
       "title": "Von einem anderen Prozess verwendet",
