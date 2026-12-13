@@ -16,6 +16,8 @@ export type TerminalTarget = {
   cli: string;
   /** The environment's own interpreter in its real `bin` directory: what runs. */
   interpreter: string;
+  /** Its `bin` (`Scripts`) directory. */
+  bin: string;
   /** The CLI's console script entry, from its metadata. */
   entry: { module: string; attribute: string };
   /** Every extension row the listing read there, unmasked, duplicates included. */
@@ -30,6 +32,11 @@ export type TerminalTarget = {
   agentDirectory: string;
   /** pip can be imported there; otherwise native installs with `uv` (`uv`). */
   hasPip: boolean;
+  /**
+   * What the environment's parts were when it was resolved (`fingerprint`): checked again
+   * right before each run that changes or starts the CLI (`assertSameTarget`).
+   */
+  fingerprint: string;
   /** An absolute `uv` for native to find when the environment has no pip (uv tool environments). */
   uv?: string;
 };
@@ -197,8 +204,10 @@ export async function resolveTarget(id: unknown, options: TargetOptions): Promis
   if (inside(await realOrParent(agentDirectory))) throw unavailable('the agent directory belongs to Studio itself');
   const uv = hasPip ? undefined : await findUv(env, home, platform);
   return {
+    fingerprint: await fingerprint({ root, bin, interpreter, site, agentDirectory }),
     id,
     root,
+    bin,
     cli,
     interpreter,
     entry,
@@ -213,12 +222,50 @@ export async function resolveTarget(id: unknown, options: TargetOptions): Promis
 }
 
 /**
- * Whether the environment at the target's place is still the one selected: the same
- * `pyvenv.cfg`. Checked again right before each run that changes or starts the CLI.
+ * One path's real place and identity (device and inode), or that it is gone; for a file also
+ * its size and change time. A directory's own times change with every install into it.
+ */
+async function placeOf(target: string): Promise<string> {
+  const real = await realpath(target).catch((): undefined => undefined);
+  const info = real ? await stat(real).catch((): undefined => undefined) : undefined;
+  if (!info) return 'missing';
+  const file = info.isFile() ? `:${String(info.size)}:${String(info.ctimeMs)}` : '';
+  return `${String(real)}|${String(info.dev)}:${String(info.ino)}${file}`;
+}
+
+/**
+ * What the selected environment is made of, as one text: `pyvenv.cfg` (its identity and its
+ * content), the real places of the environment, its `bin` directory, the interpreter that runs
+ * (through every link, with its file identity), the site directory and the agent directory.
+ * A venv recreated in place, a cfg edited in place, an interpreter or a site that now leads
+ * elsewhere all change it.
+ */
+async function fingerprint(
+  target: Pick<TerminalTarget, 'root' | 'bin' | 'interpreter' | 'site' | 'agentDirectory'>
+): Promise<string> {
+  const cfg = path.join(target.root, 'pyvenv.cfg');
+  const content = await readFile(cfg, 'utf8').catch(() => '');
+  const parts = await Promise.all([
+    placeOf(cfg),
+    placeOf(target.root),
+    placeOf(target.bin),
+    placeOf(target.interpreter),
+    placeOf(target.site),
+    realOrParent(target.agentDirectory),
+  ]);
+  return [...parts, content].join('\0');
+}
+
+/**
+ * Whether the environment at the target's place is still the one selected: the same parts
+ * (`fingerprint`). Checked again right before each run that changes or starts the CLI. What
+ * another process of the same user changes between this check and the run is not guarded
+ * against: that user can change what their CLI runs anyway (Studio #165 acceptance bar).
  *
  * @throws ExtensionFailure `TERMINAL_ENVIRONMENT_UNAVAILABLE` when it was replaced
  */
 export async function assertSameTarget(target: TerminalTarget): Promise<void> {
   const now = venvIdentity(await stat(path.join(target.root, 'pyvenv.cfg')).catch((): undefined => undefined));
-  if (now !== target.identity) throw unavailable('the environment was replaced during the change');
+  if (now !== target.identity || (await fingerprint(target)) !== target.fingerprint)
+    throw unavailable('the environment was replaced during the change');
 }

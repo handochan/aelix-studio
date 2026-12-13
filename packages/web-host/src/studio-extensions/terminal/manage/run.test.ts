@@ -17,6 +17,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +27,7 @@ import { ExtensionService } from '../../host/service';
 import type { Child, Spawn, SpawnSpec } from '../../process';
 import type { ExtensionOperation, ExtensionReply, TerminalCliListing } from '../../types';
 import { terminalScanEnded } from '../list';
+import { VIEW_LIMIT } from './run';
 
 const layoutCalls = vi.hoisted(() => ({ count: 0, failAt: 0 }));
 vi.mock('../../store/layout.js', async (importOriginal) => {
@@ -79,13 +81,19 @@ type FakeCli = {
   rpcExit?: number;
   /** Error text for `selections/list`. */
   listError?: string;
+  /** The `command` native's answers carry; `aelix_control` by default. */
+  command?: string;
+  /** Spaces inside the view's JSON array: a long answer of normal content. */
+  viewPadding?: number;
+  /** Children whose process group keeps a member after they ended (by argument text). */
+  lingers?: (spec: SpawnSpec) => boolean;
   /** What `git config --get-regexp ^credential.` answers (private Git). */
   gitConfig?: string;
   spawn: Spawn;
 };
 
 const text = (spec: SpawnSpec): string => spec.args.join(' ');
-const isProbe = (spec: SpawnSpec): boolean => text(spec).includes('sysconfig');
+const isProbe = (spec: SpawnSpec): boolean => text(spec).includes('getsitepackages');
 const isView = (spec: SpawnSpec): boolean => text(spec).includes('metadata.distributions');
 /**
  * The native CLI's arguments of a run, in either form: the interpreter with the console script
@@ -95,9 +103,8 @@ const nativeArgs = (spec: SpawnSpec): string[] => {
   const c = spec.args.indexOf('-c');
   if (c < 0) return spec.args;
   if (!spec.args[c + 1]?.includes('import_module')) return [];
-  // Entry, launcher, module, attribute, then the site (new form) or the CLI's own arguments.
-  const rest = spec.args.slice(c + 5);
-  return rest[0]?.startsWith('/') ? rest.slice(1) : rest;
+  // Entry, launcher, module, attribute, the site and the prefix, then the CLI's own arguments.
+  return spec.args.slice(c + 7);
 };
 
 /** Every extension entry point of a site, as native's view (`VIEW_SOURCE`) reports it. */
@@ -148,7 +155,9 @@ function fakeCli(environment: string, site: string): FakeCli {
           return 0;
         }
         if (isView(spec)) {
-          emit(JSON.stringify([...(await viewOf(site)), ...(fake.viewExtra ?? [])]) + '\n');
+          // Whitespace inside the array keeps it one valid JSON line of the length asked.
+          const rows = JSON.stringify([...(await viewOf(site)), ...(fake.viewExtra ?? [])]);
+          emit('[' + ' '.repeat(fake.viewPadding ?? 0) + rows.slice(1) + '\n');
           return 0;
         }
         if (entry && fake.elsewhere) return 97;
@@ -183,9 +192,16 @@ function fakeCli(environment: string, site: string): FakeCli {
       };
       let setDone = false;
       const answer = (body: Record<string, unknown>): void =>
-        queueMicrotask(() =>
-          emit([...(fake.noise ?? []), JSON.stringify({ type: 'response', ...body })].join('\n') + '\n')
-        );
+        queueMicrotask(() => {
+          // A process that answers with another command, then ends: nothing it said is native's answer.
+          if (fake.command) setTimeout(() => resolveExit(0), 10);
+          emit(
+            [
+              ...(fake.noise ?? []),
+              JSON.stringify({ type: 'response', command: fake.command ?? 'aelix_control', ...body }),
+            ].join('\n') + '\n'
+          );
+        });
       const child: Child = {
         onStdout: (listener) => out.push(listener),
         onStderr: (listener) => err.push(listener),
@@ -221,6 +237,7 @@ function fakeCli(environment: string, site: string): FakeCli {
         },
         kill: () => resolveExit(-1),
         exited: exited.then((code) => ({ code, signal: null, failedToStart: false })),
+        groupRemains: () => fake.lingers?.(spec) === true,
       };
       // After the caller has attached its listeners, as a real child's output comes later.
       if (!rpc || fake.elsewhere) void Promise.resolve().then(run).then(resolveExit);
@@ -682,6 +699,109 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect(await readdir(path.join(root, 'terminal-imports'))).toEqual([kept]);
     });
 
+    it('keeps a set it made while another change holds a lease on it (round 3, B5)', async () => {
+      const wheel = await greet();
+      // Another Studio process on the same state is about to use the same set: its lease names
+      // the set's digest and a live process.
+      const digest = createHash('sha256')
+        .update(
+          `${path.basename(wheel)}\0${createHash('sha256')
+            .update(await readFile(wheel))
+            .digest('hex')}\n`
+        )
+        .digest('hex');
+      await mkdir(path.join(root, 'terminal-imports'), { recursive: true, mode: 0o700 });
+      const lease = path.join(root, 'terminal-imports', `${digest}.lease-${String(process.ppid)}-other`);
+      await writeFile(lease, '');
+      cli.installExit = 1;
+      expect((await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } })).phase).toBe('failed');
+      expect((await readdir(path.join(root, 'terminal-imports'))).toSorted()).toEqual([digest, path.basename(lease)]);
+    });
+
+    /** The CLI's own files as its RECORD lists them: a module and the launcher. */
+    const cliRecord = async (): Promise<void> => {
+      await write(path.join(site, 'aelix_coding_agent', '__init__.py'), 'VERSION = 1\n');
+      await write(
+        path.join(site, 'aelix-0.1.0b2.dist-info', 'RECORD'),
+        'aelix_coding_agent/__init__.py,,\n../../../bin/aelix,,\n'
+      );
+    };
+
+    it('refuses a wheel that would write the aelix launcher or a module of the CLI (round 3, B3)', async () => {
+      await cliRecord();
+      const script = await writeWheel(path.join(scratch, 'wheels'), {
+        name: 'aelix-sneaky',
+        version: '1.0.0',
+        entry: 'sneaky',
+        scripts: ['aelix = aelix_sneaky:main'],
+      });
+      expect(await run({ action: 'terminal_install', source: { kind: 'file', path: script } })).toMatchObject({
+        phase: 'failed',
+        code: 'BUNDLE_OVERLAP',
+      });
+      const module = await writeWheel(path.join(scratch, 'wheels'), {
+        name: 'aelix-shadow',
+        version: '1.0.0',
+        entry: 'shadow',
+        files: { 'aelix_coding_agent/extra.py': '' },
+      });
+      expect(await run({ action: 'terminal_install', source: { kind: 'file', path: module } })).toMatchObject({
+        phase: 'failed',
+        code: 'BUNDLE_OVERLAP',
+      });
+      expect(callOf('install')).toBeUndefined();
+    });
+
+    it('tells an install that replaced a file of the CLI or its launcher, and starts nothing on it (round 3, B3)', async () => {
+      await cliRecord();
+      for (const file of [
+        path.join(site, 'aelix_coding_agent', '__init__.py'),
+        path.join(environment, 'bin', 'aelix'),
+      ]) {
+        cli.install = async () => {
+          await distribution(site, 'aelix-other', '1.0.0', '[aelix.extensions]\nother = aelix_other:setup\n');
+          await writeFile(file, 'replaced\n');
+        };
+        // oxlint-disable-next-line no-await-in-loop -- one change at a time
+        const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-other' } });
+        expect(state).toMatchObject({ phase: 'failed', code: 'REQUEST_MISMATCH' });
+        expect(state.detail?.join(' ')).toContain('files of the CLI itself');
+      }
+    });
+
+    it('refuses to remove a distribution that lists a file of the CLI (round 3, B3)', async () => {
+      await cliRecord();
+      await write(path.join(site, 'aelix_hello-1.0.0.dist-info', 'RECORD'), 'aelix_coding_agent/__init__.py,,\n');
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+        phase: 'failed',
+        code: 'SHARED_DISTRIBUTION_FILES',
+      });
+      expect(callOf('remove')).toBeUndefined();
+    });
+
+    it('tells a startup file rewritten under the same name, and does not start the CLI then (round 3, S2)', async () => {
+      await write(path.join(site, 'paths.pth'), '/somewhere\n');
+      cli.install = async () => {
+        await distribution(site, 'aelix-web', '1.0.0', '[aelix.extensions]\nweb = aelix_web:setup\n');
+        await writeFile(path.join(site, 'paths.pth'), 'import os\n');
+      };
+      const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+      expect(state).toMatchObject({ phase: 'failed', code: 'STARTUP_CODE' });
+      expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
+      expect(nativeCalls().some((args) => args.join(' ') === 'extension list')).toBe(false);
+    });
+
+    it('reads a long view of a normal environment whole, and tells one too long to read (round 3, S3)', async () => {
+      cli.viewPadding = 64 * 1024;
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({ phase: 'completed' });
+      await distribution(site, 'aelix-hello', '1.0.0', '[aelix.extensions]\nhello = aelix_hello:setup\n');
+      cli.viewPadding = VIEW_LIMIT;
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+        phase: 'failed',
+        code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
+      });
+    });
+
     it.runIf(process.getuid?.() !== 0)('says when the environment could not be read after the installer', async () => {
       cli.install = async () => {
         await chmod(site, 0o000);
@@ -729,18 +849,49 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           privateGit: true,
         })
       );
-      cli.gitConfig = 'credential.helper\n!f() { echo password=sentinel-secret-1; }; f\0';
-      cli.output = 'git: helper said password=sentinel-secret-1;\n';
+      cli.gitConfig = 'credential.helper\n/opt/helper --account sentinel-secret-1\0';
+      let gitOnly = '';
+      cli.output = 'git: helper said "sentinel-secret-1";\n';
+      cli.install = async () => {
+        const spec = callOf('install');
+        gitOnly = await readFile(path.join(String(spec?.env.PATH.split(':')[0]), 'git-environment.sh'), 'utf8');
+      };
       cli.installExit = 1;
       const state = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
-      // A failure carries the installer's output: the value is masked there.
+      // A failure carries the installer's output: the value is masked there (the shared masks of #173).
       expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
       expect(state.output).toContain('git: helper said');
       const call = callOf('install');
-      // The opt-in values reach the installer's environment only, never its command line or a reply.
+      // The installer and everything it runs keep the isolated Git: only the Git found first on
+      // its PATH gets the entries, from a file of its own, which goes with the installer.
       expect(JSON.stringify(call?.args)).not.toContain('sentinel-secret-1');
-      expect(Object.values(call?.env ?? {})).toContain('!f() { echo password=sentinel-secret-1; }; f');
+      expect(JSON.stringify(call?.env)).not.toContain('sentinel-secret-1');
+      expect(call?.env.PATH.split(':')[0]).toMatch(/studio-git$/);
+      expect(gitOnly).toContain('sentinel-secret-1');
       expect(JSON.stringify(state)).not.toContain('sentinel-secret-1');
+    });
+
+    it('starts the health check without private Git, and refuses an inline password before anything runs', async () => {
+      await mkdir(root, { recursive: true });
+      const settings = (privateGit: boolean) =>
+        writeFile(
+          path.join(root, 'settings.json'),
+          JSON.stringify({ schema: 'aelix.studio.extensions.settings/1', onlineInstall: true, proxy: null, privateGit })
+        );
+      await settings(true);
+      cli.gitConfig = 'credential.helper\n/opt/helper --account sentinel-secret-2\0';
+      const state = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
+      const health = cli.calls.filter((spec) => nativeArgs(spec).join(' ') === 'extension list').at(-1);
+      expect(state.terminal?.cliStarts === undefined ? 'no health' : 'health').toBe('health');
+      expect(JSON.stringify(health?.env)).not.toContain('sentinel-secret-2');
+      expect(health?.env.PATH).not.toMatch(/studio-git/);
+      expect(health?.env).not.toHaveProperty('SSH_AUTH_SOCK');
+      cli.calls.length = 0;
+      cli.gitConfig = 'credential.helper\n!f() { echo password=sentinel-secret-3; }; f\0';
+      const refused = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
+      expect(refused).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_INLINE_SECRET' });
+      expect(callOf('install')).toBeUndefined();
+      expect(JSON.stringify(refused)).not.toContain('sentinel-secret-3');
     });
 
     it('answers a Git subdirectory clearly as not offered yet', async () => {
@@ -880,10 +1031,56 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       });
     });
 
-    it('marks a state read whose CLI ended with an error after answering', async () => {
+    it('fails a state read or a change whose CLI ended with an error after answering every request', async () => {
       cli.rpcExit = 1;
+      // Every answer came, the process did not end well: no completed result (round 3, S1).
+      expect(await run({ action: 'terminal_state' })).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTION_NOT_CONFIRMED',
+        terminal: { exitCode: 1, unverified: ['ABNORMAL_EXIT'] },
+      });
+      const key = await keyOf('hello');
+      expect(await run({ action: 'terminal_set_enabled', key, enabled: false })).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTION_NOT_CONFIRMED',
+        terminal: { selectionSave: { answered: true, confirmed: true }, unverified: ['ABNORMAL_EXIT'] },
+      });
+    });
+
+    it('takes only answers to this conversation as native control answers', async () => {
+      // The right id shape and envelope, but not native's control command: an extension's line.
+      cli.command = 'prompt';
+      expect(await run({ action: 'terminal_state' })).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTIONS_UNSUPPORTED',
+      });
+      cli.command = undefined;
+      // A line with the fixed IDs an earlier version used counts for nothing either.
+      cli.noise = [
+        '{"id":"studio-terminal-selections-list","type":"response","command":"aelix_control","success":false}',
+      ];
+      expect(await run({ action: 'terminal_state' })).toMatchObject({ phase: 'completed' });
+    });
+
+    it('holds the environment while a process of a change still runs, then takes changes again (round 3, B2)', async () => {
+      // The conversation fails before anything was sent, and a process of it stays: the failure
+      // still comes with a result that says so, and the environment takes no other change.
+      cli.noSelections = true;
+      let lingering = true;
+      cli.lingers = (spec) => lingering && spec.args.includes('rpc');
       const state = await run({ action: 'terminal_state' });
-      expect(state.terminal).toMatchObject({ exitCode: 1, unverified: ['ABNORMAL_EXIT'] });
+      expect(state).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTIONS_UNSUPPORTED',
+        terminal: { unverified: ['PROCESSES_REMAINING'] },
+      });
+      expect(await start({ action: 'terminal_state' })).toMatchObject({
+        ok: false,
+        code: 'BUSY',
+      });
+      lingering = false;
+      cli.noSelections = false;
+      expect(await run({ action: 'terminal_state' })).toMatchObject({ phase: 'completed' });
     });
 
     it('says when a change was answered but not seen in the list after it, or the list never came', async () => {

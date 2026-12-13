@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { runToExit, type RunResult, type Spawn } from '../../process.js';
 import { ExtensionFailure, type TerminalSelection, type TerminalSelectionSave } from '../../types.js';
 import { opaqueId } from '../list.js';
@@ -17,9 +18,8 @@ type Row = {
   problem?: unknown;
 };
 
-const LIST = 'studio-terminal-selections-list';
-const SET = 'studio-terminal-selections-set';
-const AFTER = 'studio-terminal-selections-after';
+/** The `command` of native's answers to control-v1 requests (aelix-ai v0.1.1 `rpc_mode`). */
+const CONTROL = 'aelix_control';
 
 const request = (id: string, method: string, params: Record<string, unknown>): string =>
   JSON.stringify({ id, type: 'aelix_control', method, params }) + '\n';
@@ -123,6 +123,12 @@ export async function converseSelections(
   let failure: ExtensionFailure | undefined;
   let selections: NativeSelection[] | undefined;
   let save: TerminalSelectionSave | undefined;
+  // Request IDs of this conversation alone: an answer meant for another (an extension's own
+  // output, a stale line) never counts.
+  const conversation = randomBytes(6).toString('hex');
+  const LIST = `studio-selections-list-${conversation}`;
+  const SET = `studio-selections-set-${conversation}`;
+  const AFTER = `studio-selections-after-${conversation}`;
   let awaiting = LIST;
   let target: NativeSelection | undefined;
   const result = await runToExit(
@@ -142,7 +148,8 @@ export async function converseSelections(
           return false;
         }
         // Native's response envelope: `{id, type: "response", command, success, data?}`.
-        if (!isObject(reply) || reply.id !== awaiting || reply.type !== 'response') return false;
+        if (!isObject(reply) || reply.id !== awaiting || reply.type !== 'response' || reply.command !== CONTROL)
+          return false;
         const answer = reply as Reply;
         if (answer.success !== true) {
           const reason = text(answer.error) ?? 'native refused the request';

@@ -32,7 +32,13 @@ import { parseOnlineSource } from '../flow/online/source.js';
 import { redactUrlCredentials, spawnChild, windowsChildSpawn, type Spawn } from '../process.js';
 import { locateLayout, resolveBundle, verifyLayout } from '../store/layout.js';
 import { listTerminalCli, type Masks, type TerminalListingOptions } from '../terminal/list.js';
-import { changeTerminal, type TerminalRequest } from '../terminal/manage/index.js';
+import {
+  changeTerminal,
+  releaseHeld,
+  stillRunning,
+  type TerminalHeld,
+  type TerminalRequest,
+} from '../terminal/manage/index.js';
 import { isManagedId } from '../launch/managedCatalog.js';
 import {
   ExtensionFailure,
@@ -181,6 +187,8 @@ export class ExtensionService {
    */
   private readonly starting = new Set<StartingChange>();
   private changing = false;
+  /** Terminal environments whose last change left processes running (`TerminalHeld`), by ID. */
+  private readonly terminalHeld = new Map<string, TerminalHeld>();
   constructor(private readonly options: ExtensionServiceOptions) {}
 
   private get platform(): NodeJS.Platform {
@@ -429,6 +437,16 @@ export class ExtensionService {
       const user = privateGitEnvironment(env, this.platform);
       if (abort.signal.aborted) return fail('CANCELLED');
       if (this.changing) return fail('BUSY');
+      // What an earlier change of this environment started may still run: no other change
+      // there until none of it does (round 3 of #171). Then its directory and leases go.
+      const held = this.terminalHeld.get(change.environmentId);
+      if (held) {
+        if (stillRunning(held))
+          return fail('BUSY', ['processes an earlier change started in that environment are still running']);
+        this.terminalHeld.delete(change.environmentId);
+        await releaseHeld(held);
+        if (this.changing) return fail('BUSY');
+      }
       this.changing = true;
       const tracked: Tracked = {
         owner,
@@ -497,7 +515,8 @@ export class ExtensionService {
     context: Parameters<typeof changeTerminal>[0]
   ): Promise<void> {
     try {
-      const { result, failure } = await changeTerminal(context, change);
+      const { result, failure, held } = await changeTerminal(context, change);
+      if (held) this.terminalHeld.set(change.environmentId, held);
       tracked.state = failure
         ? {
             operationId: tracked.state.operationId,

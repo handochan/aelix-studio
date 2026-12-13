@@ -55,7 +55,10 @@ export function terminalEnvironment(
   const separator = platform === 'win32' ? ';' : ':';
   const pathName = Object.keys(environment).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
   const directory = (platform === 'win32' ? path.win32 : path.posix).dirname(target.uv);
-  environment[pathName] = [directory, environment[pathName]].filter(Boolean).join(separator);
+  // A `git` of the change's own (private Git, `writeGitShim`) stays first: uv's directory may hold another Git.
+  const shim = options.online?.access?.gitShim;
+  const rest = (environment[pathName] ?? '').split(separator).filter((entry) => entry !== '' && entry !== shim);
+  environment[pathName] = [...(shim ? [shim] : []), directory, ...rest].join(separator);
   Object.assign(environment, {
     UV_NO_CONFIG: '1',
     UV_PYTHON_DOWNLOADS: 'never',

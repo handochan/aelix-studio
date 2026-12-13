@@ -17,8 +17,8 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { checkImport } from '../../flow/importCheck.js';
-import type { OnlineAccess } from '../../flow/environment.js';
-import { privateGitAccess } from '../../flow/online/credentials.js';
+import { privateGitVariables, type OnlineAccess } from '../../flow/environment.js';
+import { privateGitAccess, WITHHELD_OUTPUT, writeGitShim } from '../../flow/online/credentials.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
@@ -157,16 +157,20 @@ sys.exit(target())
  * Asks the interpreter, before anything of the environment runs, which environment it is: it
  * runs with `-S`, so no `site`, no `.pth` file and no `sitecustomize` of the environment run.
  * Without `site` Python leaves `sys.prefix` at the base installation, so the environment is
- * derived from the interpreter's own path, the site directories are those `sysconfig` gives for
- * it, and `venv` says whether Python found the environment's `pyvenv.cfg` (its base executable
+ * derived from the interpreter's own path, the site directories are those `site` adds for it, and `venv` says whether Python found the environment's `pyvenv.cfg` (its base executable
  * is another one).
  */
 const PROBE_SOURCE = `
-import json, os, sys, sysconfig
+import json, os, site, sys
 base = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-paths = sysconfig.get_paths(vars={"base": base, "platbase": base})
-venv = getattr(sys, "_base_executable", sys.executable) != sys.executable
-print(json.dumps({"prefix": base, "purelib": paths["purelib"], "platlib": paths["platlib"], "venv": venv}))
+# What site.venv() adds for that prefix when the CLI starts: site.getsitepackages, as it calls
+# it (with -S, importing site runs nothing of it). sysconfig's schemes differ from it on some
+# builds (macOS framework Python), so they are not asked.
+paths = site.getsitepackages([base])
+# site.venv() takes the place as an environment when one of these holds a pyvenv.cfg (Python
+# before 3.11 leaves _base_executable as it is without site, so that alone is no sign).
+venv = any(os.path.isfile(os.path.join(place, "pyvenv.cfg")) for place in (os.path.dirname(os.path.abspath(sys.executable)), base))
+print(json.dumps({"prefix": base, "purelib": paths[0] if paths else "", "platlib": paths[-1] if paths else "", "venv": venv}))
 `;
 
 /**
@@ -294,7 +298,14 @@ async function keepWheels(
   source: Extract<ExtensionSource, { kind: 'file' }>,
   work: string,
   before: SiteSnapshot
-): Promise<{ wheel: string; links: string; distribution: string; created?: string; lease: string; cleanupFailed?: true }> {
+): Promise<{
+  wheel: string;
+  links: string;
+  distribution: string;
+  created?: string;
+  lease: string;
+  cleanupFailed?: true;
+}> {
   const requested = path.resolve(source.path);
   const refuse = (reason: string): never => {
     throw new ExtensionFailure('NOT_A_WHEEL', [`${path.basename(requested)}: ${reason}`]);
@@ -328,7 +339,10 @@ async function keepWheels(
   // A wheel that writes an `aelix` script would replace the user's launcher of the CLI.
   for (const wheel of check.wheels)
     if (wheel.scripts.some((script) => /^aelix(?:\.exe)?$/i.test(script)))
-      check.problems.push({ code: 'BUNDLE_OVERLAP', message: `${wheel.name}: script aelix would replace the CLI's launcher` });
+      check.problems.push({
+        code: 'BUNDLE_OVERLAP',
+        message: `${wheel.name}: script aelix would replace the CLI's launcher`,
+      });
   if (check.problems.length > 0 || !check.target)
     throw new ExtensionFailure(
       check.problems[0]?.code ?? 'INVALID_WHEEL',
@@ -531,6 +545,8 @@ type Prepared = {
   git?: Extract<OnlineExtensionSource, { kind: 'git' }>;
   /** A kept wheel set this change made, released when nothing came to name it. */
   kept?: string;
+  /** The fixed text that replaces the installer's output when private Git's values cannot be masked. */
+  withheld?: string;
   /** The change's lease on the kept wheel set it installs from (`takeLease`). */
   lease?: string;
   /** The staging copy of the wheel set could not be removed. */
@@ -542,7 +558,8 @@ async function prepareInstall(
   request: Extract<TerminalRequest, { action: 'terminal_install' }>,
   work: string,
   constraints: string,
-  before: SiteSnapshot
+  before: SiteSnapshot,
+  target: TerminalTarget
 ): Promise<Prepared> {
   const { source } = request;
   if (source.kind === 'file') {
@@ -583,8 +600,24 @@ async function prepareInstall(
     const access: OnlineAccess = {};
     const proxy = relay?.url ?? upstream?.proxy;
     if (proxy !== undefined) access.proxy = proxy;
-    if (source.kind === 'git' && context.settings.settings.privateGit)
-      access.privateGit = await privateGitAccess(context, home, context.timeouts.verifyMs);
+    const privateGit =
+      source.kind === 'git' && context.settings.settings.privateGit
+        ? await privateGitAccess(context, home, context.timeouts.verifyMs)
+        : undefined;
+    // Private Git reaches the Git that the installer runs, and nothing else of it (Studio #173):
+    // its variables go into a `git` of this change's own, first on the installer's PATH.
+    if (privateGit) {
+      const online = (given: OnlineAccess) =>
+        terminalEnvironment(context.base, context.platform, target, {
+          work,
+          online: { indexUrl, home, access: given },
+          constraints,
+        });
+      access.gitShim = await writeGitShim(
+        path.join(home, 'studio-git'),
+        privateGitVariables(online({ ...access, privateGit }), online(access))
+      );
+    }
     const native =
       source.kind === 'index'
         ? ['extension', 'install', indexTarget(source), '--index-url', indexUrl, '--yes']
@@ -594,7 +627,8 @@ async function prepareInstall(
       environment: { work, online: { indexUrl, home, access }, constraints },
       relay,
       // The shared masks of private Git's values (Studio #173): every piece, in its printed forms.
-      secrets: [...(relay?.secrets ?? []), ...(access.privateGit?.secrets ?? [])],
+      secrets: [...(relay?.secrets ?? []), ...(privateGit?.secrets ?? [])],
+      ...(privateGit?.withhold ? { withheld: WITHHELD_OUTPUT } : {}),
       ...(requirement ? { expected: canonicalName(requirement.name) } : {}),
       ...(source.kind === 'git' ? { git: source } : {}),
     };
@@ -904,12 +938,10 @@ async function installOrRemove(
     await nativeView(context, target, work);
     removed = distribution;
     prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
-  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before);
-  const [guardedBefore, startupBefore] = await Promise.all([
-    fingerprints(guarded),
-    startupPrints(target.site, before),
-  ]);
+  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before, target);
+  const [guardedBefore, startupBefore] = await Promise.all([fingerprints(guarded), startupPrints(target.site, before)]);
   context.progress('installing');
+  const unverifiedCleanup: string[] = [];
   let run: RunResult;
   try {
     await assertSameTarget(target);
@@ -927,12 +959,16 @@ async function installOrRemove(
         signal: context.signal,
         redact: true,
         secrets: prepared.secrets,
+        withheld: prepared.withheld,
         mask: (text) => maskText(text, context.masks),
       }
     );
   } finally {
-    // Nothing after the installer goes online; the relay and its token end here.
+    // Nothing after the installer goes online; the relay and its token end here, and so does
+    // the `git` that carried private Git (its file holds the credential entries).
     await prepared.relay?.close();
+    const shim = prepared.environment.online?.access?.gitShim;
+    if (shim) await rm(shim, { recursive: true, force: true }).catch(() => unverifiedCleanup.push(shim));
   }
   if (run.code === ELSEWHERE_EXIT) throw elsewhere();
   let failure = failureOf(run, prepared.relay, request.action === 'terminal_remove');
@@ -963,8 +999,7 @@ async function installOrRemove(
   const startup = startupAfter
     ? [...startupAfter].filter(([name, print]) => startupBefore.get(name) !== print).map(([name]) => name)
     : [];
-  const startupUnknown =
-    !startupAfter || [...startupAfter.values(), ...startupBefore.values()].includes('unreadable');
+  const startupUnknown = !startupAfter || [...startupAfter.values(), ...startupBefore.values()].includes('unreadable');
   if (startup.length > 0 && (!failure || failure.code === 'REQUEST_MISMATCH'))
     failure = new ExtensionFailure('STARTUP_CODE', [`the change installed startup code: ${startup.join(', ')}`]);
   const result: TerminalChangeResult = {
@@ -979,7 +1014,7 @@ async function installOrRemove(
       : await cliStarts(context, target, prepared.environment);
   if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
   else result.cliStarts = starts;
-  if (prepared.cleanupFailed) unverified.add('CLEANUP_FAILED');
+  if (prepared.cleanupFailed || unverifiedCleanup.length > 0) unverified.add('CLEANUP_FAILED');
   // A kept wheel set nothing installed from is released, unless native's records name it or
   // another change uses it; never while what this change started may still read it.
   const stillLingering = lingering || context.lingering?.() === true;
@@ -1053,8 +1088,7 @@ async function selection(
   // ended with an error, a signal or a listener that failed after answering is no confirmed
   // result, even when every answer came (`converseSelections` judges the answers alone).
   const result = outcome.result;
-  const abnormal =
-    !result.cancelled && !result.timedOut && (result.code !== 0 || result.listenerFailed === true);
+  const abnormal = !result.cancelled && !result.timedOut && (result.code !== 0 || result.listenerFailed === true);
   if (abnormal) unverified.push('ABNORMAL_EXIT');
   const failure =
     outcome.failure ??
@@ -1063,7 +1097,7 @@ async function selection(
           'SELECTION_NOT_CONFIRMED',
           [
             result.listenerFailed
-              ? 'reading that CLI\'s answers failed'
+              ? "reading that CLI's answers failed"
               : `that CLI ended with ${result.code === null ? 'a signal' : `exit code ${String(result.code)}`} after answering`,
           ],
           result.output
@@ -1150,7 +1184,14 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
     () => true,
     () => false
   );
-  const released = await Promise.all(leases.map((lease) => rm(lease, { force: true }).then(() => true, () => false)));
+  const released = await Promise.all(
+    leases.map((lease) =>
+      rm(lease, { force: true }).then(
+        () => true,
+        () => false
+      )
+    )
+  );
   if (thrown !== undefined) throw thrown instanceof ExtensionFailure ? scrubbed(change, thrown) : thrown;
   if (!outcome) throw new ExtensionFailure('INTERNAL');
   if (!removed || released.includes(false))

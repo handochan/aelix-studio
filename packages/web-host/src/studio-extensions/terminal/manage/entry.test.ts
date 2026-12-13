@@ -1,0 +1,141 @@
+/**
+ * The start of the user's CLI with a real Python (Studio #165, round 3 of #171): what runs is
+ * bound to the selected environment before any of its code runs, in a venv with linked and
+ * with copied interpreters. The fake CLI of `run.test.ts` cannot show this: Python decides it.
+ */
+import { spawnSync } from 'node:child_process';
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runToExit, spawnChild } from '../../process';
+import { ExtensionFailure } from '../../types';
+import { bindTarget, cliArguments, ELSEWHERE_EXIT, type TerminalContext } from './run';
+import type { TerminalTarget } from './target';
+
+const PYTHON = ['python3', 'python'].find(
+  (name) => spawnSync(name, ['-c', 'import sys; assert sys.version_info >= (3, 9)']).status === 0
+);
+
+describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with a real Python', () => {
+  let scratch = '';
+  beforeAll(async () => {
+    scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'studio-terminal-entry-')));
+  });
+  afterAll(async () => {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  });
+
+  /** A venv (linked or copied interpreter) with a CLI module in its site and one outside it on a `.pth`. */
+  const venv = async (mode: '--symlinks' | '--copies') => {
+    const root = path.join(scratch, `env ${mode.slice(2)}`);
+    const made = spawnSync(PYTHON ?? '', ['-m', 'venv', '--without-pip', mode, root]);
+    // Some Python builds (macOS framework builds) cannot copy their interpreter: nothing to test there.
+    if (made.status !== 0) return undefined;
+    const interpreter = path.join(root, 'bin', 'python');
+    const site = await realpath(
+      spawnSync(interpreter, ['-I', '-c', 'import sysconfig; print(sysconfig.get_paths()["purelib"])'])
+        .stdout.toString()
+        .trim()
+    );
+    await mkdir(path.join(site, 'aelix_fake'));
+    await writeFile(path.join(site, 'aelix_fake', '__init__.py'), '');
+    await writeFile(
+      path.join(site, 'aelix_fake', 'cli.py'),
+      'import sys\ndef main():\n    print("ran", sys.argv[1:])\n    return 0\n'
+    );
+    const outside = path.join(scratch, `outside ${mode.slice(2)}`);
+    const marker = path.join(outside, 'IMPORTED');
+    await mkdir(path.join(outside, 'elsewhere_cli'), { recursive: true });
+    await writeFile(
+      path.join(outside, 'elsewhere_cli', '__init__.py'),
+      `open(${JSON.stringify(marker)}, "w").close()\ndef main():\n    return 0\n`
+    );
+    await writeFile(path.join(site, 'outside.pth'), outside + '\n');
+    const realRoot = await realpath(root);
+    const target = (overrides: Partial<TerminalTarget> = {}): TerminalTarget => ({
+      id: '0'.repeat(32),
+      root: realRoot,
+      bin: path.join(root, 'bin'),
+      cli: path.join(root, 'bin', 'aelix'),
+      interpreter,
+      entry: { module: 'aelix_fake.cli', attribute: 'main' },
+      extensions: [],
+      complete: true,
+      identity: '',
+      fingerprint: '',
+      site,
+      agentDirectory: path.join(scratch, 'agent'),
+      hasPip: true,
+      ...overrides,
+    });
+    return { target, marker };
+  };
+
+  const start = (target: TerminalTarget) =>
+    runToExit(
+      spawnChild,
+      {
+        command: target.interpreter,
+        args: cliArguments(target, ['extension', 'list']),
+        env: { PATH: '/usr/bin:/bin' },
+        cwd: scratch,
+      },
+      { timeoutMs: 30_000 }
+    );
+  const context = (): TerminalContext =>
+    ({
+      spawn: spawnChild,
+      platform: process.platform,
+      base: { PATH: '/usr/bin:/bin' },
+      timeouts: { installerMs: 30_000, verifyMs: 30_000 },
+    }) as TerminalContext;
+
+  for (const mode of ['--symlinks', '--copies'] as const) {
+    describe(`a venv made with ${mode}`, () => {
+      let created: Awaited<ReturnType<typeof venv>>;
+      beforeAll(async () => {
+        created = await venv(mode);
+      }, 60_000);
+      const made = {
+        target: (overrides?: Partial<TerminalTarget>) => {
+          if (!created) throw new Error('no venv');
+          return created.target(overrides);
+        },
+        get marker() {
+          return created?.marker ?? '';
+        },
+      };
+      const skip = (): boolean => created === undefined;
+
+      it('runs the CLI module of the environment, with its arguments', async (test) => {
+        if (skip()) test.skip();
+        const result = await start(made.target());
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain("ran ['extension', 'list']");
+      });
+
+      it('refuses a module from outside the environment before any of it runs', async (test) => {
+        if (skip()) test.skip();
+        const result = await start(made.target({ entry: { module: 'elsewhere_cli', attribute: 'main' } }));
+        expect(result.code).toBe(ELSEWHERE_EXIT);
+        await expect(access(made.marker)).rejects.toThrow();
+      });
+
+      it('refuses an interpreter whose active prefix is not the selected environment', async (test) => {
+        if (skip()) test.skip();
+        const result = await start(made.target({ root: scratch }));
+        expect(result.code).toBe(ELSEWHERE_EXIT);
+        expect(result.output).toContain('does not run the selected environment');
+      });
+
+      it('binds the target to what that interpreter says it runs', async (test) => {
+        if (skip()) test.skip();
+        const work = await mkdtemp(path.join(scratch, 'work '));
+        await expect(bindTarget(context(), made.target(), work)).resolves.toBeUndefined();
+        const other = bindTarget(context(), made.target({ root: path.join(scratch, 'elsewhere') }), work);
+        await expect(other).rejects.toBeInstanceOf(ExtensionFailure);
+      });
+    });
+  }
+});
