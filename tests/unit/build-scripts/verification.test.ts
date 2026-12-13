@@ -5,6 +5,7 @@ import fsSync from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProcessTimeline } from '../../../scripts/studio-preview/host-release/probes/processTimeline.mjs';
 import { observeProviderConversationStart } from '../../../scripts/studio-preview/host-release/probes/providerConversationDiagnostics.mjs';
@@ -37,6 +38,48 @@ describe('Provider conversation-start diagnostics', () => {
   const origin = 'http://127.0.0.1:13400';
   const create = origin + '/api/conversations';
   const ensure = origin + '/api/conversations/private-conversation/runtime/ensure?view_id=private-view';
+
+  it('keeps a failed first-send runtime ensure out of the conversation-start receipt', async () => {
+    // Run the smoke's closed-endpoint probe with simulated renderer events and assertions.
+    const source = await fs.readFile(
+      new URL('../../../scripts/studio-preview/providerHostSmoke.mjs', import.meta.url),
+      'utf8'
+    );
+    const [, probe] = source.match(/(trace\('unreachable_endpoint_conversation'\);[\s\S]*?)\/\/ Operator setup/u) ?? [];
+    if (!probe) throw new Error('Could not locate the closed-endpoint smoke probe');
+    const page = new EventEmitter();
+    const emitEnsure = (status: number) => {
+      const request = makeRequest(ensure);
+      page.emit('request', request);
+      page.emit('response', makeResponse(request, status, { code: status === 502 ? 'BAD_GATEWAY' : null }));
+      page.emit('requestfinished', request);
+    };
+    const afterDispatchMissing = new Error('Missing classified after-dispatch error');
+    const stages: string[] = [];
+    const input = { fill: async () => {} };
+    const context = {
+      page: Object.assign(page, {
+        getByTestId: () => ({ click: async () => emitEnsure(502) }),
+        getByText: () => ({ last: () => 'after-dispatch' }),
+      }),
+      port: 13400,
+      strings: { startConversation: 'Start conversation' },
+      native: { getByRole: () => ({ click: async () => emitEnsure(200) }) },
+      input,
+      expect: (target: unknown) => ({
+        toBeVisible: async () => {
+          if (target === 'after-dispatch') throw afterDispatchMissing;
+        },
+      }),
+      trace: (stage: string) => stages.push(stage),
+      observeProviderConversationStart,
+      conversationStartRequests: undefined,
+    };
+
+    await expect(runInNewContext(`(async () => { ${probe} })()`, context)).rejects.toBe(afterDispatchMissing);
+    expect(context.conversationStartRequests).toBeUndefined();
+    expect(stages).toEqual(['unreachable_endpoint_conversation', 'unreachable_endpoint_send']);
+  });
 
   it('records fixed route labels and only exact allowlisted error fields', async () => {
     const page = new EventEmitter();
