@@ -91,8 +91,8 @@ export function diagnosticLabel(code: string): Label {
 }
 
 /** Describe a read or write failure from the NativeResources client. */
-export function failureLabel(failure: ResourceFailure): Label {
-  const key = failure.key ?? '';
+export function failureLabel(failure: ResourceFailure, label = ''): Label {
+  const key = label;
   switch (failure.status) {
     case 'unsupported':
       return { key: `${PREFIX}.failure.unsupported` };

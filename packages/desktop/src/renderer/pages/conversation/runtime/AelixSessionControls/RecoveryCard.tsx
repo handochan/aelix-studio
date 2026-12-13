@@ -25,10 +25,17 @@ type RecoveryCardProps = {
   onClose: () => void;
 };
 
-function overrideLabel(t: (key: string, values?: Record<string, string>) => string, value: readonly string[] | null) {
+/** Name the earlier tool list by its display labels; a tool no longer listed is never shown by key. */
+function overrideLabel(
+  t: (key: string, values?: Record<string, string>) => string,
+  value: readonly string[] | null,
+  tools: SessionSelections | undefined
+) {
   if (value === null) return t(`${KEY}.tools.inherited`);
   if (value.length === 0) return t(`${KEY}.tools.none`);
-  return value.join(', ');
+  return value
+    .map((name) => tools?.items.find((row) => row.key === name)?.label ?? t(`${KEY}.tools.unknownTool`))
+    .join(', ');
 }
 
 /**
@@ -102,7 +109,7 @@ const RecoveryCard: React.FC<RecoveryCardProps> = ({
             onChange={(checked: boolean) => setChoice((previous) => ({ ...previous, tools: checked }))}
             data-testid='aelix-recovery-pick-tools'
           >
-            {t(`${KEY}.recovery.restoreTools`, { tools: overrideLabel(t, plan.tools.before) })}
+            {t(`${KEY}.recovery.restoreTools`, { tools: overrideLabel(t, plan.tools.before, tools) })}
           </Checkbox>
           {plan.tools.reason === 'with-profile' && (
             <div className='pl-24px text-12px text-t-secondary'>{t(`${KEY}.recovery.toolsWithProfile`)}</div>
