@@ -654,19 +654,33 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
   내지 않으므로 비공개 Git도 적용하지 않는다. 처음 접속하는 SSH host는 터미널에서 한 번 접속해 known-hosts에
   넣어야 한다. **[실행: 단위 시험과 실제 Git 설정 읽기. 실제 SSH agent와 HTTPS credential helper로 비공개 저장소
   설치는 실행하지 않았다]**
-- **비공개 Git 인증 정보와 출력(#173).** 넘긴 `credential.*` 값은 환경 변수라서 설치 도구의 모든 자손이 읽는다. 그래서
-  세 가지를 지킨다. (1) 설정 자체에 비밀을 적은 항목은 아무것도 실행하기 전에 `PRIVATE_GIT_INLINE_SECRET`으로 거절한다:
-  URL의 사용자 정보에 든 암호, helper 명령에 문자 그대로 적은 `password=`·`token=`·`--token …` 같은 값(셸이 펼치는
-  `$…`·`` `…` ``는 제외), helper를 감싸는 셸 함수를 깨는 here-document. 비밀은 helper가 Git이 물을 때 저장소에서 읽어
-  오므로 환경에 들어가지 않는다. (2) helper는 같은 명령을 셸 함수로 감싸 자기 stderr를 버린 채 실행한다
-  (`!studio_quiet_helper() { <명령> "$@"; } 2>/dev/null; studio_quiet_helper`). helper의 진단은 저장소에서 읽은 값을
-  어떤 형태로든 담을 수 있어 가림을 보장할 수 없기 때문이다. Git 자신의 메시지("could not read Username" 등)는 남는다.
-  (3) 그 환경을 받은 실행(Studio의 Git fetch, 설치 도구)의 출력은 값의 조각(공백·따옴표·셸 구두점으로 나눈 4자 이상)마다
-  원문, JSON·셸 escape, percent-encoding, 세 정렬의 Base64(standard·URL-safe)를 가린 뒤 꼬리를 자른다. 그래서 poll 응답,
-  설치기 출력 화면, 로그에 원문이 가지 않는다. Git의 참·거짓 낱말만인 값과 항목 이름(저장소 주소)은 가리지 않는다. 주소의
-  사용자 정보는 모든 URL처럼 가린다. 터미널 CLI 경로(#165)도 같은 구현을 쓴다. **[실행: 실제 Git의 `credential fill`과
-  실제 helper 프로세스(인자로 받은 시험 값을 stderr에 여러 인용 형태로 씀), Git이 값을 인용하는 메시지, 서비스 poll 응답의
-  단위 시험]**
+- **비공개 Git 인증 정보와 출력(#173).** 인증 정보는 그것이 필요한 Git 실행에만 가고, 응답·화면·로그로 나가는 출력에는
+  가린 형태로만 남는다.
+  - **넘기는 설정의 범위.** `credential.*` 중 Git 자신의 항목(`helper`, `username`, `useHttpPath`, `interactive`,
+    `protectProtocol`, `sanitizePrompt`)과 Git Credential Manager가 문서화한 항목만 넘긴다(proxy 주소·trace 항목 제외).
+    나머지는 Git이 읽지 않으므로 버린다.
+  - **거절.** Git 인증 helper와 설치 도구를 실행하기 전에 `PRIVATE_GIT_INLINE_SECRET`으로 거절한다: 이름이나 값의 URL
+    사용자 정보에 든 암호, helper 명령에 문자 그대로 적은 `password=`·`token=`·`--token …` 같은 값(셸이 펼치는
+    `$…`·`` `…` ``는 제외). 비밀은 helper가 Git이 물을 때 저장소에서 읽어 오므로 설정에 들어가지 않는다.
+  - **전달 범위.** Studio 자신의 Git 중 원격에 닿는 명령(`clone`, `fetch`, `checkout`, `submodule`)만 비공개 Git 환경을
+    받는다. clone을 읽는 명령(`rev-parse`, `cat-file`, `ls-tree`)은 받지 않는다. 설치 도구(native, pip, 빌드 백엔드)는
+    격리 환경 그대로이고, pip이 이름으로 찾는 `git`만 그 변경 전용 `git`(설치 home의 `studio-git/git`, 0700)이 된다. 그
+    `git`이 같은 디렉터리의 0600 파일에서 `GIT_CONFIG_*`·`SSH_AUTH_SOCK`·세션 버스·SSH 명령을 읽어 설정하고 `/usr/bin:/bin`의
+    Git을 실행한다. 설치가 끝나면 지운다. Studio가 checkout한 하위 경로를 로컬 경로로 설치할 때는 그 `git`도 없다.
+  - **helper 실행.** helper는 Git과 같은 명령 문자열(`!` snippet, 절대 경로, `git credential-<이름>`)에 Git이 붙이는 동작을
+    그대로 붙여 셸로 실행한다. helper 자신의 stderr는 버리고, stdout은 `key=value` 줄만 Git에 넘긴다(Git은 `=` 없는 줄을
+    `invalid credential line` 경고에 그대로 인용한다). 실패하면 고정 문구("could not be started", 종료 상태)만 남긴다.
+  - **가림.** 그 환경을 받는 실행의 출력은 값마다 가린 뒤 꼬리를 자른다. 사용자 이름(`username`·`namespace`)은 값 전체,
+    helper 명령은 공백 없는 낱말과 4자 이상 조각(공백·따옴표·셸 구두점으로 나누고 앞뒤 `-`를 뗀 것)을 원문, JSON(JavaScript와
+    Python의 `\uXXXX`), 셸 escape, percent-encoding, 세 정렬의 Base64(standard·URL-safe) 형태로 가린다. 겹치는 일치는 한
+    구간으로 합쳐 가린다. 참·거짓·숫자 값은 가리지 않는다. 4자보다 짧은 사용자 이름처럼 가릴 수 없는 값이 있거나 가림이
+    512개를 넘으면 그 실행의 출력은 고정 사유(`WITHHELD_OUTPUT`)로 바꾼다. 가림은 보여 주는 출력에만 적용한다. 판정에 쓰는
+    stdout은 원문이다(commit hash에 가림 낱말이 들어 있어도 같은 revision을 고른다).
+  - **범위.** 설치·업그레이드·WebUI 경로가 같은 서비스와 poll 응답을 쓴다. 되돌리기는 온라인 단계가 없다. 공유 함수는
+    `flow/online/credentials.ts`에 있고 터미널 CLI 경로는 #171에서 쓴다. **[실행: 실제 Git의 `credential fill`과 실제
+    helper(인자로 받은 시험 값을 stderr에 여러 인용 형태로 씀, 저장소 값을 `=` 없이 stdout에 씀, 인수 기록, 시작 실패),
+    Git이 값을 인용하는 메시지, 변경 전용 `git`이 pip 환경 밖에서만 값을 주는지, 가림 낱말이 든 commit의 revision 선택,
+    서비스 poll 응답과 하위 경로 설치의 환경 단위 시험. 설치 앱으로 실제 비공개 저장소를 쓰는 확인은 하지 않았다]**
 - **Git 하위 경로.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로
   지원한다. 요청은 URL fragment가 아니라 별도 필드(`subdirectory`)로 받는다. `#subdirectory=` 등 URL fragment는
   여전히 pip 실행 전에 거절한다. 필드는 `/`로 이은 일반 이름만 받는다(`.`·`..`·빈 이름·절대 경로·드라이브·

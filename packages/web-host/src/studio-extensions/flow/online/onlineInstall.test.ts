@@ -678,13 +678,16 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(env).toMatchObject({ GIT_CONFIG_KEY_4: 'protocol.ssh.allow', GIT_CONFIG_VALUE_4: 'user' });
     });
 
-    it('when on, passes the agent and the user credential helpers to a git install, and nothing else', async () => {
+    it('when on, gives the agent and the user credential helpers to Git alone, never to pip or the build', async () => {
       service = start({ env: { ...user, GIT_SSH_COMMAND: 'ssh -i /elsewhere', DBUS_SESSION_BUS_ADDRESS: 'x' } });
       answerGitConfig();
       data(await save({ privateGit: true }));
       const url = 'https://git.invalid/owner/demo.git';
       const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-git' });
-      runtime.install = async (venv) => {
+      let gitOnly = '';
+      runtime.install = async (venv, _wheel, spec) => {
+        // What the Git that pip finds first on PATH sets before it runs the real one.
+        gitOnly = await readFile(path.join(spec.env.PATH.split(':')[0], 'git-environment.sh'), 'utf8');
         await installWheel(venv, wheel);
         await writeFile(
           path.join(venv.site, 'demo_git-0.1.0.dist-info', 'direct_url.json'),
@@ -696,22 +699,25 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(await settle(await service.request(OWNER, request))).toMatchObject({ phase: 'switched' });
       const lookup = spawn.calls.find((call) => call.command === 'git');
       expect(lookup?.env.HOME).toBe('/Users/someone');
-      expect(installer()?.env).toMatchObject({
-        SSH_AUTH_SOCK: '/private/tmp/agent.sock',
-        GCM_INTERACTIVE: 'never',
-        GIT_SSH_COMMAND: '/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no',
-        GIT_CONFIG_COUNT: '8',
-        GIT_CONFIG_KEY_4: 'protocol.ssh.allow',
-        GIT_CONFIG_VALUE_4: 'always',
-        GIT_CONFIG_KEY_7: 'credential.helper',
-        // The helper runs as the user configured it, with its own messages discarded.
-        GIT_CONFIG_VALUE_7: quietHelper('osxkeychain'),
-        GIT_CONFIG_GLOBAL: '/dev/null',
-      });
-      // The installer keeps its private home; the user's netrc and Git files stay out.
-      expect(installer()?.env.HOME).not.toBe('/Users/someone');
-      // Only Linux secret-service helpers need the session bus.
-      expect(installer()?.env.DBUS_SESSION_BUS_ADDRESS).toBe(process.platform === 'linux' ? 'x' : undefined);
+      const env = installer()?.env ?? {};
+      // The installer (native, pip and every build it runs) keeps the isolated Git and SSH.
+      for (const name of ['SSH_AUTH_SOCK', 'GCM_INTERACTIVE', 'DBUS_SESSION_BUS_ADDRESS'])
+        expect(env).not.toHaveProperty(name);
+      expect(env.GIT_SSH_COMMAND).toContain('-o IdentityAgent=none');
+      expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
+      expect(env).toMatchObject({ GIT_CONFIG_KEY_4: 'protocol.ssh.allow', GIT_CONFIG_VALUE_4: 'user' });
+      expect(env.PATH).toMatch(/install-home\/studio-git:\/usr\/bin:\/bin$/);
+      // Git gets them from its own file.
+      expect(gitOnly).toContain("export SSH_AUTH_SOCK='/private/tmp/agent.sock'");
+      expect(gitOnly).toContain('GCM_INTERACTIVE=');
+      expect(gitOnly).toContain(quietHelper('osxkeychain').split('\n')[0]);
+      expect(gitOnly).toContain(
+        "export GIT_SSH_COMMAND='/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no'"
+      );
+      expect(gitOnly.includes('DBUS_SESSION_BUS_ADDRESS')).toBe(process.platform === 'linux');
+      // The installer's home keeps nothing of it once the installer ended.
+      const home = path.dirname(env.PATH.split(':')[0]);
+      expect(await readdir(home).catch(() => [])).not.toContain('studio-git');
     });
   });
 
@@ -758,7 +764,7 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         expect(state.output).not.toContain(hidden);
         expect((state.detail ?? []).join(' ')).not.toContain(hidden);
       }
-      expect(installer()?.env.GIT_CONFIG_VALUE_7).toBe(quietHelper(`/opt/helper --account ${VALUE}`));
+      expect(JSON.stringify(installer()?.env)).not.toContain(VALUE);
     });
 
     it('refuses a setting that holds a password before any installer runs, naming no value', async () => {
@@ -811,6 +817,34 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
     const request = (subdirectory: unknown) => ({
       action: 'install',
       source: { kind: 'git', url: 'git+' + pathToFileURL(repository).href + '@main', subdirectory },
+    });
+
+    it("with private Git, gives it to Studio's own Git only: the install from the checkout gets none (Studio #173)", async () => {
+      const home = path.join(scratch, 'user-home');
+      await mkdir(home);
+      await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper = osxkeychain\n');
+      service = start({ env: { PATH: '/usr/bin', HOME: home, SSH_AUTH_SOCK: '/private/tmp/agent.sock' } });
+      data(await save({ privateGit: true }));
+      const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-sub' });
+      runtime.install = async (venv, requested) => {
+        await installWheel(venv, wheel);
+        await writeFile(
+          path.join(venv.site, 'demo_sub-0.1.0.dist-info', 'direct_url.json'),
+          JSON.stringify({ url: pathToFileURL(requested).href, dir_info: {} })
+        );
+        return 0;
+      };
+      expect(await settle(await service.request(OWNER, request('packages/demo')))).toMatchObject({ phase: 'switched' });
+      const clone = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'clone');
+      expect(clone?.env.SSH_AUTH_SOCK).toBe('/private/tmp/agent.sock');
+      expect(Object.values(clone?.env ?? {})).toContain(quietHelper('osxkeychain'));
+      // Reading the clone reaches no remote: no credentials there either.
+      const read = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'rev-parse');
+      expect(read?.env).not.toHaveProperty('SSH_AUTH_SOCK');
+      const env = installer()?.env ?? {};
+      expect(env).not.toHaveProperty('SSH_AUTH_SOCK');
+      expect(env.PATH).toBe('/usr/bin:/bin');
+      expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
     });
 
     it('installs from a checked copy of Studio checkout and records repository, verified commit and path', async () => {

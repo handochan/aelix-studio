@@ -41,6 +41,9 @@ export type GitCheckout = {
 
 type GitRun = (args: string[], cwd: string) => Promise<RunResult>;
 
+/** The Git commands of a fetch that reach the remote. */
+const NETWORK_COMMANDS = new Set(['clone', 'fetch', 'checkout', 'submodule']);
+
 /**
  * Copy a directory tree without following a link anywhere (`openat`-style: every name is
  * opened relative to its parent's descriptor with `O_NOFOLLOW`). A directory, file or link
@@ -378,12 +381,13 @@ async function initializeSubmodules(git: GitRun, clone: string, subdirectory: st
  * @throws ExtensionFailure `GIT_FETCH_FAILED`, `SUBDIRECTORY_INVALID`, `CANCELLED`, `TIMEOUT`
  */
 export async function fetchGitSource(
-  context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'layout' | 'base' | 'secrets'>,
+  context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'layout' | 'base' | 'secrets' | 'withheld'>,
   writer: StateWriter,
   env: Record<string, string>,
   source: Extract<OnlineExtensionSource, { kind: 'git' }>,
   timeoutMs: number,
-  installedCommit?: string
+  installedCommit?: string,
+  localEnv: Record<string, string> = env
 ): Promise<{ commit: string; checkout?: GitCheckout }> {
   const { layout } = context;
   const suffix = randomBytes(6).toString('hex');
@@ -393,8 +397,10 @@ export async function fetchGitSource(
   const git: GitRun = async (args, cwd) => {
     const result = await runToExit(
       context.spawn,
-      { command: 'git', args, env, cwd },
-      { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets }
+      // Only what reaches the remote gets `env` (with private Git, its credentials): a checkout
+      // of a partial clone fetches the blobs it needs. Reading the clone gets `localEnv`.
+      { command: 'git', args, env: NETWORK_COMMANDS.has(args[0]) ? env : localEnv, cwd },
+      { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets, withheld: context.withheld }
     );
     transcript.push(result.output + '\n');
     return { ...result, output: result.code === 0 ? result.output : transcript.toString() };
