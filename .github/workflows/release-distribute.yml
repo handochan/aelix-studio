@@ -54,8 +54,12 @@ jobs:
             exit 1
           fi
           VERSION="${TAG#v}"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          if [ "$VERSION" = '0.1.0-beta.1' ]; then
+            echo "::error::The first Beta updater feed is closed."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Tag: $TAG / Version: $VERSION"
 
       - name: Configure AWS credentials (OIDC)
@@ -114,7 +118,6 @@ jobs:
 
           metadata_files=(
             dist/latest.yml
-            dist/latest-win-arm64.yml
             dist/latest-mac.yml
             dist/latest-arm64-mac.yml
             dist/latest-linux.yml
@@ -185,4 +188,4 @@ jobs:
             while IFS= read -r file; do
               [ -n "$file" ] && echo "- \`${S3_RELEASE_PREFIX}/$file\`"
             done <<< "$FILES"
-          } >> $GITHUB_STEP_SUMMARY
+          } >> "$GITHUB_STEP_SUMMARY"

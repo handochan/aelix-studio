@@ -27,7 +27,7 @@ import {
   recordAutoUpdateQuitAndInstall,
   recordAutoUpdateStatus,
 } from './autoUpdateDiagnostics';
-import { buildStudioFeedOptions } from './updateFeed';
+import { buildStudioFeedOptions, studioUpdatesEnabled } from './updateFeed';
 
 const FORCE_DEV_AUTO_UPDATE_ENV = 'AIONUI_FORCE_DEV_AUTO_UPDATE';
 const DEBUG_AUTO_UPDATE_CURRENT_VERSION_ENV = 'AIONUI_DEBUG_AUTO_UPDATE_CURRENT_VERSION';
@@ -146,7 +146,7 @@ class AutoUpdaterService extends EventEmitter {
 
     // Disable auto-download for manual control
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = studioUpdatesEnabled(app.getVersion());
     this.configureDevAutoUpdateDebug();
     const studioFeedOptions = buildStudioFeedOptions();
 
@@ -628,6 +628,7 @@ class AutoUpdaterService extends EventEmitter {
   }
 
   async checkForUpdates(): Promise<{ success: boolean; updateInfo?: UpdateInfo; error?: string }> {
+    if (!studioUpdatesEnabled(app.getVersion())) return { success: true };
     try {
       if (!this._isInitialized) {
         throw new Error('AutoUpdaterService not initialized');
@@ -698,6 +699,7 @@ class AutoUpdaterService extends EventEmitter {
     data: AutoUpdateReadyResult;
     error?: string;
   }> {
+    if (!studioUpdatesEnabled(app.getVersion())) return { success: true, data: { ready: false } };
     try {
       if (!this._isInitialized) {
         throw new Error('AutoUpdaterService not initialized');
@@ -857,6 +859,7 @@ class AutoUpdaterService extends EventEmitter {
   }
 
   async downloadUpdate(): Promise<{ success: boolean; error?: string }> {
+    if (!studioUpdatesEnabled(app.getVersion())) return { success: false };
     if (this._activeDownloadPromise) {
       log.debug('[auto-update] downloadUpdate reused active download');
       return this._activeDownloadPromise;
@@ -910,6 +913,7 @@ class AutoUpdaterService extends EventEmitter {
   }
 
   async quitAndInstall(): Promise<void> {
+    if (!studioUpdatesEnabled(app.getVersion())) return;
     await this.waitForNativeInstallReady();
 
     if (this._beforeQuitAndInstallCallback) {
@@ -971,6 +975,7 @@ class AutoUpdaterService extends EventEmitter {
    * Check for updates and notify (for startup)
    */
   async checkForUpdatesAndNotify(): Promise<void> {
+    if (!studioUpdatesEnabled(app.getVersion())) return;
     try {
       this._backgroundCheckInProgress = true;
       // Ensure clean state: prevent stale allowDowngrade=true from prior setAllowPrerelease(true) calls

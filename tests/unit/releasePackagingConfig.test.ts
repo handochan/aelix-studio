@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { writeBuildReceipt } from '../../scripts/studio-preview/packaging/releaseReceipt.mjs';
 
 const projectRoot = resolve(__dirname, '../..');
 const itWithBash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0 ? it : it.skip;
@@ -41,14 +43,43 @@ describe('release packaging configuration', () => {
   it('uploads mac zip artifacts without a stale Windows zip glob', () => {
     const workflow = readProjectFile('.github/workflows/_build-reusable.yml');
 
-    expect(workflow).toContain('out/aelix-studio-*-mac-*.zip');
-    expect(workflow).not.toContain('out/aelix-studio-*-win32-*.zip');
+    expect(workflow).toContain('.local/provider-installer/artifacts/aelix-studio-*-mac-*.zip');
+    expect(workflow).not.toContain('aelix-studio-*-win32-*.zip');
   });
 
   it('retries mac prepackaged builds with both dmg and zip targets', () => {
     const script = readProjectFile('scripts/build-with-builder.js');
 
     expect(script).toMatch(/--mac\s+dmg\s+zip\s+--\$\{targetArch\}\s+--prepackaged/);
+  });
+
+  it('records the real NSIS installer size when updater metadata omits it', () => {
+    const directory = mkdtempSync(resolve(tmpdir(), 'studio-artifact-receipt-'));
+    try {
+      const { version } = JSON.parse(readProjectFile('package.json'));
+      const payload = 'NSIS fixture';
+      const name = `aelix-studio-${version}-win-x64.exe`;
+      const sha512 = createHash('sha512').update(payload).digest('base64');
+      const sha256 = createHash('sha256').update(payload).digest('hex');
+      const receiptPath = resolve(directory, 'build.json');
+      writeFileSync(resolve(directory, name), payload);
+      writeFileSync(resolve(directory, 'latest.yml'), JSON.stringify({ version, files: [{ url: name, sha512 }] }));
+
+      writeBuildReceipt({
+        directory,
+        target: 'win32-x64',
+        mode: 'internal',
+        signing: { status: 'unsigned' },
+        receiptPath,
+        parseYaml: JSON.parse,
+      });
+
+      const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+      expect(receipt).toMatchObject({ installer: name, mode: 'internal', signing: { status: 'unsigned' } });
+      expect(receipt.files).toContainEqual({ name, sha256, bytes: Buffer.byteLength(payload) });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   itWithBash('fails release asset preparation when a mac zip is missing', () => {
@@ -65,7 +96,7 @@ describe('release packaging configuration', () => {
       });
       expect(createResult.status).toBe(0);
 
-      rmSync(resolve(artifactsDir, 'macos-build-arm64', 'aelix-studio-1.0.0-mac-arm64.zip'), { force: true });
+      rmSync(resolve(artifactsDir, 'studio-build-darwin-arm64', 'aelix-studio-1.0.0-mac-arm64.zip'), { force: true });
 
       const prepareResult = spawnSync('bash', ['scripts/prepare-release-assets.sh', artifactsDir, outputDir], {
         cwd: projectRoot,

@@ -23,7 +23,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import semver from 'semver';
 import { autoUpdaterService } from '../services/autoUpdaterService';
-import { STUDIO_UPDATE_REPO } from '../services/updateFeed';
+import { STUDIO_UPDATE_REPO, studioUpdatesEnabled } from '../services/updateFeed';
 import { consumeInstallerLastFailure } from '../services/installerLastFailure';
 import { readOfflineMode } from '@process/utils/initStorage';
 
@@ -555,8 +555,11 @@ export function initUpdateBridge(): void {
   ipcBridge.update.check.provider(
     async (params): Promise<{ success: boolean; data?: UpdateCheckResult; msg?: string }> => {
       try {
-        await requireOnlineUpdates();
         const currentVersion = app.getVersion();
+        if (!studioUpdatesEnabled(currentVersion)) {
+          return { success: true, data: { currentVersion, updateAvailable: false } };
+        }
+        await requireOnlineUpdates();
         const releases = await fetchGitHubReleases(STUDIO_UPDATE_REPO);
         const latest = releases
           .filter((release) => release && !release.draft && (params?.includePrerelease || !release.prerelease))
@@ -581,6 +584,7 @@ export function initUpdateBridge(): void {
   ipcBridge.update.download.provider(
     async (params: UpdateDownloadRequest): Promise<{ success: boolean; data?: UpdateDownloadResult; msg?: string }> => {
       try {
+        if (!studioUpdatesEnabled(app.getVersion())) return { success: false };
         await requireOnlineUpdates();
         if (!params?.url) {
           return { success: false, msg: (await getI18n()).t('update.errors.missingUrl') };

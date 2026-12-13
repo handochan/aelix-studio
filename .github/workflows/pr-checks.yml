@@ -176,7 +176,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Full verification (io-uring-trace-probe, provider-preview, build-test) runs for every pull
+  # Full verification (provider-preview, build-test) runs for every pull
   # request except one whose changed files are all in the skip set (renderer UI, unit tests, docs)
   # and that has no `full-verify` label. It also runs on a manual run and on the daily scheduled
   # run. The decision and the skip set live in the gate action.
@@ -197,181 +197,17 @@ jobs:
       - id: gate
         uses: ./.github/actions/full-verify-gate
         with:
-          jobs: io_uring tracepoint capability, Provider Preview installer, Build Test
-
-  io-uring-trace-probe:
-    name: io_uring tracepoint capability (${{ matrix.os }})
-    needs: full-verify-gate
-    if: needs.full-verify-gate.outputs.run == 'true'
-    runs-on: ${{ matrix.os }}
-    # Slow x64 runners have spent over 18 minutes preparing tools in jobs that share this tracer.
-    timeout-minutes: ${{ matrix.os == 'ubuntu-24.04' && 25 || 10 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # A scheduled run tests exactly the event commit, the one the tracking Issue names;
-          # `github.ref` would follow main if it moved while the run was queued.
-          ref: ${{ inputs.commit_sha || (github.event_name == 'schedule' && github.sha) || github.ref }}
-      - name: Install tracepoint probe tools
-        run: sudo apt-get update && sudo apt-get install -y bpftrace strace gcc make liburing-dev xz-utils
-      - name: Prepare the shared pinned syscall tracer
-        run: |
-          if [ "$(uname -m)" = x86_64 ]; then sudo apt-get install -y gcc-multilib; fi
-          bash scripts/outbound-audit/bundles/prepareStrace.sh
-          echo "$PWD/.local/strace-toolchain/bin" >> "$GITHUB_PATH"
-      - name: Record an actual io_uring CONNECT with sudo
-        run: sudo -n env "PATH=$PWD/.local/strace-toolchain/bin:$PATH" python3 -I -B scripts/studio-preview/fixtures/uringTrace.py --probe .local/io-uring-trace-probe.json
-      - name: Verify SQPOLL context ownership with sudo
-        run: sudo -n env "PATH=$PWD/.local/strace-toolchain/bin:$PATH" python3 -I -B scripts/studio-preview/fixtures/uringTrace.py --probe .local/io-uring-trace-probe-sqpoll.json --sqpoll
-      - name: Preserve tracepoint capability evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: io-uring-trace-probe-${{ matrix.os }}
-          path: |
-            .local/io-uring-trace-probe*.json
-            .local/strace-toolchain/receipt.json
-          include-hidden-files: true
+          jobs: Provider Preview qualification, Build Test
 
   provider-preview:
-    name: Provider Preview installer (${{ matrix.target }})
+    name: Provider Preview qualification
+    needs: full-verify-gate
     if: needs.full-verify-gate.outputs.run == 'true'
-    runs-on: ${{ matrix.os }}
-    needs: [full-verify-gate, io-uring-trace-probe]
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, target: darwin-arm64 }
-          - { os: macos-15-intel, target: darwin-x64 }
-          - { os: ubuntu-24.04-arm, target: linux-arm64 }
-          - { os: ubuntu-24.04, target: linux-x64 }
-          - { os: windows-2022, target: win32-x64 }
-    env:
-      NODE_OPTIONS: --max-old-space-size=8192
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit_sha || (github.event_name == 'schedule' && github.sha) || github.ref }}
-          fetch-depth: 0
-      - name: Resolve PR context
-        uses: ./.github/actions/checkout-pr
-        with:
-          pr_number: ${{ inputs.pr_number }}
-          commit_sha: ${{ inputs.commit_sha }}
-          github_token: ${{ github.token }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: '0.13.5'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: bun install --frozen-lockfile
-      - name: Install Linux display dependencies
-        if: runner.os == 'Linux'
-        run: |
-          bunx playwright install-deps chromium
-          sudo apt-get install -y strace gcc make liburing-dev pkg-config iproute2 bpftrace xz-utils
-      - name: Prepare the shared pinned syscall tracer
-        if: runner.os == 'Linux'
-        run: |
-          if [ "$(uname -m)" = x86_64 ]; then sudo apt-get install -y gcc-multilib; fi
-          bash scripts/outbound-audit/bundles/prepareStrace.sh
-          echo "$PWD/.local/strace-toolchain/bin" >> "$GITHUB_PATH"
-      - name: Check preparation boundaries
-        run: python -B -m unittest discover -s tests/studio-preview
-      - name: Prepare exact native and ACP source wheels with the released host
-        run: python -B scripts/studio-preview/prepare.py --target ${{ matrix.target }}
-      - name: Check helper regressions before installer assembly
-        run: |
-          node --import tsx --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import os from 'node:os';
-          import path from 'node:path';
-          import assert from 'node:assert/strict';
-          import { createRequire } from 'node:module';
-          const sandbox = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'Studio helper preflight 한글-')));
-          Object.assign(process.env, {
-            HOME: path.join(sandbox, 'home'), USERPROFILE: path.join(sandbox, 'home'),
-            AELIX_STUDIO_RUNTIME: path.resolve('.local/studio-preview'),
-            AELIX_AUTH_PATH: path.join(sandbox, 'wrong-root/auth.json'),
-            PROVIDER_SANDBOX: sandbox, PROVIDER_OUTPUT: path.resolve('.local/studio-provider'),
-          });
-          fs.mkdirSync(process.env.HOME, { recursive: true });
-          fs.mkdirSync(process.env.PROVIDER_OUTPUT, { recursive: true });
-          try {
-            await import('./scripts/studio-preview/providerHelperSmoke.mjs');
-            const require = createRequire(import.meta.url);
-            const builder = createRequire(require.resolve('electron-builder'));
-            const library = createRequire(builder.resolve('app-builder-lib'));
-            const asar = library('@electron/asar');
-            const source = path.join(sandbox, 'archive-source');
-            fs.mkdirSync(path.join(source, 'out/main'), { recursive: true });
-            fs.writeFileSync(path.join(source, 'out/main/index.js'), 'owned-build-fixture');
-            const archive = path.join(sandbox, 'probe.asar');
-            await asar.createPackage(source, archive);
-            assert.equal(asar.extractFile(archive, path.normalize('out/main/index.js')).toString(), 'owned-build-fixture');
-          }
-          finally { fs.rmSync(sandbox, { recursive: true, force: true }); }
-          JS
-      - name: Build the relocatable Provider installer without publication
-        env:
-          # The Preview builder fixes mac.identity to '-' and uses no signing secrets.
-          CSC_FOR_PULL_REQUEST: 'true'
-        run: node scripts/studio-preview/packaging/build.mjs --runtime .local/studio-preview
-      - name: Install and verify the actual Provider UI with offline mode on
-        env:
-          STUDIO_PROVIDER_OFFLINE_MODE: '1'
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a python -B scripts/studio-preview/packaging/acceptance.py --runtime .local/studio-preview
-          else
-            python -B scripts/studio-preview/packaging/acceptance.py --runtime .local/studio-preview
-          fi
-      - name: Save installer qualification evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: provider-preview-${{ matrix.target }}
-          path: |
-            .local/strace-toolchain/receipt.json
-            .local/provider-installer/acceptance.json
-            .local/provider-installer/aioncore-identity.json
-            .local/provider-installer/host-preflight.json
-            .local/provider-installer/extensions-qualification.json
-            .local/provider-installer/inventory-diff.json
-            .local/provider-installer/installer-copy-failure.json
-            .local/provider-installer/installer-progress.json
-            .local/provider-installer/permission/qualification.json
-            .local/provider-installer/permission/renderer-result.json
-            .local/provider-installer/permission/outbound*.json
-            .local/provider-installer/permission/*.png
-            resources/bundled-aioncore/**/build-receipt.json
-            resources/bundled-aioncore/**/manifest.json
-            resources/bundled-aioncore/**/release-provenance.json
-            .local/studio-preview/receipt.json
-            .local/studio-preview/qualification.json
-            .local/provider-installer/artifacts/*.dmg
-            .local/provider-installer/artifacts/*.exe
-            .local/provider-installer/artifacts/*.deb
-            .local/studio-provider/*.json
-            .local/studio-provider/*.png
-          if-no-files-found: warn
+    uses: ./.github/workflows/_build-reusable.yml
+    with:
+      pr_number: ${{ inputs.pr_number || '' }}
+      commit_sha: ${{ inputs.commit_sha || '' }}
+      resolve_pr: true
 
   # Cancel in-progress runs when PR is closed (merged or manually closed)
   cancel-if-closed:
@@ -942,7 +778,7 @@ jobs:
   scheduled-failure:
     name: Track scheduled failure
     if: ${{ !cancelled() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
-    needs: [full-verify-gate, io-uring-trace-probe, provider-preview, build-test]
+    needs: [full-verify-gate, provider-preview, build-test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

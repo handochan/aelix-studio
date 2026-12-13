@@ -4,6 +4,11 @@ import type { BeforeQuitAndInstallCallback, StatusBroadcastCallback } from './au
 
 export const STUDIO_UPDATE_REPO = 'handochan/aelix-studio';
 
+/** The first Beta ships with a closed updater while the next signed version is qualified. */
+export function studioUpdatesEnabled(version: string): boolean {
+  return version !== '0.1.0-beta.1';
+}
+
 export function buildStudioFeedOptions(): GithubOptions {
   return { provider: 'github', owner: 'handochan', repo: 'aelix-studio' };
 }
@@ -27,6 +32,7 @@ export function initializeDesktopUpdates(
     beforeQuit: BeforeQuitAndInstallCallback;
     readAutoCheck: () => Promise<boolean>;
     discontinued: boolean;
+    version: string;
   },
   schedule: (callback: () => void, delay: number) => void = (callback, delay) => {
     setTimeout(callback, delay);
@@ -34,7 +40,7 @@ export function initializeDesktopUpdates(
 ): void {
   updater.initialize(options.broadcast);
   updater.setBeforeQuitAndInstall(options.beforeQuit);
-  if (!options.discontinued) {
+  if (!options.discontinued && studioUpdatesEnabled(options.version)) {
     schedule(() => {
       void options
         .readAutoCheck()

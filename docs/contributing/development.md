@@ -165,10 +165,55 @@ Use the Rust MSVC toolchain and install Microsoft C++ Build Tools. After install
 | `bun run build-mac:arm64` | Build macOS distributable for Apple Silicon only        |
 | `bun run build-mac:x64`   | Build macOS distributable for Intel only                |
 | `bun run build-win`       | Build Windows distributable                             |
-| `bun run build-win:arm64` | Build Windows distributable for ARM64                   |
 | `bun run build-win:x64`   | Build Windows distributable for x64                     |
 | `bun run build-deb`       | Build Linux (.deb) distributable                        |
 | `bun run build`           | Alias for `bun run build-mac`                           |
+
+### Studio Beta release builds
+
+Select the branch in **Actions → Manual Build**, set `dry_run` to true, and run the workflow for
+internal verification. The five targets are `darwin-arm64`, `darwin-x64`, `linux-arm64`,
+`linux-x64`, and `win32-x64`. The installer artifacts contain per-target SHA-256 manifests that
+record the source commit, signing status and installed-byte qualification. macOS internal builds
+use ad-hoc signing. Windows and Linux internal installers are unsigned. The same run uploads the
+five standalone WebUI tarballs and their checksums. These tarballs contain the WebUI and Host.
+Standalone WebUI needs a separately supplied native runtime for native sessions.
+
+PR Checks, Manual Build and the tag workflow share the installer recipe and qualification in
+`_build-reusable.yml`. Local `dist` and `build-*` commands are developer packaging commands.
+Keep the first Beta's public release on hold until its signing credentials and #9 release
+approval are in place. The tag workflow requires an existing product-version tag and the
+`PUBLISH_RELEASE` repository variable set to `true`. It stages the qualified desktop assets after
+checking their signing receipts and the WebUI build. Standalone WebUI tarballs remain Actions
+artifacts pending a public signing path for their macOS and Windows binaries. GitHub's built-in
+token stages the draft with job-scoped write access.
+
+Configure these repository Actions secrets for the signed tag build:
+
+| Secret                     | Value                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `BUILD_CERTIFICATE_BASE64` | Base64-encoded Developer ID Application PKCS#12 containing the certificate and private key |
+| `P12_PASSWORD`             | Password protecting the PKCS#12                                                            |
+| `APPLE_ID`                 | Apple Developer account authorized to submit for notarization                              |
+| `APPLE_ID_PASSWORD`        | App-specific password for that Apple account                                               |
+| `AZURE_TENANT_ID`          | Microsoft Entra tenant ID for Artifact Signing                                             |
+| `AZURE_CLIENT_ID`          | Entra application client ID with signing permission on the public-trust profile            |
+| `AZURE_CLIENT_SECRET`      | Secret value for that Entra application                                                    |
+
+Configure these repository Actions variables:
+
+| Variable                    | Value                                                                |
+| --------------------------- | -------------------------------------------------------------------- |
+| `APPLE_TEAM_ID`             | Ten-character Apple Developer Team ID that owns the signing identity |
+| `WINDOWS_SIGNING_ENDPOINT`  | HTTPS regional Microsoft Artifact Signing endpoint                   |
+| `WINDOWS_SIGNING_ACCOUNT`   | Microsoft Artifact Signing account name                              |
+| `WINDOWS_SIGNING_PROFILE`   | Public-trust code-signing certificate profile name                   |
+| `WINDOWS_SIGNING_PUBLISHER` | Publisher common name from that certificate profile                  |
+| `PUBLISH_RELEASE`           | Set to `true` when the owner authorizes the signed tag workflow      |
+
+The first Beta disables in-app release discovery, downloads and installation by product version.
+The updater needs a signed source/target build pair and an approved feed after the second-version
+qualification. The first Beta install can be upgraded with a separately downloaded installer.
 
 ### Standalone Server (non-Electron)
 
