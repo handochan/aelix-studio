@@ -86,9 +86,30 @@ export type OnlineAccess = {
    * it there and as `http.proxy`.
    */
   proxy?: string;
-  /** Present when the user turned private Git on. */
+  /**
+   * Present when the user turned private Git on, in the environment of a Git run only (Studio's
+   * own Git, and the variables of `gitShim`). An installer never gets it: it gets `gitShim`.
+   */
   privateGit?: PrivateGitAccess;
+  /**
+   * A directory with a `git` of the change's own (`writeGitShim`), put first on `PATH`: how the
+   * Git that pip runs gets private Git while pip and the build do not.
+   */
+  gitShim?: string;
 };
+
+/**
+ * What a Git run with private Git gets beyond the installer environment without it: the
+ * variables to put in a `git` of the change's own (`writeGitShim`). `PATH` stays the shim's.
+ */
+export function privateGitVariables(
+  withPrivateGit: Record<string, string>,
+  without: Record<string, string>
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(withPrivateGit).filter(([name, value]) => name !== 'PATH' && without[name] !== value)
+  );
+}
 
 /** The isolated SSH command: no user configuration, keys or agent; known hosts still checked. */
 const ISOLATED_SSH =
@@ -217,7 +238,7 @@ export function managementEnvironment(
       HOME: home,
       XDG_CONFIG_HOME: home,
       TMPDIR: work,
-      PATH: '/usr/bin:/bin',
+      PATH: access?.gitShim ? `${access.gitShim}:/usr/bin:/bin` : '/usr/bin:/bin',
       PIP_INDEX_URL: indexUrl,
       PIP_KEYRING_PROVIDER: 'disabled',
       NETRC: nullDevice(platform),

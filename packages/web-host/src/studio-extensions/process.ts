@@ -115,14 +115,36 @@ function redactUrlSuffix(token: string): string {
  * the previous one, and each authority is read forwards once.
  */
 /**
- * `redactUrlCredentials`, after replacing each of `secrets` (non-empty, without whitespace)
- * wherever it appears with `***`.
+ * `redactUrlCredentials`, after masking each of `secrets` (non-empty, without whitespace)
+ * wherever it appears. Every occurrence of every secret is found in the text as given, and
+ * overlapping or adjacent occurrences are masked as one span (`***`), so one secret that runs
+ * into another leaves no part of either. One pass per secret over the text; nothing is
+ * replaced before every match is known.
  */
 export function masker(secrets: readonly string[]): (text: string) => string {
-  const literal = [...new Set(secrets.filter((secret) => secret.length > 0 && !/\s/.test(secret)))].sort(
-    (one, other) => other.length - one.length
-  );
-  return (text) => redactUrlCredentials(literal.reduce((masked, secret) => masked.replaceAll(secret, '***'), text));
+  const literal = [...new Set(secrets.filter((secret) => secret.length > 0 && !/\s/.test(secret)))];
+  if (literal.length === 0) return redactUrlCredentials;
+  return (text) => {
+    const spans: [number, number][] = [];
+    for (const secret of literal)
+      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1))
+        spans.push([at, at + secret.length]);
+    if (spans.length === 0) return redactUrlCredentials(text);
+    spans.sort((one, other) => one[0] - other[0]);
+    let masked = '';
+    let cursor = 0;
+    let [from, to] = spans[0];
+    for (const [start, end] of spans.slice(1)) {
+      if (start <= to) to = Math.max(to, end);
+      else {
+        masked += text.slice(cursor, from) + '***';
+        cursor = to;
+        [from, to] = [start, end];
+      }
+    }
+    masked += text.slice(cursor, from) + '***' + text.slice(to);
+    return redactUrlCredentials(masked);
+  };
 }
 
 export function redactUrlCredentials(text: string): string {
@@ -267,7 +289,10 @@ export type RunOptions = {
   signal?: AbortSignal;
   /** How much of the combined output to keep. */
   tailLimit?: number;
-  /** Mask sensitive URL parts (`redactUrlCredentials`) before the output is cut to its tail. */
+  /**
+   * Mask sensitive URL parts (`redactUrlCredentials`) of `output` before it is cut to its tail.
+   * `stdout` stays as the child wrote it: it is read by the helper's logic, never shown.
+   */
   redact?: boolean;
   /**
    * With `redact`: texts masked wherever they appear, inside a URL or not (a relay token in its
@@ -275,6 +300,11 @@ export type RunOptions = {
    * secret split across chunks is still masked whole.
    */
   secrets?: readonly string[];
+  /**
+   * When set, `output` is this text instead of what the child printed: for runs whose output
+   * cannot be masked reliably (a private Git value too short to mask, Studio #173).
+   */
+  withheld?: string;
   /** Written to the child once it has started. The input stays open until `closeInput` says so. */
   input?: string;
   /** Called per complete stdout line; return true to close the input and let the child finish. */
@@ -289,7 +319,11 @@ export type RunResult = {
   code: number | null;
   /** The end of stdout and stderr, in arrival order. */
   output: string;
-  /** The end of stdout alone, for answers a warning on stderr must not change. */
+  /**
+   * The end of stdout alone, unmasked, for answers a warning on stderr must not change. Never
+   * part of a reply: a mask must not change what an answer says (a commit that holds a masked
+   * text, say).
+   */
   stdout: string;
   timedOut: boolean;
   cancelled: boolean;
@@ -303,7 +337,7 @@ export type RunResult = {
 export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptions): Promise<RunResult> {
   const redact = options.redact ? masker(options.secrets ?? []) : undefined;
   const tail = new OutputTail(options.tailLimit ?? 4096, redact);
-  const answer = new OutputTail(options.tailLimit ?? 4096, redact);
+  const answer = new OutputTail(options.tailLimit ?? 4096);
   const [stdout, stderr] = [tail.stream(), tail.stream()];
   if (options.signal?.aborted)
     return { code: null, output: '', stdout: '', timedOut: false, cancelled: true, failedToStart: false };
@@ -355,7 +389,7 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
     const exit = await child.exited;
     return {
       code: exit.code,
-      output: tail.toString(),
+      output: options.withheld ?? tail.toString(),
       stdout: answer.toString(),
       timedOut,
       cancelled,

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -65,7 +65,7 @@ import {
 } from '../launch/form.js';
 import { managedExtensionId, writeManagedCatalog } from '../launch/managedCatalog.js';
 import { createCandidate, scanGeneration, type Candidate, type FlowContext } from './candidate.js';
-import { managementEnvironment, type OnlineAccess } from './environment.js';
+import { managementEnvironment, privateGitVariables, type OnlineAccess } from './environment.js';
 import {
   compareRequest,
   nativeHandle,
@@ -89,7 +89,7 @@ import {
   RESOLUTION_REPORT_LIMIT,
   type ResolvedArchive,
 } from './online/indexPip.js';
-import { privateGitAccess } from './online/credentials.js';
+import { privateGitAccess, WITHHELD_OUTPUT, writeGitShim } from './online/credentials.js';
 import {
   dropProxyCredentials,
   MEMORY_ONLY_VAULT,
@@ -192,7 +192,7 @@ function runManagement(
       cwd,
     },
     // Git (in pip) prints remote and submodule addresses as written, which can carry a token.
-    { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets }
+    { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets, withheld: context.withheld }
   );
 }
 
@@ -414,21 +414,43 @@ async function onlineEnvironment(
   const home = path.join(directory, 'install-home');
   await Promise.all([mkdir(cwd), mkdir(home, { mode: 0o700 })]);
   const access = await onlineAccess(context, settings, proxy, source, home);
-  const env = managementEnvironment(context.base, context.platform, {
-    agentDirectory,
-    nativeSite: context.bundle.nativeSite,
-    constraintsUrl,
-    online: { indexUrl: onlineIndex(source), home, work: cwd, access },
-  });
-  // What every run with this environment masks: the values of private Git's credential entries.
-  return { env, cwd, secrets: access.privateGit?.secrets ?? [] };
+  const environment = (online: OnlineAccess) =>
+    managementEnvironment(context.base, context.platform, {
+      agentDirectory,
+      nativeSite: context.bundle.nativeSite,
+      constraintsUrl,
+      online: { indexUrl: onlineIndex(source), home, work: cwd, access: online },
+    });
+  const { privateGit, ...shared } = access;
+  // Without private Git: what the installer gets after Studio's own checkout (it builds a local
+  // directory and needs no repository), and the base of everything else.
+  const plain = environment(shared);
+  if (!privateGit)
+    return { env: plain, gitEnv: plain, checkoutEnv: plain, cwd, secrets: [] as string[], shim: undefined };
+  // Private Git reaches Git only: Studio's own Git runs get it directly; the Git that pip runs
+  // gets it from a `git` of this change's own, first on the installer's PATH (`writeGitShim`).
+  const gitEnv = environment(access);
+  const shim = await writeGitShim(path.join(home, 'studio-git'), privateGitVariables(gitEnv, plain));
+  return {
+    env: environment({ ...shared, gitShim: shim }),
+    gitEnv,
+    checkoutEnv: plain,
+    cwd,
+    shim,
+    // What every run of this change that can reach Git masks: private Git's values.
+    secrets: privateGit.secrets ?? [],
+    ...(privateGit.withhold ? { withhold: true } : {}),
+  };
 }
 
 /** The context of the runs that get an installer environment: they mask its secrets too. */
-function maskingFor(context: FlowContext, installer: { secrets: readonly string[] }): FlowContext {
-  return installer.secrets.length > 0
-    ? { ...context, secrets: [...(context.secrets ?? []), ...installer.secrets] }
-    : context;
+function maskingFor(context: FlowContext, installer: { secrets: readonly string[]; withhold?: boolean }): FlowContext {
+  if (installer.secrets.length === 0 && !installer.withhold) return context;
+  return {
+    ...context,
+    secrets: [...(context.secrets ?? []), ...installer.secrets],
+    ...(installer.withhold ? { withheld: WITHHELD_OUTPUT } : {}),
+  };
 }
 
 function runPip(
@@ -445,7 +467,14 @@ function runPip(
   return runToExit(
     context.spawn,
     { command: python, args: ['-P', '-B', ...pip, ...args], env: installer.env, cwd: installer.cwd },
-    { timeoutMs: context.timeouts.installerMs, signal: context.signal, redact: true, secrets: context.secrets, input }
+    {
+      timeoutMs: context.timeouts.installerMs,
+      signal: context.signal,
+      redact: true,
+      secrets: context.secrets,
+      withheld: context.withheld,
+      input,
+    }
   );
 }
 
@@ -455,10 +484,11 @@ async function fetchForInstall(
   env: Record<string, string>,
   source: Extract<OnlineExtensionSource, { kind: 'git' }>,
   relay?: ProxyRelay,
-  installedCommit?: string
+  installedCommit?: string,
+  localEnv: Record<string, string> = env
 ) {
   try {
-    return await fetchGitSource(context, lock, env, source, context.timeouts.installerMs, installedCommit);
+    return await fetchGitSource(context, lock, env, source, context.timeouts.installerMs, installedCommit, localEnv);
   } catch (error) {
     if (error instanceof ExtensionFailure && error.code === 'GIT_FETCH_FAILED')
       throw rejectedCredentials(context, relay, { output: error.output }) ?? error;
@@ -873,10 +903,11 @@ export async function mutate(
         const fetched = await fetchForInstall(
           maskingFor(online, installer),
           lock,
-          installer.env,
+          installer.gitEnv,
           source,
           relay,
-          origin?.kind === 'git' ? origin.commit : undefined
+          origin?.kind === 'git' ? origin.commit : undefined,
+          installer.checkoutEnv
         );
         checkout = fetched.checkout;
         resolvedCommit = fetched.commit;
@@ -918,10 +949,27 @@ export async function mutate(
           proxy,
           candidate.paths.directory
         )
-      : { env: isolated, cwd: candidate.paths.directory, secrets: [] };
+      : {
+          env: isolated,
+          gitEnv: isolated,
+          checkoutEnv: isolated,
+          cwd: candidate.paths.directory,
+          secrets: [] as string[],
+          shim: undefined,
+        };
     const installing = maskingFor(online, installerEnvironment);
     if (!checkout && source?.kind === 'git' && source.subdirectory !== undefined)
-      checkout = (await fetchForInstall(installing, lock, installerEnvironment.env, source, relay)).checkout;
+      checkout = (
+        await fetchForInstall(
+          installing,
+          lock,
+          installerEnvironment.gitEnv,
+          source,
+          relay,
+          undefined,
+          installerEnvironment.checkoutEnv
+        )
+      ).checkout;
     if (upgrade && source?.kind === 'git') refuseSharedFiles(candidate.paths.site, initial.snapshot, upgrade, platform);
     let native = prepared.native;
     if (checkout) native = ['extension', 'install', checkout.directory, '--yes'];
@@ -949,11 +997,14 @@ export async function mutate(
       : await runManagement(
           installing,
           candidate,
-          installerEnvironment.env,
+          // After Studio's own checkout the installer builds a local directory: no private Git.
+          checkout ? installerEnvironment.checkoutEnv : installerEnvironment.env,
           native,
           guarded.timeouts.installerMs,
           installerEnvironment.cwd
         );
+    // The `git` that carried private Git for the installer goes with it.
+    if (installerEnvironment.shim) await rm(installerEnvironment.shim, { recursive: true, force: true });
     refuseSizeLimit(installer);
     // Nothing after the installer goes online; the relay and its token end here.
     await relay?.close();

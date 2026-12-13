@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { SECRETS_LIMIT } from './flow/online/credentials';
 import { describe, expect, it } from 'vitest';
 import { scriptedSpawn } from '../../tests/fixtures/extensionRuntime';
 import { masker, OutputTail, redactUrlCredentials, runToExit, spawnChild } from './process';
@@ -191,6 +192,23 @@ describe('masking credentials in output', () => {
       expect([name, result === expected]).toEqual([name, true]);
       expect([name, time < BOUND_MS]).toEqual([name, true]);
     }
+  });
+
+  it('masks with as many secrets as private Git may give in linear time, every match merged (Studio #173)', () => {
+    // As many literals as `credentialSecrets` may return, over megabytes of output in pieces.
+    const secrets = Array.from({ length: SECRETS_LIMIT }, (_, index) => `s${index}ecr${index}etvalue`);
+    const text = Array.from(
+      { length: 40_000 },
+      (_, index) => `line ${index} s1ecr1etvalue s1ecr1etvalues7ecr7etvalue`
+    ).join('\n');
+    let result = '';
+    const time = elapsed(() => {
+      const tail = new OutputTail(2 * MIB, masker(secrets));
+      for (let at = 0; at < text.length; at += 4096) tail.push(text.slice(at, at + 4096));
+      result = tail.toString();
+    });
+    expect(result).not.toMatch(/ecr\d+etvalue/);
+    expect(time < BOUND_MS).toBe(true);
   });
 
   it('masks and caps a 1 MiB token in linear time, in one chunk, split, and in small pieces', () => {

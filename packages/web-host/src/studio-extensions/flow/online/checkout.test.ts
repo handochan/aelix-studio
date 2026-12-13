@@ -77,6 +77,19 @@ describe.skipIf(process.platform === 'win32' || !PYTHON)('fetching a git source 
       await rm(path.join(layout.artifacts, entry), { recursive: true });
   };
 
+  it('resolves the revision from what Git answered, whatever the output masks hide (Studio #173)', async () => {
+    const head = await git(repository, 'rev-parse', 'HEAD');
+    // A mask that happens to be part of the commit: what is shown is masked, what is read is not.
+    const { commit } = await fetchGitSource(
+      { ...context(), secrets: [head.slice(8, 14)] },
+      directWriter(layout.root),
+      environment(),
+      { kind: 'git', url: 'git+' + pathToFileURL(repository).href },
+      30_000
+    );
+    expect(commit).toBe(head);
+  });
+
   beforeAll(async () => {
     scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'studio-checkout-')));
     await mkdir(path.join(scratch, 'home'));
