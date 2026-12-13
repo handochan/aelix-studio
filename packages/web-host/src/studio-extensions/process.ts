@@ -12,6 +12,11 @@ export type Child = {
   end(): void;
   kill(signal: NodeJS.Signals): void;
   exited: Promise<ChildExit>;
+  /**
+   * After the child ended: whether processes of the group it led still run. It sends no
+   * signal (signal 0 only). While any member lives, the group's ID cannot be reused.
+   */
+  groupRemains?(): boolean;
 };
 
 export type Spawn = (spec: SpawnSpec) => Child;
@@ -50,6 +55,17 @@ export const spawnChild: Spawn = (spec) => {
       if (child.stdin.writable) child.stdin.write(text);
     },
     end: () => child.stdin.end(),
+    groupRemains: () => {
+      if (!grouped || child.pid === undefined) return false;
+      try {
+        process.kill(-child.pid, 0);
+        return true;
+      } catch (error) {
+        // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
+        void error;
+        return false;
+      }
+    },
     kill: (signal) => {
       if (grouped && child.pid !== undefined) {
         try {
@@ -302,6 +318,13 @@ export type RunResult = {
   timedOut: boolean;
   cancelled: boolean;
   failedToStart: boolean;
+  /** `closeInput` threw: the conversation was ended there and the child stopped. */
+  listenerFailed?: boolean;
+  /**
+   * The child was stopped (cancel, timeout, a listener) and, once it ended, processes of its
+   * group were still running (POSIX; see `Child.groupRemains`). Nothing more is sent to them.
+   */
+  groupRemained?: boolean;
 };
 
 /**
@@ -321,16 +344,13 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   let timedOut = false;
   let cancelled = false;
   let stopped = false;
-  let escalated = false;
+  let listenerFailed = false;
   let killer: ReturnType<typeof setTimeout> | undefined;
   const stop = (): void => {
     stopped = true;
     child.end();
     child.kill('SIGTERM');
-    killer ??= setTimeout(() => {
-      escalated = true;
-      child.kill('SIGKILL');
-    }, options.graceMs ?? 2000);
+    killer ??= setTimeout(() => child.kill('SIGKILL'), options.graceMs ?? 2000);
   };
   const deadline = setTimeout(() => {
     timedOut = true;
@@ -359,6 +379,7 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
         // A listener that throws must not take the process down with an uncaught error: the
         // conversation is over, and the child is stopped as for a line too long.
         close = true;
+        listenerFailed = true;
         stop();
       }
       if (close) {
@@ -378,10 +399,10 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   if (!options.closeInput) child.end();
   try {
     const exit = await child.exited;
-    // A stopped child may leave what it started (an installer) behind it: stop the whole
-    // process group too before the caller reads what changed (POSIX; Windows uses a job).
-    if (stopped && !escalated) child.kill('SIGKILL');
     return {
+      ...(listenerFailed ? { listenerFailed } : {}),
+      // Only asked, never signalled: whether what a stopped child started is still running.
+      ...(stopped && child.groupRemains?.() ? { groupRemained: true } : {}),
       code: exit.code,
       output: tail.toString(),
       stdout: answer.toString(),

@@ -320,8 +320,8 @@ export type ExtensionFailureCode =
   /** Native refused to change the selection; its reason is in `detail`. */
   | 'SELECTION_REFUSED'
   /**
-   * Native answered the change of the selection, but the list after it did not come or does
-   * not show it: the setting may or may not be saved. Read the state again.
+   * The change of the selection was sent, but its answer, or the list after it, did not come
+   * or does not show it: the setting may or may not be saved. Read the state again.
    */
   | 'SELECTION_NOT_CONFIRMED'
   | 'INTERNAL';
@@ -366,7 +366,7 @@ export type TerminalDistributionChange = { name: string; before: string | null; 
 
 /** What native answered to turning an extension off or on, and whether the list after it shows it. */
 export type TerminalSelectionSave = {
-  /** Native answered the change. */
+  /** Native answered the change; false when it was sent and no answer came. */
   answered: boolean;
   /** How many settings files native wrote, and how many rows it changed. */
   written: number;
@@ -382,10 +382,19 @@ export type TerminalSelectionSave = {
  * metadata was not all readable or not unique, so `changes` may be incomplete.
  * `AFTER_UNREADABLE`: the environment could not be read after the installer; `changes` is
  * empty for that reason, not because nothing changed. `HEALTH_NOT_CHECKED`: whether the CLI
- * still starts was not checked (the change was stopped or timed out). `CLEANUP_FAILED`: the
- * change's temporary directory was left behind.
+ * still starts was not checked (the change or the check was stopped or timed out, or the change
+ * brought startup code). `CLEANUP_FAILED`: a temporary directory of the change, or a kept wheel
+ * set nothing installed from, was left behind. `PROCESSES_REMAINING`: a stopped installer's
+ * processes were still running when it ended; Studio sends them nothing more (POSIX).
+ * `ABNORMAL_EXIT`: the CLI answered, then ended with an error.
  */
-export type TerminalUnverified = 'METADATA_PROBLEMS' | 'AFTER_UNREADABLE' | 'HEALTH_NOT_CHECKED' | 'CLEANUP_FAILED';
+export type TerminalUnverified =
+  | 'METADATA_PROBLEMS'
+  | 'AFTER_UNREADABLE'
+  | 'HEALTH_NOT_CHECKED'
+  | 'CLEANUP_FAILED'
+  | 'PROCESSES_REMAINING'
+  | 'ABNORMAL_EXIT';
 
 export type TerminalChangeResult = {
   environmentId: string;

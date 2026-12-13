@@ -22,6 +22,8 @@ export type TerminalTarget = {
   extensions: { name: string; distribution: string; version: string; reference: string }[];
   /** The listing read that environment without an issue and without leaving anything out. */
   complete: boolean;
+  /** The device and inode of its `pyvenv.cfg` when it was listed (`venvIdentity`). */
+  identity: string;
   /** The `site-packages` directory that holds the CLI. */
   site: string;
   /** The agent directory that CLI uses (`AELIX_CODING_AGENT_DIR`, or `~/.aelix/agent`). */
@@ -205,6 +207,18 @@ export async function resolveTarget(id: unknown, options: TargetOptions): Promis
     hasPip,
     extensions: known.extensions,
     complete: known.issues.length === 0 && !known.truncated,
+    identity: known.identity,
     ...(uv ? { uv } : {}),
   };
+}
+
+/**
+ * Whether the environment at the target's place is still the one selected: the same
+ * `pyvenv.cfg`. Checked again right before each run that changes or starts the CLI.
+ *
+ * @throws ExtensionFailure `TERMINAL_ENVIRONMENT_UNAVAILABLE` when it was replaced
+ */
+export async function assertSameTarget(target: TerminalTarget): Promise<void> {
+  const now = venvIdentity(await stat(path.join(target.root, 'pyvenv.cfg')).catch((): undefined => undefined));
+  if (now !== target.identity) throw unavailable('the environment was replaced during the change');
 }

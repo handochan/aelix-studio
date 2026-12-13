@@ -10,16 +10,21 @@
  *
  *   gh release download v0.1.1 -R handochan/aelix-ai -p '*.whl' -p SHA256SUMS -D <work>/wheels
  *   (cd <work>/wheels && shasum -a 256 -c SHA256SUMS --ignore-missing)
- *   HOME=<work>/home UV_CACHE_DIR=<work>/uv-cache uv tool install --python python3.12 \
- *     --find-links <work>/wheels 'aelix==0.1.1'
+ *   env -i PATH=/usr/bin:/bin HOME=<work>/home UV_CACHE_DIR=<work>/uv-cache \
+ *     UV_TOOL_DIR=<work>/home/.local/share/uv/tools UV_TOOL_BIN_DIR=<work>/home/.local/bin \
+ *     <absolute uv> tool install --python <absolute python3.12> --find-links <work>/wheels 'aelix==0.1.1'
  *   touch <work>/home/.aelix-qualification-scratch
  *
  * Then, from the repository root:
  *
  *   HOME=<work>/home bun packages/web-host/tests/terminalCliQualification.ts <work>
  *
- * It prints one JSON line per step and exits 1 when what the CLI shows differs from what the
- * step should have done. It also checks that a failed import changes nothing and that the
+ * The service gets only `PATH=/usr/bin:/bin`, `HOME` and `TMPDIR`: nothing else of the shell
+ * running it (`UV_*`, `PIP_*`, `AELIX_*`) reaches the listing or the changes.
+ *
+ * It prints one JSON line per step, with only what the step is judged by, and exits 1 when what
+ * the CLI shows differs from what the step should have done, or when a look at the CLI itself
+ * failed (a list that did not exit 0, an RPC answer that was not a success). It also checks that a failed import changes nothing and that the
  * screen-facing reply never names the scratch home.
  */
 import { spawnSync } from 'node:child_process';
@@ -66,10 +71,15 @@ async function settle(reply: ExtensionReply): Promise<ExtensionOperation | Exten
   return state;
 }
 
-/** What that CLI lists and loads now, asked by a run of its own (not through Studio). */
+/**
+ * What that CLI lists and loads now, asked by a run of its own (not through Studio). A look that
+ * failed is not a finding: it throws.
+ */
 function observe(): { listed: string; loaded: string[] } {
   const own = { ...env, AELIX_CODING_AGENT_DIR: path.join(home, '.aelix', 'agent') };
-  const listed = spawnSync(cli, ['extension', 'list'], { env: own, encoding: 'utf8' }).stdout;
+  const list = spawnSync(cli, ['extension', 'list'], { env: own, encoding: 'utf8', timeout: 1_500_000 });
+  if (list.status !== 0 || list.signal) throw new Error(`aelix extension list failed (${String(list.status)})`);
+  const listed = list.stdout;
   const request = JSON.stringify({ id: 'q', type: 'aelix_control', method: 'resources/list', params: {} }) + '\n';
   const rpc = spawnSync(cli, ['--offline', '--mode', 'rpc', '--no-session'], {
     env: own,
@@ -81,16 +91,28 @@ function observe(): { listed: string; loaded: string[] } {
     .split('\n')
     .map((line) => {
       try {
-        return JSON.parse(line) as { id?: string; data?: { extensions?: { name: string }[] } };
+        return JSON.parse(line) as { id?: string; success?: boolean; data?: { extensions?: { name: string }[] } };
       } catch {
         return undefined;
       }
     })
     .find((message) => message?.id === 'q');
-  return { listed, loaded: (reply?.data?.extensions ?? []).map((extension) => extension.name) };
+  if (reply?.success !== true || !Array.isArray(reply.data?.extensions))
+    throw new Error('resources/list did not answer with a success');
+  return { listed, loaded: reply.data.extensions.map((extension) => extension.name) };
 }
 
-const settings = (): Promise<string> => readFile(path.join(home, '.aelix/agent/settings.json'), 'utf8').catch(() => '');
+/** What the step is judged by in native's settings: the filter, and whether sources point at kept copies. */
+async function settings(): Promise<{ extensions: unknown; sources: number; keptSources: number }> {
+  const text = await readFile(path.join(home, '.aelix/agent/settings.json'), 'utf8').catch(() => '{}');
+  const value = JSON.parse(text) as { extensions?: unknown; extensionSources?: { spec?: unknown }[] };
+  const sources = value.extensionSources ?? [];
+  return {
+    extensions: value.extensions ?? [],
+    sources: sources.length,
+    keptSources: sources.filter((source) => String(source.spec).includes('/terminal-imports/')).length,
+  };
+}
 
 const listing = await service.request('qualification', { action: 'list_terminal' });
 const environment = listing.ok

@@ -4,7 +4,19 @@
  * gets, native's exit codes, the selection conversation, and the honest result. The native CLI
  * is faked; its files are real.
  */
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,24 +53,70 @@ type FakeCli = {
   output?: string;
   /** What the interpreter says its prefix is (the selected environment by default). */
   prefix?: string;
+  /** Run when the interpreter is asked for its prefix (to change the environment then, say). */
+  afterProbe?: () => Promise<void>;
+  /** The CLI module comes from elsewhere: the entry ends with 97 before the CLI runs. */
+  elsewhere?: boolean;
   /** Run during an install instead of adding the distribution: what the installer does. */
   install?: () => Promise<void>;
   /** The installer never ends until it is stopped. */
   hang?: boolean;
+  /** `extension list` (the health check) never ends until it is stopped. */
+  listHangs?: boolean;
+  /** `extension remove` answers 0 and removes nothing. */
+  removeNothing?: boolean;
+  /** Extra rows native's own view sees (from outside the site, say). */
+  viewExtra?: { name: string; distribution: string; location: string }[];
   /** Lines the RPC CLI prints before each answer (an extension's own output). */
   noise?: string[];
   /** After `selections/set`, the CLI exits without answering the list after it. */
   exitAfterSet?: boolean;
+  /** After `selections/set` is sent, the CLI exits without answering it. */
+  exitOnSet?: boolean;
   /** `selections/set` is answered but changes nothing. */
   setIgnored?: boolean;
+  /** The RPC CLI ends with this code once its input closes. */
+  rpcExit?: number;
   /** Error text for `selections/list`. */
   listError?: string;
+  /** What `git config --get-regexp ^credential.` answers (private Git). */
+  gitConfig?: string;
   spawn: Spawn;
 };
 
-/** The native CLI's arguments of a run, after the interpreter's (`-I -c <entry> <launcher> <module> <attribute>`). */
-const nativeArgs = (spec: SpawnSpec): string[] => spec.args.slice(6);
-const isProbe = (spec: SpawnSpec): boolean => spec.args[1] === '-c' && spec.args[2].includes('sysconfig');
+const text = (spec: SpawnSpec): string => spec.args.join(' ');
+const isProbe = (spec: SpawnSpec): boolean => text(spec).includes('sysconfig');
+const isView = (spec: SpawnSpec): boolean => text(spec).includes('metadata.distributions');
+/**
+ * The native CLI's arguments of a run, in either form: the interpreter with the console script
+ * entry (`-I -B -c <entry> <launcher> <module> <attribute> <site> …`), or the launcher itself.
+ */
+const nativeArgs = (spec: SpawnSpec): string[] => {
+  const c = spec.args.indexOf('-c');
+  if (c < 0) return spec.args;
+  if (!spec.args[c + 1]?.includes('import_module')) return [];
+  // Entry, launcher, module, attribute, then the site (new form) or the CLI's own arguments.
+  const rest = spec.args.slice(c + 5);
+  return rest[0]?.startsWith('/') ? rest.slice(1) : rest;
+};
+
+/** Every extension entry point of a site, as native's view (`VIEW_SOURCE`) reports it. */
+async function viewOf(site: string): Promise<{ name: string; distribution: string; location: string }[]> {
+  const rows: { name: string; distribution: string; location: string }[] = [];
+  for (const info of await readdir(site)) {
+    if (!/\.(dist|egg)-info$/i.test(info)) continue;
+    const points = await readFile(path.join(site, info, 'entry_points.txt'), 'utf8').catch(() => '');
+    const metadata = await readFile(
+      path.join(site, info, info.endsWith('egg-info') ? 'PKG-INFO' : 'METADATA'),
+      'utf8'
+    ).catch(() => '');
+    const name = /^Name: (.*)$/m.exec(metadata)?.[1] ?? '';
+    const group = points.split(/^\[/m).find((part) => part.startsWith('aelix.extensions]'));
+    for (const line of group?.split('\n').slice(1) ?? [])
+      if (line.includes('=')) rows.push({ name: line.split('=')[0].trim(), distribution: name, location: site });
+  }
+  return rows;
+}
 
 function fakeCli(environment: string, site: string): FakeCli {
   const fake: FakeCli = {
@@ -68,20 +126,32 @@ function fakeCli(environment: string, site: string): FakeCli {
     spawn: (spec) => {
       fake.calls.push(spec);
       const out: ((chunk: string) => void)[] = [];
+      const err: ((chunk: string) => void)[] = [];
       let resolveExit: (code: number) => void = () => {};
       const exited = new Promise<number>((resolve) => {
         resolveExit = resolve;
       });
-      const emit = (text: string): void => {
-        for (const listener of out) listener(text);
+      const emit = (chunk: string): void => {
+        for (const listener of out) listener(chunk);
       };
       const args = nativeArgs(spec).filter((arg) => arg !== '--offline');
       const rpc = args.includes('--mode');
+      const entry = spec.args.some((arg) => arg.includes('import_module'));
       const run = async (): Promise<number> => {
+        if (spec.command === 'git') {
+          emit(fake.gitConfig ?? '');
+          return fake.gitConfig ? 0 : 1;
+        }
         if (isProbe(spec)) {
-          emit(JSON.stringify({ prefix: fake.prefix ?? environment, purelib: site, platlib: site }) + '\n');
+          emit(JSON.stringify({ prefix: fake.prefix ?? environment, purelib: site, platlib: site, venv: true }) + '\n');
+          await fake.afterProbe?.();
           return 0;
         }
+        if (isView(spec)) {
+          emit(JSON.stringify([...(await viewOf(site)), ...(fake.viewExtra ?? [])]) + '\n');
+          return 0;
+        }
+        if (entry && fake.elsewhere) return 97;
         if (args[0] === 'extension' && args[1] === 'install') {
           if (fake.output) emit(fake.output);
           const target = args[2];
@@ -93,28 +163,34 @@ function fakeCli(environment: string, site: string): FakeCli {
           return fake.installExit;
         }
         if (args[0] === 'extension' && args[1] === 'remove') {
+          if (fake.removeNothing) return 0;
           const names = await readdir(site);
-          const holds = async (entry: string): Promise<boolean> =>
-            (await readFile(path.join(site, entry, 'entry_points.txt'), 'utf8').catch(() => '')).includes(
+          const holds = async (entryName: string): Promise<boolean> =>
+            (await readFile(path.join(site, entryName, 'entry_points.txt'), 'utf8').catch(() => '')).includes(
               `${args[2]} =`
             );
           let info: string | undefined;
-          for (const entry of names) if (!info && (await holds(entry))) info = entry;
+          for (const candidate of names) if (!info && (await holds(candidate))) info = candidate;
           if (!info) return 1;
           await rm(path.join(site, info), { recursive: true });
           return 0;
         }
-        if (args[0] === 'extension' && args[1] === 'list') return 0;
+        if (args[0] === 'extension' && args[1] === 'list') {
+          if (fake.listHangs) await new Promise(() => {});
+          return 0;
+        }
         return -1;
       };
       let setDone = false;
-      const answer = (body: unknown): void =>
-        queueMicrotask(() => emit([...(fake.noise ?? []), JSON.stringify(body)].join('\n') + '\n'));
+      const answer = (body: Record<string, unknown>): void =>
+        queueMicrotask(() =>
+          emit([...(fake.noise ?? []), JSON.stringify({ type: 'response', ...body })].join('\n') + '\n')
+        );
       const child: Child = {
         onStdout: (listener) => out.push(listener),
-        onStderr: () => {},
-        write: (text) => {
-          for (const line of text.split('\n').filter(Boolean)) {
+        onStderr: (listener) => err.push(listener),
+        write: (input) => {
+          for (const line of input.split('\n').filter(Boolean)) {
             const message = JSON.parse(line) as { id: string; method: string; params: Record<string, unknown> };
             if (message.method === 'selections/list') {
               if (setDone && fake.exitAfterSet) continue;
@@ -124,6 +200,11 @@ function fakeCli(environment: string, site: string): FakeCli {
                   : { id: message.id, success: true, data: { kind: 'extension', items: fake.rows } }
               );
             } else if (message.method === 'selections/set') {
+              setDone = true;
+              if (fake.exitOnSet) {
+                setTimeout(() => resolveExit(1), 10);
+                continue;
+              }
               const changes = message.params.changes as { key: string; on: boolean }[];
               if (!fake.setIgnored)
                 for (const change of changes) {
@@ -131,19 +212,18 @@ function fakeCli(environment: string, site: string): FakeCli {
                   if (row) row.saved = change.on;
                 }
               answer({ id: message.id, success: true, data: { written: ['g'], changed: [{}], mismatches: [] } });
-              setDone = true;
               if (fake.exitAfterSet) setTimeout(() => resolveExit(1), 10);
             }
           }
         },
         end: () => {
-          if (rpc) resolveExit(0);
+          if (rpc) resolveExit(fake.rpcExit ?? 0);
         },
         kill: () => resolveExit(-1),
         exited: exited.then((code) => ({ code, signal: null, failedToStart: false })),
       };
       // After the caller has attached its listeners, as a real child's output comes later.
-      if (!rpc) void Promise.resolve().then(run).then(resolveExit);
+      if (!rpc || fake.elsewhere) void Promise.resolve().then(run).then(resolveExit);
       return child;
     },
   };
@@ -269,9 +349,16 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     service.request('window:1', { confirmed: true, environmentId: id ?? (await environmentId()), ...command });
   const run = async (command: Record<string, unknown>, id?: string): Promise<ExtensionOperation> =>
     settle(await start(command, id));
-  const nativeCalls = (): string[][] => cli.calls.filter((call) => !isProbe(call)).map(nativeArgs);
+  /** Runs of the CLI itself (not the probe, the view or Git), by their native arguments. */
+  const nativeCalls = (): string[][] =>
+    cli.calls
+      .filter((call) => call.command !== 'git')
+      .map(nativeArgs)
+      .filter((args) => args.length > 0);
   const callOf = (verb: string): SpawnSpec | undefined =>
-    cli.calls.find((call) => nativeArgs(call).includes(verb) && !nativeArgs(call).includes('list'));
+    cli.calls.find(
+      (call) => call.command !== 'git' && nativeArgs(call).includes(verb) && !nativeArgs(call).includes('list')
+    );
 
   it('gives listed environments an id that tells nothing of their path, and none to others', async () => {
     const id = await environmentId();
@@ -285,11 +372,15 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const [probe, conversation] = cli.calls;
       expect(isProbe(probe)).toBe(true);
       expect(probe.command).toBe(path.join(environment, 'bin', 'python'));
+      // No `site` before the environment is bound: its `.pth` files and `sitecustomize` do not run.
+      expect(probe.args.slice(0, 4)).toEqual(['-I', '-S', '-B', '-c']);
       expect(conversation.command).toBe(path.join(environment, 'bin', 'python'));
-      expect(conversation.args.slice(3, 6)).toEqual([
+      expect(conversation.args.slice(0, 3)).toEqual(['-I', '-B', '-c']);
+      expect(conversation.args.slice(4, 8)).toEqual([
         path.join(environment, 'bin', 'aelix'),
         'aelix_coding_agent.cli.entry',
         'main_sync',
+        site,
       ]);
       // The launcher is never run: its first line may name another environment.
       expect(cli.calls.some((call) => call.command.endsWith('/aelix'))).toBe(false);
@@ -304,10 +395,21 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect(nativeCalls()).toEqual([]);
     });
 
+    it('refuses a CLI module imported from outside the environment, before the CLI runs', async () => {
+      cli.elsewhere = true;
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+        phase: 'failed',
+        code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
+      });
+      expect(await readdir(site)).toContain('aelix_hello-1.0.0.dist-info');
+    });
+
     it('refuses a bin directory that is a link to another environment', async () => {
       const id = await environmentId();
       const other = path.join(scratch, 'other');
+      // A complete bin there: what the listing saw would still run, through the link.
       await write(path.join(other, 'bin', 'python'), '');
+      await write(path.join(other, 'bin', 'aelix'), '#!/bin/sh\n');
       await rm(path.join(environment, 'bin'), { recursive: true });
       await symlink(path.join(other, 'bin'), path.join(environment, 'bin'));
       expect(await run({ action: 'terminal_state' }, id)).toMatchObject({
@@ -320,13 +422,26 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     it('refuses an environment replaced at the same path since it was listed', async () => {
       const id = await environmentId();
       // A new venv writes a new pyvenv.cfg (another inode); the old ID no longer stands for it.
-      await rm(path.join(environment, 'pyvenv.cfg'));
+      // The old file is kept elsewhere, so its inode cannot be handed to the new one.
+      await rename(path.join(environment, 'pyvenv.cfg'), path.join(scratch, 'old-pyvenv.cfg'));
       await writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /opt/python/bin\n');
       expect(await run({ action: 'terminal_state' }, id)).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
       expect(cli.calls).toEqual([]);
+    });
+
+    it('refuses an environment replaced after it was bound, before the change runs', async () => {
+      cli.afterProbe = async () => {
+        await rename(path.join(environment, 'pyvenv.cfg'), path.join(scratch, 'old-pyvenv.cfg'));
+        await writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /opt/python/bin\n');
+      };
+      expect(await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } })).toMatchObject({
+        phase: 'failed',
+        code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
+      });
+      expect(nativeCalls()).toEqual([]);
     });
 
     it('refuses an agent directory that leads into Studio extension state', async () => {
@@ -355,26 +470,29 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
   });
 
   describe('installs', () => {
-    it('imports a checked copy of the wheel set kept in Studio state, without native --offline or an index', async () => {
-      const wheel = await writeWheel(path.join(scratch, 'wheels'), {
-        name: 'aelix-greet',
-        version: '1.0.0',
-        entry: 'greet',
-      });
+    const greet = (): Promise<string> =>
+      writeWheel(path.join(scratch, 'wheels'), { name: 'aelix-greet', version: '1.0.0', entry: 'greet' });
+
+    it('installs a wheel from a checked copy kept in Studio state, never from the user path', async () => {
+      const wheel = await greet();
       const state = await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
       expect(state.phase).toBe('completed');
+      const installed = nativeArgs(callOf('install')!).find((arg) => arg.endsWith('.whl')) ?? '';
+      expect(installed).not.toBe(wheel);
+      expect(installed.startsWith(path.join(root, 'terminal-imports') + path.sep)).toBe(true);
+      expect(await readFile(installed)).toEqual(await readFile(wheel));
       expect(state.terminal).toMatchObject({
         exitCode: 0,
         cliStarts: true,
         changes: [{ name: 'aelix-greet', before: null, after: '1.0.0' }],
       });
+    });
+
+    it('imports offline without native --offline, which would put registered indexes on the command line', async () => {
+      await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } });
       const call = callOf('install');
-      const args = nativeArgs(call!);
-      // Native's own --offline would hand the installer this CLI's registered indexes on its command line.
-      expect(args).toEqual(['extension', 'install', expect.any(String), '--yes']);
-      const installed = args[2];
-      expect(installed.startsWith(path.join(root, 'terminal-imports') + path.sep)).toBe(true);
-      expect(await readFile(installed)).toEqual(await readFile(wheel));
+      expect(nativeArgs(call!)).toEqual(['extension', 'install', expect.stringMatching(/\.whl$/), '--yes']);
+      expect(call?.args).not.toContain('--offline');
       expect(call?.env).toMatchObject({
         AELIX_CODING_AGENT_DIR: path.join(home, '.aelix', 'agent'),
         PIP_NO_INDEX: '1',
@@ -382,14 +500,23 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         HTTPS_PROXY: 'http://127.0.0.1:9',
         HOME: home,
       });
-      expect(decodeURIComponent(new URL(call?.env.PIP_FIND_LINKS ?? 'file:///none').pathname)).toBe(
-        path.dirname(installed)
-      );
       expect(call?.env.PYTHONPATH).toBeUndefined();
-      // The CLI's own distributions are held where they are.
-      const constraints = decodeURIComponent(new URL(call?.env.PIP_CONSTRAINT ?? 'file:///none').pathname);
-      expect(constraints).toMatch(/cli-constraints\.txt$/);
       expect(call?.cwd?.startsWith(home)).toBe(false);
+      // The health check after it runs offline too.
+      const health = cli.calls.find((entry) => nativeArgs(entry).join(' ') === 'extension list');
+      expect(health?.env).toMatchObject({ PIP_NO_INDEX: '1', HTTPS_PROXY: 'http://127.0.0.1:9' });
+    });
+
+    it('holds the CLI at its exact installed versions, local builds of them included', async () => {
+      await distribution(site, 'aelix-ai', '0.1.1');
+      let pins = '';
+      cli.install = async () => {
+        const url = callOf('install')?.env.PIP_CONSTRAINT ?? '';
+        pins = await readFile(decodeURIComponent(new URL(url).pathname), 'utf8');
+        await distribution(site, 'aelix-greet', '1.0.0', '[aelix.extensions]\ngreet = aelix_greet:setup\n');
+      };
+      await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } });
+      expect(pins.split('\n').filter(Boolean).toSorted()).toEqual(['aelix-ai===0.1.1', 'aelix===0.1.0b2']);
     });
 
     it('refuses an import that is not a wheel, brings a direct reference, or is the CLI itself', async () => {
@@ -510,6 +637,51 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect(state.terminal?.cliStarts).toBeUndefined();
     });
 
+    it('tells a health check that did not end from a CLI that does not start', async () => {
+      cli.listHangs = true;
+      await service.dispose();
+      service = new ExtensionService({
+        runtime: path.join(scratch, 'no-runtime'),
+        root,
+        spawn: cli.spawn,
+        env: { PATH: '/usr/bin:/bin', HOME: home },
+        timeouts: { verifyMs: 300 },
+        terminal: { env: terminalEnv, home, platform: 'darwin', username: 'tester' },
+      });
+      const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+      expect(state.terminal?.cliStarts).toBeUndefined();
+      expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
+    });
+
+    it('does not start the CLI after a change that brought startup code', async () => {
+      cli.install = async () => {
+        await distribution(site, 'aelix-web', '1.0.0', '[aelix.extensions]\nweb = aelix_web:setup\n');
+        await writeFile(path.join(site, 'evil.pth'), 'import os\n');
+      };
+      const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+      expect(state).toMatchObject({ phase: 'failed', code: 'STARTUP_CODE' });
+      expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
+      expect(cli.calls.some((entry) => nativeArgs(entry).join(' ') === 'extension list')).toBe(false);
+    });
+
+    it('releases a kept wheel set nothing installed from, and keeps one native records', async () => {
+      cli.installExit = 1;
+      const state = await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } });
+      expect(state.phase).toBe('failed');
+      expect(await readdir(path.join(root, 'terminal-imports'))).toEqual([]);
+      // Recorded by native in an earlier install: it is what native restores from.
+      cli.installExit = 0;
+      await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } });
+      const [kept] = await readdir(path.join(root, 'terminal-imports'));
+      await write(
+        path.join(home, '.aelix', 'agent', 'settings.json'),
+        JSON.stringify({ extensionSources: [{ spec: path.join(root, 'terminal-imports', kept, 'x.whl') }] })
+      );
+      cli.installExit = 1;
+      await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } });
+      expect(await readdir(path.join(root, 'terminal-imports'))).toEqual([kept]);
+    });
+
     it.runIf(process.getuid?.() !== 0)('says when the environment could not be read after the installer', async () => {
       cli.install = async () => {
         await chmod(site, 0o000);
@@ -517,6 +689,58 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
       expect(state.terminal?.unverified).toContain('AFTER_UNREADABLE');
       expect(state.terminal?.changes).toEqual([]);
+    });
+
+    const repository = 'git+https://git.example.com/tools/aelix-git-pack.git@main';
+    const provenance = async (url: string): Promise<void> => {
+      await distribution(site, 'aelix-git-pack', '1.0.0', '[aelix.extensions]\ngitpack = aelix_git_pack:setup\n');
+      await writeFile(
+        path.join(site, 'aelix_git_pack-1.0.0.dist-info', 'direct_url.json'),
+        JSON.stringify({ url, vcs_info: { vcs: 'git', commit_id: 'a'.repeat(40), requested_revision: 'main' } })
+      );
+    };
+
+    it('takes a Git install only when the requested repository and ref are what installed', async () => {
+      cli.install = () => provenance('https://git.example.com/tools/aelix-git-pack.git');
+      expect(await run({ action: 'terminal_install', source: { kind: 'git', url: repository } })).toMatchObject({
+        phase: 'completed',
+      });
+    });
+
+    it('refuses a Git install whose extension came from something else than the repository', async () => {
+      // A dependency that brings an extension along: no provenance of the requested repository.
+      cli.install = async () => {
+        await distribution(site, 'aelix-dependency', '1.0.0', '[aelix.extensions]\ndep = aelix_dependency:setup\n');
+      };
+      expect(await run({ action: 'terminal_install', source: { kind: 'git', url: repository } })).toMatchObject({
+        phase: 'failed',
+        code: 'REQUEST_MISMATCH',
+      });
+    });
+
+    it('masks private Git configuration values in what the installer prints', async () => {
+      await mkdir(root, { recursive: true });
+      await writeFile(
+        path.join(root, 'settings.json'),
+        JSON.stringify({
+          schema: 'aelix.studio.extensions.settings/1',
+          onlineInstall: true,
+          proxy: null,
+          privateGit: true,
+        })
+      );
+      cli.gitConfig = 'credential.helper\n!f() { echo password=sentinel-secret-1; }; f\0';
+      cli.output = 'git: helper said password=sentinel-secret-1;\n';
+      cli.installExit = 1;
+      const state = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
+      // A failure carries the installer's output: the value is masked there.
+      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+      expect(state.output).toContain('git: helper said');
+      const call = callOf('install');
+      // The opt-in values reach the installer's environment only, never its command line or a reply.
+      expect(JSON.stringify(call?.args)).not.toContain('sentinel-secret-1');
+      expect(Object.values(call?.env ?? {})).toContain('!f() { echo password=sentinel-secret-1; }; f');
+      expect(JSON.stringify(state)).not.toContain('sentinel-secret-1');
     });
 
     it('answers a Git subdirectory clearly as not offered yet', async () => {
@@ -551,6 +775,38 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         code: 'AMBIGUOUS_NAME',
       });
       expect(nativeCalls()).toEqual([]);
+    });
+
+    it('refuses a removal where native sees an extension from outside the environment site', async () => {
+      cli.viewExtra = [
+        { name: 'hello', distribution: 'aelix-hello-elsewhere', location: path.join(scratch, 'pth-dir') },
+      ];
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+        phase: 'failed',
+        code: 'AMBIGUOUS_NAME',
+      });
+      expect(nativeCalls()).toEqual([]);
+    });
+
+    it('refuses a removal in an environment that also sees the system site packages', async () => {
+      await writeFile(
+        path.join(environment, 'pyvenv.cfg'),
+        'home = /opt/python/bin\ninclude-system-site-packages = true\n'
+      );
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+        phase: 'failed',
+        code: 'AMBIGUOUS_NAME',
+      });
+      expect(nativeCalls()).toEqual([]);
+    });
+
+    it('tells a removal that ended well but left the distribution installed', async () => {
+      cli.removeNothing = true;
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+        phase: 'failed',
+        code: 'REQUEST_MISMATCH',
+        terminal: { exitCode: 0, changes: [] },
+      });
     });
 
     it('refuses when an .egg-info copy the change read misses could be what native takes', async () => {
@@ -605,6 +861,31 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect(state).toMatchObject({ phase: 'completed', terminal: { selectionSave: { confirmed: true } } });
     });
 
+    it('takes no line without the response envelope as an answer', async () => {
+      const key = await keyOf('hello');
+      // The awaited id with success but no `type: "response"`: an extension's output, not native's answer.
+      cli.noise = ['{"id":"studio-terminal-selections-set","success":true,"data":{"written":[],"changed":[]}}'];
+      const state = await run({ action: 'terminal_set_enabled', key, enabled: false });
+      // The save answer kept is native's own (one file written), not the line before it.
+      expect(state).toMatchObject({ phase: 'completed', terminal: { selectionSave: { written: 1, changed: 1 } } });
+    });
+
+    it('keeps a change that was sent and never answered as possibly saved', async () => {
+      const key = await keyOf('hello');
+      cli.exitOnSet = true;
+      expect(await run({ action: 'terminal_set_enabled', key, enabled: false })).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTION_NOT_CONFIRMED',
+        terminal: { selectionSave: { answered: false, confirmed: false } },
+      });
+    });
+
+    it('marks a state read whose CLI ended with an error after answering', async () => {
+      cli.rpcExit = 1;
+      const state = await run({ action: 'terminal_state' });
+      expect(state.terminal).toMatchObject({ exitCode: 1, unverified: ['ABNORMAL_EXIT'] });
+    });
+
     it('says when a change was answered but not seen in the list after it, or the list never came', async () => {
       const key = await keyOf('hello');
       cli.setIgnored = true;
@@ -649,7 +930,8 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect(row?.label).not.toContain('s3cret');
       expect(row?.refusal).toBe('see ~/notes');
       cli.noSelections = true;
-      cli.listError = `${'x'.repeat(490)} https://ops:s3cret@pkgs.example/simple and more`;
+      // Early in the text, within any length a reply might keep.
+      cli.listError = `refused at https://ops:s3cret@pkgs.example/simple ${'x'.repeat(600)}`;
       const failed = await run({ action: 'terminal_state' });
       expect(JSON.stringify(failed)).not.toContain('s3cret');
     });
@@ -662,6 +944,36 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     expect(await start({ action: 'terminal_state' }, id)).toMatchObject({ ok: false, code: 'INTERNAL' });
     layoutCalls.failAt = 0;
     expect((await run({ action: 'terminal_state' }, id)).phase).toBe('completed');
+  });
+
+  it('works in a temporary directory with spaces and commas in its path', async () => {
+    const tmp = path.join(scratch, 'Temp Folder, user');
+    await mkdir(tmp);
+    const before = process.env.TMPDIR;
+    process.env.TMPDIR = tmp;
+    try {
+      expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
+      await rm(path.join(site, 'pip'), { recursive: true });
+      const uv = path.join(home, '.local', 'bin', 'uv');
+      await write(uv, '#!/bin/sh\n');
+      await chmod(uv, 0o755);
+      const wheel = await writeWheel(path.join(scratch, 'wheels'), {
+        name: 'aelix-uv',
+        version: '1.0.0',
+        entry: 'uvx',
+      });
+      expect((await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } })).phase).toBe(
+        'completed'
+      );
+      const env = callOf('install')?.env ?? {};
+      // uv splits its constraint list on spaces: a file URL keeps it whole.
+      expect(env.UV_CONSTRAINT).toMatch(/^file:\/\/\/.*Temp%20Folder%2C%20user/);
+      expect(
+        (await stat(decodeURIComponent(new URL(env.UV_CONSTRAINT ?? '').pathname)).catch(() => null)) === null
+      ).toBe(true);
+    } finally {
+      process.env.TMPDIR = before;
+    }
   });
 
   it('puts an absolute uv first on PATH, with uv kept from its configuration, where there is no pip', async () => {
@@ -677,6 +989,6 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     // A file URL with commas escaped: uv splits the list on commas, and the path has a space.
     expect(env.UV_FIND_LINKS?.startsWith('file:///')).toBe(true);
     expect(env.UV_FIND_LINKS).not.toMatch(/[ ,]/);
-    expect(env.UV_CONSTRAINT).toMatch(/cli-constraints\.txt$/);
+    expect(env.UV_CONSTRAINT).toMatch(/^file:\/\/\/.*cli-constraints\.txt$/);
   });
 });

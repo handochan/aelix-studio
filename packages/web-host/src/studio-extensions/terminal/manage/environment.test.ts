@@ -15,6 +15,7 @@ const target = (extra: Partial<TerminalTarget> = {}): TerminalTarget => ({
   uv: '/opt/uv/bin/uv',
   extensions: [],
   complete: true,
+  identity: '1:2',
   ...extra,
 });
 
@@ -29,13 +30,22 @@ describe.skipIf(process.platform === 'win32')('terminal CLI environment', () => 
     expect(listSafeFileUrl('/a,b c')).toBe('file:///a%2Cb%20c');
   });
 
+  it('gives uv a constraints file whose path has spaces as one URL', () => {
+    const env = terminalEnvironment({ PATH: '/usr/bin' }, 'darwin', target(), {
+      work: '/Users/a b/T',
+      constraints: '/Users/a b/T/cli-constraints.txt',
+    });
+    expect(env.UV_CONSTRAINT).toBe('file:///Users/a%20b/T/cli-constraints.txt');
+    expect(env.UV_CONSTRAINT?.split(' ')).toHaveLength(1);
+  });
+
   it('holds the CLI with constraints for pip and uv, and never the bundle binding', () => {
     const env = terminalEnvironment({ PATH: '/usr/bin' }, 'darwin', target(), {
       work: '/tmp/w',
       constraints: '/tmp/w/cli-constraints.txt',
     });
     expect(env.PIP_CONSTRAINT).toBe('file:///tmp/w/cli-constraints.txt');
-    expect(env.UV_CONSTRAINT).toBe('/tmp/w/cli-constraints.txt');
+    expect(env.UV_CONSTRAINT).toBe('file:///tmp/w/cli-constraints.txt');
     expect(env.PYTHONPATH).toBeUndefined();
     expect(env.AELIX_CODING_AGENT_DIR).toBe('/home/u/.aelix/agent');
     expect(env.PATH.split(':')[0]).toBe('/opt/uv/bin');

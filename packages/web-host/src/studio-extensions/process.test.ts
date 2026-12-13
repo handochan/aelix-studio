@@ -374,8 +374,7 @@ describe('running a child to its end', () => {
     const spawn = scriptedSpawn(() => controller.abort());
     const result = await runToExit(spawn, SPEC, { timeoutMs: 1000, signal: controller.signal });
     expect(result).toMatchObject({ cancelled: true, timedOut: false });
-    // Once it ended, what it started is stopped too (its process group; Windows uses a job).
-    expect(spawn.children[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(spawn.children[0].signals).toEqual(['SIGTERM']);
   });
 
   it('starts nothing when the caller already aborted', async () => {
@@ -417,13 +416,7 @@ describe('running a child to its end', () => {
     });
     const result = await runToExit(spawn, SPEC, { timeoutMs: 1000, closeInput: () => true, lineLimit: 64 });
     expect(result).toMatchObject({ code: null, timedOut: false, cancelled: false });
-    expect(spawn.children[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
-  });
-
-  it('sends no second kill to a child that ended on its own', async () => {
-    const spawn = scriptedSpawn((_spec, child) => child.exit(0));
-    await runToExit(spawn, SPEC, { timeoutMs: 1000 });
-    expect(spawn.children[0].signals).toEqual([]);
+    expect(spawn.children[0].signals).toEqual(['SIGTERM']);
   });
 
   it('ends the conversation and stops the child when a line listener throws', async () => {
@@ -435,7 +428,7 @@ describe('running a child to its end', () => {
       input: 'question\n',
       closeInput: (line) => (JSON.parse(line) as { id: string }).id === 'x',
     });
-    expect(result).toMatchObject({ timedOut: false, cancelled: false });
+    expect(result).toMatchObject({ timedOut: false, cancelled: false, listenerFailed: true });
     expect(spawn.children[0].signals[0]).toBe('SIGTERM');
     expect(spawn.children[0].ended).toBe(true);
   });
@@ -473,6 +466,51 @@ describe('starting a real process', () => {
     args: ['-e', script, ...rest],
     env: SYSTEM,
   });
+
+  it.runIf(process.platform !== 'win32')(
+    'tells, without signalling it, that what a stopped child started still runs',
+    async () => {
+      // The child starts a process of its own group that ignores SIGTERM, then stops on SIGTERM itself.
+      const script =
+        "const {spawn} = require('child_process');" +
+        "const g = spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], {stdio: 'ignore'});" +
+        "console.log('grandchild ' + g.pid); setInterval(() => {}, 1000);";
+      const controller = new AbortController();
+      const run = runToExit(spawnChild, node(script), {
+        timeoutMs: 20_000,
+        signal: controller.signal,
+        graceMs: 60_000,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      controller.abort();
+      const result = await run;
+      const grandchild = Number(/grandchild (\d+)/.exec(result.output)?.[1]);
+      try {
+        expect(result).toMatchObject({ cancelled: true, groupRemained: true });
+        // Still alive: nothing was sent to it after the leader ended.
+        expect(() => process.kill(grandchild, 0)).not.toThrow();
+      } finally {
+        if (grandchild) process.kill(grandchild, 'SIGKILL');
+      }
+    },
+    30_000
+  );
+
+  it.runIf(process.platform !== 'win32')(
+    'reports no group left once a stopped child and its own are gone',
+    async () => {
+      const controller = new AbortController();
+      const run = runToExit(spawnChild, node('setInterval(() => {}, 1000)'), {
+        timeoutMs: 20_000,
+        signal: controller.signal,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      controller.abort();
+      const result = await run;
+      expect(result.cancelled).toBe(true);
+      expect(result.groupRemained).toBeUndefined();
+    }
+  );
 
   it('passes arguments without a shell and returns output and exit code', async () => {
     const result = await runToExit(spawnChild, node('console.log(process.argv[1]); process.exit(4)', '$HOME; echo x'), {

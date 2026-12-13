@@ -562,8 +562,7 @@ describe('changing what is installed', () => {
       };
       expect((await failure(install({ name: 'demo-one' }))).code).toBe('CONFLICT');
       const installer = helper.spawn.children[helper.spawn.calls.findIndex((call) => call.args.includes('install'))];
-      // Stopped, then its process group once it ended (`runToExit`), so pip does not outlive it.
-      expect(installer.signals).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(installer.signals).toEqual(['SIGTERM']);
       expect(await current()).toBeNull();
     });
 

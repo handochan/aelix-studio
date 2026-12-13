@@ -63,8 +63,8 @@ export function terminalEnvironment(
     UV_KEYRING_PROVIDER: 'disabled',
     UV_NO_PROGRESS: '1',
   });
-  // uv splits `UV_CONSTRAINT` on spaces: the change's directory has none (checked when made).
-  if (options.constraints !== undefined) environment.UV_CONSTRAINT = options.constraints;
+  // uv splits `UV_CONSTRAINT` on spaces: a file URL keeps a path with spaces whole.
+  if (options.constraints !== undefined) environment.UV_CONSTRAINT = listSafeFileUrl(options.constraints);
   if (options.offlineLinks !== undefined)
     Object.assign(environment, {
       UV_OFFLINE: '1',

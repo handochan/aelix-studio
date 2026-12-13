@@ -1,6 +1,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { checkImport } from '../../flow/importCheck.js';
@@ -9,7 +21,7 @@ import { privateGitAccess } from '../../flow/online/credentials.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
-import { indexRequirement, onlineIndex } from '../../flow/online/source.js';
+import { indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
 import { canonicalName, isEntryName, nativeName } from '../../inspect/metadata.js';
 import { readSite, type SiteSnapshot } from '../../inspect/site.js';
 import { hashFile } from '../../store/artifacts.js';
@@ -29,7 +41,7 @@ import {
 import { maskText, type Masks } from '../list.js';
 import { terminalEnvironment, type TerminalEnvironmentOptions } from './environment.js';
 import { converseSelections } from './selections.js';
-import { resolveTarget, type TargetOptions, type TerminalTarget } from './target.js';
+import { assertSameTarget, resolveTarget, type TargetOptions, type TerminalTarget } from './target.js';
 
 export type TerminalRequest =
   | {
@@ -75,33 +87,80 @@ const NO_BUNDLE = { distributions: new Map<string, string>(), topLevel: new Set<
 /** Where checked wheel imports are kept for native to restore from (see `keepWheels`). */
 export const TERMINAL_IMPORTS = 'terminal-imports';
 
+/** The exit code of `ENTRY_SOURCE` when the CLI module is not the selected environment's. */
+export const ELSEWHERE_EXIT = 97;
+
 /**
  * Starts the CLI's console script entry with the environment's own interpreter: what its
  * launcher would do, without the launcher (`resolveTarget`). Arguments: the launcher path (the
- * CLI's `argv[0]`), the entry's module and attribute, then the CLI's arguments.
+ * CLI's `argv[0]`), the entry's module and attribute, the site directory it must come from,
+ * then the CLI's arguments. A module imported from anywhere else ends it with `ELSEWHERE_EXIT`
+ * before the CLI runs.
  */
 const ENTRY_SOURCE = `
-import sys
+import os, sys
 from importlib import import_module
-launcher, module, attribute = sys.argv[1:4]
-sys.argv = [launcher, *sys.argv[4:]]
+launcher, module, attribute, site = sys.argv[1:5]
+sys.argv = [launcher, *sys.argv[5:]]
 target = import_module(module)
+origin = os.path.realpath(getattr(target, "__file__", None) or "")
+if os.path.commonpath([origin, os.path.realpath(site)]) != os.path.realpath(site):
+    print("aelix-studio: the CLI module is not the selected environment's", file=sys.stderr)
+    sys.exit(${ELSEWHERE_EXIT})
 for part in attribute.split("."):
     target = getattr(target, part)
 sys.exit(target())
 `;
 
-/** Asks the interpreter where its environment is: its prefix and site directories. */
+/**
+ * Asks the interpreter, before anything of the environment runs, which environment it is: it
+ * runs with `-S`, so no `site`, no `.pth` file and no `sitecustomize` of the environment run.
+ * Without `site` Python leaves `sys.prefix` at the base installation, so the environment is
+ * derived from the interpreter's own path, the site directories are those `sysconfig` gives for
+ * it, and `venv` says whether Python found the environment's `pyvenv.cfg` (its base executable
+ * is another one).
+ */
 const PROBE_SOURCE = `
-import json, sys, sysconfig
-paths = sysconfig.get_paths()
-print(json.dumps({"prefix": sys.prefix, "purelib": paths["purelib"], "platlib": paths["platlib"]}))
+import json, os, sys, sysconfig
+base = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
+paths = sysconfig.get_paths(vars={"base": base, "platbase": base})
+venv = getattr(sys, "_base_executable", sys.executable) != sys.executable
+print(json.dumps({"prefix": base, "purelib": paths["purelib"], "platlib": paths["platlib"], "venv": venv}))
 `;
 
-/** The interpreter's arguments that start the CLI with `args`. */
+/**
+ * What native sees as extensions there, with `site` (as the CLI runs): every
+ * `aelix.extensions` entry point with its distribution and where that distribution lives.
+ */
+const VIEW_SOURCE = `
+import json, os
+from importlib import metadata
+rows = []
+for dist in metadata.distributions():
+    for entry in dist.entry_points:
+        if entry.group == "aelix.extensions":
+            rows.append({"name": entry.name, "distribution": dist.metadata.get("Name") or "", "location": os.path.realpath(str(dist.locate_file("")))})
+print(json.dumps(rows))
+`;
+
+/** The interpreter's arguments that start the CLI with `args` (`-B`: `-I` ignores `PYTHONDONTWRITEBYTECODE`). */
 export function cliArguments(target: TerminalTarget, args: string[]): string[] {
-  return ['-I', '-c', ENTRY_SOURCE, target.cli, target.entry.module, target.entry.attribute, ...args];
+  return [
+    '-I',
+    '-B',
+    '-c',
+    ENTRY_SOURCE,
+    target.cli,
+    target.entry.module,
+    target.entry.attribute,
+    target.site,
+    ...args,
+  ];
 }
+
+/** The failure for a run that found the CLI module outside the selected environment. */
+const elsewhere = (): ExtensionFailure =>
+  new ExtensionFailure('TERMINAL_ENVIRONMENT_UNAVAILABLE', ["the CLI module is not the selected environment's"]);
 
 /** Free text of a reply: URL credentials masked first, then the home directory and the user name. */
 const scrubber =
@@ -141,7 +200,7 @@ async function bindTarget(context: TerminalContext, target: TerminalTarget, work
     context.spawn,
     {
       command: target.interpreter,
-      args: ['-I', '-c', PROBE_SOURCE],
+      args: ['-I', '-S', '-B', '-c', PROBE_SOURCE],
       env: terminalEnvironment(context.base, context.platform, target, { work }),
       cwd: work,
     },
@@ -149,7 +208,7 @@ async function bindTarget(context: TerminalContext, target: TerminalTarget, work
   );
   if (run.cancelled) throw new ExtensionFailure('CANCELLED');
   if (run.timedOut) throw new ExtensionFailure('TIMEOUT', ["the environment's interpreter took too long to start"]);
-  let paths: { prefix?: unknown; purelib?: unknown; platlib?: unknown } | undefined;
+  let paths: { prefix?: unknown; purelib?: unknown; platlib?: unknown; venv?: unknown } | undefined;
   try {
     const line = run.stdout.trim().split('\n').at(-1) ?? '';
     paths = JSON.parse(line) as typeof paths;
@@ -165,7 +224,12 @@ async function bindTarget(context: TerminalContext, target: TerminalTarget, work
   ]);
   const same = (one: string | undefined, other: string): boolean =>
     one !== undefined && (context.platform === 'win32' ? one.toLowerCase() === other.toLowerCase() : one === other);
-  if (run.code !== 0 || !same(prefix, target.root) || !(same(purelib, target.site) || same(platlib, target.site)))
+  if (
+    run.code !== 0 ||
+    paths?.venv !== true ||
+    !same(prefix, target.root) ||
+    !(same(purelib, target.site) || same(platlib, target.site))
+  )
     throw new ExtensionFailure('TERMINAL_ENVIRONMENT_UNAVAILABLE', [
       "the environment's interpreter does not run that environment",
     ]);
@@ -178,7 +242,8 @@ async function bindTarget(context: TerminalContext, target: TerminalTarget, work
  * there as Studio checks an import (ADR 5.9: wheels only, no direct references, an extension,
  * no startup code); only then is it moved, as it is, into `<state>/terminal-imports/<sha256>`,
  * named by the hashes of its files. The installer reads only that directory, never the user's
- * files. Studio does not remove it: native would then no longer find the extension's source.
+ * files. A set native records stays (it is the source native restores from); one this change
+ * made that nothing installed from and native does not name is released (`releaseKept`).
  *
  * @throws ExtensionFailure an import refusal, or `INVALID_INPUT` for the CLI's own distributions
  */
@@ -186,7 +251,7 @@ async function keepWheels(
   context: TerminalContext,
   source: Extract<ExtensionSource, { kind: 'file' }>,
   work: string
-): Promise<{ wheel: string; links: string; distribution: string }> {
+): Promise<{ wheel: string; links: string; distribution: string; created?: string }> {
   const requested = path.resolve(source.path);
   const refuse = (reason: string): never => {
     throw new ExtensionFailure('NOT_A_WHEEL', [`${path.basename(requested)}: ${reason}`]);
@@ -241,28 +306,54 @@ async function keepWheels(
     ]);
   const kept = path.join(imports, digest.digest('hex'));
   const moving = path.join(imports, `.staging-${randomBytes(6).toString('hex')}`);
-  await rename(staged, moving).catch(async () => {
-    // Another file system: copy, then move within the imports directory.
-    await mkdir(moving);
-    for (const name of files) {
-      // oxlint-disable-next-line no-await-in-loop -- one copy at a time
-      await copyFile(path.join(staged, name), path.join(moving, name), constants.COPYFILE_EXCL);
-    }
-  });
+  let created = false;
   try {
-    await rename(moving, kept);
-  } catch (error) {
-    await rm(moving, { recursive: true, force: true });
-    // The same set kept before: its name is the digest of its content. Check that it still is.
-    const existing = (await readdir(kept).catch(() => [] as string[])).toSorted();
-    const again = createHash('sha256');
-    for (const name of existing) {
-      // oxlint-disable-next-line no-await-in-loop -- in name order
-      again.update(`${name}\0${await hashFile(path.join(kept, name))}\n`);
+    await rename(staged, moving).catch(async () => {
+      // Another file system: copy, then move within the imports directory.
+      await mkdir(moving);
+      for (const name of files) {
+        // oxlint-disable-next-line no-await-in-loop -- one copy at a time
+        await copyFile(path.join(staged, name), path.join(moving, name), constants.COPYFILE_EXCL);
+      }
+    });
+    try {
+      await rename(moving, kept);
+      created = true;
+    } catch (error) {
+      // The same set kept before: its name is the digest of its content. Check that it still is.
+      const existing = (await readdir(kept).catch(() => [] as string[])).toSorted();
+      const again = createHash('sha256');
+      for (const name of existing) {
+        // oxlint-disable-next-line no-await-in-loop -- in name order
+        again.update(`${name}\0${await hashFile(path.join(kept, name))}\n`);
+      }
+      if (existing.join('\n') !== files.join('\n') || again.digest('hex') !== path.basename(kept)) throw error;
     }
-    if (existing.join('\n') !== files.join('\n') || again.digest('hex') !== path.basename(kept)) throw error;
+  } finally {
+    // A staging copy is never referenced: it goes whatever happened.
+    await rm(moving, { recursive: true, force: true }).catch(() => {});
   }
-  return { wheel: path.join(kept, path.basename(requested)), links: kept, distribution: check.target.name };
+  return {
+    wheel: path.join(kept, path.basename(requested)),
+    links: kept,
+    distribution: check.target.name,
+    ...(created ? { created: kept } : {}),
+  };
+}
+
+/**
+ * After a change that did not install: drop a kept wheel set this change made, unless native's
+ * records of that CLI name it (an earlier change may have kept the same set). A set native
+ * records is the source it restores from, and stays.
+ */
+async function releaseKept(target: TerminalTarget, kept: string): Promise<boolean> {
+  const records = await readFile(path.join(target.agentDirectory, 'settings.json'), 'utf8').catch((error: unknown) =>
+    (error as NodeJS.ErrnoException).code === 'ENOENT' ? '' : undefined
+  );
+  // Settings that cannot be read may name it: keep it.
+  if (records === undefined || records.includes(path.basename(kept))) return false;
+  await rm(kept, { recursive: true, force: true });
+  return true;
 }
 
 /** The proxy an online install uses and, when it asks for them, the credentials (the request's, else saved ones). */
@@ -284,13 +375,14 @@ async function installProxy(
 }
 
 /**
- * Pins of the CLI's own distributions at the versions installed, so that no install changes
- * the CLI (pip and uv fail instead of moving them). Written into the change's directory.
+ * Pins of the CLI's own distributions at the exact versions installed (`===`, so not even a
+ * local build of the same version matches), so that no install changes the CLI: pip and uv
+ * fail before they change anything. Written into the change's directory.
  */
 async function cliConstraints(before: SiteSnapshot, work: string): Promise<string> {
   const pins = [...before.distributions.values()]
     .filter((distribution) => CLI_DISTRIBUTIONS.has(distribution.name))
-    .map((distribution) => `${distribution.name}==${distribution.version}\n`);
+    .map((distribution) => `${distribution.name}===${distribution.version}\n`);
   const file = path.join(work, 'cli-constraints.txt');
   await writeFile(file, pins.join(''), { mode: 0o600 });
   return file;
@@ -300,9 +392,27 @@ type Prepared = {
   native: string[];
   environment: TerminalEnvironmentOptions;
   relay?: ProxyRelay;
+  /** Literal secrets the installer's output is masked for: the relay's, and private Git's. */
+  secrets?: string[];
   /** The distribution the install must leave providing an extension, when it is known before. */
   expected?: string;
+  /** A Git source: the result must be the one distribution its provenance names. */
+  git?: Extract<OnlineExtensionSource, { kind: 'git' }>;
+  /** A kept wheel set this change made, released when nothing came to name it. */
+  kept?: string;
 };
+
+/**
+ * What of the user's private Git configuration could appear in the installer's output, to be
+ * masked there: every word of each `credential.*` value long enough to hold a secret (a helper
+ * command may carry one). The values themselves are the user's opt-in (ADR 5.10): they reach
+ * the installer's environment as `GIT_CONFIG_*`, never its command line.
+ */
+function privateGitSecrets(access: OnlineAccess): string[] {
+  return (access.privateGit?.credentials ?? []).flatMap(([, value]) =>
+    value.split(/\s+/).filter((word) => word.length >= 6)
+  );
+}
 
 async function prepareInstall(
   context: TerminalContext,
@@ -312,7 +422,7 @@ async function prepareInstall(
 ): Promise<Prepared> {
   const { source } = request;
   if (source.kind === 'file') {
-    const { wheel, links, distribution } = await keepWheels(context, source, work);
+    const { wheel, links, distribution, created } = await keepWheels(context, source, work);
     // A file import runs offline (ADR 5.9): no index, dependencies from the kept set only, a
     // dead proxy. Native's own `--offline` is not given: with it native hands the installer
     // the indexes this CLI registered, credentials and all, on its command line.
@@ -320,6 +430,7 @@ async function prepareInstall(
       native: ['extension', 'install', wheel, '--yes'],
       environment: { work, offlineLinks: links, constraints },
       expected: distribution,
+      ...(created ? { kept: created } : {}),
     };
   }
   if (source.kind === 'git' && source.subdirectory !== undefined)
@@ -330,8 +441,9 @@ async function prepareInstall(
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not installed or changed through this path']);
   const home = path.join(work, 'home');
   await mkdir(home, { mode: 0o700 });
-  // Index and repository addresses carry no user name or password: requests refuse them
-  // (`parseOnlineSource`), so nothing secret reaches the command line or native's records.
+  // Index and repository addresses carry no password or token: requests refuse them
+  // (`parseOnlineSource`; an SSH user name alone is kept), so nothing secret reaches the
+  // command line or native's records.
   const indexUrl = onlineIndex(source);
   const upstream = await installProxy(context, request);
   // The installers never get the credentials: they get the relay, which signs in for them.
@@ -348,13 +460,11 @@ async function prepareInstall(
         : ['extension', 'install', source.url, '--yes'];
     return {
       native,
-      environment: {
-        work,
-        online: { indexUrl, home, access },
-        constraints,
-      },
+      environment: { work, online: { indexUrl, home, access }, constraints },
       relay,
+      secrets: [...(relay?.secrets ?? []), ...privateGitSecrets(access)],
       ...(requirement ? { expected: canonicalName(requirement.name) } : {}),
+      ...(source.kind === 'git' ? { git: source } : {}),
     };
   } catch (error) {
     await relay?.close();
@@ -371,6 +481,7 @@ function failureOf(run: RunResult, relay: ProxyRelay | undefined, remove: boolea
   const what = remove ? 'aelix extension remove' : 'aelix extension install';
   if (run.cancelled) return new ExtensionFailure('CANCELLED', [], run.output);
   if (run.timedOut) return new ExtensionFailure('TIMEOUT', [`${what} took too long`], run.output);
+  if (run.code === ELSEWHERE_EXIT) return elsewhere();
   if (run.code === 0 || (!remove && run.code === 3)) return undefined;
   if (relay?.credentialsRejected())
     return new ExtensionFailure('PROXY_CREDENTIALS_REJECTED', ['the proxy refused the credentials'], run.output);
@@ -391,19 +502,85 @@ function scrubbed(context: TerminalContext, failure: ExtensionFailure): Extensio
   );
 }
 
-/** Whether the CLI still starts after a change: `aelix extension list`, which loads no extension. */
-async function cliStarts(context: TerminalContext, target: TerminalTarget, work: string): Promise<boolean> {
+/**
+ * Whether the CLI still starts after a change: `aelix extension list`, which loads no
+ * extension, in the change's own environment (offline for an import). Undefined when that was
+ * not found out: the check was stopped or ran out of time.
+ */
+async function cliStarts(
+  context: TerminalContext,
+  target: TerminalTarget,
+  environment: TerminalEnvironmentOptions
+): Promise<boolean | undefined> {
+  if (context.signal?.aborted) return undefined;
+  // An environment replaced since is not the one to judge.
+  if (
+    !(await assertSameTarget(target).then(
+      () => true,
+      () => false
+    ))
+  )
+    return undefined;
   const run = await runToExit(
     context.spawn,
     {
       command: target.interpreter,
       args: cliArguments(target, ['extension', 'list']),
+      env: terminalEnvironment(context.base, context.platform, target, environment),
+      cwd: environment.work,
+    },
+    { timeoutMs: context.timeouts.verifyMs, signal: context.signal }
+  );
+  if (run.cancelled || run.timedOut) return undefined;
+  return run.code === 0;
+}
+
+/**
+ * Every extension native would see there, asked of the interpreter with `site` as the CLI runs.
+ * A removal is judged against this, so an extension from outside the environment's site (a
+ * `.pth` path, system site packages) that the file listing cannot see is not missed.
+ *
+ * @throws ExtensionFailure `AMBIGUOUS_NAME` when native sees anything outside the environment's
+ * site or anything the listing did not read the same way
+ */
+async function nativeView(context: TerminalContext, target: TerminalTarget, work: string): Promise<void> {
+  const run = await runToExit(
+    context.spawn,
+    {
+      command: target.interpreter,
+      args: ['-I', '-B', '-c', VIEW_SOURCE],
       env: terminalEnvironment(context.base, context.platform, target, { work }),
       cwd: work,
     },
     { timeoutMs: context.timeouts.verifyMs, signal: context.signal }
   );
-  return run.code === 0 && !run.cancelled && !run.timedOut;
+  if (run.cancelled) throw new ExtensionFailure('CANCELLED');
+  if (run.timedOut) throw new ExtensionFailure('TIMEOUT', ['the environment took too long to answer']);
+  let rows: { name?: unknown; distribution?: unknown; location?: unknown }[] | undefined;
+  try {
+    const parsed = JSON.parse(run.stdout.trim().split('\n').at(-1) ?? '') as unknown;
+    rows = Array.isArray(parsed) ? (parsed as typeof rows) : undefined;
+  } catch {
+    rows = undefined;
+  }
+  const site = target.site;
+  const inside = (location: unknown): boolean =>
+    typeof location === 'string' &&
+    (context.platform === 'win32' ? location.toLowerCase() === site.toLowerCase() : location === site);
+  const key = (name: unknown, distribution: unknown): string =>
+    `${String(name)}\0${canonicalName(String(distribution))}`;
+  const seen = new Set((rows ?? []).map((row) => key(row.name, row.distribution)));
+  const listed = new Set(target.extensions.map((row) => key(row.name, row.distribution)));
+  if (
+    run.code !== 0 ||
+    !rows ||
+    !rows.every((row) => inside(row.location)) ||
+    seen.size !== listed.size ||
+    [...seen].some((entry) => !listed.has(entry))
+  )
+    throw new ExtensionFailure('AMBIGUOUS_NAME', [
+      'aelix there sees extensions the listing did not read the same way: the removal is not safe',
+    ]);
 }
 
 /**
@@ -414,7 +591,11 @@ async function cliStarts(context: TerminalContext, target: TerminalTarget, work:
  * @throws ExtensionFailure `NOT_INSTALLED`, `AMBIGUOUS_NAME`, `INVALID_INPUT` for the CLI's own
  * distributions
  */
-function removalHandle(target: TerminalTarget, before: SiteSnapshot, name: string): string {
+function removalHandle(
+  target: TerminalTarget,
+  before: SiteSnapshot,
+  name: string
+): { handle: string; distribution: string } {
   const rows = target.extensions.map((row) => ({ ...row, distribution: canonicalName(row.distribution) }));
   const wanted = nativeName(name);
   const exact = rows.filter((row) => row.name === name);
@@ -448,12 +629,55 @@ function removalHandle(target: TerminalTarget, before: SiteSnapshot, name: strin
   const handle = [...new Set(copies.map((row) => row.name)), distribution].find(only);
   if (handle === undefined)
     throw new ExtensionFailure('AMBIGUOUS_NAME', [`native cannot tell ${name} from another extension`]);
-  return handle;
+  return { handle, distribution };
 }
 
 /** Whether `distribution` provides an extension in `site`. */
 const providesExtension = (site: SiteSnapshot, distribution: string): boolean =>
   [...site.extensions.values()].some((extension) => canonicalName(extension.distribution) === distribution);
+
+/** Whether `pyvenv.cfg` lets the environment see the system site packages too. */
+async function includesSystemSite(target: TerminalTarget): Promise<boolean> {
+  const text = await readFile(path.join(target.root, 'pyvenv.cfg'), 'utf8').catch(() => '');
+  return /^\s*include-system-site-packages\s*=\s*true\s*$/im.test(text);
+}
+
+/** What a finished installer left that it must not have, or what was asked and is missing. */
+async function requestProblem(
+  request: Extract<TerminalRequest, { action: 'terminal_install' | 'terminal_remove' }>,
+  prepared: Prepared,
+  target: TerminalTarget,
+  before: SiteSnapshot,
+  after: SiteSnapshot,
+  changes: TerminalDistributionChange[],
+  removed: string | undefined
+): Promise<ExtensionFailure | undefined> {
+  const cliChanged = changes.filter((change) => CLI_DISTRIBUTIONS.has(change.name));
+  if (cliChanged.length > 0)
+    return new ExtensionFailure('REQUEST_MISMATCH', [
+      `the CLI's own packages changed: ${cliChanged.map((change) => change.name).join(', ')}`,
+    ]);
+  if (request.action === 'terminal_remove')
+    return removed !== undefined && after.distributions.has(removed)
+      ? new ExtensionFailure('REQUEST_MISMATCH', [`${removed} is still installed`])
+      : undefined;
+  // Exit 0 says the installer ran, not that it installed what was asked: native answers 0 too
+  // when pip installed something it cannot tell as an extension.
+  if (prepared.git) {
+    try {
+      // The one changed extension distribution whose PEP 610 provenance is the requested
+      // repository and ref (1b's rule), never a dependency that brought an extension along.
+      await installedGitOrigin(prepared.git, target.site, before, after);
+      return undefined;
+    } catch (error) {
+      if (error instanceof ExtensionFailure) return error;
+      throw error;
+    }
+  }
+  return prepared.expected && providesExtension(after, prepared.expected)
+    ? undefined
+    : new ExtensionFailure('REQUEST_MISMATCH', ['the install left no extension of what was asked']);
+}
 
 async function installOrRemove(
   context: TerminalContext,
@@ -465,18 +689,21 @@ async function installOrRemove(
   const unverified = new Set<TerminalUnverified>();
   if (before.problems.length > 0) unverified.add('METADATA_PROBLEMS');
   let prepared: Prepared;
+  let removed: string | undefined;
   if (request.action === 'terminal_remove') {
-    // Which one native would remove cannot be told from a list that is not whole.
-    if (!target.complete || before.problems.length > 0)
+    // Which one native would remove cannot be told from a list that is not whole, nor where
+    // native also sees the system site packages.
+    if (!target.complete || before.problems.length > 0 || (await includesSystemSite(target)))
       throw new ExtensionFailure('AMBIGUOUS_NAME', ['the extensions there could not all be read unambiguously']);
-    prepared = {
-      native: ['extension', 'remove', removalHandle(target, before, request.name), '--yes'],
-      environment: { work },
-    };
+    const { handle, distribution } = removalHandle(target, before, request.name);
+    await nativeView(context, target, work);
+    removed = distribution;
+    prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
   } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work));
   context.progress('installing');
   let run: RunResult;
   try {
+    await assertSameTarget(target);
     run = await runToExit(
       context.spawn,
       {
@@ -490,7 +717,7 @@ async function installOrRemove(
         timeoutMs: context.timeouts.installerMs,
         signal: context.signal,
         redact: true,
-        secrets: prepared.relay?.secrets,
+        secrets: prepared.secrets,
         mask: (text) => maskText(text, context.masks),
       }
     );
@@ -498,6 +725,7 @@ async function installOrRemove(
     // Nothing after the installer goes online; the relay and its token end here.
     await prepared.relay?.close();
   }
+  if (run.code === ELSEWHERE_EXIT) throw elsewhere();
   let failure = failureOf(run, prepared.relay, request.action === 'terminal_remove');
   context.progress('verifying');
   let changes: TerminalDistributionChange[] = [];
@@ -509,28 +737,29 @@ async function installOrRemove(
   } catch {
     unverified.add('AFTER_UNREADABLE');
   }
-  if (!failure && after && request.action === 'terminal_install') {
-    // Exit 0 says the installer ran, not that it installed what was asked: native answers 0 too
-    // when pip installed something it cannot tell as an extension.
-    const cliChanged = changes.filter((change) => CLI_DISTRIBUTIONS.has(change.name));
-    const provided = prepared.expected
-      ? providesExtension(after, prepared.expected)
-      : changes.some((change) => change.after !== null && providesExtension(after, change.name));
-    if (cliChanged.length > 0)
-      failure = new ExtensionFailure('REQUEST_MISMATCH', [
-        `the CLI's own packages changed: ${cliChanged.map((change) => change.name).join(', ')}`,
-      ]);
-    else if (!provided)
-      failure = new ExtensionFailure('REQUEST_MISMATCH', ['the install left no extension of what was asked']);
-  }
+  if (!failure && after) failure = await requestProblem(request, prepared, target, before, after, changes, removed);
+  // A startup file the change brought (a dependency's `.pth`, `sitecustomize`) would run with
+  // the next start of the CLI: Studio does not start it.
+  const startup = after ? after.startup.filter((entry) => !before.startup.includes(entry)) : [];
+  if (startup.length > 0 && (!failure || failure.code === 'REQUEST_MISMATCH'))
+    failure = new ExtensionFailure('STARTUP_CODE', [`the change installed startup code: ${startup.join(', ')}`]);
   const result: TerminalChangeResult = {
     environmentId: target.id,
     ...(run.code === null ? {} : { exitCode: run.code }),
     changes,
   };
-  // A cancelled or timed-out change is not taken further: nothing more is started then.
-  if (failure && (failure.code === 'CANCELLED' || failure.code === 'TIMEOUT')) unverified.add('HEALTH_NOT_CHECKED');
-  else result.cliStarts = await cliStarts(context, target, work);
+  // What a stopped installer started may still run: nothing more is started then.
+  if (run.groupRemained) unverified.add('PROCESSES_REMAINING');
+  const stopped = failure?.code === 'CANCELLED' || failure?.code === 'TIMEOUT';
+  const starts =
+    stopped || startup.length > 0 || run.groupRemained
+      ? undefined
+      : await cliStarts(context, target, prepared.environment);
+  if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
+  else result.cliStarts = starts;
+  // A kept wheel set nothing installed from is released, unless native's records name it.
+  if (prepared.kept && (failure || !after) && !(await releaseKept(target, prepared.kept).catch(() => false)))
+    unverified.add('CLEANUP_FAILED');
   if (unverified.size > 0) result.unverified = [...unverified];
   return failure ? { result, failure } : { result };
 }
@@ -568,6 +797,7 @@ async function selection(
   work: string
 ): Promise<TerminalOutcome> {
   context.progress(request.action === 'terminal_state' ? 'verifying' : 'installing');
+  await assertSameTarget(target);
   const outcome = await converseSelections(
     {
       spawn: context.spawn,
@@ -581,13 +811,21 @@ async function selection(
     },
     request.action === 'terminal_set_enabled' ? { key: request.key, enabled: request.enabled } : undefined
   );
-  // Nothing was asked to change, or nothing was answered: no result beyond the failure.
+  if (outcome.result.code === ELSEWHERE_EXIT) throw elsewhere();
+  // Nothing was asked to change, or nothing was sent: no result beyond the failure.
   if (outcome.failure && !outcome.save) throw outcome.failure;
+  const unverified: TerminalUnverified[] = [];
+  if (outcome.result.groupRemained) unverified.push('PROCESSES_REMAINING');
+  // A conversation that ended with an error exit after answering: what it said may not hold.
+  if (outcome.result.code !== null && outcome.result.code !== 0 && !outcome.result.cancelled)
+    unverified.push('ABNORMAL_EXIT');
   const result: TerminalChangeResult = {
     environmentId: target.id,
     changes: [],
+    ...(outcome.result.code === null ? {} : { exitCode: outcome.result.code }),
     ...(outcome.selections ? { selections: outcome.selections.map(({ native: _native, ...row }) => row) } : {}),
     ...(outcome.save ? { selectionSave: outcome.save } : {}),
+    ...(unverified.length > 0 ? { unverified } : {}),
   };
   return outcome.failure ? { result, failure: outcome.failure } : { result };
 }
@@ -604,18 +842,16 @@ async function selection(
  *
  * @throws ExtensionFailure for a change that ran nothing (a target that cannot be used, an
  * import refused, an online install the settings do not allow) or a selection conversation
- * that failed before any change was answered
+ * that failed before any change was sent
  */
 export async function changeTerminal(context: TerminalContext, request: TerminalRequest): Promise<TerminalOutcome> {
   context.progress('checking');
   try {
     const target = await resolveTarget(request.environmentId, context.target);
+    // Any temporary directory works, spaces and all: lists that installers split get URLs.
     const work = await mkdtemp(path.join(os.tmpdir(), 'aelix-studio-terminal-'));
-    // uv splits some of its lists on spaces: the change's directory must hold none.
     let outcome: TerminalOutcome | undefined;
     try {
-      if (/[\s,]/.test(work))
-        throw new ExtensionFailure('INTERNAL', ['the temporary directory has a space or a comma in its path']);
       await bindTarget(context, target, work);
       outcome =
         request.action === 'terminal_install' || request.action === 'terminal_remove'

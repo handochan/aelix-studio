@@ -141,10 +141,13 @@ export async function converseSelections(
         } catch {
           return false;
         }
-        if (!isObject(reply) || reply.id !== awaiting) return false;
+        // Native's response envelope: `{id, type: "response", command, success, data?}`.
+        if (!isObject(reply) || reply.id !== awaiting || reply.type !== 'response') return false;
         const answer = reply as Reply;
         if (answer.success !== true) {
           const reason = text(answer.error) ?? 'native refused the request';
+          // A refused change wrote nothing (ADR-0305 D4: refusals come before the save).
+          if (awaiting === SET) save = undefined;
           failure =
             awaiting === LIST
               ? new ExtensionFailure('SELECTIONS_UNSUPPORTED', [reason])
@@ -154,6 +157,13 @@ export async function converseSelections(
           return true;
         }
         if (awaiting === SET) {
+          // What a save answers: the files it wrote and the rows it changed. Anything else is no answer to it.
+          if (!isObject(answer.data) || !Array.isArray(answer.data.written) || !Array.isArray(answer.data.changed)) {
+            failure = new ExtensionFailure('SELECTION_NOT_CONFIRMED', [
+              'native answered the change without its result',
+            ]);
+            return true;
+          }
           save = { ...saveAnswer(answer.data), confirmed: false };
           awaiting = AFTER;
           write(request(AFTER, 'selections/list', { kind: 'extension' }));
@@ -190,6 +200,8 @@ export async function converseSelections(
           return true;
         }
         awaiting = SET;
+        // Sent: from here on the setting may be saved, whatever comes back.
+        save = { answered: false, written: 0, changed: 0, mismatches: [], confirmed: false };
         write(
           request(SET, 'selections/set', {
             kind: 'extension',
