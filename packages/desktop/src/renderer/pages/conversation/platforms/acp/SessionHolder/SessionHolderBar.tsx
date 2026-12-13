@@ -24,9 +24,10 @@ export type HolderNotice = {
 /**
  * Text for the blocked notice. A lock names the holder (the Aelix CLI or another Studio
  * conversation) when the host reported it, and falls back to generic lock wording for an
- * unrecognized holder. A failed check reuses the existing agent-error guidance (title, body, suggestions) when the host gave a
- * structured agent error, and the login/installation suggestions for a plain upstream
- * failure, so an agent that needs a login still says so while sending stays paused.
+ * unrecognized holder. A failed check reuses the existing agent-error guidance (title,
+ * body, suggestions) when the host gave a structured agent error, and the
+ * login/installation suggestions for a plain upstream failure, so an agent that needs a
+ * login still says so while sending stays paused.
  */
 export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFailure): HolderNotice => {
   const { t } = useTranslation();

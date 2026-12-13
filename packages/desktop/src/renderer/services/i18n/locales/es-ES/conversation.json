@@ -856,7 +856,7 @@
   "sessionHolder": {
     "native": {
       "title": "En uso en otro lugar",
-      "body": "Esta sesión está abierta en la CLI de Aelix o en otra ventana de Aelix Studio. Esta vista será de solo lectura hasta que se cierre allí."
+      "body": "Esta sesión está abierta en otro proceso de Aelix, como la CLI de Aelix u otra conversación o ventana de Studio. Esta vista será de solo lectura hasta que se cierre allí."
     },
     "cli": {
       "title": "Abierta en la CLI de Aelix",
@@ -864,7 +864,7 @@
     },
     "studio": {
       "title": "Abierta en otra conversación de Studio",
-      "body": "Esta sesión está abierta en otra conversación o ventana de Aelix Studio. Esta vista será de solo lectura hasta que esa conversación se cierre o cambies a otra."
+      "body": "Esta sesión está abierta en otra conversación o ventana de Aelix Studio. Esta vista será de solo lectura hasta que la otra conversación se cierre o cambie a otra desde allí."
     },
     "other": {
       "title": "En uso por otro proceso",

@@ -856,7 +856,7 @@
   "sessionHolder": {
     "native": {
       "title": "An anderer Stelle in Verwendung",
-      "body": "Diese Sitzung ist in der Aelix-CLI oder in einem anderen Fenster von Aelix Studio geöffnet. Diese Ansicht bleibt schreibgeschützt, bis die Sitzung dort geschlossen wird."
+      "body": "Diese Sitzung ist in einem anderen Aelix-Prozess geöffnet, etwa in der Aelix-CLI oder in einem anderen Studio-Gespräch oder -Fenster. Diese Ansicht bleibt schreibgeschützt, bis die Sitzung dort geschlossen wird."
     },
     "cli": {
       "title": "In der Aelix-CLI geöffnet",
@@ -864,7 +864,7 @@
     },
     "studio": {
       "title": "In einem anderen Studio-Gespräch geöffnet",
-      "body": "Diese Sitzung ist in einem anderen Gespräch oder Fenster von Aelix Studio geöffnet. Diese Ansicht bleibt schreibgeschützt, bis dieses Gespräch geschlossen wird oder Sie zu einem anderen wechseln."
+      "body": "Diese Sitzung ist in einem anderen Gespräch oder Fenster von Aelix Studio geöffnet. Diese Ansicht bleibt schreibgeschützt, bis das andere Gespräch geschlossen wird oder Sie dort zu einem anderen Gespräch wechseln."
     },
     "other": {
       "title": "Von einem anderen Prozess verwendet",

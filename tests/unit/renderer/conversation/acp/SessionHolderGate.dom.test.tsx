@@ -255,6 +255,45 @@ describe('SessionHolderGate', () => {
       expectHeldSendBox();
     });
 
+    it.each([
+      ['cli', 'studio', 'studio'],
+      ['cli', null, 'native'],
+      ['studio', 'cli', 'cli'],
+    ])('switches from the %s holder to the %s holder reported by a recheck', async (first, next, kind) => {
+      mocks.ensure.mockRejectedValueOnce(lockError('native', first)).mockRejectedValueOnce(lockError('native', next));
+      renderGate();
+      await flush();
+      fireEvent.click(recheckButton());
+      await flush();
+      expect(holderKind()).toBe(kind);
+      expect(screen.getByText(`conversation.sessionHolder.${kind}.title`)).toBeTruthy();
+      expectHeldSendBox();
+    });
+
+    it.each(['cli', 'studio'])('keeps the %s holder when returning to the locked conversation', async (holder) => {
+      mocks.ensure.mockRejectedValueOnce(lockError('native', holder));
+      const first = renderGate();
+      await flush();
+      first.unmount();
+
+      mocks.ensure.mockReturnValueOnce(new Promise(() => {}));
+      renderGate();
+      expect(holderKind()).toBe(holder);
+      expectHeldSendBox();
+    });
+
+    it.each([
+      ['cli', 'native', 'cli', 'terminal'],
+      ['studio', 'native', 'studio', 'browser'],
+      ['generic native', 'native', null, 'lock'],
+      ['ACP lease', 'acp', null, 'lock'],
+    ])('shows the %s holder with its icon', async (_label, lockedBy, holder, icon) => {
+      mocks.ensure.mockRejectedValue(lockError(lockedBy, holder));
+      renderGate();
+      await flush();
+      expect(screen.getByTestId('session-holder-bar').querySelector(`.i-icon-${icon}`)).not.toBeNull();
+    });
+
     it('keeps sending blocked while a recheck still finds the Studio holder', async () => {
       mocks.ensure.mockRejectedValue(lockError('native', 'studio'));
       const { onWritable } = renderGate();

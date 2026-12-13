@@ -857,7 +857,7 @@
   "sessionHolder": {
     "native": {
       "title": "Başka bir yerde kullanılıyor",
-      "body": "Bu oturum Aelix CLI'da veya başka bir Aelix Studio penceresinde açık. Oturum orada kapatılana kadar bu görünüm salt okunurdur."
+      "body": "Bu oturum, Aelix CLI veya başka bir Studio sohbeti ya da penceresi gibi başka bir Aelix işleminde açık. Oturum orada kapatılana kadar bu görünüm salt okunurdur."
     },
     "cli": {
       "title": "Aelix CLI'da açık",
@@ -865,7 +865,7 @@
     },
     "studio": {
       "title": "Başka bir Studio sohbetinde açık",
-      "body": "Bu oturum başka bir Aelix Studio sohbetinde veya penceresinde açık. O sohbet kapatılana ya da başka bir sohbete geçilene kadar bu görünüm salt okunurdur."
+      "body": "Bu oturum başka bir Aelix Studio sohbetinde veya penceresinde açık. O sohbet kapatılana ya da oradan başka bir sohbete geçilene kadar bu görünüm salt okunurdur."
     },
     "other": {
       "title": "Başka bir işlem tarafından kullanılıyor",
