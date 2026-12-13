@@ -857,6 +857,14 @@
       "title": "En cours dans la CLI",
       "body": "Cette session est ouverte dans la CLI Aelix ou un autre processus Aelix. Studio l'affiche en lecture seule jusqu'à ce que ce processus ferme la session."
     },
+    "cli": {
+      "title": "Ouverte dans la CLI Aelix",
+      "body": "Cette session est ouverte dans la CLI Aelix. Studio l'affiche en lecture seule jusqu'à ce que la CLI ferme la session."
+    },
+    "studio": {
+      "title": "Ouverte dans une autre conversation Studio",
+      "body": "Cette session est ouverte dans une autre conversation ou fenêtre d'Aelix Studio. Cette vue reste en lecture seule jusqu'à ce que cette conversation soit fermée ou que vous passiez à une autre."
+    },
     "other": {
       "title": "Utilisée par un autre processus",
       "body": "Un autre processus Aelix utilise cette session. Cette vue reste en lecture seule jusqu'à ce que ce processus la libère."

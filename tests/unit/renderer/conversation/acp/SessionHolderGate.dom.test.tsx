@@ -46,7 +46,7 @@ import SessionHolderGate from '@/renderer/pages/conversation/platforms/acp/Sessi
 import { useSessionLockView } from '@/renderer/pages/conversation/platforms/acp/SessionHolder/useSessionLockView';
 import { resetSessionHolderMemoryForTests } from '@/renderer/pages/conversation/platforms/acp/SessionHolder/useSessionHolder';
 
-const lockError = (lockedBy = 'native') =>
+const lockErrorWithData = (data: unknown) =>
   new BackendHttpError({
     method: 'POST',
     path: '/api/conversations/c1/runtime/ensure',
@@ -54,9 +54,12 @@ const lockError = (lockedBy = 'native') =>
     body: {
       code: 'USER_AGENT_SESSION_LOCKED',
       error: 'locked',
-      details: { protocol_code: -33001, retryable: false, data: { kind: 'session_locked', lockedBy, holder: null } },
+      details: { protocol_code: -33001, retryable: false, data },
     },
   });
+
+const lockError = (lockedBy = 'native', holder: unknown = null) =>
+  lockErrorWithData({ kind: 'session_locked', lockedBy, holder, retryable: false });
 
 const deferred = () => {
   const handlers: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
@@ -182,6 +185,87 @@ describe('SessionHolderGate', () => {
     await flush();
     expect(screen.getByTestId('session-holder-bar').dataset.holderKind).toBe('other');
     expect(screen.getByText('conversation.sessionHolder.other.title')).toBeTruthy();
+  });
+
+  describe('holder kind', () => {
+    const holderKind = () => screen.getByTestId('session-holder-bar').dataset.holderKind;
+    const lockTip = (holder: unknown) =>
+      emit({
+        type: 'tips',
+        data: {
+          type: 'error',
+          content: 'locked',
+          error: {
+            code: 'USER_AGENT_SESSION_LOCKED',
+            protocol_code: -33001,
+            data: { kind: 'session_locked', lockedBy: 'native', holder, retryable: false },
+          },
+        },
+      });
+
+    it.each(['cli', 'studio'])('names the %s holder reported by the ensure check', async (holder) => {
+      mocks.ensure.mockRejectedValue(lockError('native', holder));
+      renderGate();
+      await flush();
+      expect(holderKind()).toBe(holder);
+      expect(statusText()).toBe(
+        `conversation.sessionHolder.${holder}.title. conversation.sessionHolder.${holder}.body`
+      );
+      expectHeldSendBox();
+    });
+
+    it.each(['cli', 'studio'])('names the %s holder reported on the stream after a send', async (holder) => {
+      mocks.ensure.mockResolvedValue({});
+      renderGate();
+      await flush();
+      lockTip(holder);
+      expect(holderKind()).toBe(holder);
+      expect(screen.getByText(`conversation.sessionHolder.${holder}.title`)).toBeTruthy();
+      expectHeldSendBox();
+    });
+
+    it.each([
+      ['a null holder', null],
+      ['an unknown holder', 'future-writer'],
+    ])('uses the generic lock wording for %s from the ensure check', async (_label, holder) => {
+      mocks.ensure.mockRejectedValue(lockError('native', holder));
+      renderGate();
+      await flush();
+      expect(holderKind()).toBe('native');
+      expect(statusText()).toBe('conversation.sessionHolder.native.title. conversation.sessionHolder.native.body');
+      expectHeldSendBox();
+    });
+
+    it('never renders an unknown holder value from the stream', async () => {
+      mocks.ensure.mockResolvedValue({});
+      renderGate();
+      await flush();
+      lockTip('future-writer');
+      expect(holderKind()).toBe('native');
+      expect(screen.getByTestId('session-holder-bar').textContent).not.toContain('future-writer');
+      expectHeldSendBox();
+    });
+
+    it('stays read-only with neutral wording for a malformed lock payload', async () => {
+      mocks.ensure.mockRejectedValue(lockErrorWithData('native:cli'));
+      renderGate();
+      await flush();
+      expect(holderKind()).toBe('other');
+      expect(screen.getByText('conversation.sessionHolder.other.title')).toBeTruthy();
+      expectHeldSendBox();
+    });
+
+    it('keeps sending blocked while a recheck still finds the Studio holder', async () => {
+      mocks.ensure.mockRejectedValue(lockError('native', 'studio'));
+      const { onWritable } = renderGate();
+      await flush();
+      fireEvent.click(recheckButton());
+      await flush();
+      expect(holderKind()).toBe('studio');
+      expect(statusText()).toBe('conversation.sessionHolder.stillHeld');
+      expectHeldSendBox();
+      expect(onWritable).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps sending blocked when the first check fails without a lock result', async () => {

@@ -858,6 +858,14 @@
       "title": "Läuft in der CLI",
       "body": "Diese Sitzung ist in der Aelix-CLI oder einem anderen Aelix-Prozess geöffnet. Studio zeigt sie schreibgeschützt an, bis dieser Prozess die Sitzung schließt."
     },
+    "cli": {
+      "title": "In der Aelix-CLI geöffnet",
+      "body": "Diese Sitzung ist in der Aelix-CLI geöffnet. Studio zeigt sie schreibgeschützt an, bis die CLI die Sitzung schließt."
+    },
+    "studio": {
+      "title": "In einem anderen Studio-Gespräch geöffnet",
+      "body": "Diese Sitzung ist in einem anderen Gespräch oder Fenster von Aelix Studio geöffnet. Diese Ansicht bleibt schreibgeschützt, bis dieses Gespräch geschlossen wird oder Sie zu einem anderen wechseln."
+    },
     "other": {
       "title": "Von einem anderen Prozess verwendet",
       "body": "Ein anderer Aelix-Prozess verwendet diese Sitzung. Diese Ansicht bleibt schreibgeschützt, bis der Prozess sie freigibt."
