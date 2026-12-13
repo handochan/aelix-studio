@@ -12,12 +12,11 @@
  *
  * Set `E2E_PACKAGED=1` to force packaged mode, or `E2E_DEV=1` to force dev mode.
  */
-import { launchIsolatedElectron } from '../../scripts/local-run/isolation.mjs';
+import { launchIsolatedElectron, makeScratchRoot } from '../../scripts/local-run/isolation.mjs';
 import { test as base, expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
 
 type Fixtures = {
   electronApp: ElectronApplication;
@@ -32,12 +31,6 @@ type RendererDiagnostic = {
 // Singleton – one app per test worker
 let app: ElectronApplication | null = null;
 let mainPage: Page | null = null;
-const e2eStateSandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aionui-e2e-state-'));
-const e2eStateFile = path.join(e2eStateSandboxDir, 'extension-states.json');
-// Disposable userData root so AionCore migrates a fresh DB per run instead of
-// touching the developer's real database (a shared DB that fails migration
-// blocks the whole app from booting). Consumed by configureChromium.ts.
-const e2eScratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aionui-e2e-userdata-'));
 const rendererDiagnostics = new WeakMap<Page, RendererDiagnostic[]>();
 
 function isDevToolsWindow(page: Page): boolean {
@@ -194,14 +187,14 @@ function shouldUsePackagedMode(): boolean {
   return !!process.env.CI;
 }
 
-async function launchApp(): Promise<ElectronApplication> {
+async function launchApp(scratch: string): Promise<ElectronApplication> {
   const projectRoot = path.resolve(__dirname, '../..');
   const usePackaged = shouldUsePackagedMode();
 
   const commonEnv = {
     ...process.env,
     AIONUI_EXTENSIONS_PATH: process.env.AIONUI_EXTENSIONS_PATH || path.join(projectRoot, 'examples'),
-    AIONUI_EXTENSION_STATES_FILE: process.env.AIONUI_EXTENSION_STATES_FILE || e2eStateFile,
+    AIONUI_EXTENSION_STATES_FILE: path.join(scratch, 'extension-states.json'),
     AIONUI_DISABLE_AUTO_UPDATE: '1',
     AIONUI_DISABLE_DEVTOOLS: '1',
     AIONUI_E2E_TEST: '1',
@@ -253,7 +246,7 @@ async function launchApp(): Promise<ElectronApplication> {
         },
         timeout: 60_000,
       },
-      e2eScratchRoot
+      scratch
     );
 
     return electronApp;
@@ -278,34 +271,34 @@ async function launchApp(): Promise<ElectronApplication> {
       },
       timeout: 60_000,
     },
-    e2eScratchRoot
+    scratch
   );
 
   return electronApp;
 }
 
-export const test = base.extend<Fixtures, { studioWorker: void }>({
+export const test = base.extend<Fixtures, { studioWorker: string }>({
   studioWorker: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
+      const scratch = makeScratchRoot();
       try {
-        await use();
+        await use(scratch);
       } finally {
         try {
           await app?.close();
         } finally {
           app = null;
           mainPage = null;
-          fs.rmSync(e2eStateSandboxDir, { recursive: true, force: true });
-          fs.rmSync(e2eScratchRoot, { recursive: true, force: true });
+          fs.rmSync(scratch, { recursive: true, force: true });
         }
       }
     },
     { scope: 'worker' },
   ],
-  electronApp: async ({ studioWorker: _studioWorker }, use) => {
+  electronApp: async ({ studioWorker: scratch }, use) => {
     if (!app) {
-      app = await launchApp();
+      app = await launchApp(scratch);
     }
 
     // Verify the app process is still alive; relaunch if it crashed
@@ -314,7 +307,7 @@ export const test = base.extend<Fixtures, { studioWorker: void }>({
     } catch {
       await app.close();
       console.log('[E2E] App process lost – relaunching...');
-      app = await launchApp();
+      app = await launchApp(scratch);
       mainPage = null; // force window re-resolution
     }
 
