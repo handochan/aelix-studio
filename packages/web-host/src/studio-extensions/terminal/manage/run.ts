@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  readlink,
   realpath,
   rename,
   rm,
@@ -24,8 +25,9 @@ import type { StoredSettings } from '../../flow/online/settings.js';
 import { indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
 import { canonicalName, isEntryName, nativeName } from '../../inspect/metadata.js';
 import { readSite, type SiteSnapshot } from '../../inspect/site.js';
+import { topLevelName } from '../../inspect/wheel.js';
 import { hashFile } from '../../store/artifacts.js';
-import { redactUrlCredentials, runToExit, type RunResult, type Spawn } from '../../process.js';
+import { redactUrlCredentials, runToExit, type Child, type RunResult, type Spawn } from '../../process.js';
 import { ensureLayout, type Layout } from '../../store/layout.js';
 import {
   ExtensionFailure,
@@ -73,16 +75,30 @@ export type TerminalContext = {
   /** What replies hide: the home directory and the user name, as in the listing. */
   masks: Masks;
   progress: (phase: ExtensionPhase) => void;
+  /** Set by `changeTerminal`: whether a process any run of this change started still runs. */
+  lingering?: () => boolean;
+  /** Set by `changeTerminal`: the leases this change took (`takeLease`), released when it ends. */
+  leases?: string[];
 };
 
+/**
+ * What a change left running: the children whose process groups still had members when it
+ * ended, the change's directory (kept for them) and its lease on a kept wheel set. The
+ * environment takes no other change until none of them runs (`stillRunning`).
+ */
+export type TerminalHeld = { children: Child[]; work: string; leases: string[] };
+
 /** What a change did: its result, and the failure when it did not end as asked. */
-export type TerminalOutcome = { result: TerminalChangeResult; failure?: ExtensionFailure };
+export type TerminalOutcome = { result: TerminalChangeResult; failure?: ExtensionFailure; held?: TerminalHeld };
+
+/** Whether anything a held change started still runs (signal 0 only). */
+export const stillRunning = (held: TerminalHeld): boolean => held.children.some((child) => child.groupRemains?.());
 
 /** The distributions of the CLI itself: never installed, upgraded or removed through this path. */
 export const CLI_DISTRIBUTIONS = new Set(['aelix', 'aelix-coding-agent', 'aelix-ai', 'aelix-agent-core']);
 
-/** What `checkImport` compares an import against: a terminal environment is not bound to the bundle. */
-const NO_BUNDLE = { distributions: new Map<string, string>(), topLevel: new Set<string>() };
+/** The longest answer of `VIEW_SOURCE` read: one JSON line of every extension there. */
+export const VIEW_LIMIT = 4 * 1024 * 1024;
 
 /** Where checked wheel imports are kept for native to restore from (see `keepWheels`). */
 export const TERMINAL_IMPORTS = 'terminal-imports';
@@ -94,19 +110,44 @@ export const ELSEWHERE_EXIT = 97;
  * Starts the CLI's console script entry with the environment's own interpreter: what its
  * launcher would do, without the launcher (`resolveTarget`). Arguments: the launcher path (the
  * CLI's `argv[0]`), the entry's module and attribute, the site directory it must come from,
- * then the CLI's arguments. A module imported from anywhere else ends it with `ELSEWHERE_EXIT`
- * before the CLI runs.
+ * the environment's prefix, then the CLI's arguments.
+ *
+ * Before any of the CLI's code runs it checks what Python made of the start: the active prefix
+ * (`site` sets it from the interpreter's place and `pyvenv.cfg`) must be the selected
+ * environment, and each level of the entry's module (`aelix`, then `aelix.cli`, …) is located
+ * with `find_spec` and must lie in that environment's site directory before it is imported. A
+ * module found anywhere else (a `.pth` path, the base installation, another drive on Windows)
+ * ends the run with `ELSEWHERE_EXIT` without having run.
  */
 const ENTRY_SOURCE = `
 import os, sys
 from importlib import import_module
-launcher, module, attribute, site = sys.argv[1:5]
-sys.argv = [launcher, *sys.argv[5:]]
-target = import_module(module)
-origin = os.path.realpath(getattr(target, "__file__", None) or "")
-if os.path.commonpath([origin, os.path.realpath(site)]) != os.path.realpath(site):
-    print("aelix-studio: the CLI module is not the selected environment's", file=sys.stderr)
+from importlib.util import find_spec
+launcher, module, attribute, site, prefix = sys.argv[1:6]
+sys.argv = [launcher, *sys.argv[6:]]
+def real(place):
+    return os.path.normcase(os.path.realpath(place))
+def inside(place, root):
+    try:
+        return os.path.commonpath([real(place), real(root)]) == real(root)
+    except ValueError:
+        return False
+def refuse(reason):
+    print("aelix-studio: " + reason, file=sys.stderr)
     sys.exit(${ELSEWHERE_EXIT})
+if real(sys.prefix) != real(prefix):
+    refuse("the interpreter does not run the selected environment")
+parts = module.split(".")
+for index in range(len(parts)):
+    name = ".".join(parts[: index + 1])
+    spec = find_spec(name)
+    places = []
+    if spec is not None:
+        places = [spec.origin] if spec.has_location and spec.origin else list(spec.submodule_search_locations or [])
+    if not places or not all(inside(place, site) for place in places):
+        refuse("the CLI module is not the selected environment's")
+    import_module(name)
+target = sys.modules[module]
 for part in attribute.split("."):
     target = getattr(target, part)
 sys.exit(target())
@@ -154,6 +195,7 @@ export function cliArguments(target: TerminalTarget, args: string[]): string[] {
     target.entry.module,
     target.entry.attribute,
     target.site,
+    target.root,
     ...args,
   ];
 }
@@ -195,7 +237,7 @@ function indexTarget(source: Extract<OnlineExtensionSource, { kind: 'index' }>):
  *
  * @throws ExtensionFailure `TERMINAL_ENVIRONMENT_UNAVAILABLE`, `CANCELLED`, `TIMEOUT`
  */
-async function bindTarget(context: TerminalContext, target: TerminalTarget, work: string): Promise<void> {
+export async function bindTarget(context: TerminalContext, target: TerminalTarget, work: string): Promise<void> {
   const run = await runToExit(
     context.spawn,
     {
@@ -250,8 +292,9 @@ async function bindTarget(context: TerminalContext, target: TerminalTarget, work
 async function keepWheels(
   context: TerminalContext,
   source: Extract<ExtensionSource, { kind: 'file' }>,
-  work: string
-): Promise<{ wheel: string; links: string; distribution: string; created?: string }> {
+  work: string,
+  before: SiteSnapshot
+): Promise<{ wheel: string; links: string; distribution: string; created?: string; lease: string; cleanupFailed?: true }> {
   const requested = path.resolve(source.path);
   const refuse = (reason: string): never => {
     throw new ExtensionFailure('NOT_A_WHEEL', [`${path.basename(requested)}: ${reason}`]);
@@ -280,8 +323,12 @@ async function keepWheels(
   const check = await checkImport(
     target,
     files.map((name) => path.join(staged, name)),
-    NO_BUNDLE
+    cliFacts(before)
   );
+  // A wheel that writes an `aelix` script would replace the user's launcher of the CLI.
+  for (const wheel of check.wheels)
+    if (wheel.scripts.some((script) => /^aelix(?:\.exe)?$/i.test(script)))
+      check.problems.push({ code: 'BUNDLE_OVERLAP', message: `${wheel.name}: script aelix would replace the CLI's launcher` });
   if (check.problems.length > 0 || !check.target)
     throw new ExtensionFailure(
       check.problems[0]?.code ?? 'INVALID_WHEEL',
@@ -304,9 +351,15 @@ async function keepWheels(
     throw new ExtensionFailure('UNSAFE_ROOT', [
       "the terminal imports directory is not a directory of the helper's own",
     ]);
-  const kept = path.join(imports, digest.digest('hex'));
+  const name = digest.digest('hex');
+  const kept = path.join(imports, name);
   const moving = path.join(imports, `.staging-${randomBytes(6).toString('hex')}`);
+  // Held from before the set is published or checked until the change ends: no other change
+  // (another Studio process on the same state) releases a set that is in use.
+  const lease = await takeLease(imports, name);
+  context.leases?.push(lease);
   let created = false;
+  let cleanupFailed = false;
   try {
     await rename(staged, moving).catch(async () => {
       // Another file system: copy, then move within the imports directory.
@@ -330,30 +383,108 @@ async function keepWheels(
       if (existing.join('\n') !== files.join('\n') || again.digest('hex') !== path.basename(kept)) throw error;
     }
   } finally {
-    // A staging copy is never referenced: it goes whatever happened.
-    await rm(moving, { recursive: true, force: true }).catch(() => {});
+    // A staging copy is never referenced: it goes whatever happened. One left is reported.
+    cleanupFailed = await rm(moving, { recursive: true, force: true }).then(
+      () => false,
+      () => true
+    );
   }
   return {
     wheel: path.join(kept, path.basename(requested)),
     links: kept,
     distribution: check.target.name,
+    lease,
     ...(created ? { created: kept } : {}),
+    ...(cleanupFailed ? { cleanupFailed: true as const } : {}),
   };
 }
 
 /**
- * After a change that did not install: drop a kept wheel set this change made, unless native's
- * records of that CLI name it (an earlier change may have kept the same set). A set native
- * records is the source it restores from, and stays.
+ * What an import into a terminal environment must not bring: the CLI's own distributions (at
+ * their installed versions, for requirements that exclude them) and the top-level modules
+ * their files occupy.
  */
-async function releaseKept(target: TerminalTarget, kept: string): Promise<boolean> {
+function cliFacts(before: SiteSnapshot): { distributions: Map<string, string>; topLevel: Set<string> } {
+  const distributions = new Map<string, string>();
+  const topLevel = new Set<string>();
+  for (const distribution of before.distributions.values()) {
+    if (!CLI_DISTRIBUTIONS.has(distribution.name)) continue;
+    distributions.set(distribution.name, distribution.version);
+    for (const file of distribution.files) {
+      const first = file.split('/')[0];
+      if (first === '' || first === '..' || first.endsWith('.dist-info') || first === '__pycache__') continue;
+      topLevel.add(topLevelName(first));
+    }
+  }
+  return { distributions, topLevel };
+}
+
+/** The lease file of a kept set while a change uses it: `<digest>.lease-<pid>-<random>`. */
+async function takeLease(imports: string, name: string): Promise<string> {
+  const lease = path.join(imports, `${name}.lease-${String(process.pid)}-${randomBytes(4).toString('hex')}`);
+  await writeFile(lease, '', { flag: 'wx', mode: 0o600 });
+  return lease;
+}
+
+/** Whether a process with this ID runs (signal 0 only); an ID that cannot be read counts as running. */
+function running(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Whether a change other than the one holding `own` holds a lease on the set `name`. */
+async function leasedElsewhere(imports: string, name: string, own: string): Promise<boolean> {
+  const prefix = `${name}.lease-`;
+  const entries = await readdir(imports).catch((): undefined => undefined);
+  // A directory that cannot be read may hold leases.
+  if (!entries) return true;
+  return entries.some(
+    (entry) =>
+      entry.startsWith(prefix) &&
+      path.join(imports, entry) !== own &&
+      running(Number(entry.slice(prefix.length).split('-')[0]))
+  );
+}
+
+/**
+ * After a change that did not install: drop a kept wheel set this change made, unless native's
+ * records of that CLI name it (an earlier change may have kept the same set, and native
+ * restores from it) or another change holds a lease on it. The set is first moved aside in one
+ * step and the leases are read again: a change that took one meanwhile gets the set back.
+ * Returns whether nothing that should have gone was left.
+ */
+async function releaseKept(target: TerminalTarget, kept: string, lease: string): Promise<boolean> {
+  const imports = path.dirname(kept);
+  const name = path.basename(kept);
   const records = await readFile(path.join(target.agentDirectory, 'settings.json'), 'utf8').catch((error: unknown) =>
     (error as NodeJS.ErrnoException).code === 'ENOENT' ? '' : undefined
   );
   // Settings that cannot be read may name it: keep it.
-  if (records === undefined || records.includes(path.basename(kept))) return false;
-  await rm(kept, { recursive: true, force: true });
-  return true;
+  if (records === undefined || records.includes(name)) return true;
+  if (await leasedElsewhere(imports, name, lease)) return true;
+  const aside = path.join(imports, `.releasing-${randomBytes(6).toString('hex')}`);
+  try {
+    await rename(kept, aside);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+  if (await leasedElsewhere(imports, name, lease)) {
+    // Taken meanwhile: put it back, unless that change already published the same set again.
+    await rename(aside, kept).catch(() => {});
+    return rm(aside, { recursive: true, force: true }).then(
+      () => true,
+      () => false
+    );
+  }
+  return rm(aside, { recursive: true, force: true }).then(
+    () => true,
+    () => false
+  );
 }
 
 /** The proxy an online install uses and, when it asks for them, the credentials (the request's, else saved ones). */
@@ -392,7 +523,7 @@ type Prepared = {
   native: string[];
   environment: TerminalEnvironmentOptions;
   relay?: ProxyRelay;
-  /** Literal secrets the installer's output is masked for: the relay's, and private Git's. */
+  /** Literal secrets the installer's output is masked for: the relay's, and private Git's (`credentialSecrets`). */
   secrets?: string[];
   /** The distribution the install must leave providing an extension, when it is known before. */
   expected?: string;
@@ -400,29 +531,27 @@ type Prepared = {
   git?: Extract<OnlineExtensionSource, { kind: 'git' }>;
   /** A kept wheel set this change made, released when nothing came to name it. */
   kept?: string;
+  /** The change's lease on the kept wheel set it installs from (`takeLease`). */
+  lease?: string;
+  /** The staging copy of the wheel set could not be removed. */
+  cleanupFailed?: true;
 };
-
-/**
- * What of the user's private Git configuration could appear in the installer's output, to be
- * masked there: every word of each `credential.*` value long enough to hold a secret (a helper
- * command may carry one). The values themselves are the user's opt-in (ADR 5.10): they reach
- * the installer's environment as `GIT_CONFIG_*`, never its command line.
- */
-function privateGitSecrets(access: OnlineAccess): string[] {
-  return (access.privateGit?.credentials ?? []).flatMap(([, value]) =>
-    value.split(/\s+/).filter((word) => word.length >= 6)
-  );
-}
 
 async function prepareInstall(
   context: TerminalContext,
   request: Extract<TerminalRequest, { action: 'terminal_install' }>,
   work: string,
-  constraints: string
+  constraints: string,
+  before: SiteSnapshot
 ): Promise<Prepared> {
   const { source } = request;
   if (source.kind === 'file') {
-    const { wheel, links, distribution, created } = await keepWheels(context, source, work);
+    const { wheel, links, distribution, created, lease, cleanupFailed } = await keepWheels(
+      context,
+      source,
+      work,
+      before
+    );
     // A file import runs offline (ADR 5.9): no index, dependencies from the kept set only, a
     // dead proxy. Native's own `--offline` is not given: with it native hands the installer
     // the indexes this CLI registered, credentials and all, on its command line.
@@ -430,7 +559,9 @@ async function prepareInstall(
       native: ['extension', 'install', wheel, '--yes'],
       environment: { work, offlineLinks: links, constraints },
       expected: distribution,
+      lease,
       ...(created ? { kept: created } : {}),
+      ...(cleanupFailed ? { cleanupFailed } : {}),
     };
   }
   if (source.kind === 'git' && source.subdirectory !== undefined)
@@ -462,7 +593,8 @@ async function prepareInstall(
       native,
       environment: { work, online: { indexUrl, home, access }, constraints },
       relay,
-      secrets: [...(relay?.secrets ?? []), ...privateGitSecrets(access)],
+      // The shared masks of private Git's values (Studio #173): every piece, in its printed forms.
+      secrets: [...(relay?.secrets ?? []), ...(access.privateGit?.secrets ?? [])],
       ...(requirement ? { expected: canonicalName(requirement.name) } : {}),
       ...(source.kind === 'git' ? { git: source } : {}),
     };
@@ -510,9 +642,14 @@ function scrubbed(context: TerminalContext, failure: ExtensionFailure): Extensio
 async function cliStarts(
   context: TerminalContext,
   target: TerminalTarget,
-  environment: TerminalEnvironmentOptions
+  installed: TerminalEnvironmentOptions
 ): Promise<boolean | undefined> {
   if (context.signal?.aborted) return undefined;
+  // `extension list` goes nowhere: it gets neither private Git's credential entries nor a
+  // proxy (the relay is closed by now). An import's check stays offline.
+  const environment: TerminalEnvironmentOptions = installed.online
+    ? { ...installed, online: { ...installed.online, access: {} } }
+    : installed;
   // An environment replaced since is not the one to judge.
   if (
     !(await assertSameTarget(target).then(
@@ -552,10 +689,15 @@ async function nativeView(context: TerminalContext, target: TerminalTarget, work
       env: terminalEnvironment(context.base, context.platform, target, { work }),
       cwd: work,
     },
-    { timeoutMs: context.timeouts.verifyMs, signal: context.signal }
+    { timeoutMs: context.timeouts.verifyMs, signal: context.signal, tailLimit: VIEW_LIMIT }
   );
   if (run.cancelled) throw new ExtensionFailure('CANCELLED');
   if (run.timedOut) throw new ExtensionFailure('TIMEOUT', ['the environment took too long to answer']);
+  // An answer this long may be cut: that is no ambiguity of the extensions, and nothing is judged from it.
+  if (run.stdout.length >= VIEW_LIMIT)
+    throw new ExtensionFailure('TERMINAL_ENVIRONMENT_UNAVAILABLE', [
+      'the environment listed more extensions than Studio reads at once',
+    ]);
   let rows: { name?: unknown; distribution?: unknown; location?: unknown }[] | undefined;
   try {
     const parsed = JSON.parse(run.stdout.trim().split('\n').at(-1) ?? '') as unknown;
@@ -679,6 +821,60 @@ async function requestProblem(
     : new ExtensionFailure('REQUEST_MISMATCH', ['the install left no extension of what was asked']);
 }
 
+/** The fingerprint of one file: its link target, the sha256 of its content, or that it is missing. */
+async function fileFingerprint(file: string): Promise<string> {
+  try {
+    const entry = await lstat(file);
+    if (entry.isSymbolicLink()) return `link:${await readlink(file)}`;
+    if (entry.isDirectory()) return `directory:${(await readdir(file)).toSorted().join('\0')}`;
+    return `file:${await hashFile(file)}`;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable';
+  }
+}
+
+/**
+ * The CLI's own files: every path of its distributions' `RECORD` (compiled caches aside) and
+ * the user's `aelix` launcher. Another distribution that installs over one of them changes the
+ * CLI whatever its name is; the check after the change compares their content.
+ */
+function protectedFiles(target: TerminalTarget, before: SiteSnapshot): string[] {
+  const files = new Set<string>([target.cli]);
+  for (const distribution of before.distributions.values())
+    if (CLI_DISTRIBUTIONS.has(distribution.name))
+      for (const file of distribution.files)
+        if (!file.split('/').includes('__pycache__')) files.add(path.resolve(target.site, file));
+  return [...files].toSorted();
+}
+
+async function fingerprints(files: string[]): Promise<Map<string, string>> {
+  const prints = new Map<string, string>();
+  for (const file of files) {
+    // oxlint-disable-next-line no-await-in-loop -- one file at a time keeps the descriptors few
+    prints.set(file, await fileFingerprint(file));
+  }
+  return prints;
+}
+
+/** The protected files whose fingerprint changed, relative to the environment. */
+async function changedFiles(target: TerminalTarget, before: Map<string, string>): Promise<string[]> {
+  const after = await fingerprints([...before.keys()]);
+  return [...before]
+    .filter(([file, print]) => after.get(file) !== print || print === 'unreadable')
+    .map(([file]) => path.relative(target.root, file));
+}
+
+/**
+ * The startup entries of the site (`.pth` files, `sitecustomize`, …) with the fingerprint of
+ * each: a startup file the change replaced under the same name runs at the next start as much
+ * as a new one.
+ */
+async function startupPrints(site: string, snapshot: SiteSnapshot): Promise<Map<string, string>> {
+  return fingerprints(snapshot.startup.map((entry) => path.join(site, entry))).then(
+    (prints) => new Map([...prints].map(([file, print]) => [path.basename(file), print]))
+  );
+}
+
 async function installOrRemove(
   context: TerminalContext,
   request: Extract<TerminalRequest, { action: 'terminal_install' | 'terminal_remove' }>,
@@ -688,6 +884,7 @@ async function installOrRemove(
   const before = await readSite(target.site);
   const unverified = new Set<TerminalUnverified>();
   if (before.problems.length > 0) unverified.add('METADATA_PROBLEMS');
+  const guarded = protectedFiles(target, before);
   let prepared: Prepared;
   let removed: string | undefined;
   if (request.action === 'terminal_remove') {
@@ -696,10 +893,22 @@ async function installOrRemove(
     if (!target.complete || before.problems.length > 0 || (await includesSystemSite(target)))
       throw new ExtensionFailure('AMBIGUOUS_NAME', ['the extensions there could not all be read unambiguously']);
     const { handle, distribution } = removalHandle(target, before, request.name);
+    // A distribution that lists a file of the CLI would take it away with it.
+    const shared = (before.distributions.get(distribution)?.files ?? []).filter((file) =>
+      guarded.includes(path.resolve(target.site, file))
+    );
+    if (shared.length > 0)
+      throw new ExtensionFailure('SHARED_DISTRIBUTION_FILES', [
+        `${distribution} lists files of the CLI itself: ${shared.slice(0, 5).join(', ')}`,
+      ]);
     await nativeView(context, target, work);
     removed = distribution;
     prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
-  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work));
+  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before);
+  const [guardedBefore, startupBefore] = await Promise.all([
+    fingerprints(guarded),
+    startupPrints(target.site, before),
+  ]);
   context.progress('installing');
   let run: RunResult;
   try {
@@ -728,6 +937,10 @@ async function installOrRemove(
   if (run.code === ELSEWHERE_EXIT) throw elsewhere();
   let failure = failureOf(run, prepared.relay, request.action === 'terminal_remove');
   context.progress('verifying');
+  // What a stopped installer started may still run: what is read now may still change, and
+  // nothing more is started or removed.
+  const lingering = run.groupRemained === true || context.lingering?.() === true;
+  if (lingering) unverified.add('PROCESSES_REMAINING');
   let changes: TerminalDistributionChange[] = [];
   let after: SiteSnapshot | undefined;
   try {
@@ -737,10 +950,21 @@ async function installOrRemove(
   } catch {
     unverified.add('AFTER_UNREADABLE');
   }
+  const touched = await changedFiles(target, guardedBefore);
+  if (touched.length > 0 && failure?.code !== 'CANCELLED')
+    failure = new ExtensionFailure('REQUEST_MISMATCH', [
+      `the change replaced files of the CLI itself: ${touched.slice(0, 5).join(', ')}`,
+    ]);
   if (!failure && after) failure = await requestProblem(request, prepared, target, before, after, changes, removed);
-  // A startup file the change brought (a dependency's `.pth`, `sitecustomize`) would run with
-  // the next start of the CLI: Studio does not start it.
-  const startup = after ? after.startup.filter((entry) => !before.startup.includes(entry)) : [];
+  // A startup file the change brought or rewrote (a dependency's `.pth`, `sitecustomize`) would
+  // run with the next start of the CLI: Studio does not start it. Startup files that cannot be
+  // compared are no reason to trust the start either.
+  const startupAfter = after ? await startupPrints(target.site, after) : undefined;
+  const startup = startupAfter
+    ? [...startupAfter].filter(([name, print]) => startupBefore.get(name) !== print).map(([name]) => name)
+    : [];
+  const startupUnknown =
+    !startupAfter || [...startupAfter.values(), ...startupBefore.values()].includes('unreadable');
   if (startup.length > 0 && (!failure || failure.code === 'REQUEST_MISMATCH'))
     failure = new ExtensionFailure('STARTUP_CODE', [`the change installed startup code: ${startup.join(', ')}`]);
   const result: TerminalChangeResult = {
@@ -748,17 +972,24 @@ async function installOrRemove(
     ...(run.code === null ? {} : { exitCode: run.code }),
     changes,
   };
-  // What a stopped installer started may still run: nothing more is started then.
-  if (run.groupRemained) unverified.add('PROCESSES_REMAINING');
   const stopped = failure?.code === 'CANCELLED' || failure?.code === 'TIMEOUT';
   const starts =
-    stopped || startup.length > 0 || run.groupRemained
+    stopped || startup.length > 0 || startupUnknown || lingering
       ? undefined
       : await cliStarts(context, target, prepared.environment);
   if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
   else result.cliStarts = starts;
-  // A kept wheel set nothing installed from is released, unless native's records name it.
-  if (prepared.kept && (failure || !after) && !(await releaseKept(target, prepared.kept).catch(() => false)))
+  if (prepared.cleanupFailed) unverified.add('CLEANUP_FAILED');
+  // A kept wheel set nothing installed from is released, unless native's records name it or
+  // another change uses it; never while what this change started may still read it.
+  const stillLingering = lingering || context.lingering?.() === true;
+  if (stillLingering) unverified.add('PROCESSES_REMAINING');
+  else if (
+    prepared.kept &&
+    prepared.lease &&
+    (failure || !after) &&
+    !(await releaseKept(target, prepared.kept, prepared.lease).catch(() => false))
+  )
     unverified.add('CLEANUP_FAILED');
   if (unverified.size > 0) result.unverified = [...unverified];
   return failure ? { result, failure } : { result };
@@ -812,14 +1043,33 @@ async function selection(
     request.action === 'terminal_set_enabled' ? { key: request.key, enabled: request.enabled } : undefined
   );
   if (outcome.result.code === ELSEWHERE_EXIT) throw elsewhere();
-  // Nothing was asked to change, or nothing was sent: no result beyond the failure.
-  if (outcome.failure && !outcome.save) throw outcome.failure;
+  const lingering = outcome.result.groupRemained === true || context.lingering?.() === true;
+  // Nothing was asked to change, or nothing was sent, and nothing is left running: no result
+  // beyond the failure. Processes left running are part of the result (`changeTerminal`).
+  if (outcome.failure && !outcome.save && !lingering) throw outcome.failure;
   const unverified: TerminalUnverified[] = [];
-  if (outcome.result.groupRemained) unverified.push('PROCESSES_REMAINING');
-  // A conversation that ended with an error exit after answering: what it said may not hold.
-  if (outcome.result.code !== null && outcome.result.code !== 0 && !outcome.result.cancelled)
-    unverified.push('ABNORMAL_EXIT');
-  const result: TerminalChangeResult = {
+  if (lingering) unverified.push('PROCESSES_REMAINING');
+  // The conversation's answers count only with the end of the process: a conversation that
+  // ended with an error, a signal or a listener that failed after answering is no confirmed
+  // result, even when every answer came (`converseSelections` judges the answers alone).
+  const result = outcome.result;
+  const abnormal =
+    !result.cancelled && !result.timedOut && (result.code !== 0 || result.listenerFailed === true);
+  if (abnormal) unverified.push('ABNORMAL_EXIT');
+  const failure =
+    outcome.failure ??
+    (abnormal
+      ? new ExtensionFailure(
+          'SELECTION_NOT_CONFIRMED',
+          [
+            result.listenerFailed
+              ? 'reading that CLI\'s answers failed'
+              : `that CLI ended with ${result.code === null ? 'a signal' : `exit code ${String(result.code)}`} after answering`,
+          ],
+          result.output
+        )
+      : undefined);
+  const changed: TerminalChangeResult = {
     environmentId: target.id,
     changes: [],
     ...(outcome.result.code === null ? {} : { exitCode: outcome.result.code }),
@@ -827,7 +1077,7 @@ async function selection(
     ...(outcome.save ? { selectionSave: outcome.save } : {}),
     ...(unverified.length > 0 ? { unverified } : {}),
   };
-  return outcome.failure ? { result, failure: outcome.failure } : { result };
+  return failure ? { result: changed, failure } : { result: changed };
 }
 
 /**
@@ -845,31 +1095,76 @@ async function selection(
  * that failed before any change was sent
  */
 export async function changeTerminal(context: TerminalContext, request: TerminalRequest): Promise<TerminalOutcome> {
-  context.progress('checking');
+  // Every child of the change, so that what any of them left running is found, whichever
+  // step started it (the probe, a read, the installer, the health check, a conversation).
+  const children: Child[] = [];
+  const leases: string[] = [];
+  const left = (): Child[] => children.filter((child) => child.groupRemains?.() === true);
+  const change: TerminalContext = {
+    ...context,
+    spawn: (spec) => {
+      const child = context.spawn(spec);
+      children.push(child);
+      return child;
+    },
+    lingering: () => left().length > 0,
+    leases,
+  };
+  change.progress('checking');
+  let target: TerminalTarget;
   try {
-    const target = await resolveTarget(request.environmentId, context.target);
-    // Any temporary directory works, spaces and all: lists that installers split get URLs.
-    const work = await mkdtemp(path.join(os.tmpdir(), 'aelix-studio-terminal-'));
-    let outcome: TerminalOutcome | undefined;
-    try {
-      await bindTarget(context, target, work);
-      outcome =
-        request.action === 'terminal_install' || request.action === 'terminal_remove'
-          ? await installOrRemove(context, request, target, work)
-          : await selection(context, request, target, work);
-    } finally {
-      // Read only after every child of the change has ended (runToExit waits for them).
-      const removed = await rm(work, { recursive: true, force: true }).then(
-        () => true,
-        () => false
-      );
-      if (!removed && outcome) outcome.result.unverified = [...(outcome.result.unverified ?? []), 'CLEANUP_FAILED'];
-    }
-    return {
-      result: scrubResult(outcome.result, context.masks),
-      ...(outcome.failure ? { failure: scrubbed(context, outcome.failure) } : {}),
-    };
+    target = await resolveTarget(request.environmentId, change.target);
   } catch (error) {
-    throw error instanceof ExtensionFailure ? scrubbed(context, error) : error;
+    throw error instanceof ExtensionFailure ? scrubbed(change, error) : error;
   }
+  // Any temporary directory works, spaces and all: lists that installers split get URLs.
+  const work = await mkdtemp(path.join(os.tmpdir(), 'aelix-studio-terminal-'));
+  let outcome: TerminalOutcome | undefined;
+  let thrown: unknown;
+  try {
+    await bindTarget(change, target, work);
+    outcome =
+      request.action === 'terminal_install' || request.action === 'terminal_remove'
+        ? await installOrRemove(change, request, target, work)
+        : await selection(change, request, target, work);
+  } catch (error) {
+    thrown = error;
+  }
+  const remaining = left();
+  if (remaining.length > 0) {
+    // Processes of this change still run: its directory and leases stay for them, the result
+    // says so, and the environment takes no other change until none runs (`stillRunning`).
+    const failure = thrown instanceof ExtensionFailure ? thrown : outcome?.failure;
+    const result: TerminalChangeResult = outcome?.result ?? { environmentId: target.id, changes: [] };
+    if (!result.unverified?.includes('PROCESSES_REMAINING'))
+      result.unverified = [...(result.unverified ?? []), 'PROCESSES_REMAINING'];
+    if (thrown !== undefined && !(thrown instanceof ExtensionFailure)) throw thrown;
+    return {
+      result: scrubResult(result, change.masks),
+      ...(failure ? { failure: scrubbed(change, failure) } : {}),
+      held: { children: remaining, work, leases },
+    };
+  }
+  // Read only after every child of the change has ended (runToExit waits for them).
+  const removed = await rm(work, { recursive: true, force: true }).then(
+    () => true,
+    () => false
+  );
+  const released = await Promise.all(leases.map((lease) => rm(lease, { force: true }).then(() => true, () => false)));
+  if (thrown !== undefined) throw thrown instanceof ExtensionFailure ? scrubbed(change, thrown) : thrown;
+  if (!outcome) throw new ExtensionFailure('INTERNAL');
+  if (!removed || released.includes(false))
+    outcome.result.unverified = [...(outcome.result.unverified ?? []), 'CLEANUP_FAILED'];
+  return {
+    result: scrubResult(outcome.result, change.masks),
+    ...(outcome.failure ? { failure: scrubbed(change, outcome.failure) } : {}),
+  };
+}
+
+/** Release what a held change kept, once nothing it started runs: its directory and its leases. */
+export async function releaseHeld(held: TerminalHeld): Promise<void> {
+  await Promise.all([
+    rm(held.work, { recursive: true, force: true }).catch(() => {}),
+    ...held.leases.map((lease) => rm(lease, { force: true }).catch(() => {})),
+  ]);
 }
