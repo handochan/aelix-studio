@@ -126,6 +126,21 @@ function effectiveChanges(listing: Listing, changes: readonly ResourceChange[]):
   });
 }
 
+/**
+ * Carry staged choices onto a newer listing of the same target. Returns undefined when any
+ * choice can no longer be made there (row gone, locked or not an item), so the caller discards
+ * the whole draft visibly instead of dropping part of it.
+ */
+function rebaseDraft(draft: ReadonlyMap<string, boolean>, listing: Listing): Map<string, boolean> | undefined {
+  const next = new Map<string, boolean>();
+  for (const [key, on] of draft) {
+    const row = listing.items.find((item) => item.key === key);
+    if (!row || row.role !== 'item' || row.lock !== null) return undefined;
+    if (row.saved !== on) next.set(key, on);
+  }
+  return next;
+}
+
 export function scopeStatus(listing: Listing) {
   return listing.source === 'global' ? listing.scopes.global : listing.scopes.project;
 }
@@ -335,6 +350,13 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
           setDraft(new Map());
           setNotice({ type: 'retry', reason: 'stale', changes: retryChanges });
         } else {
+          // A refused write keeps the user's choices only when they still apply to the listing
+          // just read for this target, so Save sends them again; otherwise they are discarded
+          // with the refusal shown, never kept on screen against a listing Save will not use.
+          const current = fresh.status === 'success' && matchesTarget(target, fresh.data) ? fresh.data : undefined;
+          const carried = current ? rebaseDraft(draft, current) : undefined;
+          draftListing.current = carried ? current : undefined;
+          setDraft(carried ?? new Map());
           setNotice({ type: 'failure', failure: outcome });
         }
         setRecovery(getRecovery(recoveryTarget, kind));
@@ -342,7 +364,7 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
         submitting.current = false;
       }
     },
-    [apply, kind, listing, recoveryTarget, setNotice, source, target]
+    [apply, draft, kind, listing, recoveryTarget, setNotice, source, target]
   );
 
   const toggle = useCallback(
@@ -351,7 +373,8 @@ export function useSelections(target: SelectionTarget | undefined, kind: Resourc
       const sameListing = draftListing.current === listing;
       draftListing.current = listing;
       setDraft((previous) => {
-        const next = new Map(sameListing ? previous : undefined);
+        // Edits made against an earlier listing of this target are carried, never dropped silently.
+        const next = sameListing ? new Map(previous) : (rebaseDraft(previous, listing) ?? new Map());
         const saved = listing?.items.find((item) => item.key === key)?.saved;
         if (saved === on) next.delete(key);
         else next.set(key, on);

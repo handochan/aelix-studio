@@ -402,6 +402,66 @@ describe('Aelix global defaults panel', () => {
     expect(await screen.findByTestId('aelix-save-notice')).toHaveTextContent('settings.aelixNative.saved.nextWorker');
   });
 
+  it('names a row with a blank contract label with the localized fallback', async () => {
+    fake.helper.mockImplementation(async (command) => {
+      const reply = helperReply(command) as { ok: boolean; data?: { items?: { key: string; label: string }[] } };
+      for (const item of reply.data?.items ?? []) if (item.key === 'write') item.label = ' ';
+      return reply;
+    });
+    render(<AelixDefaultsPanel kinds={['tool']} />);
+    const row = await screen.findByTestId('aelix-row-settings.aelixNative.unknownValue');
+    expect(row).toHaveTextContent('settings.aelixNative.unknownValue');
+    expect(within(row).getByRole('switch', { name: 'settings.aelixNative.unknownValue' })).toBeInTheDocument();
+  });
+
+  it('sends the staged choice again when Save is pressed after a busy refusal', async () => {
+    let refuse = true;
+    fake.helper.mockImplementation(async (command) => {
+      if (command.action === 'selections/set' && refuse) {
+        refuse = false;
+        return { ok: false, code: 'BUSY' };
+      }
+      return helperReply(command);
+    });
+    render(<AelixDefaultsPanel kinds={['tool']} />);
+    fireEvent.click(await waitFor(() => switchOf('write')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-failure');
+    expect(switchOf('write')).toBeChecked();
+
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-notice');
+    expect(helperWrites()).toHaveLength(2);
+    expect(helperWrites()[1]).toMatchObject({ changes: [{ key: 'write', on: true }] });
+  });
+
+  it('keeps earlier staged choices when another switch is toggled after a busy refusal', async () => {
+    let refuse = true;
+    fake.helper.mockImplementation(async (command) => {
+      if (command.action === 'selections/set' && refuse) {
+        refuse = false;
+        return { ok: false, code: 'BUSY' };
+      }
+      return helperReply(command);
+    });
+    render(<AelixDefaultsPanel kinds={['tool']} />);
+    fireEvent.click(await waitFor(() => switchOf('write')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-failure');
+
+    fireEvent.click(switchOf('read'));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-notice');
+    expect(helperWrites()).toHaveLength(2);
+    expect(helperWrites()[1].changes).toEqual(
+      expect.arrayContaining([
+        { key: 'write', on: true },
+        { key: 'read', on: false },
+      ])
+    );
+    expect(helperWrites()[1].changes).toHaveLength(2);
+  });
+
   it('shows the current value after a CLI conflict and writes again only when the user re-applies', async () => {
     render(<AelixDefaultsPanel kinds={['tool']} />);
     fireEvent.click(await waitFor(() => switchOf('read')));
@@ -587,6 +647,25 @@ describe('Aelix global defaults panel', () => {
     fireEvent.click(screen.getByText('settings.aelixNative.scope.project'));
     await screen.findByTestId('aelix-effective-review');
     expect(screen.queryByTestId('aelix-recovery-open')).toBeNull();
+    expect(relayWrites()).toHaveLength(1);
+  });
+
+  it('discards a project draft visibly when its binding was replaced during the save', async () => {
+    let bindingId = 'b-21';
+    fake.relay.mockImplementation(async (path, body) => {
+      if (body === undefined) return { kind: 'success', data: { ...DISCOVERY, bindingId } };
+      if (body.includes('selections/set')) {
+        bindingId = 'replacement-binding';
+        return { kind: 'failure', failure: { status: 409, code: 'EXT_STALE_BINDING' } };
+      }
+      return relayReply(path, body);
+    });
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await waitFor(() => expect(relayWrites()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId('aelix-save')).toBeNull());
+    expect(screen.queryByTestId('aelix-save-failure') ?? screen.queryByTestId('aelix-list-failure')).not.toBeNull();
     expect(relayWrites()).toHaveLength(1);
   });
 
