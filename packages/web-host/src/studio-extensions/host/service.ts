@@ -32,7 +32,7 @@ import { parseOnlineSource } from '../flow/online/source.js';
 import { redactUrlCredentials, spawnChild, windowsChildSpawn, type Spawn } from '../process.js';
 import { locateLayout, resolveBundle, verifyLayout } from '../store/layout.js';
 import { listTerminalCli, type Masks, type TerminalListingOptions } from '../terminal/list.js';
-import { changeTerminal, type TerminalRequest } from '../terminal/manage/run.js';
+import { changeTerminal, type TerminalRequest } from '../terminal/manage/index.js';
 import { isManagedId } from '../launch/managedCatalog.js';
 import {
   ExtensionFailure,
@@ -419,10 +419,17 @@ export class ExtensionService {
           return fail('INVALID_INPUT', ['a file import runs offline and takes no proxy credentials']);
         if (this.platform === 'win32' && change.source.kind === 'git') return fail('UNSUPPORTED_PLATFORM');
       }
+      const env = this.options.env ?? process.env;
+      // Everything that can fail is done before the change takes the slot (`changing`).
+      const layout = await locateLayout(this.options.root);
+      const spawn = await this.terminalSpawn();
+      if (!spawn) return fail('RUNTIME_UNAVAILABLE', [RUNTIME_HINT]);
+      const masks = this.terminalMasks();
+      const base = baseEnvironment(env, this.platform);
+      const user = privateGitEnvironment(env, this.platform);
       if (abort.signal.aborted) return fail('CANCELLED');
       if (this.changing) return fail('BUSY');
       this.changing = true;
-      const env = this.options.env ?? process.env;
       const tracked: Tracked = {
         owner,
         online,
@@ -431,19 +438,18 @@ export class ExtensionService {
         done: Promise.resolve(),
       };
       this.operation = tracked;
-      const layout = await locateLayout(this.options.root);
       tracked.done = this.runTerminal(tracked, change, {
-        spawn: this.options.spawn ?? spawnChild,
+        spawn,
         platform: this.platform,
-        base: baseEnvironment(env, this.platform),
+        base,
         timeouts: { ...TIMEOUTS, ...this.options.timeouts },
         signal: abort.signal,
-        user: privateGitEnvironment(env, this.platform),
+        user,
         layout,
         vault: this.vault,
         settings: stored,
         target: { listing: this.options.terminal, owned: [this.options.runtime, this.options.root] },
-        masks: this.terminalMasks(),
+        masks,
         progress: (phase) => {
           tracked.state = { ...tracked.state, phase };
         },
@@ -452,6 +458,18 @@ export class ExtensionService {
     } finally {
       this.starting.delete(entry);
     }
+  }
+
+  /**
+   * How terminal changes start their children. On Windows the installer must not outlive a
+   * cancelled or timed-out change, so the children run in the bundled launcher's job, as for
+   * Studio changes; without the runtime bundle there is none, and Windows changes are refused.
+   */
+  private async terminalSpawn(): Promise<Spawn | undefined> {
+    if (this.options.spawn) return this.options.spawn;
+    if (this.platform !== 'win32') return spawnChild;
+    const bundle = await resolveBundle(this.options.runtime, this.platform, this.options.arch ?? process.arch);
+    return bundle ? windowsChildSpawn(bundle.python, bundle.launcher) : undefined;
   }
 
   /** What terminal replies hide, as the listing does: the home directory and the user name. */

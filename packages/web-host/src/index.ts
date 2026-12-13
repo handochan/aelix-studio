@@ -63,6 +63,8 @@ export type {
   TerminalGlobalExtension,
   TerminalGlobalExtensionKind,
   TerminalSelection,
+  TerminalSelectionSave,
+  TerminalUnverified,
 } from './studio-extensions/index.js';
 
 // Backend launcher exports (M4)

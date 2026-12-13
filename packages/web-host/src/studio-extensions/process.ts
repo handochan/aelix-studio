@@ -275,6 +275,11 @@ export type RunOptions = {
    * secret split across chunks is still masked whole.
    */
   secrets?: readonly string[];
+  /**
+   * With `redact`: a further mask applied with the credential masking, before the output is
+   * cut to its tail (the home directory and user name of a terminal CLI's output, say).
+   */
+  mask?: (text: string) => string;
   /** Written to the child once it has started. The input stays open until `closeInput` says so. */
   input?: string;
   /**
@@ -304,7 +309,9 @@ export type RunResult = {
  * still waits for the exit, so nothing is left writing when the caller cleans up.
  */
 export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptions): Promise<RunResult> {
-  const redact = options.redact ? masker(options.secrets ?? []) : undefined;
+  const credentials = options.redact ? masker(options.secrets ?? []) : undefined;
+  const { mask } = options;
+  const redact = credentials && mask ? (text: string) => mask(credentials(text)) : credentials;
   const tail = new OutputTail(options.tailLimit ?? 4096, redact);
   const answer = new OutputTail(options.tailLimit ?? 4096, redact);
   const [stdout, stderr] = [tail.stream(), tail.stream()];
@@ -313,11 +320,17 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   const child = spawn(spec);
   let timedOut = false;
   let cancelled = false;
+  let stopped = false;
+  let escalated = false;
   let killer: ReturnType<typeof setTimeout> | undefined;
   const stop = (): void => {
+    stopped = true;
     child.end();
     child.kill('SIGTERM');
-    killer ??= setTimeout(() => child.kill('SIGKILL'), options.graceMs ?? 2000);
+    killer ??= setTimeout(() => {
+      escalated = true;
+      child.kill('SIGKILL');
+    }, options.graceMs ?? 2000);
   };
   const deadline = setTimeout(() => {
     timedOut = true;
@@ -339,7 +352,16 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
     while (inputOpen && (end = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, end);
       pending = pending.slice(end + 1);
-      if (options.closeInput(line, (text) => child.write(text))) {
+      let close: boolean;
+      try {
+        close = options.closeInput(line, (text) => child.write(text));
+      } catch {
+        // A listener that throws must not take the process down with an uncaught error: the
+        // conversation is over, and the child is stopped as for a line too long.
+        close = true;
+        stop();
+      }
+      if (close) {
         inputOpen = false;
         child.end();
       }
@@ -356,6 +378,9 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   if (!options.closeInput) child.end();
   try {
     const exit = await child.exited;
+    // A stopped child may leave what it started (an installer) behind it: stop the whole
+    // process group too before the caller reads what changed (POSIX; Windows uses a job).
+    if (stopped && !escalated) child.kill('SIGKILL');
     return {
       code: exit.code,
       output: tail.toString(),

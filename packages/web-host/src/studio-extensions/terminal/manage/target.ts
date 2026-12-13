@@ -1,9 +1,10 @@
-import { access, constants, lstat, readdir, realpath, stat } from 'node:fs/promises';
+import { access, constants, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ExtensionFailure } from '../../types.js';
 import { isWithin } from '../files.js';
-import { knownEnvironment, listTerminalCli, type TerminalListingOptions } from '../list.js';
+import { parseEntryPoints } from '../../inspect/metadata.js';
+import { knownEnvironment, listTerminalCli, venvIdentity, type TerminalListingOptions } from '../list.js';
 import { searchLocations } from '../locations.js';
 
 /** A terminal CLI environment a change may run in, with its real paths. */
@@ -11,8 +12,16 @@ export type TerminalTarget = {
   id: string;
   /** The environment directory, as its real path. */
   root: string;
-  /** The environment's own `aelix`: `bin/aelix`, or `Scripts\aelix.exe` on Windows. */
+  /** Where its launcher is (`bin/aelix`): what the CLI is told it was started as. Never run. */
   cli: string;
+  /** The environment's own interpreter in its real `bin` directory: what runs. */
+  interpreter: string;
+  /** The CLI's console script entry, from its metadata. */
+  entry: { module: string; attribute: string };
+  /** Every extension row the listing read there, unmasked, duplicates included. */
+  extensions: { name: string; distribution: string; version: string; reference: string }[];
+  /** The listing read that environment without an issue and without leaving anything out. */
+  complete: boolean;
   /** The `site-packages` directory that holds the CLI. */
   site: string;
   /** The agent directory that CLI uses (`AELIX_CODING_AGENT_DIR`, or `~/.aelix/agent`). */
@@ -33,6 +42,8 @@ export type TargetOptions = {
 };
 
 const ID = /^[0-9a-f]{32}$/;
+/** `module:attribute`, dotted identifiers each: a console script entry. */
+const ENTRY = /^\s*([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)\s*:\s*([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*)\s*$/;
 const unavailable = (reason: string): ExtensionFailure =>
   new ExtensionFailure('TERMINAL_ENVIRONMENT_UNAVAILABLE', [reason]);
 
@@ -101,13 +112,49 @@ export async function findUv(
   return undefined;
 }
 
+/** The console script of the CLI in `site`: `aelix = <module>:<attribute>` of its distribution. */
+async function cliEntry(site: string): Promise<{ module: string; attribute: string } | undefined> {
+  const names = await readdir(site).catch(() => [] as string[]);
+  for (const name of names.toSorted()) {
+    if (!/^aelix(?:[-_]coding[-_]agent)?-[^-]+\.dist-info$/i.test(name)) continue;
+    // oxlint-disable-next-line no-await-in-loop -- one or two distributions
+    const text = await readFile(path.join(site, name, 'entry_points.txt'), 'utf8').catch(() => '');
+    const value = parseEntryPoints(text).get('console_scripts')?.get('aelix');
+    const match = value === undefined ? null : ENTRY.exec(value);
+    if (match) return { module: match[1], attribute: match[2] };
+  }
+  return undefined;
+}
+
+/** Real path of `target`, or of its nearest existing parent with the rest appended. */
+async function realOrParent(target: string): Promise<string> {
+  const missing: string[] = [];
+  let current = path.resolve(target);
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one level at a time, up to the root
+    const real = await realpath(current).catch((): undefined => undefined);
+    if (real) return path.join(real, ...missing.toReversed());
+    const parent = path.dirname(current);
+    if (parent === current) return path.resolve(target);
+    missing.push(path.basename(current));
+    current = parent;
+  }
+}
+
 /**
  * Find the environment a change names, in a scan made for this request (D04 stage 2).
  *
- * The ID must be one the listing gives a `listed` environment now: a virtual environment whose
- * site directory holds the CLI. Its own `aelix` must be a file inside it, and it must lie
- * neither inside Studio's runtime or extension state nor around them: the bundled and the
- * managed runtime are never changed through this path.
+ * The ID must be one the listing gives a `listed` environment now. It stands for the path and
+ * the `pyvenv.cfg` of the environment listed: one replaced at the same path since has another.
+ * What runs is that environment's own interpreter, `bin/python` (`Scripts\python.exe` on
+ * Windows) in its real `bin` directory, starting the CLI's console script entry read from its
+ * metadata; its launcher is never run, so a stale `#!` line or a launcher that leads elsewhere
+ * cannot pick another environment. `bindTarget` then asks that interpreter for its prefix and
+ * site directories before anything changes.
+ *
+ * Neither the environment nor the agent directory handed to native may lie inside Studio's
+ * runtime or extension state or around them: the bundled and the managed runtime and their
+ * generations' agent directories are never changed through this path.
  *
  * @throws ExtensionFailure `TERMINAL_ENVIRONMENT_UNAVAILABLE` otherwise; `INVALID_INPUT` for an
  * ID that is not one at all
@@ -121,22 +168,43 @@ export async function resolveTarget(id: unknown, options: TargetOptions): Promis
     throw unavailable('the environment is not listed as a terminal CLI environment now');
   const root = known.location;
   if ((await realOrSame(root)) !== root) throw unavailable('the environment moved since it was listed');
-  for (const owned of options.owned) {
-    // oxlint-disable-next-line no-await-in-loop -- a handful of directories
-    const real = await realOrSame(path.resolve(owned));
-    if (isWithin(root, real, platform) || isWithin(real, root, platform))
-      throw unavailable('the environment belongs to Studio itself');
-  }
-  const cli = platform === 'win32' ? path.join(root, 'Scripts', 'aelix.exe') : path.join(root, 'bin', 'aelix');
-  const entry = await lstat(cli).catch((): undefined => undefined);
-  if (!entry?.isFile()) throw unavailable('the environment has no aelix of its own');
+  if (
+    venvIdentity(await stat(path.join(root, 'pyvenv.cfg')).catch((): undefined => undefined)) !== known.identity ||
+    known.identity === ''
+  )
+    throw unavailable('the environment was replaced since it was listed');
+  const owned = await Promise.all(options.owned.map((directory) => realOrSame(path.resolve(directory))));
+  const inside = (place: string): boolean =>
+    owned.some((directory) => isWithin(place, directory, platform) || isWithin(directory, place, platform));
+  if (inside(root)) throw unavailable('the environment belongs to Studio itself');
+  const bin = path.join(root, platform === 'win32' ? 'Scripts' : 'bin');
+  if ((await realOrSame(bin)) !== bin) throw unavailable("the environment's bin directory leads elsewhere");
+  const cli = path.join(bin, platform === 'win32' ? 'aelix.exe' : 'aelix');
+  const interpreter = path.join(bin, platform === 'win32' ? 'python.exe' : 'python');
+  if (!(await stat(interpreter).catch((): undefined => undefined))?.isFile())
+    throw unavailable('the environment has no interpreter of its own');
   const site = await cliSite(root, platform);
   if (!site) throw unavailable('the environment has no site directory with the CLI');
+  const entry = await cliEntry(site);
+  if (!entry) throw unavailable("the CLI's console script entry cannot be read");
   const hasPip = (await stat(path.join(site, 'pip')).catch((): undefined => undefined))?.isDirectory() === true;
   const env = options.listing?.env ?? process.env;
   const home = options.listing?.home ?? os.homedir();
   const agentDirectory = searchLocations(env, home, platform).agentDirectory;
   if (!agentDirectory) throw unavailable('the agent directory of the terminal CLI cannot be placed');
+  if (inside(await realOrParent(agentDirectory))) throw unavailable('the agent directory belongs to Studio itself');
   const uv = hasPip ? undefined : await findUv(env, home, platform);
-  return { id, root, cli, site, agentDirectory, hasPip, ...(uv ? { uv } : {}) };
+  return {
+    id,
+    root,
+    cli,
+    interpreter,
+    entry,
+    site,
+    agentDirectory,
+    hasPip,
+    extensions: known.extensions,
+    complete: known.issues.length === 0 && !known.truncated,
+    ...(uv ? { uv } : {}),
+  };
 }

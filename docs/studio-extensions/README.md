@@ -1286,56 +1286,92 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
 
 ### 터미널 CLI 관리 (2단계, Studio #165)
 
-8.2의 A8·A9를 미룬 2단계다. 읽기 전용 목록이 찾은 `listed` 환경에 사용자가 고른 변경 하나를 그 환경의 `aelix`로
+8.2의 A8·A9를 미룬 2단계다. 읽기 전용 목록이 찾은 `listed` 환경에 사용자가 고른 변경 하나를 그 환경의 native로
 실행한다. 요청·응답의 정본은 `types.ts`의 `TerminalCommand`·`TerminalChangeResult`이고, 구현은
-`packages/web-host/src/studio-extensions/terminal/manage/`다.
+`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰(blocking 8, should-fix 5)를 반영했다.
 
-- **대상.** 목록의 환경마다 불투명한 `id`(이 프로세스의 무작위 키로 만든 실제 경로의 HMAC)를 붙인다. 답에는 가린
-  경로만 가므로 변경은 이 ID로 환경을 고른다. helper는 변경마다 다시 스캔해 ID가 지금도 `listed`인지, 실제 경로가
-  그대로인지, 그 환경 자신의 `bin/aelix`(Windows `Scripts\aelix.exe`)가 있는지, CLI를 가진 site 디렉터리가 그 안에
-  있는지 본다. Studio runtime 번들이나 helper 상태 디렉터리 안(또는 그것을 품은) 환경은 거부한다
-  (`TERMINAL_ENVIRONMENT_UNAVAILABLE`). 관리·번들 runtime은 이 경로로 바뀌지 않는다.
+- **대상과 실행 결속.** 목록의 환경마다 불투명한 `id`를 붙인다. 이 프로세스의 무작위 키로 실제 경로와 그 환경
+  `pyvenv.cfg`의 device·inode를 HMAC한 값이다. 같은 경로에 새로 만든 환경은 다른 ID가 된다. helper는 변경마다 다시
+  스캔해 ID가 지금도 `listed`인지, 실제 경로와 `pyvenv.cfg`가 같은지 본다. **launcher는 실행하지 않는다.** 실행하는
+  것은 그 환경의 실제 `bin` 디렉터리(링크면 거부)에 있는 `bin/python`(Windows `Scripts\python.exe`)이다. 이 interpreter가
+  CLI 배포판 메타데이터의 console script entry(`aelix = 모듈:속성`)를 `-I -c`로 호출한다. 그래서 오래된 `#!` 줄이나 다른
+  곳으로 이어지는 launcher가 다른 환경을 고를 수 없다. 변경 전에 같은 interpreter에 `sys.prefix`와 `sysconfig`의 site를
+  묻는다. prefix가 그 환경이고, 읽은 site가 그 interpreter의 purelib·platlib 중 하나여야 한다. Windows의 `aelix.exe`
+  (uv trampoline·distlib launcher)는 해석하지 않고 쓰지도 않는다. 그 환경이나 native에 넘기는 agent dir의 실제 경로가
+  Studio runtime 번들이나 helper 상태 디렉터리 안이거나 그것을 품으면 거부한다(`TERMINAL_ENVIRONMENT_UNAVAILABLE`). agent
+  dir이 없으면 가장 가까운 상위의 실제 경로로 판단한다. 관리·번들 runtime과 세대의 `agent/`는 이 경로로 바뀌지 않는다.
 - **동의.** 요청마다 `confirmed: true`가 있어야 한다. 화면은 변경마다 무엇을 어디에 하는지와 "Studio가 검증하거나
   되돌리지 못한다"(A8 (나))를 보여 주고 확인을 받는다. 표시 없는 요청은 아무것도 실행하지 않고
-  `CONFIRMATION_REQUIRED`다. 상태 읽기도 그 CLI와 확장 코드를 실행하므로 같은 확인을 받는다.
-- **설치.** `aelix extension install <대상> --yes`, 이름은 `--index-url`과 함께다. 출처와 설정은 Studio 설치와 같다.
-  온라인 설치 끔과 Studio 정책, 공개 PyPI 기본(A7), proxy와 인증 relay, 비공개 Git, Git 전송 정책, 출력의 인증 정보
-  가림을 그대로 적용한다. 파일 반입은 요청한 wheel과 그 폴더의 wheel을 변경 전용 임시 디렉터리에 복사해 5.9의 정적
-  검사(wheel만, 직접 참조 거부, 확장, 시작 코드 없음)를 하고 그 사본을 `--offline`, `PIP_NO_INDEX`, find-links, 죽은
-  proxy로 설치한다. 번들 이름·버전 검사(B1·B2의 번들 부분)는 하지 않는다. 그 환경은 번들에 묶여 있지 않다. Git 하위
-  경로는 이 PR에서 `UNSUPPORTED`로 답하고, 1b의 확인하는 fetch를 터미널 경로로 넓히는 #165 후속 PR이 낸다
-  (오케스트레이터 지시, 완료 조건에 남아 있다). Studio가 가져와 확인하는 1b 절차는 변경 잠금과 helper 상태 디렉터리에
-  묶여 있다.
-- **제거.** 1b와 같이 native가 그 배포판으로만 읽는 이름(`nativeHandle`)으로 `aelix extension remove <이름> --yes`를
-  실행한다. CLI 자신의 배포판(`aelix`, `aelix-coding-agent`, `aelix-ai`, `aelix-agent-core`)은 거부한다. 전역 디렉터리
-  항목은 native 명령이 없어 제거하지 않는다(끄기는 된다).
-- **끄기·켜기와 상태.** aelix-ai #624(ADR-0305)의 control-v1을 쓴다. 그 환경의 `aelix --offline --mode rpc --no-session`을
-  작업 디렉터리가 빈 임시 디렉터리인 채로 띄워 `selections/list {kind: "extension"}`을 묻고, 끄기·켜기면 같은 프로세스에서
-  `selections/set {kind: "extension", scope: "global", changes: [{key, on}]}`을 보낸 뒤 다시 묻는다. native가 자기 writer로
-  `<agent dir>/settings.json`의 `extensions`를 쓴다. Studio는 그 파일을 열지 않는다. extension 종류는 다음 실행에
-  적용되고(ADR-0305 D8), 터미널의 `aelix`는 실행마다 새로 시작한다. 프로젝트 scope는 쓰지 않는다. `selections`가 없는
-  CLI(#624 이전)는 `SELECTIONS_UNSUPPORTED`, native가 거부한 행은 `SELECTION_REFUSED`와 native 문장이다.
-  `--no-extensions`로 띄우면 확장 행이 잠기므로(ADR-0305 D8) 확장을 로드한 채로 띄운다. 그 코드가 하는 일(접속 포함)은
-  사용자가 터미널에서 `aelix`를 띄울 때와 같고 Studio가 막지 못한다.
-- **환경 변수.** 5.4의 허용 목록 환경에서 번들에 묶는 값(`PYTHONPATH`, `PIP_CONSTRAINT`)을 뺀다. `AELIX_CODING_AGENT_DIR`은
+  `CONFIRMATION_REQUIRED`다. 상태 읽기도 그 CLI와 확장 코드를 실행하므로 같은 확인을 받는다. 설정 화면을 여는 것은
+  파일만 읽는 `list_terminal`이다(#165 오케스트레이터 지시, Q1 사용자 확인 대기).
+- **설치.** `aelix extension install <대상> --yes`이고, 이름 설치는 `--index-url`과 함께다. 출처와 설정은 Studio 설치와
+  같다: 온라인 설치 끔과 Studio 정책, 공개 PyPI 기본(A7), proxy와 인증 relay, 비공개 Git, Git 전송 정책, 출력의 인증
+  정보 가림. 인증 정보가 든 index·Git 주소는 요청 단계에서 거절된다(`parseOnlineSource`). 그래서 설치기 명령행과 native
+  기록에 비밀이 들어가지 않는다.
+  - **파일 반입.** 요청한 wheel과 그 폴더의 wheel을 변경 전용 임시 디렉터리에 복사해 5.9의 정적 검사(wheel만, 직접 참조
+    거부, 확장, 시작 코드 없음)를 한다. 통과한 묶음은 그대로 `<Studio 사용자 데이터>/aelix-runtime/terminal-imports/<sha256>/`
+    로 옮긴다. 이름은 묶음 파일 해시의 digest다. 설치기는 이 디렉터리만 읽고 사용자 파일은 다시 열지 않는다. native는
+    설치한 경로를 `extensionSources`에 기록하고 재설치 뒤 복원할 때 다시 읽는다. 그래서 Studio는 이 디렉터리를 지우지
+    않는다. 오프라인은 `PIP_NO_INDEX`·find-links·죽은 proxy로 만들고 native의 `--offline`은 주지 않는다. `--offline`을 주면
+    native v0.1.1은 그 CLI에 등록된 index를 인증 정보와 함께 설치기 명령행(`--index-url`·`--extra-index-url`)에 넣는다
+    (`_install_index_args`). 번들 이름·버전 검사(B1·B2의 번들 부분)는 하지 않는다. 그 환경은 번들에 묶여 있지 않다.
+  - **CLI 자신.** 이름이나 wheel이 CLI 배포판(`aelix`, `aelix-coding-agent`, `aelix-ai`, `aelix-agent-core`)이면 실행 전에
+    거부한다. 설치 전에 그 환경에 있는 CLI 배포판을 설치된 버전으로 묶는 constraints(`PIP_CONSTRAINT`, uv는
+    `UV_CONSTRAINT`)를 준다. 의존성 해결이 CLI를 바꿔야 하면 설치가 실패한다.
+  - **요청 대조.** native는 pip이 성공했지만 확장을 찾지 못해도 0을 돌려준다. 그래서 0이나 3이어도 요청한 배포판(이름·
+    wheel), Git이면 새로 생기거나 바뀐 배포판 중 하나가 확장 entry를 제공해야 한다. 아니거나 CLI 배포판이 바뀌었으면
+    `REQUEST_MISMATCH`이고, 바뀐 것은 결과에 남는다.
+  - **Git 하위 경로.** 이 PR에서는 `UNSUPPORTED`로 답한다. 1b의 확인하는 fetch를 터미널 경로로 넓히는 #165 후속 PR이
+    낸다(오케스트레이터 지시, 완료 조건에 남아 있다).
+- **제거.** native가 그 배포판으로만 읽는 이름으로 `aelix extension remove <이름> --yes`를 실행한다. 판단 근거는 목록이 그
+  환경에서 읽은 모든 확장 행이다. 같은 entry 이름의 중복과 `.egg-info`도 포함한다. 이름이 둘 이상의 배포판에 맞거나,
+  같은 배포판이 두 벌이거나, 변경용 site 읽기와 목록이 다르거나, 목록에 issue·잘림이 있으면 실행 전에
+  `AMBIGUOUS_NAME`이다. CLI 자신의 배포판은 거부한다. 전역 디렉터리 항목은 native 명령이 없어 제거하지 않는다(끄기는
+  된다).
+- **끄기·켜기와 상태.** aelix-ai #624(ADR-0305)의 control-v1을 쓴다. 그 환경의 CLI를 `--offline --mode rpc --no-session`으로,
+  빈 임시 작업 디렉터리에서 띄운다. 먼저 `selections/list {kind: "extension"}`을 묻는다. 끄기·켜기면 그 답이 온 뒤에만
+  같은 프로세스에서 `selections/set {kind: "extension", scope: "global", changes: [{key, on}]}`을 보내고, 그 답이 온 뒤에
+  다시 묻는다. 기다리는 요청의 답이 아닌 줄(확장이 stdout에 쓴 것, 어떤 JSON 값이든)은 건너뛴다.
+  - native가 자기 writer로 `<agent dir>/settings.json`의 `extensions`를 쓴다. Studio는 그 파일을 열지 않는다.
+  - native의 키에는 확장 경로가 들 수 있어, 답에는 키 대신 그 키의 keyed hash를 준다.
+  - 저장 답의 `written`·`changed` 개수와 `mismatches`를 `selectionSave`에 남긴다. 다음 목록에서 그 행이 요청대로일
+    때만 확인됨이다. 저장 답이 왔는데 다음 목록이 오지 않았거나(시간·취소·종료) 행이 그대로면 `SELECTION_NOT_CONFIRMED`다.
+    저장됐을 수 있으니 상태를 다시 읽으라는 뜻이다.
+  - extension 종류는 다음 실행에 적용되고(ADR-0305 D8), 터미널의 `aelix`는 실행마다 새로 시작한다. 프로젝트 scope는 쓰지
+    않는다. `selections`가 없는 CLI(#624 이전)는 `SELECTIONS_UNSUPPORTED`, native가 거부한 행은 `SELECTION_REFUSED`와 native
+    문장이다.
+  - `--no-extensions`로 띄우면 확장 행이 잠기므로(ADR-0305 D8) 확장을 로드한 채로 띄운다. 그 코드가 하는 일(접속 포함)은
+    사용자가 터미널에서 `aelix`를 띄울 때와 같고 Studio가 막지 못한다.
+- **환경 변수.** 5.4의 허용 목록 환경에서 번들에 묶는 값(`PYTHONPATH`, 번들 constraints)을 뺀다. `AELIX_CODING_AGENT_DIR`은
   목록이 쓰는 그 CLI의 agent dir(`AELIX_CODING_AGENT_DIR` 또는 `~/.aelix/agent`)이다. 그래서 native의 설치 기록과
   `extensions` 목록이 터미널이 읽는 곳에 남는다. 사용자 pip 설정(`PIP_CONFIG_FILE=/dev/null`)과 환경 proxy는 따르지
-  않는다. 온라인 설치는 1b와 같이 변경 전용 홈을 쓴다.
+  않는다. 온라인 설치는 1b와 같이 변경 전용 홈을 쓴다. 목록에 쓰는 find-links와 constraints는 공백(pip)과 쉼표(uv)를
+  인코딩한 `file://` URL이다. `UV_CONSTRAINT`은 공백으로 나뉘므로 공백·쉼표가 없는 변경 디렉터리에만 둔다.
 - **uv tool 환경.** pip이 없는 환경에서 native는 `PATH`의 첫 절대 경로 `uv`로 설치한다. Studio는 사용자 셸의 PATH를
   모르므로 이 프로세스의 PATH와 uv가 보통 설치되는 곳(`~/.local/bin`, `~/.cargo/bin`, Homebrew, `/usr/local/bin`)에서 찾아
   그 디렉터리를 PATH 맨 앞에 둔다. uv에는 같은 규칙을 uv의 변수로 준다: `UV_NO_CONFIG`, `UV_PYTHON_DOWNLOADS=never`,
-  변경 디렉터리 안의 캐시, 반입이면 `UV_OFFLINE`·`UV_NO_INDEX`·`UV_FIND_LINKS`, 이름이면 `UV_INDEX_URL`.
-- **결과와 되돌리기.** 세대가 없으므로 후보·검증·전환이 없다. 판정은 native 종료 코드다(install 0·3 성공, 1 실패,
-  2 실행 안 됨, remove는 0만 성공). 변경 전후 그 site 디렉터리의 배포판을 파일로 읽어 추가·제거·버전이 바뀐 것을 결과
-  (`changes`)에 넣는다. 실패해도 넣는다. 설치·제거 뒤 `aelix extension list`가 0으로 끝나는지(`cliStarts`) 본다. native에는
-  되돌리기가 없고 pip이 바꾼 의존성을 되돌릴 방법도 없으므로 Studio는 자동으로 되돌리지 않는다. 화면은 바뀐 것과
-  직접 고치는 방법을 보여 준다.
-- **출력.** 설치 도구 출력은 1b처럼 URL 인증 정보와 relay token을 가린 뒤, 목록과 같은 규칙으로 홈 경로와 사용자
-  이름을 가린다. 선택 행의 이름·문장도 같다.
+  변경 디렉터리 안의 캐시, 같은 constraints, 반입이면 `UV_OFFLINE`·`UV_NO_INDEX`·`UV_FIND_LINKS`, 이름이면 `UV_INDEX_URL`.
+- **결과와 되돌리기.** 세대가 없으므로 후보·검증·전환이 없다. 판정은 native 종료 코드와 요청 대조다(install 0·3,
+  remove는 0만). 종료 코드 3은 manifest가 결합되지 않았거나 native가 로드를 거부한 경우다. 변경 전후 그 site 디렉터리의
+  배포판을 파일로 읽어 추가·제거·버전이 바뀐 것을 결과(`changes`)에 넣는다. 실패와 취소에도 넣는다. 설치·제거 뒤 같은
+  interpreter로 `aelix extension list`가 0으로 끝나는지(`cliStarts`) 본다. 확인하지 못한 것은 `unverified`에 남긴다:
+  메타데이터를 다 읽지 못했거나 중복이 있음, 설치 뒤 읽기 실패, 취소·시간 초과로 health check를 하지 않음, 임시
+  디렉터리 정리 실패. native에는 되돌리기가 없고 pip이 바꾼 의존성을 되돌릴 방법도 없으므로 Studio는 자동으로 되돌리지
+  않는다. 화면은 바뀐 것과 직접 고치는 방법을 보여 준다.
+- **출력과 답의 가림.** 답의 모든 자유 텍스트를 같은 규칙으로 가린다: 선택 행의 이름·식별자·문장, 저장 답의 mismatch,
+  오류 문장, 배포판 이름·버전, 설치기 출력. 순서는 URL 인증 정보·relay token을 먼저, 그다음 목록과 같은 홈 경로·사용자
+  이름이다. 설치기 출력은 끝부분을 남기기 전에 둘 다 가린다(`RunOptions.mask`). native 오류 문장은 자르지 않는다.
+- **프로세스 정리.** 설치기가 변경보다 오래 살아 있지 않게 한다. POSIX에서는 자식이 자기 프로세스 그룹을 이끈다.
+  멈춘(취소·시간 초과) 자식이 끝나면 그룹 전체에 SIGKILL을 한 번 더 보낸다. 그 뒤에 diff를 읽는다. Windows에서는 1b와
+  같이 번들 launcher의 Job Object(`windows-child`) 안에서 실행한다. 번들이 없으면 Windows의 터미널 변경은
+  `RUNTIME_UNAVAILABLE`이다. 시작 준비(레이아웃, spawn, 환경)는 변경 슬롯을 잡기 전에 끝내므로, 그 사이의 실패가 다음
+  요청을 `BUSY`로 막지 않는다.
 - **동시 실행.** 한 Studio 프로세스 안에서는 Studio 변경과 같이 하나씩이다(`BUSY`). Studio 상태가 아니므로 변경
   잠금을 잡지 않는다. 다른 Studio 프로세스나 터미널에서 같은 환경을 동시에 바꾸는 것은 막지 못한다.
-- **Windows.** 대상 규칙과 `aelix.exe` 실행은 같지만 Windows Job Object로 묶지 않는다(번들 launcher가 없다). Git 설치는
-  1b와 같이 내지 않는다. 실기 확인은 하지 않았다.
+- **실제 CLI 확인.** `packages/web-host/tests/terminalCliQualification.ts`가 redirect한 HOME의 throwaway CLI로 다음을 실행하고,
+  단계마다 그 CLI 자신에게 목록(`extension list`)과 로드(`resources/list`)를 묻는다: 동의 없는 거부, 의존성이 빠진 오프라인
+  반입의 실패와 무변경, 설치, 상태, 끄기, 켜기, 제거. 준비 명령, 공개 릴리스(aelix-ai v0.1.1)와 wheel 해시는 그 파일
+  머리에 있다. 표시 파일이 없는 HOME에서는 실행하지 않는다.
 
 ## 10. 확인하지 않은 것
 

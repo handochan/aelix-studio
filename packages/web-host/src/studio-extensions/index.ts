@@ -52,4 +52,6 @@ export type {
   TerminalGlobalExtension,
   TerminalGlobalExtensionKind,
   TerminalSelection,
+  TerminalSelectionSave,
+  TerminalUnverified,
 } from './types.js';

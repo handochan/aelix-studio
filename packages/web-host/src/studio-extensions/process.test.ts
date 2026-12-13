@@ -374,7 +374,8 @@ describe('running a child to its end', () => {
     const spawn = scriptedSpawn(() => controller.abort());
     const result = await runToExit(spawn, SPEC, { timeoutMs: 1000, signal: controller.signal });
     expect(result).toMatchObject({ cancelled: true, timedOut: false });
-    expect(spawn.children[0].signals).toEqual(['SIGTERM']);
+    // Once it ended, what it started is stopped too (its process group; Windows uses a job).
+    expect(spawn.children[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
   });
 
   it('starts nothing when the caller already aborted', async () => {
@@ -416,7 +417,41 @@ describe('running a child to its end', () => {
     });
     const result = await runToExit(spawn, SPEC, { timeoutMs: 1000, closeInput: () => true, lineLimit: 64 });
     expect(result).toMatchObject({ code: null, timedOut: false, cancelled: false });
-    expect(spawn.children[0].signals).toEqual(['SIGTERM']);
+    expect(spawn.children[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+  });
+
+  it('sends no second kill to a child that ended on its own', async () => {
+    const spawn = scriptedSpawn((_spec, child) => child.exit(0));
+    await runToExit(spawn, SPEC, { timeoutMs: 1000 });
+    expect(spawn.children[0].signals).toEqual([]);
+  });
+
+  it('ends the conversation and stops the child when a line listener throws', async () => {
+    const spawn = scriptedSpawn((_spec, child) => {
+      child.onInput = () => child.print('null\n');
+    });
+    const result = await runToExit(spawn, SPEC, {
+      timeoutMs: 1000,
+      input: 'question\n',
+      closeInput: (line) => (JSON.parse(line) as { id: string }).id === 'x',
+    });
+    expect(result).toMatchObject({ timedOut: false, cancelled: false });
+    expect(spawn.children[0].signals[0]).toBe('SIGTERM');
+    expect(spawn.children[0].ended).toBe(true);
+  });
+
+  it('masks with the caller mask before the output is cut to its tail', async () => {
+    const spawn = scriptedSpawn((_spec, child) => {
+      child.print(`/home/alice/${'b'.repeat(20)}\n`);
+      child.exit(1);
+    });
+    const result = await runToExit(spawn, SPEC, {
+      timeoutMs: 1000,
+      tailLimit: 23,
+      redact: true,
+      mask: (text) => text.replaceAll('/home/alice', '~'),
+    });
+    expect(result.output).toBe(`~/${'b'.repeat(20)}\n`);
   });
 
   it('reports a command that could not be started', async () => {

@@ -319,6 +319,11 @@ export type ExtensionFailureCode =
   | 'SELECTIONS_UNSUPPORTED'
   /** Native refused to change the selection; its reason is in `detail`. */
   | 'SELECTION_REFUSED'
+  /**
+   * Native answered the change of the selection, but the list after it did not come or does
+   * not show it: the setting may or may not be saved. Read the state again.
+   */
+  | 'SELECTION_NOT_CONFIRMED'
   | 'INTERNAL';
 
 export type ExtensionOperation = {
@@ -359,22 +364,50 @@ export type TerminalSelection = {
 /** A distribution added, removed or changed by a terminal change, read from the files before and after. */
 export type TerminalDistributionChange = { name: string; before: string | null; after: string | null };
 
+/** What native answered to turning an extension off or on, and whether the list after it shows it. */
+export type TerminalSelectionSave = {
+  /** Native answered the change. */
+  answered: boolean;
+  /** How many settings files native wrote, and how many rows it changed. */
+  written: number;
+  changed: number;
+  /** What native says did not come out as asked, in its words. */
+  mismatches: string[];
+  /** The list read after the change shows the row as asked. */
+  confirmed: boolean;
+};
+
+/**
+ * What a terminal result could not establish. `METADATA_PROBLEMS`: the environment's package
+ * metadata was not all readable or not unique, so `changes` may be incomplete.
+ * `AFTER_UNREADABLE`: the environment could not be read after the installer; `changes` is
+ * empty for that reason, not because nothing changed. `HEALTH_NOT_CHECKED`: whether the CLI
+ * still starts was not checked (the change was stopped or timed out). `CLEANUP_FAILED`: the
+ * change's temporary directory was left behind.
+ */
+export type TerminalUnverified = 'METADATA_PROBLEMS' | 'AFTER_UNREADABLE' | 'HEALTH_NOT_CHECKED' | 'CLEANUP_FAILED';
+
 export type TerminalChangeResult = {
   environmentId: string;
   /**
-   * Native's exit code for an install or removal: 0 done, 3 installed but its manifest is not
-   * bound (the extension loads by code only).
+   * Native's exit code for an install or removal: 0 done, 3 installed but native did not bind
+   * its manifest, or refused to load it (it may load by code only, or not at all).
    */
   exitCode?: number;
   /** Distributions whose version changed, appeared or went, sorted by name. */
   changes: TerminalDistributionChange[];
   /**
    * After an install or removal: the CLI still starts (`aelix extension list` exits 0). False
-   * says the change may have broken it; the screen shows how to repair it by hand.
+   * says the change may have broken it; the screen shows how to repair it by hand. Absent
+   * when it was not checked (see `unverified`).
    */
   cliStarts?: boolean;
   /** The extension selection after the change, or as read (`terminal_state`). */
   selections?: TerminalSelection[];
+  /** For `terminal_set_enabled`: native's answer to the change and whether it shows. */
+  selectionSave?: TerminalSelectionSave;
+  /** What this result could not establish; absent when everything was. */
+  unverified?: TerminalUnverified[];
 };
 
 export type ExtensionRollback = { current: string; previous: string | null; revision: number };

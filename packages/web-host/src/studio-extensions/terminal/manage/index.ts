@@ -1,0 +1,5 @@
+/**
+ * Changes to the user's terminal CLI (D04 stage 2, Studio #165): the helper service uses
+ * these and nothing else from this directory.
+ */
+export { changeTerminal, type TerminalContext, type TerminalOutcome, type TerminalRequest } from './run.js';

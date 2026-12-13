@@ -45,9 +45,17 @@ const ID_KEY = randomBytes(32);
  * this process and meaningless outside it. Replies hide paths, so a change names its target
  * environment by this ID; the helper finds the path again in a fresh scan (`knownEnvironment`).
  */
-export function environmentId(location: string, platform: NodeJS.Platform): string {
-  return opaqueId(`environment:${environmentKey(location, platform)}`);
+export function environmentId(location: string, platform: NodeJS.Platform, identity = ''): string {
+  return opaqueId(`environment:${environmentKey(location, platform)}\0${identity}`);
 }
+
+/**
+ * What tells one environment at a place from another made there later: the device and inode
+ * of its `pyvenv.cfg`, which a new venv writes afresh. An environment replaced at the same
+ * path gets another ID, so a change asked for the old one finds nothing.
+ */
+export const venvIdentity = (stats: { dev: number | bigint; ino: number | bigint } | undefined): string =>
+  stats ? `${String(stats.dev)}:${String(stats.ino)}` : '';
 
 /**
  * A keyed hash of `text` for this process: what replies carry in place of a value that can
@@ -57,8 +65,18 @@ export function opaqueId(text: string): string {
   return createHmac('sha256', ID_KEY).update(text).digest('hex').slice(0, 32);
 }
 
-/** What the last scan found for an ID: the real environment directory and its launchers. */
-export type KnownEnvironment = { location: string; launchers: string[] };
+/**
+ * What the last scan found for an ID: the real environment directory, its launchers, its
+ * `pyvenv.cfg` identity, and its extensions as read (unmasked), every row the list shows.
+ */
+export type KnownEnvironment = {
+  location: string;
+  launchers: string[];
+  identity: string;
+  extensions: TerminalCliEnvironment['extensions'];
+  issues: TerminalCliEnvironment['issues'];
+  truncated: boolean;
+};
 
 /** The `listed` environments of the last scan that answered, by ID, with their real paths. */
 let known = new Map<string, KnownEnvironment>();
@@ -191,7 +209,8 @@ async function scanListing(
   env: NodeJS.ProcessEnv,
   home: string,
   masksReady: (masks: Masks) => void,
-  username: string | undefined
+  username: string | undefined,
+  identities: Map<string, string>
 ): Promise<void> {
   const { platform } = scan;
   const realHome = (await realpathOf(scan, home)) ?? home;
@@ -312,7 +331,9 @@ async function scanListing(
     try {
       const venv = await readCliVenv(scan, entry.location);
       if (typeof venv === 'string') return { ...base, status: venv === 'unreadable' ? 'unreadable' : 'no_cli' };
-      return { ...base, ...venv, id: environmentId(entry.location, platform) };
+      const identity = venvIdentity(await statOf(scan, path.join(entry.location, 'pyvenv.cfg')));
+      identities.set(entry.location, identity);
+      return { ...base, ...venv, id: environmentId(entry.location, platform, identity) };
     } catch (error) {
       if (error instanceof ScanStopped) throw error;
       // Nothing of the error: its text can hold paths and file names.
@@ -368,7 +389,9 @@ export function listTerminalCli(options: TerminalListingOptions = {}): Promise<T
     timedOut: false,
   };
   let masks: Masks = { homes: [home], username, platform };
-  const work = scanListing(scan, listing, env, home, (ready) => (masks = ready), username).then(
+  // The `pyvenv.cfg` identity of each listed environment, by its real location (`environmentId`).
+  const identities = new Map<string, string>();
+  const work = scanListing(scan, listing, env, home, (ready) => (masks = ready), username, identities).then(
     // Finished in time only if it ended before the deadline: work after the last file system
     // call (parsing) can carry it past.
     () => Date.now() < deadline,
@@ -388,7 +411,19 @@ export function listTerminalCli(options: TerminalListingOptions = {}): Promise<T
     known = new Map(
       snapshot.environments.flatMap((environment) =>
         environment.status === 'listed' && environment.id
-          ? [[environment.id, { location: environment.location, launchers: environment.launchers }] as const]
+          ? [
+              [
+                environment.id,
+                {
+                  location: environment.location,
+                  launchers: environment.launchers,
+                  identity: identities.get(environment.location) ?? '',
+                  extensions: environment.extensions,
+                  issues: environment.issues,
+                  truncated: environment.truncated,
+                },
+              ] as const,
+            ]
           : []
       )
     );
