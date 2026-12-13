@@ -1,3 +1,8 @@
+import {
+  guardStudioHome,
+  isolatedEnvironment,
+  launchIsolatedElectron,
+} from '../../../../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -284,7 +289,11 @@ for (const surface of ['desktop', 'webui'] as const) {
             platform: 'node',
             external: ['electron'],
           });
-          const electron = await _electron.launch({ args: [entry, hostBinary, root], env: fixture.env });
+          const electron = await launchIsolatedElectron(
+            _electron,
+            { args: [entry, hostBinary, root], env: fixture.env },
+            root
+          );
           try {
             const page = await electron.firstWindow();
             await expect(page.locator('body')).toHaveText('Fixture');
@@ -306,7 +315,8 @@ for (const surface of ['desktop', 'webui'] as const) {
           }
         } else {
           const oldEnv = process.env;
-          process.env = fixture.env;
+          const verifyHome = guardStudioHome();
+          process.env = isolatedEnvironment(root, fixture.env);
           const manager = new BackendLifecycleManager(
             { version: '1.0.0', isPackaged: false, resourcesPath: root, userDataPath: root },
             () => hostBinary,
@@ -344,8 +354,12 @@ for (const surface of ['desktop', 'webui'] as const) {
               await site.stop();
             }
           } finally {
-            await manager.stop();
-            process.env = oldEnv;
+            try {
+              await manager.stop();
+            } finally {
+              process.env = oldEnv;
+              verifyHome();
+            }
           }
         }
       } finally {

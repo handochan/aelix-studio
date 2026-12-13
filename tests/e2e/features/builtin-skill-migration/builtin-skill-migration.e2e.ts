@@ -18,6 +18,7 @@
  * pilot's T5 — the singleton Electron fixture cannot restart with a
  * seeded data-dir, so out-of-process probes cover the cold-start paths.
  */
+import { guardStudioHome, isolatedEnvironment } from '../../../../scripts/local-run/isolation.mjs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -348,6 +349,8 @@ test.describe('Built-in Skill Migration (T3)', () => {
         }));
     }
 
+    let verifyBackendHome: (() => void) | undefined;
+
     async function stopBackend(): Promise<void> {
       if (!backend) return;
       const p = backend;
@@ -376,9 +379,10 @@ test.describe('Built-in Skill Migration (T3)', () => {
       delete parentEnv.AIONUI_E2E_TEST;
       delete parentEnv.AIONUI_CDP_PORT;
       delete parentEnv.AIONUI_BUILTIN_SKILLS_PATH;
+      verifyBackendHome = guardStudioHome();
       backend = spawn(bin, ['--local', '--port', String(SIBLING_BACKEND_PORT), '--data-dir', dataDir], {
         stdio: ['ignore', logFd, logFd],
-        env: { ...parentEnv, RUST_LOG: 'warn' },
+        env: isolatedEnvironment(dataDir, { ...parentEnv, RUST_LOG: 'warn' }),
       });
       try {
         await waitForHealthy();
@@ -394,6 +398,8 @@ test.describe('Built-in Skill Migration (T3)', () => {
 
     test.afterEach(async () => {
       await stopBackend();
+      verifyBackendHome?.();
+      verifyBackendHome = undefined;
       if (dataDir && fs.existsSync(dataDir)) {
         fs.rmSync(dataDir, { recursive: true, force: true });
       }

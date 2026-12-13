@@ -17,6 +17,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from localHome import guard_studio_home, isolated_environment
 
 
 def digest(path):
@@ -73,7 +75,7 @@ async def run_installed(args, report):
                 request_path.unlink()
             await super().respond(reader, writer)
 
-    with tempfile.TemporaryDirectory(prefix='studio-permission-user-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='studio-permission-user-') as temporary, guard_studio_home():
         sandbox = Path(temporary).resolve()
         fixture = ControlledFixture(sandbox)
         fixture.root = sandbox
@@ -138,7 +140,7 @@ def setup(api):
                    AIONUI_DISABLE_DEVTOOLS='1', AIONUI_CDP_PORT='0',
                    AIONUI_EXTENSIONS_PATH=str(sandbox / 'extensions'),
                    AIONUI_EXTENSION_STATES_FILE=str(sandbox / 'extension-states.json'))
-        env = gui_environment(env)
+        env = isolated_environment(sandbox, gui_environment(env))
         process = None
         try:
             process = await asyncio.create_subprocess_exec('node', str(HERE / 'probes/smoke.mjs'), cwd=ROOT, env=env,

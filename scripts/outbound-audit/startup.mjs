@@ -1,4 +1,5 @@
 /** Audit production defaults without the E2E/CI/update-disable environment guards. */
+import { isolatedEnvironment, launchIsolatedElectron } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -12,20 +13,13 @@ export function isolatedAppEnvironment(root, source = process.env) {
   for (const key of ['SYSTEMROOT', 'SystemRoot', 'WINDIR', 'DISPLAY', 'XAUTHORITY', 'TMP', 'TEMP']) {
     if (source[key]) environment[key] = source[key];
   }
-  return {
+  return isolatedEnvironment(root, {
     ...environment,
     PATH: process.platform === 'win32' ? `${source.SystemRoot}\\System32;${source.SystemRoot}` : '/usr/bin:/bin',
-    CFFIXED_USER_HOME: path.join(root, 'home'),
-    HOME: path.join(root, 'home'),
-    USERPROFILE: path.join(root, 'home'),
-    XDG_CONFIG_HOME: path.join(root, 'config'),
-    XDG_CACHE_HOME: path.join(root, 'cache'),
-    APPDATA: path.join(root, 'appdata'),
-    LOCALAPPDATA: path.join(root, 'localappdata'),
     AELIX_CODING_AGENT_DIR: path.join(root, 'agent'),
     AELIX_CODING_AGENT_SESSION_DIR: path.join(root, 'sessions'),
     AELIX_AUTH_PATH: path.join(root, 'agent', 'auth.json'),
-  };
+  });
 }
 
 /** Use the app's normal document guest and verify loopback loading and blocked external assets. */
@@ -522,9 +516,15 @@ async function main() {
   ]) {
     fs.mkdirSync(environment[key], { recursive: true });
   }
-  const profile = path.join(environment.XDG_CONFIG_HOME, 'Aelix Studio');
-  const upstreamProfile = path.join(environment.XDG_CONFIG_HOME, 'AionUi');
-  fs.mkdirSync(upstreamProfile);
+  const appData =
+    process.platform === 'darwin'
+      ? path.join(environment.HOME, 'Library', 'Application Support')
+      : process.platform === 'win32'
+        ? environment.APPDATA
+        : environment.XDG_CONFIG_HOME;
+  const profile = path.join(appData, 'Aelix Studio');
+  const upstreamProfile = path.join(appData, 'AionUi');
+  fs.mkdirSync(upstreamProfile, { recursive: true });
   fs.writeFileSync(path.join(upstreamProfile, 'sentinel'), 'upstream');
   const config = path.join(profile, 'config/aionui-config.txt');
   fs.mkdirSync(path.dirname(config), { recursive: true });
@@ -547,13 +547,23 @@ async function main() {
   };
   let app;
   try {
-    app = await electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout: 60000 });
+    app = await launchIsolatedElectron(
+      electron,
+      { executablePath, args: [], cwd: root, env: environment, timeout: 60000 },
+      root
+    );
     const paths = await app.evaluate(({ app }) => ({
       name: app.getName(),
       userData: app.getPath('userData'),
       logs: app.getPath('logs'),
     }));
-    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
+    assert.equal(paths.name, 'Aelix Studio');
+    assert.equal(fs.realpathSync(paths.userData), fs.realpathSync(profile));
+    const logs =
+      process.platform === 'darwin'
+        ? path.join(environment.HOME, 'Library', 'Logs', 'Aelix Studio')
+        : path.join(profile, 'logs');
+    assert.equal(fs.realpathSync(paths.logs), fs.realpathSync(logs));
     const page = await app.firstWindow();
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
     await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });

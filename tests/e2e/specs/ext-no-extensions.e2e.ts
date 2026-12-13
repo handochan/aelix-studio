@@ -1,3 +1,4 @@
+import { launchIsolatedElectron } from '../../../scripts/local-run/isolation.mjs';
 import { test, expect, type ElectronApplication, type Page, _electron as electron } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
@@ -38,7 +39,7 @@ async function launchAppWithoutExtensions(): Promise<ElectronApplication> {
     launchArgs.push('--no-sandbox');
   }
 
-  return electron.launch({
+  return launchIsolatedElectron(electron, {
     args: launchArgs,
     cwd: projectRoot,
     env: {

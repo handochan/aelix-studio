@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from localHome import guard_studio_home
 sys.path.insert(0, str(Path(__file__).parents[1] / 'fixtures'))
 from outboundAudit import run_supervised, CAPTURE_CLEANUP
 
@@ -44,7 +46,8 @@ class AuditedSessions:
     def run(self, name, command, *, env, timeout, required=(), expected_external=None,
             roots=None, namespace=False, defer_failure=False, expected_ring_opcode=None, **options):
         if not self.enabled:
-            return subprocess.run(command, check=True, cwd=self.root, env=env, timeout=timeout, **options)
+            with guard_studio_home():
+                return subprocess.run(command, check=True, cwd=self.root, env=env, timeout=timeout, **options)
         if not re.fullmatch(r'[a-z][a-z0-9-]*', name): raise ValueError('Invalid audit session name')
         self.directory.mkdir(parents=True, exist_ok=True)
         stem = '' if name == 'permission' else '-' + name

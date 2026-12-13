@@ -3,6 +3,7 @@ set -euo pipefail
 
 PACKAGE=${1:?Usage: $0 <tarball-or-installed-directory> [installed-link]}
 CLI=${2:-./aelix-studio-web}
+GUARD="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-run/homeGuard.mjs"
 
 echo "========================================"
 echo "Smoke test for web-cli tarball"
@@ -15,14 +16,23 @@ echo "1. Extracting tarball..."
 TEMP_DIR=$(mktemp -d)
 TEMP_DIR=$(realpath "$TEMP_DIR")
 SERVER_PID=""
+node "$GUARD" before "$TEMP_DIR/home-before.json"
 cleanup() {
+  local status=$?
   if [ -n "$SERVER_PID" ]; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
+  node "$GUARD" after "$TEMP_DIR/home-before.json" || status=1
   rm -rf "$TEMP_DIR"
+  exit "$status"
 }
 trap cleanup EXIT
+# Preserve the compiled CLI's default data and log selection inside scratch.
+export HOME="$TEMP_DIR/home" USERPROFILE="$TEMP_DIR/home" CFFIXED_USER_HOME="$TEMP_DIR/home"
+export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data" XDG_CACHE_HOME="$HOME/cache"
+export APPDATA="$HOME/appdata" LOCALAPPDATA="$HOME/localappdata" PYTHONPYCACHEPREFIX="$TEMP_DIR/pycache"
+mkdir -p "$HOME" "$APPDATA" "$LOCALAPPDATA"
 if [ -d "$PACKAGE" ]; then
   cd "$PACKAGE"
 else
@@ -102,8 +112,6 @@ BUNDLED_BIN=$(dirname "$(realpath "$BUNDLED_NODE")")
 PATH="$BUNDLED_BIN:$PATH" "$BUNDLED_BIN/npm" --version
 
 # Give the installed CLI a clean profile, including when this script is run on a tarball directly.
-export HOME="$TEMP_DIR/home"
-mkdir -p "$HOME"
 unset AIONUI_DATA_DIR AIONUI_LOG_DIR AIONUI_PORT PORT AIONUI_ALLOW_REMOTE AIONUI_REMOTE AIONUI_BACKEND_BIN AELIX_STUDIO_ORIGIN
 DEFAULT_DATA_DIR="$(realpath "$HOME")/.aelix-studio-web"
 DATA_DIR="$(realpath "$TEMP_DIR")/data"
@@ -112,6 +120,7 @@ webui_curl() {
   curl -q --noproxy '*' --max-time 5 "$@"
 }
 start_webui() {
+  node "$GUARD" after "$TEMP_DIR/home-before.json"
   AIONUI_OPEN_BROWSER=0 "$CLI" start "$@" >"$TEMP_DIR/webui.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 45); do
@@ -151,6 +160,7 @@ stop_webui() {
   kill "$SERVER_PID"
   wait "$SERVER_PID"
   SERVER_PID=""
+  node "$GUARD" after "$TEMP_DIR/home-before.json"
 }
 login() {
   printf '{"username":"admin","password":"%s","remember":false}' "$1" |

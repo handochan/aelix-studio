@@ -1,3 +1,4 @@
+import { launchIsolatedElectron } from '../../../scripts/local-run/isolation.mjs';
 import { _electron, expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -64,7 +65,7 @@ test('Electron grants the host credential only to its registered top-level docum
       external: ['electron'],
     });
 
-    const electron = await _electron.launch({ args: [entry, binary, directory] });
+    const electron = await launchIsolatedElectron(_electron, { args: [entry, binary, directory] }, directory);
     try {
       const page = await electron.firstWindow();
       await page.waitForFunction(() => document.body?.textContent === 'Fixture');

@@ -3,6 +3,7 @@
  * so this spec launches its own Electron instance with a debug startup-failure
  * injection instead of using the shared app fixture.
  */
+import { launchIsolatedElectron } from '../../../scripts/local-run/isolation.mjs';
 import { expect, test } from '@playwright/test';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import path from 'path';
@@ -29,7 +30,7 @@ async function resolveMainWindow(electronApp: ElectronApplication): Promise<Page
 test.describe('Installation integrity failure dialog', () => {
   test('shows diagnostics actions and records a user report', async () => {
     const projectRoot = path.resolve(__dirname, '../../..');
-    const electronApp = await electron.launch({
+    const electronApp = await launchIsolatedElectron(electron, {
       args: ['.'],
       cwd: projectRoot,
       env: {

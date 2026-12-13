@@ -12,6 +12,7 @@
  *
  * Set `E2E_PACKAGED=1` to force packaged mode, or `E2E_DEV=1` to force dev mode.
  */
+import { launchIsolatedElectron } from '../../scripts/local-run/isolation.mjs';
 import { test as base, expect, type ElectronApplication, type Page, type TestInfo } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import path from 'path';
@@ -36,7 +37,7 @@ const e2eStateFile = path.join(e2eStateSandboxDir, 'extension-states.json');
 // Disposable userData root so AionCore migrates a fresh DB per run instead of
 // touching the developer's real database (a shared DB that fails migration
 // blocks the whole app from booting). Consumed by configureChromium.ts.
-const e2eUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aionui-e2e-userdata-'));
+const e2eScratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aionui-e2e-userdata-'));
 const rendererDiagnostics = new WeakMap<Page, RendererDiagnostic[]>();
 
 function isDevToolsWindow(page: Page): boolean {
@@ -204,7 +205,6 @@ async function launchApp(): Promise<ElectronApplication> {
     AIONUI_DISABLE_AUTO_UPDATE: '1',
     AIONUI_DISABLE_DEVTOOLS: '1',
     AIONUI_E2E_TEST: '1',
-    AIONUI_E2E_USER_DATA_DIR: process.env.AIONUI_E2E_USER_DATA_DIR || e2eUserDataDir,
     /**
      * 以前这里设 '0' 把 CDP 整个关掉，因为那时开 CDP 等于开 Chromium 的应用级
      * remote-debugging-port —— 无认证地暴露每个 WebContents，还会在多实例间抢端口，
@@ -241,16 +241,20 @@ async function launchApp(): Promise<ElectronApplication> {
       launchArgs.push('--no-sandbox');
     }
 
-    const electronApp = await electron.launch({
-      executablePath: packaged.executablePath,
-      args: launchArgs,
-      cwd: packaged.cwd,
-      env: {
-        ...commonEnv,
-        NODE_ENV: 'production',
+    const electronApp = await launchIsolatedElectron(
+      electron,
+      {
+        executablePath: packaged.executablePath,
+        args: launchArgs,
+        cwd: packaged.cwd,
+        env: {
+          ...commonEnv,
+          NODE_ENV: 'production',
+        },
+        timeout: 60_000,
       },
-      timeout: 60_000,
-    });
+      e2eScratchRoot
+    );
 
     return electronApp;
   }
@@ -263,22 +267,43 @@ async function launchApp(): Promise<ElectronApplication> {
     launchArgs.push('--no-sandbox');
   }
 
-  const electronApp = await electron.launch({
-    args: launchArgs,
-    cwd: projectRoot,
-    env: {
-      ...commonEnv,
-      NODE_ENV: 'development',
+  const electronApp = await launchIsolatedElectron(
+    electron,
+    {
+      args: launchArgs,
+      cwd: projectRoot,
+      env: {
+        ...commonEnv,
+        NODE_ENV: 'development',
+      },
+      timeout: 60_000,
     },
-    timeout: 60_000,
-  });
+    e2eScratchRoot
+  );
 
   return electronApp;
 }
 
-export const test = base.extend<Fixtures>({
-  // eslint-disable-next-line no-empty-pattern
-  electronApp: async ({}, use) => {
+export const test = base.extend<Fixtures, { studioWorker: void }>({
+  studioWorker: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      try {
+        await use();
+      } finally {
+        try {
+          await app?.close();
+        } finally {
+          app = null;
+          mainPage = null;
+          fs.rmSync(e2eStateSandboxDir, { recursive: true, force: true });
+          fs.rmSync(e2eScratchRoot, { recursive: true, force: true });
+        }
+      }
+    },
+    { scope: 'worker' },
+  ],
+  electronApp: async ({ studioWorker: _studioWorker }, use) => {
     if (!app) {
       app = await launchApp();
     }
@@ -287,6 +312,7 @@ export const test = base.extend<Fixtures>({
     try {
       await app.evaluate(() => true);
     } catch {
+      await app.close();
       console.log('[E2E] App process lost – relaunching...');
       app = await launchApp();
       mainPage = null; // force window re-resolution
@@ -334,48 +360,5 @@ export const test = base.extend<Fixtures>({
     }
   },
 });
-
-// ── Cleanup ──────────────────────────────────────────────────────────────────
-// IMPORTANT: Do NOT use `test.afterAll` here. Playwright runs afterAll at the
-// end of **every** test.describe block, which would close and relaunch the
-// Electron app between describe blocks — each relaunch costs ~25-30 seconds.
-//
-// Instead, register a one-time process exit handler so the singleton app stays
-// alive for the entire worker lifetime (all spec files, all describe blocks).
-let cleanupRegistered = false;
-function registerCleanup(): void {
-  if (cleanupRegistered) return;
-  cleanupRegistered = true;
-
-  // Async cleanup before the worker process exits
-  process.on('beforeExit', async () => {
-    if (app) {
-      try {
-        await app.evaluate(async ({ app: electronApp }) => {
-          electronApp.exit(0);
-        });
-      } catch {
-        // ignore: app may already be closed
-      }
-      await app.close().catch(() => {});
-      app = null;
-      mainPage = null;
-    }
-    fs.rmSync(e2eStateSandboxDir, { recursive: true, force: true });
-    fs.rmSync(e2eUserDataDir, { recursive: true, force: true });
-  });
-
-  // Synchronous fallback for abrupt termination
-  process.on('exit', () => {
-    try {
-      fs.rmSync(e2eStateSandboxDir, { recursive: true, force: true });
-      fs.rmSync(e2eUserDataDir, { recursive: true, force: true });
-    } catch {
-      // best-effort
-    }
-  });
-}
-
-registerCleanup();
 
 export { expect };

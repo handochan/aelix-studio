@@ -1,4 +1,5 @@
 /** Qualify default-on updates on every actual session, without creating one early. */
+import { launchIsolatedElectron } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,12 +62,16 @@ async function main() {
       'AELIX_CODING_AGENT_SESSION_DIR',
     ])
       fs.mkdirSync(env[key], { recursive: true });
-    app = await electron.launch({
-      executablePath: process.env.PROVIDER_APP_EXECUTABLE,
-      env,
-      cwd: root,
-      timeout: 60000,
-    });
+    app = await launchIsolatedElectron(
+      electron,
+      {
+        executablePath: process.env.PROVIDER_APP_EXECUTABLE,
+        env,
+        cwd: root,
+        timeout: 60000,
+      },
+      root
+    );
     await app.evaluate(installStartupUpdateProbe);
     const page = await app.firstWindow();
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });

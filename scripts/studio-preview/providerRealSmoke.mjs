@@ -1,4 +1,5 @@
 /** Real credential acceptance. Values stay in memory/private native storage; diagnostics are structural only. */
+import { launchIsolatedElectron } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -95,13 +96,17 @@ try {
   if (runtime) env.AELIX_STUDIO_RUNTIME = path.resolve(runtime);
   if (option('--backend')) env.AIONUI_BACKEND_BIN = path.resolve(option('--backend'));
   const launch = async () =>
-    electron.launch({
-      ...(executablePath ? { executablePath } : {}),
-      args: executablePath ? [] : ['.'],
-      cwd: executablePath ? sandbox : process.cwd(),
-      env,
-      timeout: 60000,
-    });
+    launchIsolatedElectron(
+      electron,
+      {
+        ...(executablePath ? { executablePath } : {}),
+        args: executablePath ? [] : ['.'],
+        cwd: executablePath ? sandbox : process.cwd(),
+        env,
+        timeout: 60000,
+      },
+      sandbox
+    );
   phase = 'app_launch';
   app = await launch();
   app.process().stderr?.on('data', (chunk) => {

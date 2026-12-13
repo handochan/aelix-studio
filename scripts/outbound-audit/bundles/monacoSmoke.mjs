@@ -1,4 +1,5 @@
 /** Render the real local editor and exercise its HTML worker with egress blocked. */
+import { launchIsolatedElectron, makeScratchRoot } from '../../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +13,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '../../..');
 const output = path.resolve(process.argv[2]);
 const directory = await fs.mkdtemp(path.join(root, '.local/monaco-offline-'));
+const profileRoot = makeScratchRoot();
 const source = path.join(
   root,
   'packages/desktop/src/renderer/pages/conversation/Preview/components/editors/OfflineMonacoEditor.tsx'
@@ -77,7 +79,7 @@ try {
     entry,
     `const {app,BrowserWindow,session}=require('electron');app.setPath('userData',process.env.MONACO_USER_DATA);app.commandLine.appendSwitch('disable-gpu');if(process.env.MONACO_DICTIONARY_URL)app.on('session-created',s=>s.setSpellCheckerDictionaryDownloadURL(process.env.MONACO_DICTIONARY_URL));app.whenReady().then(()=>{const w=new BrowserWindow({show:false});w.loadFile(process.env.MONACO_FIXTURE_FILE)});app.on('window-all-closed',()=>app.quit());`
   );
-  const env = isolatedAppEnvironment(directory);
+  const env = isolatedAppEnvironment(profileRoot);
   for (const name of [
     'HOME',
     'XDG_CONFIG_HOME',
@@ -88,16 +90,19 @@ try {
     'AELIX_CODING_AGENT_SESSION_DIR',
   ])
     await fs.mkdir(env[name], { recursive: true });
-  env.MONACO_USER_DATA = path.join(directory, 'profile');
-  await fs.mkdir(env.MONACO_USER_DATA);
+  env.MONACO_USER_DATA = env.AIONUI_E2E_USER_DATA_DIR;
   env.MONACO_FIXTURE_FILE = path.join(dist, 'index.html');
   if (dictionaries) env.MONACO_DICTIONARY_URL = dictionaries.url;
-  app = await electron.launch({
-    args: ['--no-sandbox', entry],
-    env,
-    cwd: root,
-    timeout: 60000,
-  });
+  app = await launchIsolatedElectron(
+    electron,
+    {
+      args: ['--no-sandbox', entry],
+      env,
+      cwd: root,
+      timeout: 60000,
+    },
+    profileRoot
+  );
   const external = [];
   await app.context().route('**/*', (route) => {
     const target = new URL(route.request().url());
@@ -140,7 +145,11 @@ try {
     workerFiles: workerUrls.map((url) => path.basename(new URL(url).pathname)),
   });
 } finally {
-  await app?.close();
+  try {
+    await app?.close();
+  } finally {
+    await fs.rm(profileRoot, { recursive: true, force: true });
+  }
   dictionaries?.server.closeAllConnections();
   dictionaries?.server.close();
   server?.closeAllConnections();

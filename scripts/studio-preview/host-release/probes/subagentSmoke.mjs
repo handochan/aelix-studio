@@ -1,4 +1,5 @@
 /** Actual Electron + released host + bundled native delegation, with a loopback model. */
+import { launchIsolatedElectron } from '../../../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -220,7 +221,7 @@ async function capture(marker) {
 }
 try {
   const launched = await launchWithIdentity(
-    (timeout) => electron.launch({ args: ['.'], cwd: process.cwd(), env, timeout }),
+    (timeout) => launchIsolatedElectron(electron, { args: ['.'], cwd: process.cwd(), env, timeout }, sandbox),
     { launchNumber: 1, record: recordLifecycle, remainingProcesses: sandboxProcesses(sandbox) }
   );
   app = launched.app;

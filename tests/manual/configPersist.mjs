@@ -1,3 +1,4 @@
+import { guardStudioHome, isolatedEnvironment, makeScratchRoot } from '../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -86,13 +87,24 @@ if (!values['prepare-only']) {
       // Each independent experiment starts from false. There is no reseeding
       // inside an app session; the installed smoke never reseeds on restart.
       fs.writeFileSync(file, btoa(encodeURIComponent(JSON.stringify({ 'update.autoCheck': false }))));
-      const env = { ...process.env, CONFIG_PERSIST_FILE: file };
-      delete env.DEBUG;
-      const result = spawnSync(
-        electron,
-        [...(values['no-sandbox'] ? ['--no-sandbox'] : []), '--disable-gpu', path.join(output, `${mode}.cjs`)],
-        { env, timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] }
-      );
+      const scratch = makeScratchRoot();
+      const check = guardStudioHome();
+      let result;
+      try {
+        const env = isolatedEnvironment(scratch, { ...process.env, CONFIG_PERSIST_FILE: file });
+        delete env.DEBUG;
+        result = spawnSync(
+          electron,
+          [...(values['no-sandbox'] ? ['--no-sandbox'] : []), '--disable-gpu', path.join(output, `${mode}.cjs`)],
+          { env, timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] }
+        );
+      } finally {
+        try {
+          check();
+        } finally {
+          fs.rmSync(scratch, { recursive: true, force: true });
+        }
+      }
       let evidence;
       try {
         verifyConfigPreserved(file, {

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 import tempfile
 from threading import Thread
 import time
@@ -16,6 +17,8 @@ import urllib.request
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts/studio-preview'))
+from localHome import guard_studio_home, isolated_environment
 ACP_ENTRY = (
     "import sys; sys.path.insert(0, sys.argv.pop(1)); "
     "from aelix_acp.server import main; main()"
@@ -88,6 +91,7 @@ def start_host(host, runtime, sandbox, provider_port):
     )
     log = sandbox / "host.log"
     with log.open("w") as output:
+        env = isolated_environment(sandbox, env)
         process = subprocess.Popen(
             [host, "--local", "--port", "0", "--data-dir", sandbox / "data",
              "--managed-resources-mode", "bundled"], cwd=sandbox, env=env,
@@ -222,7 +226,7 @@ def main():
     receipt = json.loads((runtime / "receipt.json").read_text())
     assert receipt["native"]["sourceTag"]["commit"] == native_pin, "Prepared native runtime differs from the Studio pin"
     contract = json.loads((ROOT / "tests/fixtures/aelix-context-controls.json").read_text())["firstCompactBeforeRules"]
-    with tempfile.TemporaryDirectory(prefix="studio-compact-rules-") as directory, loopback_provider() as provider:
+    with tempfile.TemporaryDirectory(prefix="studio-compact-rules-") as directory, guard_studio_home(), loopback_provider() as provider:
         sandbox = Path(directory)
         port, requests = provider
         with start_host(host, runtime, sandbox, port) as api:

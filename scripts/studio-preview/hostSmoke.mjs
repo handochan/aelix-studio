@@ -1,3 +1,4 @@
+import { launchIsolatedElectron } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,11 @@ import { _electron as electron, expect } from '@playwright/test';
 const runtime = process.env.PREVIEW_RUNTIME;
 const sandbox = process.env.PREVIEW_SANDBOX;
 assert.ok(runtime && sandbox, 'Run through smoke.py to isolate auth and model requests');
-const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env: process.env, timeout: 60_000 });
+const app = await launchIsolatedElectron(
+  electron,
+  { args: ['.'], cwd: process.cwd(), env: process.env, timeout: 60_000 },
+  sandbox
+);
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     await app.close();

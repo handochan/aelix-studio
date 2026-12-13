@@ -151,7 +151,7 @@ class ReceiptTests(unittest.TestCase):
             root = Path(temporary)
             scripts = root / 'scripts/studio-preview'
             scripts.mkdir(parents=True)
-            for name in ('prepare.py', 'providerSmoke.py'):
+            for name in ('prepare.py', 'providerSmoke.py', 'localHome.py'):
                 shutil.copy(ROOT / 'scripts/studio-preview' / name, scripts / name)
             output = root / '.local/studio-provider'
             output.mkdir(parents=True)
@@ -171,7 +171,7 @@ class ReceiptTests(unittest.TestCase):
             root = Path(temporary)
             scripts = root / 'scripts/studio-preview'
             scripts.mkdir(parents=True)
-            for name in ('prepare.py', 'smoke.py'):
+            for name in ('prepare.py', 'smoke.py', 'localHome.py'):
                 shutil.copy(ROOT / 'scripts/studio-preview' / name, scripts / name)
             runtime = root / '.local/studio-preview'
             runtime.mkdir(parents=True)
