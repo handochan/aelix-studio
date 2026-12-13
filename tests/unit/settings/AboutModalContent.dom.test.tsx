@@ -76,6 +76,7 @@ import { setUpdateReadyState } from '@/renderer/components/settings/updateReadyS
 
 describe('AboutModalContent update ready state', () => {
   beforeEach(() => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
     vi.stubGlobal('__APP_VERSION__', '2.1.13');
     mocks.getOfflineMode.mockResolvedValue(false);
     mocks.setOfflineMode.mockResolvedValue(undefined);
@@ -92,6 +93,19 @@ describe('AboutModalContent update ready state', () => {
     cleanup();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('offers a manual installer on the first Beta instead of checking in the app', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0-beta.1');
+    const { openExternalUrl } = await import('@/renderer/utils/platform');
+    render(<AboutModalContent />);
+
+    expect(screen.getByText('update.inAppUpdatesDisabled')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'update.downloadInstaller' }));
+    await waitFor(() =>
+      expect(openExternalUrl).toHaveBeenCalledWith('https://github.com/handochan/aelix-studio/releases')
+    );
+    expect(mocks.updateCheckMock).not.toHaveBeenCalled();
   });
 
   it('opens the Studio issue tracker for contact', async () => {

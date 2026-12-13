@@ -1,6 +1,8 @@
 {
   "modalTitle": "Güncelleme hazır",
   "checking": "Güncellemeler kontrol ediliyor...",
+  "inAppUpdatesDisabled": "Bu sürümde uygulama içi güncellemeler devre dışıdır. Güncellemek için daha yeni bir yükleyici indirip çalıştırın.",
+  "downloadInstaller": "Yükleyiciyi indir",
   "checkFailed": "Güncellemeler kontrol edilemedi",
   "upToDateTitle": "Güncelsiniz",
   "alreadyLatest": "Zaten en son sürümü kullanıyorsunuz",

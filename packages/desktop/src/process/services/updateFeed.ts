@@ -1,13 +1,9 @@
 /** Studio updates are automatic or user initiated and use only the Studio release repository. */
+import { studioUpdatesEnabled } from '@/common/update/updatePolicy';
 import type { GithubOptions } from 'builder-util-runtime';
 import type { BeforeQuitAndInstallCallback, StatusBroadcastCallback } from './autoUpdaterService';
 
 export const STUDIO_UPDATE_REPO = 'handochan/aelix-studio';
-
-/** The first Beta ships with a closed updater while the next signed version is qualified. */
-export function studioUpdatesEnabled(version: string): boolean {
-  return version !== '0.1.0-beta.1';
-}
 
 export function buildStudioFeedOptions(): GithubOptions {
   return { provider: 'github', owner: 'handochan', repo: 'aelix-studio' };

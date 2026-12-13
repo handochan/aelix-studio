@@ -171,6 +171,11 @@ Use the Rust MSVC toolchain and install Microsoft C++ Build Tools. After install
 
 ### Studio Beta release builds
 
+`bun run build-win:arm64` is a local development command for an unsupported Studio target.
+The qualified Windows recipe uses the x64 NSIS installer with Start menu and desktop shortcuts
+and a launch checkbox on the finish page. CI installs those same bytes in silent mode and
+launches the installed app explicitly.
+
 Select the branch in **Actions → Manual Build**, set `dry_run` to true, and run the workflow for
 internal verification. The five targets are `darwin-arm64`, `darwin-x64`, `linux-arm64`,
 `linux-x64`, and `win32-x64`. The installer artifacts contain per-target SHA-256 manifests that
@@ -186,7 +191,8 @@ approval are in place. The tag workflow requires an existing product-version tag
 `PUBLISH_RELEASE` repository variable set to `true`. It stages the qualified desktop assets after
 checking their signing receipts and the WebUI build. Standalone WebUI tarballs remain Actions
 artifacts pending a public signing path for their macOS and Windows binaries. GitHub's built-in
-token stages the draft with job-scoped write access.
+token stages the draft with job-scoped write access. The staging job also saves the five
+signing and qualification manifests as workflow evidence for the exact tag commit.
 
 Configure these repository Actions secrets for the signed tag build:
 
@@ -202,18 +208,27 @@ Configure these repository Actions secrets for the signed tag build:
 
 Configure these repository Actions variables:
 
-| Variable                    | Value                                                                |
-| --------------------------- | -------------------------------------------------------------------- |
-| `APPLE_TEAM_ID`             | Ten-character Apple Developer Team ID that owns the signing identity |
-| `WINDOWS_SIGNING_ENDPOINT`  | HTTPS regional Microsoft Artifact Signing endpoint                   |
-| `WINDOWS_SIGNING_ACCOUNT`   | Microsoft Artifact Signing account name                              |
-| `WINDOWS_SIGNING_PROFILE`   | Public-trust code-signing certificate profile name                   |
-| `WINDOWS_SIGNING_PUBLISHER` | Publisher common name from that certificate profile                  |
-| `PUBLISH_RELEASE`           | Set to `true` when the owner authorizes the signed tag workflow      |
+| Variable                         | Value                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `APPLE_TEAM_ID`                  | Ten-character Apple Developer Team ID that owns the signing identity          |
+| `WINDOWS_SIGNING_ENDPOINT`       | HTTPS regional Microsoft Artifact Signing endpoint                            |
+| `WINDOWS_SIGNING_ACCOUNT`        | Microsoft Artifact Signing account name                                       |
+| `WINDOWS_SIGNING_PROFILE`        | Public-trust code-signing certificate profile name                            |
+| `WINDOWS_SIGNING_PUBLISHER`      | Publisher common name from that certificate profile                           |
+| `PUBLISH_RELEASE`                | Set to `true` when the owner authorizes the signed tag workflow               |
+| `STUDIO_APPROVED_UPDATE_VERSION` | Exact product version approved for in-app updates and feed promotion under #9 |
 
 The first Beta disables in-app release discovery, downloads and installation by product version.
-The updater needs a signed source/target build pair and an approved feed after the second-version
-qualification. The first Beta install can be upgraded with a separately downloaded installer.
+About links to the standalone desktop installer on Studio Releases. After the signed
+second-version update and rollback verification is approved in #9, set the repository variable
+`STUDIO_APPROVED_UPDATE_VERSION` to the exact approved product version before building its tag.
+A different version or an unset value keeps the in-app updater closed.
+
+The S3 mirror requires `PUBLISH_RELEASE=true`, a published eligible tag, and the original
+evidence artifact from its successful **Build and Release** tag run. It checks the release’s
+complete file set and hashes against that artifact before requesting AWS credentials. Expired
+evidence blocks mirroring. The first Beta is excluded from the S3 workflow. Shared updater
+metadata requires both the exact approved version variable and approval recorded by the builds.
 
 ### Standalone Server (non-Electron)
 

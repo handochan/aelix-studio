@@ -307,6 +307,7 @@ type Job = {
   uses?: string;
   needs?: string | string[];
   permissions?: Record<string, string>;
+  with?: Record<string, unknown>;
   steps?: Step[];
 };
 type Workflow = {
@@ -364,6 +365,7 @@ describe('full verification workflow wiring', () => {
     const recipe = loadWorkflow('_build-reusable.yml');
     const caller = prChecks.jobs['provider-preview'];
     expect(caller.uses).toBe('./.github/workflows/_build-reusable.yml');
+    expect(caller.with?.commit_sha).toBe('${{ needs.full-verify-gate.outputs.source }}');
     expect(needsOf(recipe.jobs['provider-preview'])).toContain('io-uring-trace-probe');
     for (const id of ['io-uring-trace-probe', 'provider-preview']) {
       expect(productCheckout(recipe.jobs[id])?.with?.ref).toBe('${{ inputs.commit_sha || github.sha }}');
@@ -426,7 +428,10 @@ describe('full verification workflow wiring', () => {
   it.each(files)('%s computes the decision with the shared gate action', (file) => {
     const steps = workflows[file].jobs['full-verify-gate'].steps ?? [];
 
-    expect(steps.map((step) => step.uses)).toEqual(['actions/checkout@v4', './.github/actions/full-verify-gate']);
+    expect(steps.slice(0, 2).map((step) => step.uses)).toEqual([
+      'actions/checkout@v4',
+      './.github/actions/full-verify-gate',
+    ]);
     // The gate diffs GitHub's test merge commit (the default ref) against its first parent.
     expect(steps[0].with).toMatchObject({ 'fetch-depth': 2 });
     expect(steps[0].with).not.toHaveProperty('ref');

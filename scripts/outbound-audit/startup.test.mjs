@@ -73,3 +73,27 @@ test('update measurement follows private and future sessions without creating a 
   assert.deepEqual(decision, { cancel: true });
   assert.deepEqual(globalThis.__studioUpdateRequests, ['https://github.com/handochan/aelix-studio/releases.atom']);
 });
+
+test('the first Beta and unapproved follow-up builds must stay silent', async () => {
+  const { verifyStartupUpdateRequests } = await import('./startupUpdates.mjs');
+  const evidence = { requests: [], errorDialogs: 0 };
+  assert.equal(verifyStartupUpdateRequests(evidence, '0.1.0-beta.1', '0.1.0-beta.1').updateCheckExpected, false);
+  assert.equal(verifyStartupUpdateRequests(evidence, '0.1.0-beta.2', '').updateCheckExpected, false);
+  const requestedRelease = { ...evidence, requests: ['https://github.com/handochan/aelix-studio/releases.atom'] };
+  assert.throws(() => verifyStartupUpdateRequests(requestedRelease, '0.1.0-beta.1', '0.1.0-beta.1'), /closed updater/);
+});
+
+test('an approved build still requires a Studio Releases request and forbids other traffic or dialogs', async () => {
+  const { verifyStartupUpdateRequests } = await import('./startupUpdates.mjs');
+  const version = '0.1.0-beta.2';
+  const verify = (requests, errorDialogs = 0) =>
+    verifyStartupUpdateRequests({ requests, errorDialogs }, version, version);
+  const release = 'https://github.com/handochan/aelix-studio/releases.atom';
+  assert.deepEqual(verify([release]), { updateCheckExpected: true, updateRequests: [release] });
+  assert.throws(() => verify([]), /must request Studio Releases/);
+  assert.throws(
+    () => verify([release, 'https://github.example/handochan/aelix-studio/releases']),
+    /only Studio Releases/
+  );
+  assert.throws(() => verify([release], 1), /error dialogs/);
+});

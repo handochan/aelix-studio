@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 env:
   BUN_INSTALL_REGISTRY: 'https://registry.npmjs.org/'
@@ -14,7 +13,7 @@ env:
 jobs:
   code-quality:
     name: Code Quality
-    if: vars.PUBLISH_RELEASE == 'true' && !contains(github.ref_name, '-dev-')
+    if: vars.PUBLISH_RELEASE == 'true' && !github.event.deleted && !contains(github.ref_name, '-dev-')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -38,7 +37,14 @@ jobs:
     uses: ./.github/workflows/_build-reusable.yml
     with:
       release: true
-    secrets: inherit
+    secrets:
+      BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+      P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
 
   pack-web-cli:
     name: Standalone WebUI
@@ -49,6 +55,7 @@ jobs:
 
   release:
     name: Stage signed release
+    if: vars.PUBLISH_RELEASE == 'true'
     needs: [build-pipeline, pack-web-cli]
     runs-on: ubuntu-latest
     environment: release
@@ -64,35 +71,20 @@ jobs:
         with:
           pattern: studio-build-*
           path: build-artifacts
-      - name: Verify release signing receipts and transported bytes
-        run: node scripts/studio-preview/packaging/releaseReceipt.mjs verify build-artifacts
-      - name: Download WebUI tarballs and checksums
-        uses: actions/download-artifact@v7
+      - name: Verify receipts and stage the exact qualified files
+        run: node scripts/studio-preview/packaging/releaseReceipt.mjs stage build-artifacts release-assets release-evidence
+      - name: Save immutable evidence for the S3 mirror
+        uses: actions/upload-artifact@v6
         with:
-          pattern: web-cli-*
-          path: build-artifacts
-      - name: Download WebUI installer script
-        uses: actions/download-artifact@v7
-        with:
-          name: install-aelix-studio-web-script
-          path: build-artifacts/install-aelix-studio-web-script
-      - name: Prepare release assets
+          name: studio-release-evidence-${{ github.run_attempt }}
+          path: release-evidence/*
+          if-no-files-found: error
+      - name: Stage a new release draft for the existing product tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/prepare-release-assets.sh build-artifacts release-assets
-          cp build-artifacts/studio-build-*/studio-*-sha256.json release-assets/
-      - name: Stage release draft
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          files: |
-            release-assets/*.exe
-            release-assets/*.dmg
-            release-assets/*.deb
-            release-assets/*.zip
-            release-assets/*.yml
-            release-assets/studio-*-sha256.json
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          draft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          git fetch --no-tags origin "refs/tags/$GITHUB_REF_NAME"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
+          options=(--draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${options[@]}" release-assets/*

@@ -7,19 +7,28 @@ on:
         description: Require platform release signatures and notarization
         type: boolean
         default: false
-      pr_number:
-        type: string
-        default: ''
       commit_sha:
+        description: Resolved source commit supplied by PR Checks
         type: string
         default: ''
-      resolve_pr:
-        type: boolean
-        default: false
+    secrets:
+      BUILD_CERTIFICATE_BASE64:
+        required: false
+      P12_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_ID_PASSWORD:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_CLIENT_SECRET:
+        required: false
 
 permissions:
   contents: read
-  pull-requests: read
 
 env:
   BUN_INSTALL_REGISTRY: 'https://registry.npmjs.org/'
@@ -42,13 +51,6 @@ jobs:
           # `github.ref` would follow main if it moved while the run was queued.
           ref: ${{ inputs.commit_sha || github.sha }}
           fetch-depth: 0
-      - name: Resolve PR context
-        if: inputs.resolve_pr
-        uses: ./.github/actions/checkout-pr
-        with:
-          pr_number: ${{ inputs.pr_number }}
-          commit_sha: ${{ inputs.commit_sha }}
-          github_token: ${{ github.token }}
       - name: Install tracepoint probe tools
         run: sudo apt-get update && sudo apt-get install -y bpftrace strace gcc make liburing-dev xz-utils
       - name: Prepare the shared pinned syscall tracer
@@ -95,13 +97,6 @@ jobs:
         with:
           ref: ${{ inputs.commit_sha || github.sha }}
           fetch-depth: 0
-      - name: Resolve PR context
-        if: inputs.resolve_pr
-        uses: ./.github/actions/checkout-pr
-        with:
-          pr_number: ${{ inputs.pr_number }}
-          commit_sha: ${{ inputs.commit_sha }}
-          github_token: ${{ github.token }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -167,6 +162,7 @@ jobs:
           JS
       - name: Build the installer without publication
         env:
+          STUDIO_APPROVED_UPDATE_VERSION: ${{ inputs.release && vars.STUDIO_APPROVED_UPDATE_VERSION || '' }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.release && runner.os == 'macOS' && 'true' || 'false' }}
           CSC_LINK: ${{ inputs.release && runner.os == 'macOS' && secrets.BUILD_CERTIFICATE_BASE64 || '' }}
           CSC_KEY_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.P12_PASSWORD || '' }}

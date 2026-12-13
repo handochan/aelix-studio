@@ -1,6 +1,8 @@
 {
   "modalTitle": "Actualización lista",
   "checking": "Buscando actualizaciones...",
+  "inAppUpdatesDisabled": "Las actualizaciones desde la aplicación están desactivadas en esta versión. Para actualizar, descarga y ejecuta un instalador más reciente.",
+  "downloadInstaller": "Descargar el instalador",
   "checkFailed": "Error al buscar actualizaciones",
   "upToDateTitle": "Estás al día",
   "alreadyLatest": "Ya tienes la última versión",

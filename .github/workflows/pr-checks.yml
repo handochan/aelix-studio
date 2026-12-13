@@ -41,10 +41,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
-  issues: read
-  checks: write
-  id-token: write
 
 env:
   BUN_INSTALL_REGISTRY: 'https://registry.npmjs.org/'
@@ -181,6 +177,9 @@ jobs:
   # and that has no `full-verify` label. It also runs on a manual run and on the daily scheduled
   # run. The decision and the skip set live in the gate action.
   full-verify-gate:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Full verification decision
     if: >-
       !inputs.image_acceptance && github.event.label.name != 'run-image-acceptance' &&
@@ -189,6 +188,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.gate.outputs.run }}
+      source: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -199,15 +199,30 @@ jobs:
         with:
           jobs: Provider Preview qualification, Build Test
 
+      - name: Fetch full history for manually selected sources
+        if: github.event_name == 'workflow_dispatch' && steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github/actions
+      - name: Resolve the manually selected source
+        if: github.event_name == 'workflow_dispatch' && steps.gate.outputs.run == 'true'
+        uses: ./.github/actions/checkout-pr
+        with:
+          pr_number: ${{ inputs.pr_number }}
+          commit_sha: ${{ inputs.commit_sha }}
+          github_token: ${{ github.token }}
+      - name: Pin the shared installer source
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   provider-preview:
     name: Provider Preview qualification
     needs: full-verify-gate
     if: needs.full-verify-gate.outputs.run == 'true'
     uses: ./.github/workflows/_build-reusable.yml
     with:
-      pr_number: ${{ inputs.pr_number || '' }}
-      commit_sha: ${{ inputs.commit_sha || '' }}
-      resolve_pr: true
+      commit_sha: ${{ needs.full-verify-gate.outputs.source }}
 
   # Cancel in-progress runs when PR is closed (merged or manually closed)
   cancel-if-closed:
@@ -219,6 +234,9 @@ jobs:
 
   # Job 1: Code quality checks (TypeScript, Oxlint, Oxfmt)
   code-quality:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Code Quality
     if: >-
       !inputs.image_acceptance && github.event.label.name != 'run-image-acceptance' &&
@@ -270,6 +288,9 @@ jobs:
 
   # Job 2: Unit tests across all platforms
   unit-tests:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Unit Tests (${{ matrix.os }})
     if: >-
       !inputs.image_acceptance && github.event.label.name != 'run-image-acceptance' &&
@@ -328,6 +349,10 @@ jobs:
 
   # Job 3: Coverage test (Linux only)
   coverage-tests:
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
     name: Coverage Test
     if: >-
       !inputs.image_acceptance && github.event.label.name != 'run-image-acceptance' &&
@@ -474,6 +499,9 @@ jobs:
 
   # Job 4: Build test across representative PR platforms (parallel with code-quality and unit-tests)
   build-test:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Build Test (${{ matrix.platform }})
     needs: full-verify-gate
     if: needs.full-verify-gate.outputs.run == 'true' && inputs.skip_build_test != true

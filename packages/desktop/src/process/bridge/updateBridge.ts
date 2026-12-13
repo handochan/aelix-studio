@@ -23,7 +23,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import semver from 'semver';
 import { autoUpdaterService } from '../services/autoUpdaterService';
-import { STUDIO_UPDATE_REPO, studioUpdatesEnabled } from '../services/updateFeed';
+import { studioUpdatesEnabled } from '@/common/update/updatePolicy';
+import { STUDIO_UPDATE_REPO } from '../services/updateFeed';
 import { consumeInstallerLastFailure } from '../services/installerLastFailure';
 import { readOfflineMode } from '@process/utils/initStorage';
 

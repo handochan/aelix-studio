@@ -94,6 +94,7 @@ afterAll(() => {
 
 it('refuses direct releases IPC while offline without fetching', async () => {
   readOfflineMode.mockReturnValueOnce(true);
+  vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   try {
@@ -130,7 +131,10 @@ const handler = async () => {
   return vi.mocked(ipcBridge.update.check.provider).mock.calls.at(-1)![0];
 };
 describe('manual Studio release checks', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
+  });
   afterEach(() => vi.unstubAllGlobals());
   it('uses Studio Releases even when a legacy renderer asks for AionUi', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify([release()])));

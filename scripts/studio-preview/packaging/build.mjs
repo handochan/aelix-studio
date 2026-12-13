@@ -159,13 +159,6 @@ config.win = signWindows
       },
     }
   : { ...config.win, signExecutable: false };
-config.nsis = {
-  ...config.nsis,
-  perMachine: false,
-  runAfterFinish: false,
-  createDesktopShortcut: false,
-  createStartMenuShortcut: false,
-};
 const afterPack = require(path.join(root, config.afterPack));
 const builderRequire = createRequire(require.resolve('electron-builder'));
 const { listPackage } = createRequire(builderRequire.resolve('app-builder-lib'))('@electron/asar');

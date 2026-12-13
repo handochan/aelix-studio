@@ -1,6 +1,8 @@
 {
   "modalTitle": "发现新版本",
   "checking": "正在检查更新...",
+  "inAppUpdatesDisabled": "此版本已停用应用内更新。请下载并运行新版安装程序以更新。",
+  "downloadInstaller": "下载安装程序",
   "checkFailed": "检查更新失败",
   "upToDateTitle": "已是最新版本",
   "alreadyLatest": "已经是最新版本了",

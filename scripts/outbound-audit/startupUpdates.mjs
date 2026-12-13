@@ -38,6 +38,33 @@ export function installStartupUpdateProbe({ app, session, webContents, dialog })
   else app.once('browser-window-created', attachUpdater);
 }
 
+export function verifyStartupUpdateRequests(evidence, installedVersion, approvedVersion) {
+  const updateCheckExpected = installedVersion !== '0.1.0-beta.1' && installedVersion === approvedVersion;
+  const releases = evidence.requests.filter((address) => {
+    const url = new URL(address);
+    const releasePath =
+      url.origin === 'https://github.com'
+        ? '/handochan/aelix-studio/releases'
+        : url.origin === 'https://api.github.com'
+          ? '/repos/handochan/aelix-studio/releases'
+          : null;
+    return (
+      releasePath &&
+      (url.pathname === releasePath ||
+        url.pathname === releasePath + '.atom' ||
+        url.pathname.startsWith(releasePath + '/'))
+    );
+  });
+  assert.deepEqual(evidence.requests, releases, 'Default-on checks must request only Studio Releases');
+  if (updateCheckExpected) {
+    assert.ok(releases.length > 0, 'Approved default-on startup must request Studio Releases');
+  } else {
+    assert.equal(releases.length, 0, 'Startup with a closed updater must not request Studio Releases');
+  }
+  assert.equal(evidence.errorDialogs, 0, 'Blocked startup checks must not display error dialogs');
+  return { updateCheckExpected, updateRequests: releases };
+}
+
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-default-updates-'));
   const output = process.argv[2];
@@ -111,15 +138,13 @@ async function main() {
       errorDialogs: globalThis.__studioUpdateDialogs,
     }));
     report.observedHosts = [...new Set(evidence.requests.map((url) => new URL(url).host))];
-    const releases = evidence.requests.filter((url) =>
-      /^https:\/\/(?:github.com\/handochan\/aelix-studio\/releases|api.github.com\/repos\/handochan\/aelix-studio\/releases)(?:[/.?]|$)/.test(
-        url
-      )
+    report.installedVersion = await app.evaluate(({ app }) => app.getVersion());
+    const sourceVersion = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+    assert.equal(report.installedVersion, sourceVersion, 'Expected the product version from the audited source');
+    Object.assign(
+      report,
+      verifyStartupUpdateRequests(evidence, report.installedVersion, process.env.STUDIO_APPROVED_UPDATE_VERSION)
     );
-    assert.ok(releases.length > 0, 'Default-on startup must request Studio Releases');
-    assert.deepEqual(evidence.requests, releases, 'Default-on checks must request only Studio Releases');
-    assert.equal(evidence.errorDialogs, 0, 'Blocked startup checks must not display error dialogs');
-    report.updateRequests = releases;
     report.errorDialogs = evidence.errorDialogs;
     report.status = 'passed';
   } catch (error) {

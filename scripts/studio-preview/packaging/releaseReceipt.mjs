@@ -51,17 +51,21 @@ function fileReceipt(directory, name) {
   return { name, bytes: info.size, sha256: digest(file, 'sha256', 'hex') };
 }
 
-function checkReceipt(receipt, directory) {
-  assert.equal(receipt.version, version);
-  assert.equal(receipt.commit, commit());
+function checkReceiptIdentity(receipt, expected) {
+  assert.equal(receipt.version, expected.version);
+  assert.equal(receipt.commit, expected.commit);
   const platform = targets[receipt.target];
   assert(platform, 'Unsupported artifact target');
   const filename = path.basename(receipt.installer);
   assert.equal(filename, receipt.installer);
-  assert(filename.startsWith(`aelix-studio-${version}-`) && filename.endsWith(`.${platform.ext}`));
-  const expected = [receipt.installer, platform.metadata];
-  if (platform.ext === 'dmg') expected.push(receipt.installer.replace(/\.dmg$/, '.zip'));
-  assert.deepEqual(receipt.files.map(({ name }) => name).sort(), expected.sort());
+  assert(filename.startsWith(`aelix-studio-${expected.version}-`) && filename.endsWith(`.${platform.ext}`));
+  const names = [receipt.installer, platform.metadata];
+  if (platform.ext === 'dmg') names.push(receipt.installer.replace(/\.dmg$/, '.zip'));
+  assert.deepEqual(receipt.files.map(({ name }) => name).sort(), names.sort());
+}
+
+function checkReceipt(receipt, directory, expected = { version, commit: commit() }) {
+  checkReceiptIdentity(receipt, expected);
   for (const file of receipt.files) assert.deepEqual(fileReceipt(directory, file.name), file);
 }
 
@@ -88,6 +92,7 @@ export function writeBuildReceipt({ directory, target, signing, mode, receiptPat
     target,
     mode,
     signing,
+    updateFeedApproved: version !== '0.1.0-beta.1' && process.env.STUDIO_APPROVED_UPDATE_VERSION === version,
     installer,
     files: files.map((name) => fileReceipt(directory, name)),
   };
@@ -141,37 +146,110 @@ function qualify() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }
 
-function verify(downloadDir) {
-  for (const [target, { releaseSigning }] of Object.entries(targets)) {
-    const directory = path.resolve(downloadDir, `studio-build-${target}`);
-    const manifest = `studio-${target}-sha256.json`;
-    const receipt = readJson(path.join(directory, manifest));
-    checkReceipt(receipt, directory);
-    assert.equal(receipt.target, target);
-    assert.equal(receipt.mode, 'release');
-    assert.equal(receipt.signing.status, releaseSigning);
-    if (target.startsWith('darwin-')) assert(receipt.signing.teamId && receipt.signing.notarySubmissionId);
-    if (target === 'win32-x64') {
-      assert(receipt.signing.installer.signerThumbprint && receipt.signing.installer.timestampThumbprint);
-      assert(receipt.signing.app.signerThumbprint && receipt.signing.app.timestampThumbprint);
+function qualificationReceipt(directory, target, expected) {
+  const manifest = `studio-${target}-sha256.json`;
+  const manifestFile = fileReceipt(directory, manifest);
+  const receipt = readJson(path.join(directory, manifest));
+  checkReceiptIdentity(receipt, expected);
+  assert.equal(receipt.target, target);
+  assert.equal(receipt.mode, 'release');
+  assert.equal(receipt.signing.status, targets[target].releaseSigning);
+  assert.equal(typeof receipt.updateFeedApproved, 'boolean');
+  if (target.startsWith('darwin-')) {
+    assert.match(receipt.signing.teamId, /^[A-Z0-9]{10}$/);
+    assert.match(receipt.signing.notarySubmissionId, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
+  }
+  if (target === 'win32-x64') {
+    for (const signature of [receipt.signing.installer, receipt.signing.app]) {
+      assert.match(signature.signerThumbprint, /^[a-f0-9]{40}$/i);
+      assert.match(signature.timestampThumbprint, /^[a-f0-9]{40}$/i);
     }
-    assert.deepEqual(receipt.qualification, {
-      installer: 'passed',
-      providerSmoke: 'passed',
-      extensions: 'passed',
-      outbound: target.startsWith('linux-') ? 'passed' : 'not-applicable',
-    });
-    assert.deepEqual(
-      fs.readdirSync(directory).sort(),
-      [manifest, ...receipt.files.map(({ name }) => name)].sort(),
-      'Unexpected downloaded desktop assets'
-    );
+  }
+  assert.deepEqual(receipt.qualification, {
+    installer: 'passed',
+    providerSmoke: 'passed',
+    extensions: 'passed',
+    outbound: target.startsWith('linux-') ? 'passed' : 'not-applicable',
+  });
+  return { manifest: manifestFile, files: receipt.files, updateFeedApproved: receipt.updateFeedApproved };
+}
+
+function addFiles(destination, files) {
+  for (const file of files) {
+    assert(!destination.has(file.name), `Duplicate release asset: ${file.name}`);
+    destination.set(file.name, file);
   }
 }
 
+function stageRelease(downloadDir, releaseDir, evidenceDir) {
+  const expected = { version, commit: commit() };
+  const { GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = process.env;
+  assert.equal(GITHUB_REF, `refs/tags/v${version}`);
+  assert(/^\d+$/.test(GITHUB_RUN_ID) && /^\d+$/.test(GITHUB_RUN_ATTEMPT));
+  const names = new Map();
+  const sources = Object.keys(targets).map((target) => {
+    const directory = path.join(downloadDir, `studio-build-${target}`);
+    const { manifest, files } = qualificationReceipt(directory, target, expected);
+    addFiles(names, [manifest, ...files]);
+    assert.deepEqual(fs.readdirSync(directory).sort(), [manifest.name, ...files.map(({ name }) => name)].sort());
+    for (const file of files) assert.deepEqual(fileReceipt(directory, file.name), file);
+    return { directory, manifest, files };
+  });
+  fs.mkdirSync(releaseDir);
+  fs.mkdirSync(evidenceDir);
+  for (const { directory, manifest, files } of sources) {
+    for (const { name } of [manifest, ...files])
+      fs.copyFileSync(path.join(directory, name), path.join(releaseDir, name));
+    fs.copyFileSync(path.join(directory, manifest.name), path.join(evidenceDir, manifest.name));
+  }
+  const origin = {
+    ...expected,
+    ref: GITHUB_REF,
+    runId: GITHUB_RUN_ID,
+    attempt: GITHUB_RUN_ATTEMPT,
+  };
+  writeJson(path.join(evidenceDir, 'origin.json'), origin);
+  verifyPublishedAssets(evidenceDir, releaseDir, origin);
+}
+
+/** Compare downloaded Release assets to immutable evidence from the successful tag workflow. */
+export function verifyPublishedAssets(evidenceDir, publishedDir, origin) {
+  assert.deepEqual(readJson(path.join(evidenceDir, 'origin.json')), origin);
+  const expectedFiles = new Map();
+  const manifests = [];
+  const approvals = new Set();
+  for (const target of Object.keys(targets)) {
+    const { manifest, files, updateFeedApproved } = qualificationReceipt(evidenceDir, target, origin);
+    addFiles(expectedFiles, [manifest, ...files]);
+    manifests.push(manifest.name);
+    approvals.add(updateFeedApproved);
+  }
+  assert.deepEqual(fs.readdirSync(evidenceDir).sort(), [...manifests, 'origin.json'].sort());
+  assert.equal(approvals.size, 1, 'Release installers disagree about updater approval');
+  assert.deepEqual(fs.readdirSync(publishedDir).sort(), [...expectedFiles.keys()].sort());
+  for (const [name, info] of expectedFiles) assert.deepEqual(fileReceipt(publishedDir, name), info);
+  return approvals.has(true);
+}
+
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  const [, , operation, directory] = process.argv;
-  if (operation === 'qualify') qualify();
-  else if (operation === 'verify' && directory) verify(directory);
-  else throw new Error('Use qualify or verify <download-directory>');
+  const [, , operation, source, destination, evidence] = process.argv;
+  if (operation === 'qualify') {
+    qualify();
+  } else if (operation === 'stage' && source && destination && evidence) {
+    stageRelease(source, destination, evidence);
+  } else if (operation === 'verify-mirror' && source && destination) {
+    const { STUDIO_RELEASE_TAG, STUDIO_RELEASE_COMMIT, STUDIO_RELEASE_RUN, STUDIO_RELEASE_ATTEMPT } = process.env;
+    const approved = verifyPublishedAssets(source, destination, {
+      version: STUDIO_RELEASE_TAG.slice(1),
+      commit: STUDIO_RELEASE_COMMIT,
+      ref: `refs/tags/${STUDIO_RELEASE_TAG}`,
+      runId: STUDIO_RELEASE_RUN,
+      attempt: STUDIO_RELEASE_ATTEMPT,
+    });
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `update_feed_approved=${approved}\n`);
+  } else {
+    throw new Error(
+      'Use qualify, stage <qualified-dir> <release-dir> <evidence-dir>, or verify-mirror <evidence-dir> <release-dir>'
+    );
+  }
 }

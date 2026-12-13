@@ -101,6 +101,7 @@ const getDownloadHandlers = async () => {
 
 describe('updateBridge manual download dedupe', () => {
   beforeEach(() => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
     vi.clearAllMocks();
     vi.stubGlobal(
       'fetch',
