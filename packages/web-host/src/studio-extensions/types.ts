@@ -263,6 +263,11 @@ export type ExtensionFailureCode =
   | 'GIT_FETCH_FAILED'
   /** The subdirectory is not a real directory inside the fetched repository (missing, a file, a link). */
   | 'SUBDIRECTORY_INVALID'
+  /**
+   * Private Git is on and a Git credential setting holds a password or token in the setting
+   * itself (or is a helper Studio cannot run with its messages withheld). Nothing ran.
+   */
+  | 'PRIVATE_GIT_INLINE_SECRET'
   /** The generation could not be used with the current bundle. */
   | 'BUNDLE_CHANGED'
   /** Another change is running, here or in another Studio process. */

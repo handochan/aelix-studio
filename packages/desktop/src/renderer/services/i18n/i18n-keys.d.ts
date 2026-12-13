@@ -2025,6 +2025,7 @@ export type I18nKey =
   | 'settings.agentExtensions.errors.ONLINE_INSTALL_DISABLED'
   | 'settings.agentExtensions.errors.PINNED'
   | 'settings.agentExtensions.errors.PIN_UNKNOWN'
+  | 'settings.agentExtensions.errors.PRIVATE_GIT_INLINE_SECRET'
   | 'settings.agentExtensions.errors.PROXY_CHANGED'
   | 'settings.agentExtensions.errors.PROXY_CREDENTIALS_NOT_STORED'
   | 'settings.agentExtensions.errors.PROXY_CREDENTIALS_REJECTED'

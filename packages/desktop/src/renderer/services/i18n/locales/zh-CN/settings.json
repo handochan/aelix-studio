@@ -691,6 +691,7 @@
       "PROXY_CHANGED": "期间代理地址已更改。请输入新代理的凭据。",
       "GIT_FETCH_FAILED": "无法获取 Git 仓库或请求的修订版本。",
       "SUBDIRECTORY_INVALID": "仓库中没有该子目录，或它不是普通文件夹。",
+      "PRIVATE_GIT_INLINE_SECRET": "某个 Git 凭据设置本身包含密码或令牌，Studio 无法让它不出现在安装程序的输出中。请将其保存在凭据助手或系统钥匙串中，或关闭私有 Git。",
       "BUNDLE_CHANGED": "已安装的扩展属于另一个 Studio 版本。请先重新配置。",
       "BUSY": "另一个更改正在进行，请在其结束后重试。",
       "CONFLICT": "期间扩展已更改，请重试。",

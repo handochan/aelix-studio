@@ -691,6 +691,7 @@
       "PROXY_CHANGED": "L'adresse du proxy a changé entre-temps. Saisissez les identifiants du nouveau proxy.",
       "GIT_FETCH_FAILED": "Impossible de récupérer le dépôt Git ou la révision demandée.",
       "SUBDIRECTORY_INVALID": "Le sous-répertoire est absent du dépôt ou n'est pas un dossier ordinaire.",
+      "PRIVATE_GIT_INLINE_SECRET": "Un réglage d'identifiants Git contient lui-même un mot de passe ou un jeton que Studio ne peut pas tenir hors de la sortie de l'installateur. Conservez-le dans un assistant d'identifiants ou le trousseau du système, ou désactivez Git privé.",
       "BUNDLE_CHANGED": "Les extensions installées appartiennent à une autre version de Studio. Reconfigurez-les d'abord.",
       "BUSY": "Une autre modification est en cours. Réessayez quand elle sera terminée.",
       "CONFLICT": "Les extensions ont changé entre-temps. Réessayez.",

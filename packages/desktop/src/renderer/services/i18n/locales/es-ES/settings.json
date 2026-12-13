@@ -679,6 +679,7 @@
       "PROXY_CHANGED": "La dirección del proxy cambió mientras tanto. Introduce las credenciales del nuevo proxy.",
       "GIT_FETCH_FAILED": "No se pudo obtener el repositorio Git o la revisión pedida.",
       "SUBDIRECTORY_INVALID": "El subdirectorio no existe en el repositorio o no es una carpeta normal.",
+      "PRIVATE_GIT_INLINE_SECRET": "Un ajuste de credenciales de Git contiene en sí mismo una contraseña o un token que Studio no puede mantener fuera de la salida del instalador. Guárdalo en un asistente de credenciales o en el llavero del sistema, o desactiva Git privado.",
       "BUNDLE_CHANGED": "Las extensiones instaladas pertenecen a otra versión de Studio. Configúralas de nuevo primero.",
       "BUSY": "Hay otro cambio en curso. Inténtalo de nuevo cuando termine.",
       "CONFLICT": "Las extensiones cambiaron mientras tanto. Inténtalo de nuevo.",

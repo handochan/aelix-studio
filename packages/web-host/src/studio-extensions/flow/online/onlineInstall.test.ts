@@ -23,6 +23,7 @@ import { generationPaths, locateLayout } from '../../store/layout';
 import { readPointer } from '../../store/pointer';
 import type { ExtensionListing, ExtensionOperation, ExtensionReply, ExtensionSettingsState } from '../../types';
 
+import { quietHelper } from './credentials';
 import { readResolutionReport } from './indexPip';
 
 const run = promisify(execFile);
@@ -703,13 +704,86 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         GIT_CONFIG_KEY_4: 'protocol.ssh.allow',
         GIT_CONFIG_VALUE_4: 'always',
         GIT_CONFIG_KEY_7: 'credential.helper',
-        GIT_CONFIG_VALUE_7: 'osxkeychain',
+        // The helper runs as the user configured it, with its own messages discarded.
+        GIT_CONFIG_VALUE_7: quietHelper('osxkeychain'),
         GIT_CONFIG_GLOBAL: '/dev/null',
       });
       // The installer keeps its private home; the user's netrc and Git files stay out.
       expect(installer()?.env.HOME).not.toBe('/Users/someone');
       // Only Linux secret-service helpers need the session bus.
       expect(installer()?.env.DBUS_SESSION_BUS_ADDRESS).toBe(process.platform === 'linux' ? 'x' : undefined);
+    });
+  });
+
+  describe('private Git credential values (Studio #173)', () => {
+    const user = { PATH: '/usr/bin', HOME: '/Users/someone' };
+    const VALUE = 's3cr3t+Studio/Test:Value';
+    const header = Buffer.from(`someone:${VALUE}`).toString('base64');
+    /** What the installer prints, and the part of each form that must not reach the reply. */
+    const forms = [
+      { printed: `'${VALUE}'`, hidden: VALUE },
+      { printed: `"${VALUE}"`, hidden: VALUE },
+      { printed: `account=${VALUE}`, hidden: VALUE },
+      { printed: JSON.stringify({ account: VALUE }), hidden: VALUE },
+      { printed: encodeURIComponent(VALUE), hidden: encodeURIComponent(VALUE) },
+      { printed: VALUE.replace(/[^\w]/g, '\\$&'), hidden: VALUE.replace(/[^\w]/g, '\\$&') },
+      { printed: `Authorization: Basic ${header}`, hidden: header.slice(12, 28) },
+    ];
+    const answer = (entries: string): void => {
+      runtime.git = (spec, child) => {
+        if (spec.args[0] === 'config') child.print(entries);
+        child.exit(0);
+      };
+    };
+    const install = async (): Promise<ExtensionOperation> =>
+      settle(
+        await service.request(OWNER, {
+          action: 'install',
+          source: { kind: 'git', url: 'git+https://git.invalid/owner/demo.git' },
+        })
+      );
+
+    it('keeps them out of a failed install: the poll answer carries only masked output', async () => {
+      service = start({ env: user });
+      answer(`credential.helper\n/opt/helper --account ${VALUE}\0`);
+      data(await save({ privateGit: true }));
+      runtime.install = async (_venv, _wheel, _spec, print) => {
+        for (const { printed } of forms) print(`error: ${printed}\n`);
+        return 1;
+      };
+      const state = await install();
+      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+      expect(state.output).toContain('error: ***');
+      for (const { hidden } of forms) {
+        expect(state.output).not.toContain(hidden);
+        expect((state.detail ?? []).join(' ')).not.toContain(hidden);
+      }
+      expect(installer()?.env.GIT_CONFIG_VALUE_7).toBe(quietHelper(`/opt/helper --account ${VALUE}`));
+    });
+
+    it('refuses a setting that holds a password before any installer runs, naming no value', async () => {
+      service = start({ env: user });
+      answer('credential.helper\n!f() { echo username=someone; echo password=hunter22; }; f\0');
+      data(await save({ privateGit: true }));
+      const state = await install();
+      expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_INLINE_SECRET' });
+      expect(JSON.stringify(state)).not.toContain('hunter22');
+      expect(installer()).toBeUndefined();
+      expect(spawn.calls.filter((call) => call.command === 'git').map((call) => call.args[0])).toEqual(['config']);
+    });
+
+    it('leaves a public Git install as it was: no helper, no masks', async () => {
+      service = start({ env: user });
+      answer(`credential.helper\n/opt/helper --account ${VALUE}\0`);
+      runtime.install = async (_venv, _wheel, _spec, print) => {
+        print(`error: ${VALUE}\n`);
+        return 1;
+      };
+      const state = await install();
+      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+      // Private Git is off: the user's helpers were never read, so nothing of theirs is masked.
+      expect(state.output).toContain(VALUE);
+      expect(spawn.calls.some((call) => call.command === 'git')).toBe(false);
     });
   });
 
