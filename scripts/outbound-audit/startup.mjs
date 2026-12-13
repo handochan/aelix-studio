@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
-import { launchWithIdentity } from '../studio-preview/host-release/verification.mjs';
+import { installProtocolDiagnostics } from '../studio-preview/host-release/probes/protocolDiagnostics.mjs';
+import { readIdentityWithRetry } from '../studio-preview/host-release/verification.mjs';
 
 export function isolatedAppEnvironment(root, source = process.env) {
   const environment = {};
@@ -515,27 +516,7 @@ function readStartupIdentity(electron) {
   };
 }
 
-/** Qualify the same main process and first window under the existing startup allowances. */
-export async function launchAuditedStudio(launch, report) {
-  const launchTimeoutMs = 60000;
-  const windowTimeoutMs = 30000;
-  let page;
-  const { app, identity } = await launchWithIdentity((remaining) => launch(Math.min(remaining, launchTimeoutMs)), {
-    launchNumber: 1,
-    launchTimeoutMs: launchTimeoutMs + windowTimeoutMs,
-    readIdentity: readStartupIdentity,
-    async firstWindow(owner, remaining) {
-      page = await owner.firstWindow({ timeout: Math.min(remaining, windowTimeoutMs) });
-    },
-    record({ status, firstWindowWait, identityFailedAt, identityProtocol, identityRetry }) {
-      if (status !== 'identified' && status !== 'failed') return;
-      report.startupIdentity = { status, firstWindowWait, identityFailedAt, identityProtocol, identityRetry };
-    },
-  });
-  return { app, page, identity };
-}
-
-async function main() {
+export async function main() {
   const executablePath = process.env.PROVIDER_APP_EXECUTABLE;
   const output = process.argv[2];
   const offlineMode = process.argv.includes('--offline-mode');
@@ -577,14 +558,15 @@ async function main() {
     offlineMode,
   };
   let app;
+  const protocol = installProtocolDiagnostics(() => {});
   try {
-    const launched = await launchAuditedStudio(
-      (timeout) => electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout }),
-      report
-    );
-    app = launched.app;
-    const { page, identity } = launched;
-    const paths = { name: identity.name, userData: identity.userData, logs: identity.logs };
+    app = await electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout: 60000 });
+    protocol.restore();
+    const page = await app.firstWindow();
+    const observation = (report.startupIdentity = { status: 'failed' });
+    const { name, userData, logs } = await readIdentityWithRetry(app, protocol, readStartupIdentity, { observation });
+    observation.status = 'identified';
+    const paths = { name, userData, logs };
     assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
     await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });
@@ -614,6 +596,7 @@ async function main() {
     report.errorKind = error?.name ?? 'Error';
     throw error;
   } finally {
+    protocol.dispose();
     await app?.close();
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
