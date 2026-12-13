@@ -66,7 +66,7 @@ export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFai
 
 const HOLDER_ICONS: Record<HolderNotice['variant'], typeof Lock> = {
   cli: Terminal,
-  native: Terminal,
+  native: Lock,
   studio: Browser,
   other: Lock,
   unconfirmed: Caution,

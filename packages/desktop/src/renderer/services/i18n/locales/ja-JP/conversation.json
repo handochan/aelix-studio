@@ -854,8 +854,8 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "CLI で実行中",
-      "body": "このセッションは Aelix CLI または別の Aelix プロセスで開かれています。そのプロセスがセッションを閉じるまで、Studio では閲覧のみ可能です。"
+      "title": "別の場所で使用中",
+      "body": "このセッションは Aelix CLI または別の Aelix Studio ウィンドウで開かれています。そちらでセッションを閉じるまで、ここでは閲覧のみ可能です。"
     },
     "cli": {
       "title": "Aelix CLI で使用中",

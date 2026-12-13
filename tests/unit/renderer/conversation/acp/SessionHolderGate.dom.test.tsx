@@ -125,7 +125,7 @@ describe('SessionHolderGate', () => {
     return act(async () => document.dispatchEvent(new Event('visibilitychange')));
   };
 
-  it('clears the old CLI holder and restores sending after the expired view acquires its lease', async () => {
+  it('clears the old native holder and restores sending after the expired view acquires its lease', async () => {
     mocks.ensure.mockRejectedValueOnce(lockError()).mockResolvedValueOnce({});
     const { onWritable } = renderGate();
     await flush();
@@ -137,7 +137,7 @@ describe('SessionHolderGate', () => {
     expect(onWritable).toHaveBeenCalledOnce();
   });
 
-  it('shows a new CLI holder when the expired view cannot reacquire the writer', async () => {
+  it('shows a new native holder when the expired view cannot reacquire the writer', async () => {
     mocks.ensure.mockResolvedValueOnce({}).mockRejectedValueOnce(lockError());
     const { onWritable } = renderGate();
     await flush();
@@ -160,7 +160,7 @@ describe('SessionHolderGate', () => {
     expect(screen.queryByTestId('session-holder-bar')).toBeNull();
   });
 
-  it('never unblocks the send box when a delayed first check reports a CLI lock', async () => {
+  it('never unblocks the send box when a delayed first check reports a native lock', async () => {
     const first = deferred();
     mocks.ensure.mockReturnValueOnce(first.promise);
     renderGate();
@@ -349,7 +349,7 @@ describe('SessionHolderGate', () => {
     expect(screen.getByTestId('session-holder-bar').dataset.holderKind).toBe('native');
     first.unmount();
 
-    // Return while the CLI still holds the lock; the check on return cannot connect.
+    // Return while the native writer still holds the lock; the check on return cannot connect.
     const onReturn = deferred();
     mocks.ensure.mockReturnValueOnce(onReturn.promise).mockResolvedValueOnce({});
     const { onWritable } = renderGate();

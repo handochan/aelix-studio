@@ -856,8 +856,8 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "CLI'da çalışıyor",
-      "body": "Bu oturum Aelix CLI'da veya başka bir Aelix işleminde açık. Bu işlem oturumu kapatana kadar Studio oturumu salt okunur gösterir."
+      "title": "Başka bir yerde kullanılıyor",
+      "body": "Bu oturum Aelix CLI'da veya başka bir Aelix Studio penceresinde açık. Oturum orada kapatılana kadar bu görünüm salt okunurdur."
     },
     "cli": {
       "title": "Aelix CLI'da açık",

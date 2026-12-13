@@ -860,8 +860,8 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "Em execução na CLI",
-      "body": "Esta sessão está aberta na CLI do Aelix ou em outro processo Aelix. O Studio a mantém somente leitura até esse processo fechar a sessão."
+      "title": "Em uso em outro lugar",
+      "body": "Esta sessão está aberta na CLI do Aelix ou em outra janela do Aelix Studio. Esta visualização fica somente leitura até a sessão ser fechada lá."
     },
     "cli": {
       "title": "Aberta na CLI do Aelix",
