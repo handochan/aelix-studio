@@ -1,4 +1,4 @@
-"""Build a relocatable host payload from the pinned candidate source-wheel baseline.
+"""Build a relocatable host payload from the pinned runtime baseline.
 
 No native/ACP files are patched. This is a build-time operation, never a runtime download.
 """

@@ -4,21 +4,21 @@ Current executable pins are in [baseline.json](../../scripts/studio-preview/base
 The historical Preview evidence below describes older commits and public beta.2 wheels.
 It does not establish acceptance for this candidate or for the public joint Beta.
 
-| Component               | Exact source / archive SHA-256                                                                                                |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Original baseline base  | `ce98f677a41e7f34c5f7f1609508b7e96289f5f2`                                                                                    |
-| Host                    | See generated `baseline.json` → `aioncore.tag` / `commit`                                                                     |
-| Host provenance         | See generated `baseline.json` → `aioncore.provenanceSha256`                                                                   |
-| Native beta.3 candidate | `e19ab55e17e871a40356fc9802f3f6669ca727de`; source archive `c6088edb122c8e3dec4b954e104bf12ff4db749674b6d540b70c5ac5b1ebf997` |
-| ACP                     | See `baseline.json` → `acp.commit` / `archiveSha256`                                                                          |
+| Component              | Exact source / archive SHA-256                                      |
+| ---------------------- | ------------------------------------------------------------------- |
+| Original baseline base | `ce98f677a41e7f34c5f7f1609508b7e96289f5f2`                          |
+| Host                   | See generated `baseline.json` → `aioncore.tag` / `commit`           |
+| Host provenance        | See generated `baseline.json` → `aioncore.provenanceSha256`         |
+| Native public release  | See `baseline.json` → `native.sourceTag`, `sha256sums` and `wheels` |
+| ACP                    | See `baseline.json` → `acp.commit` / `archiveSha256`                |
 
-The native source still declares `0.1.0b2`. Studio builds its four wheels without patches,
-using the exact candidate source, a fixed build timestamp and declared build constraints.
-These are **candidate source wheels**, not public beta.2 or beta.3 wheel evidence. The ACP
-runtime reference must match that exact native commit and its pinned file hash. Preparation
-records each produced wheel hash, the native source inventory, installed ACP package hashes,
-Python provenance, dependency lock and host release identity in `.local/studio-preview/receipt.json`.
-The relocatable payload retains these pins and validates original wheel members after install.
+Studio downloads the four public v0.1.1 wheels from the native GitHub release. Preparation
+checks the published `SHA256SUMS` file and verifies each wheel against both that file and
+the baseline. The pinned ACP runtime reference must agree with the native tag, commit,
+version and wheel hashes. Preparation builds ACP from its pinned source with declared
+build constraints and records the release wheels, Python provenance, dependency lock
+and host release identity in `.local/studio-preview/receipt.json`. The relocatable
+payload retains these pins and validates original wheel members after install.
 
 Host archives for all five targets and their release smoke results are pinned in
 [host policy](../../scripts/studio-preview/host-release/default.json) and the byte-preserved
