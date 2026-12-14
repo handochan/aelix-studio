@@ -571,7 +571,33 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     expect(gitCredentialEntries([['credential.helper', '']])).toEqual([['credential.helper', '']]);
   });
 
-  it('lets no storing helper write the credential into the run’s HOME, TMPDIR or working directory', async () => {
+  /** Studio's network Git environment for a run in `scratch`, with these user helpers. */
+  const runEnvironment = (scratch: string, helpers: string[]) =>
+    managementEnvironment({ PATH: '/usr/bin:/bin' }, process.platform, {
+      agentDirectory: path.join(root, 'agent'),
+      nativeSite: '/bundle/native-site',
+      constraintsUrl: 'file:///constraints.txt',
+      online: {
+        indexUrl: 'https://index.invalid/simple/',
+        home: path.join(scratch, 'home'),
+        work: path.join(scratch, 'work'),
+        access: { privateGit: { credentials: helpers.map((value): [string, string] => ['credential.helper', value]) } },
+      },
+    });
+  const credential = (
+    env: Record<string, string>,
+    cwd: string,
+    operation: string,
+    input: string,
+    args: string[] = []
+  ) =>
+    runPrivateGit(
+      spawnChild,
+      { command: 'git', args: [...args, 'credential', operation], env, cwd },
+      { timeoutMs: 20_000, input }
+    );
+
+  it('keeps Git’s own store and cache from writing into the run’s HOME or working directory', async () => {
     const scratch = path.join(root, 'storing');
     const [home, work, cwd, control] = ['home', 'work', 'cwd', 'control'].map((name) => path.join(scratch, name));
     await Promise.all([home, work, cwd, control].map((directory) => mkdir(directory, { recursive: true })));
@@ -580,44 +606,79 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
       'operation-recorder',
       `echo "$1" >> '${operations}'\ncat > /dev/null\necho username=someone\necho password=stand-in-5e3`
     );
-    const env = managementEnvironment({ PATH: '/usr/bin:/bin' }, process.platform, {
-      agentDirectory: path.join(root, 'agent'),
-      nativeSite: '/bundle/native-site',
-      constraintsUrl: 'file:///constraints.txt',
-      online: {
-        indexUrl: 'https://index.invalid/simple/',
-        home,
-        work,
-        access: {
-          privateGit: {
-            credentials: [
-              ['credential.helper', recorder],
-              // `~/.git-credentials` of the run's HOME, a path relative to Git's working
-              // directory, and one under its TMPDIR.
-              ['credential.helper', 'store'],
-              ['credential.helper', 'store --file relative-credentials'],
-              ['credential.helper', '!git credential-store --file "$TMPDIR/credentials" "$@"'],
-            ],
-          },
-        },
-      },
-    });
-    const git = (operation: string, input: string, args: string[] = [], environment = env) =>
-      runPrivateGit(
-        spawnChild,
-        { command: 'git', args: [...args, 'credential', operation], env: environment, cwd },
-        { timeoutMs: 20_000, input }
-      );
-    const filled = await git('fill', 'protocol=https\nhost=git.example.com\n\n');
+    const execPath = (await run('git', ['--exec-path'])).stdout.trim();
+    const env = runEnvironment(scratch, [
+      recorder,
+      // `~/.git-credentials` of the run's HOME, a path relative to Git's working directory, the
+      // cache daemon's default socket under HOME, and the built-in helper by its path.
+      'store',
+      'store --file relative-credentials',
+      'cache --timeout=5',
+      path.join(execPath, 'git-credential-store'),
+    ]);
+    const filled = await credential(env, cwd, 'fill', 'protocol=https\nhost=git.example.com\n\n');
     expect(filled.stdout).toContain('password=stand-in-5e3');
     // What Git does after the credential worked, and after it was refused.
-    await git('approve', filled.stdout);
-    await git('reject', filled.stdout);
+    await credential(env, cwd, 'approve', filled.stdout);
+    await credential(env, cwd, 'reject', filled.stdout);
     const written = await readdir(scratch, { recursive: true, withFileTypes: true });
     expect(written.filter((entry) => !entry.isDirectory()).map((entry) => entry.name)).toEqual([]);
-    expect((await readFile(operations, 'utf8')).split('\n')).toEqual(['get', 'erase', '']);
+    // Every other helper gets Git's operations as Git sends them, `store` included.
+    expect((await readFile(operations, 'utf8')).split('\n')).toEqual(['get', 'store', 'erase', '']);
     // The control: Git itself, given the same storing helper directly, writes the file there.
-    await git('approve', filled.stdout, ['-c', 'credential.helper=store'], { ...env, HOME: control });
+    await credential({ ...env, HOME: control }, cwd, 'approve', filled.stdout, ['-c', 'credential.helper=store']);
     expect(await readFile(path.join(control, '.git-credentials'), 'utf8')).toContain('stand-in-5e3');
+  });
+
+  it('passes Git’s store to store --file with an absolute path, as Git does', async () => {
+    const scratch = path.join(root, 'stored-file');
+    await Promise.all(
+      ['home', 'work', 'cwd', 'user'].map((name) => mkdir(path.join(scratch, name), { recursive: true }))
+    );
+    const file = path.join(scratch, 'user', 'credentials');
+    const answer = await helper(
+      'answering-helper',
+      'cat > /dev/null\necho username=someone\necho password=stand-in-7a1'
+    );
+    const env = runEnvironment(scratch, [answer, `store --file ${file}`]);
+    const filled = await credential(env, path.join(scratch, 'cwd'), 'fill', 'protocol=https\nhost=git.example.com\n\n');
+    await credential(env, path.join(scratch, 'cwd'), 'approve', filled.stdout);
+    expect(await readFile(file, 'utf8')).toContain('stand-in-7a1');
+  });
+
+  it('keeps a credential a helper refreshed during get in a cache with its own socket', async () => {
+    const scratch = path.join(root, 'r');
+    const sockets = path.join(scratch, 's');
+    await Promise.all(['home', 'work', 'cwd'].map((name) => mkdir(path.join(scratch, name), { recursive: true })));
+    await mkdir(sockets, { mode: 0o700 });
+    const socket = path.join(sockets, 'c');
+    // Like git-credential-oauth: given an expired token's refresh token R1, it answers a new
+    // token and a new refresh token, which only Git's store then keeps.
+    const refresher = await helper(
+      'refreshing-helper',
+      `test "$1" = get || exit 0\ninput=$(cat)\ncase "$input" in\n  *oauth_refresh_token=R1*) printf 'password=NEW\\npassword_expiry_utc=9999999999\\noauth_refresh_token=R2\\n' ;;\nesac`
+    );
+    const user = { PATH: '/usr/bin:/bin', HOME: path.join(scratch, 'home') };
+    const cache = (operation: string, input: string) =>
+      runToExit(
+        spawnChild,
+        { command: 'git', args: ['credential-cache', '--socket', socket, operation], env: user, cwd: scratch },
+        { timeoutMs: 20_000, input }
+      );
+    try {
+      await cache(
+        'store',
+        'protocol=https\nhost=h.example\nusername=u\npassword=OLD\npassword_expiry_utc=1\noauth_refresh_token=R1\n'
+      );
+      const env = runEnvironment(scratch, [`cache --socket ${socket}`, refresher]);
+      const filled = await credential(env, path.join(scratch, 'cwd'), 'fill', 'protocol=https\nhost=h.example\n\n');
+      expect(filled.stdout).toContain('password=NEW');
+      await credential(env, path.join(scratch, 'cwd'), 'approve', filled.stdout);
+      const kept = (await cache('get', 'protocol=https\nhost=h.example\n\n')).stdout;
+      expect(kept).toContain('password=NEW');
+      expect(kept).toContain('oauth_refresh_token=R2');
+    } finally {
+      await cache('exit', '');
+    }
   });
 });

@@ -464,15 +464,46 @@ function refuseInlineSecrets(entries: readonly [string, string][]): void {
   }
 }
 
+/** Git's own storing helpers, by the name a setting gives them, and the option that says where each one writes. */
+const BUILT_IN_STORES = new Map([
+  ['store', '--file'],
+  ['cache', '--socket'],
+]);
+
+/**
+ * Whether a helper is Git's own `store` or `cache` writing into Studio's run: named so
+ * (`store`, `cache --timeout=900`) or by the absolute path of `git-credential-store` or
+ * `git-credential-cache`, with no file or socket given as a literal absolute path. Without one it
+ * writes into the run's HOME (`~/.git-credentials`, `~/.cache/git/credential/socket`); a
+ * relative path, a `~` or an expansion points into the run's working directory or HOME too.
+ */
+function storesInRun(value: string): boolean {
+  if (value.startsWith('!')) return false;
+  const words = readShell(value).commands[0] ?? [];
+  const program = words[0]?.text ?? '';
+  const name = path.posix.isAbsolute(value)
+    ? /^git-credential-(store|cache)$/.exec(path.posix.basename(program))?.[1]
+    : program;
+  const option = name === undefined ? undefined : BUILT_IN_STORES.get(name);
+  if (option === undefined || words[0].expansions.length > 0) return false;
+  let target: ShellWord | undefined;
+  for (const [index, word] of words.entries()) {
+    if (word.text === option) target = words[index + 1];
+    else if (word.text.startsWith(option + '='))
+      target = { text: word.text.slice(option.length + 1), expansions: word.expansions };
+  }
+  return !(target && target.expansions.length === 0 && target.text.startsWith('/'));
+}
+
 /**
  * Git appends the operation to this command. Redirect once in that shell; stdout and status
- * belong to the helper.
+ * belong to the helper, which gets `get`, `store` and `erase` exactly as Git sends them.
  *
- * `store` is not passed on. Git sends it to every helper after a credential worked, with no
- * stdout and its status ignored, so Git sees no difference. A storing helper would otherwise
- * write the credential wherever its configuration points: the private HOME of this run (`store`
- * or `cache` without a file or socket), its TMPDIR, or a relative path in the checkout. `get` and
- * `erase` reach the helper exactly as Git sends them.
+ * The one exception is `store` for Git's own `store` and `cache` helpers when they would write
+ * into this run (`storesInRun`): a plaintext `.git-credentials` or a cache daemon's socket in
+ * Studio's staging area. Git gives a helper no stdout for `store` and ignores its status, so Git
+ * sees no difference. Every other helper (a keychain, GCM, `store --file /…`, `cache --socket /…`,
+ * a `!` command) stores what Git approves, such as a token a helper refreshed during `get`.
  */
 function quietHelper(value: string): string {
   if (!value) return value;
@@ -483,12 +514,14 @@ function quietHelper(value: string): string {
       : `git credential-${value}`;
   // Git appends the operation, then uses the complete command as sh -c's $0, with no $@.
   const prefix = "'" + (command + ' ').replaceAll("'", "'\\''") + "'";
-  return `!f() { test "$2" = store && exit 0; exec /bin/sh -c "$1$2" "$1$2" 2>/dev/null; }; f ${prefix}`;
+  const skipStore = storesInRun(value) ? 'test "$2" = store && exit 0; ' : '';
+  return `!f() { ${skipStore}exec /bin/sh -c "$1$2" "$1$2" 2>/dev/null; }; f ${prefix}`;
 }
 
 /**
- * The validated settings in Git order, helpers wrapped: stderr discarded, `store` not passed on.
- * For Studio's network Git environment.
+ * The validated settings in Git order, helpers wrapped: stderr discarded, and `store` not passed
+ * to Git's own `store` or `cache` where they would write into the run. For Studio's network Git
+ * environment.
  */
 export function gitCredentialEntries(entries: readonly [string, string][]): [string, string][] {
   refuseInlineSecrets(entries);
