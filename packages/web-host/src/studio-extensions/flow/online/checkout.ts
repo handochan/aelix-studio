@@ -554,13 +554,13 @@ export async function fetchGitSource(
     // recovery removes it, and the change reports it.
     const notes: string[] = [];
     if (privateGitEnv) await removeFromState(layout, writer, clone);
-    else if (
-      !(await removeFromState(layout, writer, clone).then(
+    else {
+      const removed = await removeFromState(layout, writer, clone).then(
         () => true,
         () => false
-      ))
-    )
-      notes.push('the temporary clone could not be removed; the next change removes it');
+      );
+      if (!removed) notes.push('the temporary clone could not be removed; the next change removes it');
+    }
     return {
       commit,
       checkout: { directory: await checkSubdirectory(copy, source.subdirectory), commit, staging: copy },
