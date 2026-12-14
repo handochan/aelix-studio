@@ -444,19 +444,27 @@ export function stubProvider<Data, Params = undefined>(name: string, defaultValu
 // ---------------------------------------------------------------------------
 
 type WsCallback = (data: unknown) => void;
+/** A `wsFrameEmitter` listener; `frame` is the received text when the event came from the socket. */
+type WsFrameCallback = (data: unknown, frame: string | undefined) => void;
 const REALTIME_RECONNECTED_EVENT = 'realtime.reconnected';
 const wsListeners = new Map<string, Set<WsCallback>>();
+const wsFrameListeners = new Map<string, Set<WsFrameCallback>>();
 let ws: WebSocket | null = null;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsReconnectAttempt = 0;
 let wsHasOpened = false;
 
-function dispatchWsEvent(eventName: string, payload: unknown): void {
-  const handlers = wsListeners.get(eventName);
-  if (!handlers) return;
-  for (const handler of handlers) {
+function dispatchWsEvent(eventName: string, payload: unknown, frame?: string): void {
+  for (const handler of wsListeners.get(eventName) ?? []) {
     try {
       handler(payload);
+    } catch {
+      /* never crash listener */
+    }
+  }
+  for (const handler of wsFrameListeners.get(eventName) ?? []) {
+    try {
+      handler(payload, frame);
     } catch {
       /* never crash listener */
     }
@@ -525,8 +533,9 @@ function ensureWs(): void {
       const eventName = msg.name ?? msg.event;
       if (typeof eventName === 'string' && eventName) {
         // Only echo event names registered locally by a bridge consumer.
-        console.debug('[WS:msg]', wsListeners.has(eventName) ? eventName : 'unsubscribed', frame.length);
-        dispatchWsEvent(eventName, msg.data ?? msg.payload);
+        const subscribed = wsListeners.has(eventName) || wsFrameListeners.has(eventName);
+        console.debug('[WS:msg]', subscribed ? eventName : 'unsubscribed', frame.length);
+        dispatchWsEvent(eventName, msg.data ?? msg.payload, frame);
       }
     } catch {
       // ignore non-JSON
@@ -605,6 +614,24 @@ export function wsEmitter<Params = undefined>(eventName: string): EmitterLike<Pa
       };
     },
     emit: (() => {}) as EmitterLike<Params>['emit'],
+  };
+}
+
+/**
+ * Like `wsEmitter`, but each listener also gets the frame's received text, for
+ * consumers that must bound what actually arrived (the S3 relay buffer, Studio #93).
+ */
+export function wsFrameEmitter(eventName: string): { on: (callback: WsFrameCallback) => () => void } {
+  return {
+    on: (callback) => {
+      ensureWs();
+      const listeners = wsFrameListeners.get(eventName) ?? new Set<WsFrameCallback>();
+      wsFrameListeners.set(eventName, listeners);
+      listeners.add(callback);
+      return () => {
+        listeners.delete(callback);
+      };
+    },
   };
 }
 

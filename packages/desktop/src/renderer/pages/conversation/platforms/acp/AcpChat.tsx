@@ -16,6 +16,7 @@ import type { TeamSendBoxRuntime } from '@/renderer/pages/team/components/teamSe
 import FlexFullContainer from '@renderer/components/layout/FlexFullContainer';
 import MessageList from '@renderer/pages/conversation/Messages/MessageList';
 import { ConversationArtifactProvider } from '@renderer/pages/conversation/Messages/artifacts';
+import { ChildRecordsProvider } from '@renderer/pages/conversation/Messages/acp/SubagentProgress';
 import {
   MessageListLoadingProvider,
   MessageListProvider,
@@ -114,26 +115,32 @@ const AcpChat: React.FC<{
       }}
     >
       <ConversationArtifactProvider conversation_id={conversation_id}>
-        <div className={`${CHAT_SURFACE_CONTAINER_CLASS} flex-1 flex flex-col px-20px min-h-0`}>
-          <FlexFullContainer>
-            <MessageList className='flex-1' emptySlot={emptySlot} />
-          </FlexFullContainer>
-          <AcpE2EStreamInjector conversationId={conversation_id} />
-          <ConversationPlanBar conversation_id={conversation_id} />
-          {/* Team chats prepare their runtime through the team, so the holder probe stays out of them. */}
-          {!hideSendBox &&
-            (!sessionView || teamPermission ? (
-              renderSendBox()
-            ) : (
-              <SessionHolderGate
-                conversationId={conversation_id}
-                view={sessionView}
-                onWritable={messageState.fetchSlashCommands}
-              >
-                {renderSendBox}
-              </SessionHolderGate>
-            ))}
-        </div>
+        {/* S3 child records use the same relay as running input, so the same chats read them. */}
+        <ChildRecordsProvider
+          conversationId={conversation_id}
+          enabled={backend === 'aelix' && !teamRuntime && !teamSendMessage && !teamPermission}
+        >
+          <div className={`${CHAT_SURFACE_CONTAINER_CLASS} flex-1 flex flex-col px-20px min-h-0`}>
+            <FlexFullContainer>
+              <MessageList className='flex-1' emptySlot={emptySlot} />
+            </FlexFullContainer>
+            <AcpE2EStreamInjector conversationId={conversation_id} />
+            <ConversationPlanBar conversation_id={conversation_id} />
+            {/* Team chats prepare their runtime through the team, so the holder probe stays out of them. */}
+            {!hideSendBox &&
+              (!sessionView || teamPermission ? (
+                renderSendBox()
+              ) : (
+                <SessionHolderGate
+                  conversationId={conversation_id}
+                  view={sessionView}
+                  onWritable={messageState.fetchSlashCommands}
+                >
+                  {renderSendBox}
+                </SessionHolderGate>
+              ))}
+          </div>
+        </ChildRecordsProvider>
       </ConversationArtifactProvider>
     </ConversationProvider>
   );

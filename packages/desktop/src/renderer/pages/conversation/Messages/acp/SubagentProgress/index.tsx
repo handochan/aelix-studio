@@ -1,8 +1,13 @@
-import { Badge } from '@arco-design/web-react';
+import { Badge, Tag } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import CancelReport from './CancelReport';
+import ChildRecords from './ChildRecords';
+import { useCardChildRecords, useChildRecordsSupported } from './ChildRecordsContext';
+import type { ChildCard } from './cardChildren';
 import type { CancelReportView, SubagentProgress, SubagentState } from './types';
+export { isChildCard, readCardChild, type ChildCard } from './cardChildren';
+export { ChildRecordsProvider } from './ChildRecordsContext';
 export { presentSubagentTool } from './presentation';
 export { presentCancelReport } from './report';
 export type { CancelReportView, SubagentPresentation } from './types';
@@ -26,23 +31,44 @@ const STATE_KEYS = {
   ended: 'acp.subagents.states.ended',
 } as const satisfies Record<SubagentState, string>;
 
+const NO_ROWS: SubagentProgress['children'] = [];
+
 /**
  * Render one parent call's latest snapshot. Resume is a new call, with its own rows.
  * A cancelled call's report (aelix-ai #800) follows the rows, by submitted position.
+ * With S3 (Studio #93) each child bound to `card` also shows its own records, and
+ * a bound child the snapshot does not list gets a row of its own.
  */
-const SubagentProgressPanel: React.FC<{ progress: SubagentProgress; report?: CancelReportView | null }> = ({
-  progress,
-  report,
-}) => {
+const SubagentProgressPanel: React.FC<{
+  progress: SubagentProgress | null;
+  report?: CancelReportView | null;
+  card?: ChildCard | null;
+}> = ({ progress, report, card }) => {
   const { t, i18n } = useTranslation();
+  const rows = progress?.children ?? NO_ROWS;
+  const records = useCardChildRecords(
+    card?.id ?? '',
+    rows.map((child) => child.id),
+    card?.epoch
+  );
+  // Current ACP marks adapter-closed cards even without S3; the tag belongs to S3 chats only.
+  const lastConfirmed = useChildRecordsSupported() && card?.closedByAdapter === true;
+  if (!progress && records.extra.length === 0) return null;
   const number = new Intl.NumberFormat(i18n?.language, { maximumSignificantDigits: 6 });
   const tokens = new Intl.NumberFormat(i18n?.language, { maximumFractionDigits: 0 });
   const seconds = new Intl.NumberFormat(i18n?.language, { maximumFractionDigits: 1 });
   const unavailable = t('acp.subagents.unavailable');
   return (
     <>
+      {lastConfirmed && (
+        <div className='mt-8px'>
+          <Tag size='small' data-card-last-confirmed='true'>
+            {t('acp.subagents.records.lastConfirmed')}
+          </Tag>
+        </div>
+      )}
       <div role='list' aria-label={t('acp.subagents.title')} className='flex flex-col gap-8px mt-8px min-w-0'>
-        {progress.children.map((child, index) => (
+        {rows.map((child, index) => (
           <div
             key={child.id}
             role='listitem'
@@ -80,6 +106,27 @@ const SubagentProgressPanel: React.FC<{ progress: SubagentProgress; report?: Can
                 {t('acp.subagents.cost', { value: child.cost === undefined ? unavailable : number.format(child.cost) })}
               </span>
             </div>
+            {records.byId[child.id] && <ChildRecords view={records.byId[child.id]} />}
+          </div>
+        ))}
+        {records.extra.map((view, index) => (
+          <div
+            key={view.key}
+            role='listitem'
+            data-subagent-id={view.id}
+            data-subagent-state={view.state}
+            className='rounded border border-3 bg-1 p-10px text-12px text-t-secondary break-words'
+          >
+            <div className='flex flex-wrap items-center gap-8px text-t-primary'>
+              <span className='font-medium'>
+                {t('acp.subagents.child', {
+                  profile: view.profile ?? t('acp.subagents.unknownProfile'),
+                  index: rows.length + index + 1,
+                })}
+              </span>
+              <Badge status={STATUS[view.state]} text={t(STATE_KEYS[view.state])} />
+            </div>
+            <ChildRecords view={view} />
           </div>
         ))}
       </div>

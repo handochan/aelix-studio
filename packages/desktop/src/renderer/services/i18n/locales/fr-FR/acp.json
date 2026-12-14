@@ -74,6 +74,42 @@
       "missing": "Aucun rapport sur ce qu'ont fait les agents arrêtés n'a été renvoyé.",
       "unreadable": "Le rapport n'a pas pu être associé à chaque tâche. Son texte complet se trouve dans la sortie de l'outil.",
       "loadFailed": "Le rapport complet n'a pas pu être chargé."
+    },
+    "records": {
+      "show": "Afficher les entrées",
+      "hide": "Masquer les entrées",
+      "title": "Entrées de {{id}}",
+      "empty": "Aucune entrée pour l’instant.",
+      "lastConfirmed": "Dernier état confirmé",
+      "unavailable": "Les entrées de ce sous-agent ne sont plus disponibles.",
+      "trimmed": "Les entrées plus anciennes ne sont pas conservées ici.",
+      "gap": "Les entrées {{from}}–{{through}} ne sont plus disponibles.",
+      "tool": "{{name}} : {{status}}",
+      "toolStatus": {
+        "running": "en cours",
+        "ok": "terminé",
+        "error": "échec",
+        "noResult": "aucun résultat",
+        "other": "clos"
+      },
+      "state": "État : {{state}}",
+      "stateEnded": "État : {{state}} ({{end}})",
+      "ends": {
+        "completed": "terminé",
+        "wrappedUp": "conclu",
+        "stopped": "arrêté",
+        "cancelled": "annulé",
+        "failed": "échec"
+      },
+      "wrapUpRequested": "Conclusion demandée",
+      "wrapUpCleared": "Demande de conclusion retirée",
+      "approvalAsked": "En attente d’approbation : {{name}}",
+      "approvalClosed": "Demande d’approbation close : {{name}}",
+      "stuck": "Peut-être bloqué : {{value}}",
+      "loading": "Chargement des entrées…",
+      "retrying": "Impossible de charger les entrées. Nouvelle tentative…",
+      "failed": "Certaines entrées n’ont pas pu être chargées.",
+      "retry": "Réessayer"
     }
   },
   "runningInput": {

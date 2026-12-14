@@ -74,6 +74,42 @@
       "missing": "停止したエージェントの作業レポートは返されませんでした。",
       "unreadable": "レポートをタスクごとに対応付けられませんでした。全文はツール出力にあります。",
       "loadFailed": "レポート全文を読み込めませんでした。"
+    },
+    "records": {
+      "show": "記録を表示",
+      "hide": "記録を隠す",
+      "title": "{{id}} の記録",
+      "empty": "まだ記録はありません。",
+      "lastConfirmed": "最終確認時点",
+      "unavailable": "このサブエージェントの記録は利用できなくなりました。",
+      "trimmed": "以前の記録はここには保持されていません。",
+      "gap": "記録 {{from}}–{{through}} は利用できなくなりました。",
+      "tool": "{{name}}：{{status}}",
+      "toolStatus": {
+        "running": "実行中",
+        "ok": "完了",
+        "error": "失敗",
+        "noResult": "結果なし",
+        "other": "終了"
+      },
+      "state": "状態：{{state}}",
+      "stateEnded": "状態：{{state}}（{{end}}）",
+      "ends": {
+        "completed": "完了",
+        "wrappedUp": "まとめ済み",
+        "stopped": "停止",
+        "cancelled": "キャンセル",
+        "failed": "失敗"
+      },
+      "wrapUpRequested": "まとめを依頼済み",
+      "wrapUpCleared": "まとめの依頼は解除されました",
+      "approvalAsked": "承認待ち：{{name}}",
+      "approvalClosed": "承認リクエスト終了：{{name}}",
+      "stuck": "停止している可能性：{{value}}",
+      "loading": "記録を読み込み中…",
+      "retrying": "記録を読み込めませんでした。再試行しています…",
+      "failed": "一部の記録を読み込めませんでした。",
+      "retry": "再試行"
     }
   },
   "runningInput": {
