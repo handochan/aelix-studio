@@ -108,6 +108,20 @@ describe('AboutModalContent update ready state', () => {
     expect(mocks.updateCheckMock).not.toHaveBeenCalled();
   });
 
+  it('keeps the closed-updater notice in offline mode without an offline update hint', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.1.0-beta.1');
+    mocks.getOfflineMode.mockResolvedValue(true);
+    render(<AboutModalContent />);
+
+    await waitFor(() => expect(screen.getByTestId('studio-offline-mode')).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.getByTestId('studio-updates-closed')).toBeVisible();
+    expect(screen.getByText('update.inAppUpdatesDisabled')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'update.downloadInstaller' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'settings.checkForUpdates' })).not.toBeInTheDocument();
+    expect(screen.queryByText('settings.offlineUpdateHint')).not.toBeInTheDocument();
+    expect(mocks.updateCheckMock).not.toHaveBeenCalled();
+  });
+
   it('opens the Studio issue tracker for contact', async () => {
     const { openExternalUrl } = await import('@/renderer/utils/platform');
     render(<AboutModalContent />);

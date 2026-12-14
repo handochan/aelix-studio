@@ -253,7 +253,7 @@ const AboutModalContent: React.FC = () => {
                   </div>
                   <Typography.Text className='text-12px text-t-secondary'>
                     {t('settings.offlineModeDescription')}
-                    {offline && !updateReady && (
+                    {updatesEnabled && offline && !updateReady && (
                       <>
                         {' '}
                         <span id={offlineHintId}>{t('settings.offlineUpdateHint')}</span>
@@ -261,16 +261,12 @@ const AboutModalContent: React.FC = () => {
                     )}
                   </Typography.Text>
                 </div>
-                {(updatesEnabled || offline) && (
+                {updatesEnabled && (
                   <Button
                     type='primary'
                     long
                     loading={checking || updateReadyState.preparing}
-                    disabled={
-                      !updatesEnabled ||
-                      updateReadyState.preparing ||
-                      (!updateReady && (offline !== false || offlineSaving))
-                    }
+                    disabled={updateReadyState.preparing || (!updateReady && (offline !== false || offlineSaving))}
                     aria-describedby={offline && !updateReady ? offlineHintId : undefined}
                     onClick={() => void checkUpdate()}
                   >
@@ -292,7 +288,7 @@ const AboutModalContent: React.FC = () => {
                   </div>
                 )}
                 {!updatesEnabled && (
-                  <div className='flex flex-col gap-8px w-full'>
+                  <div data-testid='studio-updates-closed' className='flex flex-col gap-8px w-full'>
                     <Typography.Text className='text-12px text-t-secondary'>
                       {t('update.inAppUpdatesDisabled')}
                     </Typography.Text>
