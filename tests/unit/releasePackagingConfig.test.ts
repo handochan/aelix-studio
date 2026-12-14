@@ -146,13 +146,18 @@ describe('release packaging configuration', () => {
   });
 });
 
-type WorkflowJob = { environment?: string; permissions?: Record<string, string> };
+type WorkflowPermissions = string | Record<string, string>;
+type WorkflowJob = { environment?: string; permissions?: WorkflowPermissions };
+
+/** `write-all` includes `id-token: write`; any other shorthand (`read-all`) does not. */
+const grantsOidc = (permissions?: WorkflowPermissions) =>
+  typeof permissions === 'string' ? permissions === 'write-all' : permissions?.['id-token'] === 'write';
 
 describe('release distribution credentials', () => {
   const workflows = readdirSync(resolve(projectRoot, '.github/workflows')).filter((name) => /\.ya?ml$/.test(name));
   const load = (name: string) =>
     yaml.load(readProjectFile(`.github/workflows/${name}`)) as {
-      permissions?: Record<string, string>;
+      permissions?: WorkflowPermissions;
       jobs?: Record<string, WorkflowJob>;
     };
   const jobsOf = (name: string) => load(name).jobs ?? {};
@@ -166,13 +171,21 @@ describe('release distribution credentials', () => {
   it('grants an OIDC token to no other job', () => {
     const grants = workflows.flatMap((name) =>
       Object.entries(jobsOf(name))
-        .filter(([, job]) => job.permissions?.['id-token'] === 'write')
+        .filter(([, job]) => grantsOidc(job.permissions))
         .map(([id]) => `${name}:${id}`)
     );
     expect(grants).toEqual(['release-distribute.yml:distribute']);
     for (const name of workflows) {
-      expect(load(name).permissions?.['id-token']).toBeUndefined();
+      expect(grantsOidc(load(name).permissions)).toBe(false);
     }
+  });
+
+  it('counts the write-all shorthand as an OIDC grant', () => {
+    expect(grantsOidc('write-all')).toBe(true);
+    expect(grantsOidc({ 'id-token': 'write' })).toBe(true);
+    expect(grantsOidc('read-all')).toBe(false);
+    expect(grantsOidc({ contents: 'write' })).toBe(false);
+    expect(grantsOidc(undefined)).toBe(false);
   });
 });
 

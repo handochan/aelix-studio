@@ -194,7 +194,9 @@ artifacts pending a public signing path for their macOS and Windows binaries. Gi
 token stages the draft with job-scoped write access. The staging job also saves the five
 signing and qualification manifests as workflow evidence for the exact tag commit.
 
-Configure these repository Actions secrets for the signed tag build:
+The signed tag build needs these secrets. Do not add them as repository secrets. They wait until
+[#178](https://github.com/handochan/aelix-studio/issues/178) moves them into a protected
+environment bound to the release-mode build (see the owner checklist below):
 
 | Secret                     | Value                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------ |
@@ -267,9 +269,13 @@ Only the repository owner performs these steps. Agents must not change these set
    Limit its deployment branches and tags to `main` and `v*` tags. Add the three AWS secrets
    there.
 5. Configure the AWS role trust policy and permissions above.
-6. Repository secrets reach every workflow that runs on any branch or tag of this repository,
-   including old upstream versions. Add the signing secrets only after steps 1–3, and only when
-   the owner authorizes the signed tag build.
+6. Do not add the signing secrets as repository secrets. Steps 1–3 do not protect them: a
+   push, same-repository pull request or dispatch on any branch runs that branch's workflows
+   with every repository secret, and most non-Studio branches carry upstream workflows. Add the
+   signing secrets only after
+   [#178](https://github.com/handochan/aelix-studio/issues/178) moves them into a protected
+   environment bound to the release-mode build, and only when the owner authorizes the signed
+   tag build.
 7. Set `PUBLISH_RELEASE=true` last.
 
 ### Standalone Server (non-Electron)
