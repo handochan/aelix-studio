@@ -196,7 +196,7 @@ test.describe('Assistant Settings Migration', () => {
     const binary = resolveBackendBinary();
     const logPath = path.join(dataDir, 'assistant-migration-sibling.log');
     const logFd = fs.openSync(logPath, 'a');
-    verifyBackendHome = guardStudioHome();
+    verifyBackendHome = guardStudioHome({ roots: [dataDir] });
     backend = spawn(binary, ['--local', '--port', String(MIGRATION_BACKEND_PORT), '--data-dir', dataDir], {
       stdio: ['ignore', logFd, logFd],
       env: isolatedEnvironment(dataDir, {

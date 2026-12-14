@@ -404,7 +404,7 @@ test.describe('Assistant User Data Migration (T5)', () => {
       delete parentEnv.AIONUI_EXTENSION_STATES_FILE;
       delete parentEnv.AIONUI_E2E_TEST;
       delete parentEnv.AIONUI_CDP_PORT;
-      verifyBackendHome = guardStudioHome();
+      verifyBackendHome = guardStudioHome({ roots: [dataDir] });
       backend = spawn(bin, ['--local', '--port', String(MIGRATION_BACKEND_PORT), '--data-dir', dataDir], {
         stdio: ['ignore', logFd, logFd],
         env: isolatedEnvironment(dataDir, { ...parentEnv, RUST_LOG: 'warn' }),

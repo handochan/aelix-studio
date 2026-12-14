@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { _electron as electron, expect } from '@playwright/test';
-import { isolatedAppEnvironment } from '../startup.mjs';
+import { isolatedAppEnvironment, PRODUCTION_DEFAULTS } from '../startup.mjs';
 import { buildMonacoResources } from './monacoBuild.mjs';
 
 const require = createRequire(import.meta.url);
@@ -90,7 +90,8 @@ try {
     'AELIX_CODING_AGENT_SESSION_DIR',
   ])
     await fs.mkdir(env[name], { recursive: true });
-  env.MONACO_USER_DATA = env.AIONUI_E2E_USER_DATA_DIR;
+  env.MONACO_USER_DATA = path.join(path.dirname(env.HOME), 'monaco-profile');
+  await fs.mkdir(env.MONACO_USER_DATA);
   env.MONACO_FIXTURE_FILE = path.join(dist, 'index.html');
   if (dictionaries) env.MONACO_DICTIONARY_URL = dictionaries.url;
   app = await launchIsolatedElectron(
@@ -101,7 +102,8 @@ try {
       cwd: root,
       timeout: 60000,
     },
-    profileRoot
+    profileRoot,
+    PRODUCTION_DEFAULTS
   );
   const external = [];
   await app.context().route('**/*', (route) => {

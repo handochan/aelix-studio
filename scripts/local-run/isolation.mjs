@@ -2,30 +2,58 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import {
+  accountHome,
+  ALIASES,
+  guardStudioHome,
+  hostedRunner,
+  isStudioHomeChange,
+  isWithin,
+  linkDestination,
+  STUDIO_PATHS,
+} from './studioHome.mjs';
 
-const names = ['Aelix Studio', 'Aelix Studio-Dev', 'Aelix Studio-Dev-2'];
-const aliases = ['', '-dev', '-dev-2'].flatMap((suffix) => ['.aelix-studio' + suffix, '.aelix-studio-config' + suffix]);
-const logTrees = names.map((name) => path.join('Library', 'Logs', name));
+export {
+  assertStudioHomeUnchanged,
+  guardStudioHome,
+  hostedRunner,
+  isStudioHomeChange,
+  snapshotStudioHome,
+  StudioHomeChangedError,
+} from './studioHome.mjs';
 
-function isWithin(root, candidate) {
-  const relative = path.relative(root, candidate);
-  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
-}
+const NAMES = ['Aelix Studio', 'Aelix Studio-Dev', 'Aelix Studio-Dev-2'];
+/** Test-only profile, data and log overrides that a production-defaults audit must not receive. */
+const TEST_OVERRIDES = ['AIONUI_E2E_USER_DATA_DIR', 'AIONUI_DATA_DIR', 'AIONUI_LOG_DIR'];
+const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
-function accountHome() {
-  // os.homedir() honors HOME/USERPROFILE, including in a nested driver.
-  return fs.realpathSync(os.userInfo().homedir);
+/** Every scratch root starts with this path, so a run-level guard can attribute any of them. */
+export function scratchRootPrefix() {
+  return path.join(process.platform === 'darwin' ? '/private/tmp' : os.tmpdir(), 'studio-local-');
 }
 
 export function makeScratchRoot() {
-  return fs.mkdtempSync(path.join(process.platform === 'darwin' ? '/private/tmp' : os.tmpdir(), 'studio-local-'));
+  return fs.mkdtempSync(scratchRootPrefix());
 }
 
-/** Build child state paths under a launcher-owned directory. Paths are relative to that directory. */
+/** For cleanup that tolerates a failed close: ignore that failure, but never a real-home change. */
+export function rethrowHomeChange(error) {
+  if (isStudioHomeChange(error)) throw error;
+}
+
+/** The scratch PYTHONPYCACHEPREFIX of a root, for bundle bytecode checks after a run. */
+export function bytecodePrefix(root) {
+  return path.join(fs.realpathSync(root), 'pycache');
+}
+
+/**
+ * Build child state paths under a launcher-owned directory. Paths are relative to that directory.
+ * `overrides: false` leaves out the test-only profile, data and log variables.
+ */
 export function isolatedEnvironment(
   root,
   base = process.env,
-  { profile = 'studio', data = 'data', logs = 'logs' } = {}
+  { profile = 'studio', data = 'data', logs = 'logs', overrides = true } = {}
 ) {
   const scratch = fs.realpathSync(root);
   const realHome = accountHome();
@@ -33,7 +61,7 @@ export function isolatedEnvironment(
     !fs.statSync(scratch).isDirectory() ||
     isWithin(scratch, realHome) ||
     (process.platform === 'darwin' && isWithin(realHome, scratch)) ||
-    [...aliases, ...logTrees, 'Library/Application Support'].some((entry) =>
+    [...STUDIO_PATHS, path.join('Library', 'Application Support')].some((entry) =>
       isWithin(path.join(realHome, entry), scratch)
     )
   ) {
@@ -63,19 +91,18 @@ export function isolatedEnvironment(
   }
 
   const home = directory('home');
-  for (const alias of aliases) {
-    const link = fs.lstatSync(path.join(home, alias), { throwIfNoEntry: false });
-    if (link?.isSymbolicLink() && !isWithin(scratch, path.resolve(home, fs.readlinkSync(path.join(home, alias))))) {
+  for (const alias of ALIASES) {
+    const link = path.join(home, alias);
+    if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() && !isWithin(scratch, linkDestination(link))) {
       throw new Error(`Studio scratch alias escapes its profile: ${alias}`);
     }
   }
-  for (const tree of logTrees) directory(path.join('home', tree));
+  for (const name of NAMES) directory(path.join('home', 'Library', 'Logs', name));
   const appData =
     process.platform === 'darwin' ? 'Library/Application Support' : process.platform === 'win32' ? 'appdata' : 'config';
-  for (const name of names) {
+  for (const name of NAMES) {
     for (const child of ['aionui', 'config']) directory(path.join('home', appData, name, child));
   }
-  for (const child of ['aionui', 'config']) directory(path.join(profile, child));
   // Windows environment keys are case-insensitive, with spawn picking the first matching key.
   const env = {
     HOME: home,
@@ -87,65 +114,57 @@ export function isolatedEnvironment(
     XDG_DATA_HOME: directory('home/data'),
     XDG_CACHE_HOME: directory('home/cache'),
     XDG_STATE_HOME: directory('home/state'),
-    AIONUI_E2E_USER_DATA_DIR: directory(profile),
-    AIONUI_DATA_DIR: directory(data),
-    AIONUI_LOG_DIR: directory(logs),
     PYTHONPYCACHEPREFIX: directory('pycache'),
   };
+  if (overrides) {
+    for (const child of ['aionui', 'config']) directory(path.join(profile, child));
+    Object.assign(env, {
+      AIONUI_E2E_USER_DATA_DIR: directory(profile),
+      AIONUI_DATA_DIR: directory(data),
+      AIONUI_LOG_DIR: directory(logs),
+    });
+  }
   if (process.platform === 'win32') {
     env.HOMEDRIVE = path.parse(home).root.slice(0, -1);
     env.HOMEPATH = home.slice(env.HOMEDRIVE.length);
   }
+  const replaced = new Set([...Object.keys(env), ...TEST_OVERRIDES]);
   return {
-    ...Object.fromEntries(Object.entries(base).filter(([key]) => !(key.toUpperCase() in env))),
+    ...Object.fromEntries(Object.entries(base).filter(([key]) => !replaced.has(key.toUpperCase()))),
     ...env,
   };
 }
 
-export function snapshotStudioHome(home = accountHome()) {
-  const snapshot = new Map();
-  function visit(relative, recurse) {
-    const filename = path.join(home, relative);
-    const info = fs.lstatSync(filename, { bigint: true, throwIfNoEntry: false });
-    if (!info) return;
-    const target = info.isSymbolicLink() ? fs.readlinkSync(filename) : '';
-    snapshot.set(relative, [info.mode, info.ino, info.size, info.mtimeNs, target].join('|'));
-    if (recurse && info.isDirectory()) {
-      for (const name of fs.readdirSync(filename).sort()) visit(path.join(relative, name), true);
-    }
-  }
-  for (const alias of aliases) visit(alias, false);
-  for (const tree of logTrees) visit(tree, true);
-  return snapshot;
-}
-
-export function assertStudioHomeUnchanged(before, after) {
-  const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
-    (name) => before.get(name) !== after.get(name)
+/**
+ * Electron on Windows takes `home` and `appData` from SHGetFolderPath, which ignores USERPROFILE and
+ * APPDATA. Outside disposable GitHub-hosted runners, only an E2E-mode launch is isolated there: Studio
+ * then moves its profile, logs and host data to the scratch AIONUI_E2E_USER_DATA_DIR.
+ */
+export function assertElectronIsolation(env, { platform = process.platform, runner = process.env } = {}) {
+  if (platform !== 'win32' || hostedRunner(runner)) return;
+  if (env.AIONUI_E2E_TEST === '1' && env.AIONUI_E2E_USER_DATA_DIR) return;
+  throw new Error(
+    'Windows Electron resolves its profile through SHGetFolderPath, so a scratch USERPROFILE or APPDATA cannot ' +
+      'isolate this launch. Use an E2E-mode launch or a GitHub-hosted runner.'
   );
-  if (changed.length) {
-    throw new Error(
-      `Studio local run changed real-home state. Stop launching Studio. Changed paths: ${changed.join(', ')}`
-    );
-  }
 }
 
-let realHomeFailure;
-
-/** Capture before launch and compare after child shutdown, including failure paths. */
-export function guardStudioHome({ home, ci = process.env.CI } = {}) {
-  if (ci === '1' || ci === 'true') return () => {};
-  if (!home && realHomeFailure) throw realHomeFailure;
-  const watched = home ?? accountHome();
-  const before = snapshotStudioHome(watched);
-  return () => {
+/** Refuse a launch unless HOME, USERPROFILE and CFFIXED_USER_HOME name one directory directly in the sandbox. */
+export function assertSandboxHome(sandbox, env = process.env) {
+  const resolve = (value) => {
     try {
-      assertStudioHomeUnchanged(before, snapshotStudioHome(watched));
-    } catch (error) {
-      if (!home) realHomeFailure = error;
-      throw error;
+      return value ? fs.realpathSync(value) : '';
+    } catch {
+      return '';
     }
   };
+  const root = resolve(sandbox);
+  const homes = ['HOME', 'USERPROFILE', 'CFFIXED_USER_HOME'].map((key) => resolve(env[key]));
+  if (!root || !homes[0] || homes.some((home) => home !== homes[0]) || path.dirname(homes[0]) !== root) {
+    throw new Error(
+      'Studio launch requires HOME, USERPROFILE and CFFIXED_USER_HOME on one directory inside the sandbox'
+    );
+  }
 }
 
 /**
@@ -155,50 +174,62 @@ export function guardStudioHome({ home, ci = process.env.CI } = {}) {
  * @param {Parameters<import('playwright').Electron['launch']>[0]} options
  */
 export async function launchIsolatedElectron(electron, options, root = undefined, paths = undefined) {
-  const scratch = root ?? makeScratchRoot();
+  // Guard first: a sticky real-home failure must not leave a scratch root behind.
   const check = guardStudioHome();
+  const scratch = root ?? makeScratchRoot();
+  const cleanup = () => {
+    if (!root) fs.rmSync(scratch, { recursive: true, force: true });
+  };
   let app;
   try {
-    app = await electron.launch({ ...options, env: isolatedEnvironment(scratch, options?.env, paths) });
+    const env = isolatedEnvironment(scratch, options?.env, paths);
+    assertElectronIsolation(env);
+    app = await electron.launch({ ...options, env });
   } catch (error) {
     try {
-      check();
+      check([scratch]);
     } finally {
-      if (!root) fs.rmSync(scratch, { recursive: true, force: true });
+      cleanup();
     }
     throw error;
   }
   let guardError;
-  const child = app.process();
   const verify = () => {
     try {
-      check();
+      check([scratch]);
     } catch (error) {
-      guardError = error;
+      guardError ??= error;
       console.error(error.message);
       process.exitCode = 1;
     }
   };
-  child.once('exit', verify);
+  app.process().once('exit', verify);
   const close = app.close.bind(app);
   app.close = async () => {
     try {
       await close();
     } finally {
       verify();
-      if (!root) fs.rmSync(scratch, { recursive: true, force: true });
+      cleanup();
       if (guardError) throw guardError;
     }
   };
   return app;
 }
 
+/** Shell-style status for a child that a signal ended: 128 plus the signal number. */
+function signalStatus(signal) {
+  const number = os.constants.signals[signal];
+  return number ? 128 + number : 1;
+}
+
 /** Keep the foreground launcher alive through child shutdown and the final guard. */
 export async function runIsolated(command, args, options = {}, { root, paths } = {}) {
-  const scratch = root ?? makeScratchRoot();
   const check = guardStudioHome();
+  const scratch = root ?? makeScratchRoot();
   try {
     const env = isolatedEnvironment(scratch, options.env, paths);
+    assertElectronIsolation(env);
     const detached = process.platform !== 'win32';
     const child = spawn(command, args, { stdio: 'inherit', ...options, detached, env });
     const forward = (signal) => {
@@ -213,22 +244,19 @@ export async function runIsolated(command, args, options = {}, { root, paths } =
         if (error.code !== 'ESRCH') throw error;
       }
     };
-    const interrupt = () => forward('SIGINT');
-    const terminate = () => forward('SIGTERM');
-    process.on('SIGINT', interrupt);
-    process.on('SIGTERM', terminate);
+    const handlers = FORWARDED_SIGNALS.map((signal) => [signal, () => forward(signal)]);
+    for (const [signal, handler] of handlers) process.on(signal, handler);
     try {
       return await new Promise((resolve, reject) => {
         child.once('error', reject);
-        child.once('close', (code, signal) => resolve(code ?? (signal === 'SIGINT' ? 130 : 1)));
+        child.once('close', (code, signal) => resolve(code ?? signalStatus(signal)));
       });
     } finally {
-      process.off('SIGINT', interrupt);
-      process.off('SIGTERM', terminate);
+      for (const [signal, handler] of handlers) process.off(signal, handler);
     }
   } finally {
     try {
-      check();
+      check([scratch]);
     } finally {
       if (!root) fs.rmSync(scratch, { recursive: true, force: true });
     }
@@ -257,8 +285,8 @@ export function scratchOverride(value) {
 }
 
 export function standaloneEnvironment({ data, log } = {}) {
-  const root = makeScratchRoot();
   const check = guardStudioHome();
+  const root = makeScratchRoot();
   try {
     const env = isolatedEnvironment(root);
     if (data !== undefined) env.AIONUI_DATA_DIR = scratchOverride(data);
@@ -267,7 +295,7 @@ export function standaloneEnvironment({ data, log } = {}) {
       env,
       finish: () => {
         try {
-          check();
+          check([root, data, log]);
         } finally {
           fs.rmSync(root, { recursive: true, force: true });
         }

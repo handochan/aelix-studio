@@ -23,7 +23,7 @@ cleanup() {
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  node "$GUARD" after "$TEMP_DIR/home-before.json" || status=1
+  node "$GUARD" after "$TEMP_DIR/home-before.json" "$TEMP_DIR" || status=1
   rm -rf "$TEMP_DIR"
   exit "$status"
 }
@@ -120,7 +120,7 @@ webui_curl() {
   curl -q --noproxy '*' --max-time 5 "$@"
 }
 start_webui() {
-  node "$GUARD" after "$TEMP_DIR/home-before.json"
+  node "$GUARD" after "$TEMP_DIR/home-before.json" "$TEMP_DIR"
   AIONUI_OPEN_BROWSER=0 "$CLI" start "$@" >"$TEMP_DIR/webui.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 45); do
@@ -160,7 +160,7 @@ stop_webui() {
   kill "$SERVER_PID"
   wait "$SERVER_PID"
   SERVER_PID=""
-  node "$GUARD" after "$TEMP_DIR/home-before.json"
+  node "$GUARD" after "$TEMP_DIR/home-before.json" "$TEMP_DIR"
 }
 login() {
   printf '{"username":"admin","password":"%s","remember":false}' "$1" |

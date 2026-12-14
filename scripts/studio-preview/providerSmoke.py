@@ -21,7 +21,7 @@ from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from localHome import guard_studio_home, isolated_environment
+from localHome import environment_roots, guard_studio_home, isolated_environment
 FORK_PARENT = 'SYNTHETIC_HEAD_FORK_PARENT'
 FORK_CHILD = 'SYNTHETIC_HEAD_FORK_CHILD'
 FORK_RESTART = 'SYNTHETIC_HEAD_FORK_RESTART'
@@ -215,7 +215,7 @@ def scan_provider_logs(sandbox):
 async def run_provider_driver(script, env, timeout, phase):
     if timeout <= 0:
         raise TimeoutError(f'Provider capture deadline expired before {phase}')
-    with guard_studio_home():
+    with guard_studio_home(roots=environment_roots(env)):
         start = time.monotonic()
         process = await asyncio.create_subprocess_exec(
             'node', '--import', 'tsx', str(Path(__file__).with_name(script)), cwd=ROOT, env=env,

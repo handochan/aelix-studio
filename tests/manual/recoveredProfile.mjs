@@ -1,4 +1,4 @@
-import { launchIsolatedElectron } from '../../scripts/local-run/isolation.mjs';
+import { launchIsolatedElectron, rethrowHomeChange } from '../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,7 +104,7 @@ export async function qualifyRecoveredProfile({ executablePath, environment, roo
     throw error;
   } finally {
     if (app) {
-      await closeElectron(app).catch(() => {});
+      await closeElectron(app).catch(rethrowHomeChange);
     }
   }
 }

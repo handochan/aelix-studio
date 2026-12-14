@@ -34,7 +34,7 @@ async def main():
             'import sys,json;from pathlib import Path;sys.path.insert(0,sys.argv[1]);from runtime import verify,adapter_receipt;root=Path(sys.argv[2]);print(json.dumps(dict(native=verify(json.loads((root/"receipt.json").read_text())["native"],root/"wheels"),adapter=adapter_receipt(root/"adapter/bin/aelix-acp",Path(sys.argv[3])))))',
             str(Path(__file__).parent / 'packaging'), str(RUNTIME), str(source / 'src/aelix_acp')], text=True))
     identity_before = audit()
-    with tempfile.TemporaryDirectory(prefix='studio-preview-') as temporary, guard_studio_home():
+    with tempfile.TemporaryDirectory(prefix='studio-preview-') as temporary, guard_studio_home(roots=[temporary]):
         sandbox = Path(temporary)
         fixture = Fixture(sandbox)
         await fixture.start()

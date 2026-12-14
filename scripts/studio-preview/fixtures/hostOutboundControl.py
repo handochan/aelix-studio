@@ -68,7 +68,7 @@ def run(core, native, receipt, parent_namespace):
     assert {name for _, name in socket.if_nameindex()} == {'lo'}, 'Only loopback may exist'
     assert json.loads(subprocess.check_output(['ip', '-j', 'route', 'show', 'default'])) == []
     assert json.loads(subprocess.check_output(['ip', '-j', '-6', 'route', 'show', 'default'])) == []
-    with tempfile.TemporaryDirectory(prefix='studio-host-outbound-control-') as directory, guard_studio_home():
+    with tempfile.TemporaryDirectory(prefix='studio-host-outbound-control-') as directory, guard_studio_home(roots=[directory]):
         root = Path(directory)
         (root / 'extensions').mkdir()
         env = dict(os.environ, HOME=str(root), USERPROFILE=str(root),

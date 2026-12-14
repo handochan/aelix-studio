@@ -117,7 +117,7 @@ describeIfFixtures('migrateAssistantsToBackend (real fixture)', () => {
     // Spawn a real backend bound to dataDir.
     port = await findFreePort();
     const bin = resolveBackendBinary();
-    verifyHostHome = guardStudioHome();
+    verifyHostHome = guardStudioHome({ roots: [dataDir] });
     const env = isolatedEnvironment(dataDir, { ...process.env, RUST_LOG: 'warn' });
     backend = spawn(
       bin,

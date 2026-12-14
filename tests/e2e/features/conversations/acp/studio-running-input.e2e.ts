@@ -315,7 +315,7 @@ for (const surface of ['desktop', 'webui'] as const) {
           }
         } else {
           const oldEnv = process.env;
-          const verifyHome = guardStudioHome();
+          const verifyHome = guardStudioHome({ roots: [root] });
           process.env = isolatedEnvironment(root, fixture.env);
           const manager = new BackendLifecycleManager(
             { version: '1.0.0', isPackaged: false, resourcesPath: root, userDataPath: root },

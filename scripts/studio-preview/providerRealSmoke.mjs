@@ -1,5 +1,5 @@
 /** Real credential acceptance. Values stay in memory/private native storage; diagnostics are structural only. */
-import { launchIsolatedElectron } from '../local-run/isolation.mjs';
+import { launchIsolatedElectron, rethrowHomeChange } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -242,6 +242,9 @@ try {
   console.log(JSON.stringify({ provider, status: 'failed', phase }));
   process.exitCode = 1;
 } finally {
-  if (app) await app.close().catch(() => {});
-  if (sandbox) fs.rmSync(sandbox, { recursive: true, force: true });
+  try {
+    if (app) await app.close().catch(rethrowHomeChange);
+  } finally {
+    if (sandbox) fs.rmSync(sandbox, { recursive: true, force: true });
+  }
 }

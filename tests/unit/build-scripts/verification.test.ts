@@ -499,17 +499,16 @@ function inspectorApplication(
 /** Report the profile and log paths Electron selects from the scratch environment a launch receives. */
 function electronStudioPaths(env: Record<string, string | undefined> | undefined) {
   const home = String(env?.HOME);
-  const appData =
-    process.platform === 'darwin'
-      ? path.join(home, 'Library', 'Application Support')
-      : String(process.platform === 'win32' ? env?.APPDATA : env?.XDG_CONFIG_HOME);
-  const userData = path.join(appData, 'Aelix Studio');
-  const logs =
-    process.platform === 'darwin' ? path.join(home, 'Library', 'Logs', 'Aelix Studio') : path.join(userData, 'logs');
-  return { userData, logs };
+  const darwin = process.platform === 'darwin';
+  const userData = path.join(
+    darwin ? path.join(home, 'Library', 'Application Support') : String(env?.XDG_CONFIG_HOME),
+    'Aelix Studio'
+  );
+  return { userData, logs: darwin ? path.join(home, 'Library', 'Logs', 'Aelix Studio') : path.join(userData, 'logs') };
 }
 
-describe('outbound startup identity', () => {
+// The production-defaults audit refuses Windows, where Electron ignores the scratch profile.
+describe.skipIf(process.platform === 'win32')('outbound startup identity', () => {
   let root: string;
   let output: string;
   let originalArguments: string[];

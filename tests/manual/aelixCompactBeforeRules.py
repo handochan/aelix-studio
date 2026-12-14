@@ -226,7 +226,7 @@ def main():
     receipt = json.loads((runtime / "receipt.json").read_text())
     assert receipt["native"]["sourceTag"]["commit"] == native_pin, "Prepared native runtime differs from the Studio pin"
     contract = json.loads((ROOT / "tests/fixtures/aelix-context-controls.json").read_text())["firstCompactBeforeRules"]
-    with tempfile.TemporaryDirectory(prefix="studio-compact-rules-") as directory, guard_studio_home(), loopback_provider() as provider:
+    with tempfile.TemporaryDirectory(prefix="studio-compact-rules-") as directory, guard_studio_home(roots=[directory]), loopback_provider() as provider:
         sandbox = Path(directory)
         port, requests = provider
         with start_host(host, runtime, sandbox, port) as api:

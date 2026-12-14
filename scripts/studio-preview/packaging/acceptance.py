@@ -511,7 +511,7 @@ def main(args):
         if len(matches) != 1:
             raise ValueError('Expected one current-host installer artifact')
         artifact = matches[0]
-    with tempfile.TemporaryDirectory(prefix='Studio Provider 한글-') as temporary, guard_studio_home():
+    with tempfile.TemporaryDirectory(prefix='Studio Provider 한글-') as temporary, guard_studio_home(roots=[temporary]):
         directory = Path(temporary).resolve()
         copy_failure_report = output.with_name('installer-copy-failure.json')
         if sys.platform == 'win32':

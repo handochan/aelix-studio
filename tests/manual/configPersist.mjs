@@ -87,8 +87,8 @@ if (!values['prepare-only']) {
       // Each independent experiment starts from false. There is no reseeding
       // inside an app session; the installed smoke never reseeds on restart.
       fs.writeFileSync(file, btoa(encodeURIComponent(JSON.stringify({ 'update.autoCheck': false }))));
-      const scratch = makeScratchRoot();
       const check = guardStudioHome();
+      const scratch = makeScratchRoot();
       let result;
       try {
         const env = isolatedEnvironment(scratch, { ...process.env, CONFIG_PERSIST_FILE: file });
@@ -100,7 +100,7 @@ if (!values['prepare-only']) {
         );
       } finally {
         try {
-          check();
+          check([scratch]);
         } finally {
           fs.rmSync(scratch, { recursive: true, force: true });
         }

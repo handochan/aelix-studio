@@ -26,7 +26,7 @@ const workspace = join(root, 'workspace');
 const hostData = join(root, 'host');
 const agent = join(root, 'agent');
 const tmp = join(root, 'tmp');
-const verifyHome = guardStudioHome();
+const verifyHome = guardStudioHome({ roots: [root] });
 const isolatedEnv = isolatedEnvironment(
   root,
   {

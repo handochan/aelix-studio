@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
-import { isolatedAppEnvironment } from './startup.mjs';
+import { assertProductionDefaultsPlatform, isolatedAppEnvironment, PRODUCTION_DEFAULTS } from './startup.mjs';
 
 /** Serialized into Electron's main process; never reads session.defaultSession. */
 export function installStartupUpdateProbe({ app, session, webContents, dialog }) {
@@ -40,6 +40,7 @@ export function installStartupUpdateProbe({ app, session, webContents, dialog })
 }
 
 async function main() {
+  assertProductionDefaultsPlatform();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-default-updates-'));
   const output = process.argv[2];
   const report = {
@@ -70,7 +71,8 @@ async function main() {
         cwd: root,
         timeout: 60000,
       },
-      root
+      root,
+      PRODUCTION_DEFAULTS
     );
     await app.evaluate(installStartupUpdateProbe);
     const page = await app.firstWindow();

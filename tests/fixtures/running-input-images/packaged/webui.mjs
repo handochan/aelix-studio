@@ -22,7 +22,7 @@ export async function startWebUI({ executable, cwd, env, password, setupPage, st
   const windows = process.platform === 'win32';
   const args = ['--webui', '--port=' + port];
   if (process.platform === 'linux' && process.getuid?.() === 0) args.push('--no-sandbox');
-  const verifyHome = guardStudioHome();
+  const verifyHome = guardStudioHome({ roots: [cwd] });
   const child = spawn(executable, args, {
     cwd,
     env: isolatedEnvironment(cwd, env),

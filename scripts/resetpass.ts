@@ -46,15 +46,20 @@ function resolveBackendBinary(): string {
 }
 
 const data = getFlag('--data-dir') ?? process.env.AIONUI_DATA_DIR;
-if (!data) throw new Error('Pass --data-dir pointing to the scratch WebUI profile to reset');
-const { env, finish } = standaloneEnvironment({ data });
-try {
-  const binary = resolveBackendBinary();
-  const args = ['--data-dir', env.AIONUI_DATA_DIR, 'user', 'set-password', '--require-stopped'];
-  if (process.argv.includes('--password-stdin')) args.push('--password-stdin');
-  const result = spawnSync(binary, args, { stdio: 'inherit', env });
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
-} finally {
-  finish();
+if (!data) {
+  console.error('Usage: bun run resetpass --data-dir <WebUI data directory> [--password-stdin]');
+  console.error('Stop the WebUI first, then pass the data directory it was started with.');
+  process.exitCode = 2;
+} else {
+  const { env, finish } = standaloneEnvironment({ data });
+  try {
+    const binary = resolveBackendBinary();
+    const args = ['--data-dir', env.AIONUI_DATA_DIR, 'user', 'set-password', '--require-stopped'];
+    if (process.argv.includes('--password-stdin')) args.push('--password-stdin');
+    const result = spawnSync(binary, args, { stdio: 'inherit', env });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+  } finally {
+    finish();
+  }
 }

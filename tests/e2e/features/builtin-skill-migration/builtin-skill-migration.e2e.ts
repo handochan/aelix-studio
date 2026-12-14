@@ -379,7 +379,7 @@ test.describe('Built-in Skill Migration (T3)', () => {
       delete parentEnv.AIONUI_E2E_TEST;
       delete parentEnv.AIONUI_CDP_PORT;
       delete parentEnv.AIONUI_BUILTIN_SKILLS_PATH;
-      verifyBackendHome = guardStudioHome();
+      verifyBackendHome = guardStudioHome({ roots: [dataDir] });
       backend = spawn(bin, ['--local', '--port', String(SIBLING_BACKEND_PORT), '--data-dir', dataDir], {
         stdio: ['ignore', logFd, logFd],
         env: isolatedEnvironment(dataDir, { ...parentEnv, RUST_LOG: 'warn' }),

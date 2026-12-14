@@ -120,7 +120,8 @@ function resolveBackendBinary(hostBundleDirectory: string): string {
  */
 function augmentPathWithNvm(): void {
   if (process.platform === 'win32') return;
-  const nvmDir = process.env.NVM_DIR || path.join(os.homedir(), '.nvm');
+  // The account's nvm, not one under a scratch HOME.
+  const nvmDir = process.env.NVM_DIR || path.join(os.userInfo().homedir, '.nvm');
   const versionsDir = path.join(nvmDir, 'versions', 'node');
   if (!fs.existsSync(versionsDir)) return;
   try {
@@ -154,7 +155,8 @@ async function fetchAdminUsername(backendPort: number): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  // Build with the developer toolchain, then isolate before resolving host state.
+  // Find agent CLIs and build with the developer toolchain, then isolate before resolving host state.
+  augmentPathWithNvm();
   runPackageIfNeeded();
   const { env, finish } = standaloneEnvironment({
     data: getFlag('--data-dir') ?? process.env.AIONUI_DATA_DIR,
@@ -169,7 +171,6 @@ async function main(): Promise<void> {
     }
   });
   Object.assign(process.env, env);
-  augmentPathWithNvm();
   const port = resolvePort();
   const allowRemote = resolveAllowRemote();
   const autoOpenBrowser = shouldAutoOpenBrowser({

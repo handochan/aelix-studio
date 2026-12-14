@@ -18,7 +18,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from localHome import guard_studio_home, isolated_environment
+from localHome import bytecode_for, guard_studio_home, isolated_environment
 
 
 def digest(path):
@@ -75,7 +75,7 @@ async def run_installed(args, report):
                 request_path.unlink()
             await super().respond(reader, writer)
 
-    with tempfile.TemporaryDirectory(prefix='studio-permission-user-') as temporary, guard_studio_home():
+    with tempfile.TemporaryDirectory(prefix='studio-permission-user-') as temporary, guard_studio_home(roots=[temporary]):
         sandbox = Path(temporary).resolve()
         fixture = ControlledFixture(sandbox)
         fixture.root = sandbox
@@ -151,6 +151,9 @@ def setup(api):
             report.update(json.loads((args.report.parent / 'renderer-result.json').read_text()))
             if inventory() != before:
                 raise AssertionError('Installed payload changed during permission qualification')
+            # The scratch prefix moves descendant bytecode out of the payload, so check it as well.
+            if bytecode_for(env['PYTHONPYCACHEPREFIX'], (payload, runtime)):
+                raise AssertionError('Installed payload bytecode was written during permission qualification')
             report['identityAfter'] = audit()
             report['checksPassed'].append('delegation_payload_inventory_unchanged')
             if report['identityAfter'] != report['identityBefore']:

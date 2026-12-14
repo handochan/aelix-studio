@@ -10,18 +10,30 @@ import { _electron as electron, expect } from '@playwright/test';
 import { installProtocolDiagnostics } from '../studio-preview/host-release/probes/protocolDiagnostics.mjs';
 import { readIdentityWithRetry } from '../studio-preview/host-release/verification.mjs';
 
+/** Scratch home and app data without the test-only profile, data and log overrides. */
+export const PRODUCTION_DEFAULTS = { overrides: false };
+
 export function isolatedAppEnvironment(root, source = process.env) {
   const environment = {};
   for (const key of ['SYSTEMROOT', 'SystemRoot', 'WINDIR', 'DISPLAY', 'XAUTHORITY', 'TMP', 'TEMP']) {
     if (source[key]) environment[key] = source[key];
   }
-  return isolatedEnvironment(root, {
-    ...environment,
-    PATH: process.platform === 'win32' ? `${source.SystemRoot}\\System32;${source.SystemRoot}` : '/usr/bin:/bin',
-    AELIX_CODING_AGENT_DIR: path.join(root, 'agent'),
-    AELIX_CODING_AGENT_SESSION_DIR: path.join(root, 'sessions'),
-    AELIX_AUTH_PATH: path.join(root, 'agent', 'auth.json'),
-  });
+  return isolatedEnvironment(
+    root,
+    {
+      ...environment,
+      PATH: process.platform === 'win32' ? `${source.SystemRoot}\\System32;${source.SystemRoot}` : '/usr/bin:/bin',
+      AELIX_CODING_AGENT_DIR: path.join(root, 'agent'),
+      AELIX_CODING_AGENT_SESSION_DIR: path.join(root, 'sessions'),
+      AELIX_AUTH_PATH: path.join(root, 'agent', 'auth.json'),
+    },
+    PRODUCTION_DEFAULTS
+  );
+}
+
+/** Windows Electron takes its profile from SHGetFolderPath, so a production-defaults launch would use the real one. */
+export function assertProductionDefaultsPlatform(platform = process.platform) {
+  assert.notEqual(platform, 'win32', 'Windows Electron ignores the scratch profile of a production-defaults audit');
 }
 
 /** Use the app's normal document guest and verify loopback loading and blocked external assets. */
@@ -515,6 +527,7 @@ export async function main() {
   const output = process.argv[2];
   const offlineMode = process.argv.includes('--offline-mode');
   assert.ok(executablePath && output, 'Installed app path and report path are required');
+  assertProductionDefaultsPlatform();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-default-outbound-'));
   const environment = isolatedAppEnvironment(root);
   for (const key of [
@@ -531,9 +544,7 @@ export async function main() {
   const appData =
     process.platform === 'darwin'
       ? path.join(environment.HOME, 'Library', 'Application Support')
-      : process.platform === 'win32'
-        ? environment.APPDATA
-        : environment.XDG_CONFIG_HOME;
+      : environment.XDG_CONFIG_HOME;
   const profile = path.join(appData, 'Aelix Studio');
   const upstreamProfile = path.join(appData, 'AionUi');
   fs.mkdirSync(upstreamProfile, { recursive: true });
@@ -563,7 +574,8 @@ export async function main() {
     app = await launchIsolatedElectron(
       electron,
       { executablePath, args: [], cwd: root, env: environment, timeout: 60000 },
-      root
+      root,
+      PRODUCTION_DEFAULTS
     );
     protocol.restore();
     const page = await app.firstWindow();
