@@ -74,6 +74,38 @@
       "missing": "未傳回已停止代理的工作報告。",
       "unreadable": "無法將報告逐一對應到各任務。完整內容請見工具輸出。",
       "loadFailed": "無法載入完整報告。"
+    },
+    "records": {
+      "show": "檢視記錄（{{total}}）",
+      "hide": "收合記錄（{{total}}）",
+      "title": "{{id}} 的記錄",
+      "empty": "尚無記錄。",
+      "lastConfirmed": "最後確認",
+      "unavailable": "此子代理的記錄已無法取得。",
+      "trimmed": "較早的記錄未在此保留。",
+      "gap": "記錄 {{from}}–{{through}} 已無法取得。",
+      "tool": "{{name}}：{{status}}",
+      "toolStatus": {
+        "running": "執行中",
+        "ok": "完成",
+        "error": "失敗",
+        "noResult": "無結果",
+        "other": "已結束"
+      },
+      "state": "狀態：{{state}}",
+      "stateEnded": "狀態：{{state}}（{{end}}）",
+      "ends": {
+        "completed": "已完成",
+        "wrappedUp": "已收尾",
+        "stopped": "已停止",
+        "cancelled": "已取消",
+        "failed": "失敗"
+      },
+      "wrapUpRequested": "已要求收尾",
+      "wrapUpCleared": "收尾要求已清除",
+      "approvalAsked": "等待核准：{{name}}",
+      "approvalClosed": "核准要求已結束：{{name}}",
+      "stuck": "可能卡住：{{value}}"
     }
   },
   "runningInput": {

@@ -1,0 +1,133 @@
+import { Button, Tag } from '@arco-design/web-react';
+import { Down, Right } from '@icon-park/react';
+import React, { useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { ChildEnd, ChildState } from '@/renderer/services/runtime/ChildRecords';
+import type { ChildRecordItem, ChildRecordView, ChildToolStatus } from './cardChildren';
+
+const STATE_KEYS = {
+  starting: 'acp.subagents.states.starting',
+  running: 'acp.subagents.states.running',
+  done: 'acp.subagents.states.done',
+  error: 'acp.subagents.states.error',
+  stopped: 'acp.subagents.states.stopped',
+} as const satisfies Record<ChildState, string>;
+const END_KEYS = {
+  completed: 'acp.subagents.records.ends.completed',
+  wrapped_up: 'acp.subagents.records.ends.wrappedUp',
+  stopped: 'acp.subagents.records.ends.stopped',
+  cancelled: 'acp.subagents.records.ends.cancelled',
+  failed: 'acp.subagents.records.ends.failed',
+} as const satisfies Record<NonNullable<ChildEnd>, string>;
+const TOOL_KEYS = {
+  running: 'acp.subagents.records.toolStatus.running',
+  ok: 'acp.subagents.records.toolStatus.ok',
+  error: 'acp.subagents.records.toolStatus.error',
+  noResult: 'acp.subagents.records.toolStatus.noResult',
+  other: 'acp.subagents.records.toolStatus.other',
+} as const satisfies Record<ChildToolStatus, string>;
+
+const RecordItem: React.FC<{ item: ChildRecordItem }> = ({ item }) => {
+  const { t } = useTranslation();
+  switch (item.kind) {
+    case 'text':
+      return <span className='whitespace-pre-wrap text-t-primary'>{item.text}</span>;
+    case 'tool':
+      return (
+        <span className='flex flex-col min-w-0'>
+          <span>
+            {t('acp.subagents.records.tool', {
+              name: item.name || item.callId,
+              status: t(TOOL_KEYS[item.status]),
+            })}
+          </span>
+          {item.args && <span className='truncate opacity-80'>{item.args}</span>}
+        </span>
+      );
+    case 'state':
+      return (
+        <span>
+          {item.end
+            ? t('acp.subagents.records.stateEnded', { state: t(STATE_KEYS[item.state]), end: t(END_KEYS[item.end]) })
+            : t('acp.subagents.records.state', { state: t(STATE_KEYS[item.state]) })}
+        </span>
+      );
+    case 'wrapUp':
+      return (
+        <span>
+          {t(item.requested ? 'acp.subagents.records.wrapUpRequested' : 'acp.subagents.records.wrapUpCleared')}
+        </span>
+      );
+    case 'approval':
+      return (
+        <span>
+          {t(item.open ? 'acp.subagents.records.approvalAsked' : 'acp.subagents.records.approvalClosed', {
+            name: item.toolName,
+          })}
+        </span>
+      );
+    case 'stuck':
+      return <span>{t('acp.subagents.records.stuck', { value: item.stuck })}</span>;
+    case 'gap':
+      return (
+        <span className='italic'>{t('acp.subagents.records.gap', { from: item.from, through: item.through })}</span>
+      );
+    default:
+      return null;
+  }
+};
+
+/**
+ * One child's own text and tool records, collapsed until asked for. Read-only:
+ * slice 2 adds the approval, steer and stop controls next to the toggle.
+ */
+const ChildRecords: React.FC<{ view: ChildRecordView }> = ({ view }) => {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const regionId = useId();
+  return (
+    <div className='mt-4px min-w-0' data-child-records={view.id} data-child-live={view.live}>
+      <div className='flex flex-wrap items-center gap-8px'>
+        <Button
+          size='mini'
+          type='text'
+          className='!px-0'
+          aria-expanded={open}
+          aria-controls={regionId}
+          icon={open ? <Down theme='outline' size='12' /> : <Right theme='outline' size='12' />}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {t(open ? 'acp.subagents.records.hide' : 'acp.subagents.records.show', { total: view.items.length })}
+        </Button>
+        {!view.live && (
+          <Tag size='small' data-child-last-confirmed='true'>
+            {t('acp.subagents.records.lastConfirmed')}
+          </Tag>
+        )}
+        {view.unavailable && <span>{t('acp.subagents.records.unavailable')}</span>}
+      </div>
+      {open && (
+        <div
+          id={regionId}
+          role='list'
+          aria-label={t('acp.subagents.records.title', { id: view.id })}
+          className='flex flex-col gap-4px mt-4px ps-12px border-s-2 border-s-solid border-3'
+        >
+          {view.trimmed && (
+            <div role='listitem' className='italic'>
+              {t('acp.subagents.records.trimmed')}
+            </div>
+          )}
+          {view.items.length === 0 && <div role='listitem'>{t('acp.subagents.records.empty')}</div>}
+          {view.items.map((item) => (
+            <div key={item.key} role='listitem' data-record-kind={item.kind} className='min-w-0 break-words'>
+              <RecordItem item={item} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default React.memo(ChildRecords);

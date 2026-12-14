@@ -74,6 +74,38 @@
       "missing": "未返回已停止代理的工作报告。",
       "unreadable": "无法将报告逐一对应到各任务。完整内容见工具输出。",
       "loadFailed": "无法加载完整报告。"
+    },
+    "records": {
+      "show": "查看记录（{{total}}）",
+      "hide": "收起记录（{{total}}）",
+      "title": "{{id}} 的记录",
+      "empty": "暂无记录。",
+      "lastConfirmed": "最后确认",
+      "unavailable": "此子代理的记录已不可用。",
+      "trimmed": "更早的记录未在此保留。",
+      "gap": "记录 {{from}}–{{through}} 已不可用。",
+      "tool": "{{name}}：{{status}}",
+      "toolStatus": {
+        "running": "运行中",
+        "ok": "完成",
+        "error": "失败",
+        "noResult": "无结果",
+        "other": "已结束"
+      },
+      "state": "状态：{{state}}",
+      "stateEnded": "状态：{{state}}（{{end}}）",
+      "ends": {
+        "completed": "已完成",
+        "wrappedUp": "已收尾",
+        "stopped": "已停止",
+        "cancelled": "已取消",
+        "failed": "失败"
+      },
+      "wrapUpRequested": "已请求收尾",
+      "wrapUpCleared": "收尾请求已清除",
+      "approvalAsked": "等待批准：{{name}}",
+      "approvalClosed": "批准请求已结束：{{name}}",
+      "stuck": "可能卡住：{{value}}"
     }
   },
   "runningInput": {

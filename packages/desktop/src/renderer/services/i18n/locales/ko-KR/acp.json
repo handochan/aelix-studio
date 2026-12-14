@@ -74,6 +74,38 @@
       "missing": "중지된 에이전트가 한 일에 대한 보고를 받지 못했습니다.",
       "unreadable": "보고를 작업별로 나눌 수 없습니다. 전체 내용은 도구 출력에 있습니다.",
       "loadFailed": "전체 보고를 불러오지 못했습니다."
+    },
+    "records": {
+      "show": "기록 보기 ({{total}})",
+      "hide": "기록 숨기기 ({{total}})",
+      "title": "{{id}}의 기록",
+      "empty": "아직 기록이 없습니다.",
+      "lastConfirmed": "마지막 확인 상태",
+      "unavailable": "이 서브에이전트의 기록을 더 이상 볼 수 없습니다.",
+      "trimmed": "이전 기록은 여기에 보관하지 않습니다.",
+      "gap": "기록 {{from}}–{{through}}번은 더 이상 볼 수 없습니다.",
+      "tool": "{{name}}: {{status}}",
+      "toolStatus": {
+        "running": "실행 중",
+        "ok": "완료",
+        "error": "실패",
+        "noResult": "결과 없음",
+        "other": "종료"
+      },
+      "state": "상태: {{state}}",
+      "stateEnded": "상태: {{state}} ({{end}})",
+      "ends": {
+        "completed": "완료",
+        "wrappedUp": "마무리됨",
+        "stopped": "중지됨",
+        "cancelled": "취소됨",
+        "failed": "실패"
+      },
+      "wrapUpRequested": "마무리 요청됨",
+      "wrapUpCleared": "마무리 요청 해제됨",
+      "approvalAsked": "승인 대기: {{name}}",
+      "approvalClosed": "승인 요청 종료: {{name}}",
+      "stuck": "멈춤 가능성: {{value}}"
     }
   },
   "runningInput": {

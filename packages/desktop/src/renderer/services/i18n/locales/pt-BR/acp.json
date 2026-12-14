@@ -74,6 +74,38 @@
       "missing": "Nenhum relatório do que os agentes interrompidos fizeram foi retornado.",
       "unreadable": "Não foi possível associar o relatório a cada tarefa. O texto completo está na saída da ferramenta.",
       "loadFailed": "Não foi possível carregar o relatório completo."
+    },
+    "records": {
+      "show": "Mostrar registros ({{total}})",
+      "hide": "Ocultar registros ({{total}})",
+      "title": "Registros de {{id}}",
+      "empty": "Ainda não há registros.",
+      "lastConfirmed": "Último confirmado",
+      "unavailable": "Os registros deste subagente não estão mais disponíveis.",
+      "trimmed": "Registros anteriores não são mantidos aqui.",
+      "gap": "Os registros {{from}}–{{through}} não estão mais disponíveis.",
+      "tool": "{{name}}: {{status}}",
+      "toolStatus": {
+        "running": "em execução",
+        "ok": "concluído",
+        "error": "falhou",
+        "noResult": "sem resultado",
+        "other": "encerrado"
+      },
+      "state": "Status: {{state}}",
+      "stateEnded": "Status: {{state}} ({{end}})",
+      "ends": {
+        "completed": "concluído",
+        "wrappedUp": "finalizado",
+        "stopped": "interrompido",
+        "cancelled": "cancelado",
+        "failed": "falhou"
+      },
+      "wrapUpRequested": "Pedido para finalizar",
+      "wrapUpCleared": "Pedido de finalização removido",
+      "approvalAsked": "Aguardando aprovação: {{name}}",
+      "approvalClosed": "Pedido de aprovação encerrado: {{name}}",
+      "stuck": "Possivelmente travado: {{value}}"
     }
   },
   "runningInput": {

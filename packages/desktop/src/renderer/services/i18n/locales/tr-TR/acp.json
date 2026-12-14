@@ -74,6 +74,38 @@
       "missing": "Durdurulan aracıların yaptıklarına dair bir rapor dönmedi.",
       "unreadable": "Rapor görevlerle tek tek eşleştirilemedi. Tam metin araç çıktısında.",
       "loadFailed": "Raporun tamamı yüklenemedi."
+    },
+    "records": {
+      "show": "Kayıtları göster ({{total}})",
+      "hide": "Kayıtları gizle ({{total}})",
+      "title": "{{id}} kayıtları",
+      "empty": "Henüz kayıt yok.",
+      "lastConfirmed": "Son doğrulanan",
+      "unavailable": "Bu alt aracının kayıtlarına artık erişilemiyor.",
+      "trimmed": "Daha eski kayıtlar burada tutulmuyor.",
+      "gap": "{{from}}–{{through}} numaralı kayıtlara artık erişilemiyor.",
+      "tool": "{{name}}: {{status}}",
+      "toolStatus": {
+        "running": "çalışıyor",
+        "ok": "tamamlandı",
+        "error": "başarısız",
+        "noResult": "sonuç yok",
+        "other": "sona erdi"
+      },
+      "state": "Durum: {{state}}",
+      "stateEnded": "Durum: {{state}} ({{end}})",
+      "ends": {
+        "completed": "tamamlandı",
+        "wrappedUp": "toparlandı",
+        "stopped": "durduruldu",
+        "cancelled": "iptal edildi",
+        "failed": "başarısız"
+      },
+      "wrapUpRequested": "Toparlaması istendi",
+      "wrapUpCleared": "Toparlama isteği kaldırıldı",
+      "approvalAsked": "Onay bekleniyor: {{name}}",
+      "approvalClosed": "Onay isteği kapandı: {{name}}",
+      "stuck": "Takılmış olabilir: {{value}}"
     }
   },
   "runningInput": {

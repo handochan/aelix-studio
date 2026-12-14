@@ -74,6 +74,38 @@
       "missing": "Es wurde kein Bericht darüber zurückgegeben, was die gestoppten Agenten getan haben.",
       "unreadable": "Der Bericht konnte nicht den einzelnen Aufgaben zugeordnet werden. Der vollständige Text steht in der Tool-Ausgabe.",
       "loadFailed": "Der vollständige Bericht konnte nicht geladen werden."
+    },
+    "records": {
+      "show": "Einträge anzeigen ({{total}})",
+      "hide": "Einträge ausblenden ({{total}})",
+      "title": "Einträge von {{id}}",
+      "empty": "Noch keine Einträge.",
+      "lastConfirmed": "Zuletzt bestätigt",
+      "unavailable": "Die Einträge dieses Unteragenten sind nicht mehr verfügbar.",
+      "trimmed": "Ältere Einträge werden hier nicht aufbewahrt.",
+      "gap": "Einträge {{from}}–{{through}} sind nicht mehr verfügbar.",
+      "tool": "{{name}}: {{status}}",
+      "toolStatus": {
+        "running": "läuft",
+        "ok": "fertig",
+        "error": "fehlgeschlagen",
+        "noResult": "kein Ergebnis",
+        "other": "beendet"
+      },
+      "state": "Status: {{state}}",
+      "stateEnded": "Status: {{state}} ({{end}})",
+      "ends": {
+        "completed": "abgeschlossen",
+        "wrappedUp": "abgerundet",
+        "stopped": "gestoppt",
+        "cancelled": "abgebrochen",
+        "failed": "fehlgeschlagen"
+      },
+      "wrapUpRequested": "Abschluss angefordert",
+      "wrapUpCleared": "Abschlussanforderung aufgehoben",
+      "approvalAsked": "Wartet auf Freigabe: {{name}}",
+      "approvalClosed": "Freigabeanfrage beendet: {{name}}",
+      "stuck": "Möglicherweise festgefahren: {{value}}"
     }
   },
   "runningInput": {
