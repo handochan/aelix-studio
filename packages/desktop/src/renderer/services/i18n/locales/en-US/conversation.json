@@ -854,8 +854,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "Running in the CLI",
-      "body": "This session is open in the Aelix CLI or another Aelix process. Studio keeps it read-only until that process closes the session."
+      "title": "In use elsewhere",
+      "body": "This session is open in another Aelix process, such as the Aelix CLI or another Studio conversation or window. This view stays read-only until it is closed there."
+    },
+    "cli": {
+      "title": "Open in the Aelix CLI",
+      "body": "This session is open in the Aelix CLI. Studio keeps it read-only until the CLI closes the session."
+    },
+    "studio": {
+      "title": "Open in another Studio conversation",
+      "body": "This session is open in another Aelix Studio conversation or window. This view stays read-only until that conversation is closed or you switch away from it."
     },
     "other": {
       "title": "In use by another process",

@@ -5,8 +5,12 @@ import fsSync from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { _electron as electron } from '@playwright/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { main as auditStartup } from '../../../scripts/outbound-audit/startup.mjs';
 import { createProcessTimeline } from '../../../scripts/studio-preview/host-release/probes/processTimeline.mjs';
+import { observeProviderConversationStart } from '../../../scripts/studio-preview/host-release/probes/providerConversationDiagnostics.mjs';
 import {
   boundedWait,
   closeElectron,
@@ -24,6 +28,170 @@ import {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('Provider conversation-start diagnostics', () => {
+  const makeRequest = (url: string, method = 'POST') => ({ url: () => url, method: () => method });
+  const makeResponse = (request: ReturnType<typeof makeRequest>, status: number, payload: unknown) => ({
+    request: () => request,
+    status: () => status,
+    json: vi.fn().mockResolvedValue(payload),
+  });
+  const origin = 'http://127.0.0.1:13400';
+  const create = origin + '/api/conversations';
+  const ensure = origin + '/api/conversations/private-conversation/runtime/ensure?view_id=private-view';
+
+  it('keeps a failed first-send runtime ensure out of the conversation-start receipt', async () => {
+    // Run the smoke's closed-endpoint probe with simulated renderer events and assertions.
+    const source = await fs.readFile(
+      new URL('../../../scripts/studio-preview/providerHostSmoke.mjs', import.meta.url),
+      'utf8'
+    );
+    const [, probe] = source.match(/(trace\('unreachable_endpoint_conversation'\);[\s\S]*?)\/\/ Operator setup/u) ?? [];
+    if (!probe) throw new Error('Could not locate the closed-endpoint smoke probe');
+    const page = new EventEmitter();
+    const emitEnsure = (status: number) => {
+      const request = makeRequest(ensure);
+      page.emit('request', request);
+      page.emit('response', makeResponse(request, status, { code: status === 502 ? 'BAD_GATEWAY' : null }));
+      page.emit('requestfinished', request);
+    };
+    const afterDispatchMissing = new Error('Missing classified after-dispatch error');
+    const stages: string[] = [];
+    const input = { fill: async () => {} };
+    const context = {
+      page: Object.assign(page, {
+        getByTestId: () => ({ click: async () => emitEnsure(502) }),
+        getByText: () => ({ last: () => 'after-dispatch' }),
+      }),
+      port: 13400,
+      strings: { startConversation: 'Start conversation' },
+      native: { getByRole: () => ({ click: async () => emitEnsure(200) }) },
+      input,
+      expect: (target: unknown) => ({
+        toBeVisible: async () => {
+          if (target === 'after-dispatch') throw afterDispatchMissing;
+        },
+      }),
+      trace: (stage: string) => stages.push(stage),
+      observeProviderConversationStart,
+      conversationStartRequests: undefined,
+    };
+
+    await expect(runInNewContext(`(async () => { ${probe} })()`, context)).rejects.toBe(afterDispatchMissing);
+    expect(context.conversationStartRequests).toBeUndefined();
+    expect(stages).toEqual(['unreachable_endpoint_conversation', 'unreachable_endpoint_send']);
+  });
+
+  it('records fixed route labels and only exact allowlisted error fields', async () => {
+    const page = new EventEmitter();
+    const observer = observeProviderConversationStart(page, 13400);
+    const createRequest = makeRequest(create);
+    const ensureRequest = makeRequest(ensure);
+    const createResponse = makeResponse(createRequest, 201, { data: { secret: 'sensitive conversation value' } });
+    const ensureResponse = makeResponse(ensureRequest, 502, {
+      code: 'BAD_GATEWAY',
+      error: 'failed at /temporary/private-path using secret',
+      details: { kind: 'socket_path_too_long', holder: '/temporary/private-path' },
+    });
+
+    const wrappedResponse = makeResponse(makeRequest(ensure), 504, {
+      code: 'GATEWAY_TIMEOUT',
+      details: { kind: 'unrecognized-private-value', data: { kind: 'session_locked', path: '/private/socket' } },
+    });
+
+    for (const response of [createResponse, ensureResponse, wrappedResponse]) {
+      const request = response.request();
+      page.emit('request', request);
+      page.emit('response', response);
+      page.emit('requestfinished', request);
+    }
+
+    expect(ensureResponse.json).not.toHaveBeenCalled();
+    expect(await observer.failureReceipt()).toEqual([
+      { route: 'conversation_create', status: 201, code: null, detailsKind: null, endedWithoutResponse: false },
+      {
+        route: 'runtime_ensure',
+        status: 502,
+        code: 'BAD_GATEWAY',
+        detailsKind: 'socket_path_too_long',
+        endedWithoutResponse: false,
+      },
+      {
+        route: 'runtime_ensure',
+        status: 504,
+        code: 'GATEWAY_TIMEOUT',
+        detailsKind: 'session_locked',
+        endedWithoutResponse: false,
+      },
+    ]);
+    expect(page.eventNames()).toEqual([]);
+  });
+
+  it('ignores other origins, routes, methods and requests that started before observation', async () => {
+    const page = new EventEmitter();
+    const oldRequest = makeRequest(create);
+    page.emit('request', oldRequest);
+    const observer = observeProviderConversationStart(page, 13400);
+    const unrelated = [
+      makeRequest('http://127.0.0.1:13401/api/conversations'),
+      makeRequest(origin + '/api/conversations/private-id/runtime/restart'),
+      makeRequest(create, 'GET'),
+    ];
+    for (const request of unrelated) page.emit('request', request);
+    for (const request of [oldRequest, ...unrelated]) {
+      page.emit('response', makeResponse(request, 400, { code: 'BAD_REQUEST' }));
+      page.emit('requestfinished', request);
+    }
+    expect(await observer.failureReceipt()).toEqual([]);
+  });
+
+  it('distinguishes failure without a response from a pending request or failure after headers', async () => {
+    const page = new EventEmitter();
+    const observer = observeProviderConversationStart(page, 13400);
+    const failed = makeRequest(create);
+    const pending = makeRequest(ensure);
+    const afterHeaders = makeRequest(ensure);
+    const unfamiliar = makeRequest(ensure);
+
+    for (const request of [failed, pending, afterHeaders, unfamiliar]) page.emit('request', request);
+    page.emit('requestfailed', failed);
+    page.emit('response', makeResponse(afterHeaders, 503, { code: 'BAD_GATEWAY' }));
+    page.emit('requestfailed', afterHeaders);
+    page.emit(
+      'response',
+      makeResponse(unfamiliar, 409, {
+        code: 'PRIVATE_TOKEN',
+        details: { kind: 'socket_path_too_long:secret' },
+      })
+    );
+    page.emit('requestfinished', unfamiliar);
+
+    expect(await observer.failureReceipt()).toEqual([
+      { route: 'conversation_create', status: null, code: null, detailsKind: null, endedWithoutResponse: true },
+      { route: 'runtime_ensure', status: null, code: null, detailsKind: null, endedWithoutResponse: false },
+      { route: 'runtime_ensure', status: 503, code: null, detailsKind: null, endedWithoutResponse: false },
+      { route: 'runtime_ensure', status: 409, code: null, detailsKind: null, endedWithoutResponse: false },
+    ]);
+  });
+
+  it('retains HTTP evidence when the diagnostic body read does not resolve', async () => {
+    vi.useFakeTimers();
+    const page = new EventEmitter();
+    const observer = observeProviderConversationStart(page, 13400);
+    const request = makeRequest(ensure);
+    const response = makeResponse(request, 500, undefined);
+    response.json.mockReturnValue(new Promise(() => {}));
+    page.emit('request', request);
+    page.emit('response', response);
+    page.emit('requestfinished', request);
+
+    const receipt = observer.failureReceipt();
+    await vi.advanceTimersByTimeAsync(1500);
+    await expect(receipt).resolves.toEqual([
+      { route: 'runtime_ensure', status: 500, code: null, detailsKind: null, endedWithoutResponse: false },
+    ]);
+  });
 });
 
 describe('installed profile preservation', () => {
@@ -236,9 +404,11 @@ type InspectorRequest = {
 
 function inspectorApplication(
   replies: Array<
-    { code: number; message: string } | { pid: number; backendOverride?: string; resourcesPath?: string } | 'hang'
+    | { code: number; message: string }
+    | { pid: number; backendOverride?: string; resourcesPath?: string; name?: string; userData?: string; logs?: string }
+    | 'hang'
   >,
-  { unrelatedError = false, beforeSyncResponse = () => {} } = {}
+  { unrelatedError = false, beforeSyncResponse = (_request: InspectorRequest) => {} } = {}
 ) {
   const require = createRequire(import.meta.url);
   const testRequire = createRequire(require.resolve('@playwright/test/package.json'));
@@ -268,7 +438,7 @@ function inspectorApplication(
         if (synchronous) synchronousReads.push(request);
         if (reply === 'hang') return;
         queueMicrotask(() => {
-          if (synchronous) beforeSyncResponse();
+          if (synchronous) beforeSyncResponse(request);
           transport.onmessage(
             reply === null
               ? { id, result: { result: { type: 'object', objectId: 'utility' } } }
@@ -325,6 +495,120 @@ function inspectorApplication(
   });
   return { app, launch, main, synchronousReads };
 }
+
+describe('outbound startup identity', () => {
+  let root: string;
+  let output: string;
+  let originalArguments: string[];
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-audit-identity-test-'));
+    output = path.join(root, 'report.json');
+    originalArguments = process.argv;
+    process.argv = [...originalArguments.slice(0, 2), output];
+    vi.stubEnv('PROVIDER_APP_EXECUTABLE', '/fixture-only');
+    vi.spyOn(os, 'tmpdir').mockReturnValue(root);
+  });
+
+  afterEach(async () => {
+    process.argv = originalArguments;
+    vi.unstubAllEnvs();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it('recovers the original Playwright startup identity error on the existing inspector after the first window', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const identity = { pid: 123, name: 'Aelix Studio', userData: '', logs: '' };
+    const { app, launch, synchronousReads } = inspectorApplication([collected, identity], {
+      beforeSyncResponse(request) {
+        const callback = runInNewContext(`(${request.params?.functionDeclaration})`, { process: { pid: 123 } });
+        Object.assign(
+          identity,
+          callback.call({
+            app: {
+              getName: () => 'Aelix Studio',
+              getPath: (key: 'userData' | 'logs') => identity[key],
+            },
+          })
+        );
+        clock.mockReturnValue(91_000);
+      },
+    });
+    const afterIdentity = new Error('fixture stops after the identity assertions');
+    app.firstWindow.mockResolvedValue({ waitForFunction: vi.fn().mockRejectedValue(afterIdentity) });
+    const launchMock = vi.spyOn(electron, 'launch').mockImplementation(async (options) => {
+      identity.userData = path.join(String(options?.env?.XDG_CONFIG_HOME), 'Aelix Studio');
+      identity.logs = path.join(identity.userData, 'logs');
+      return (await launch()) as unknown as Awaited<ReturnType<typeof electron.launch>>;
+    });
+
+    await expect(auditStartup()).rejects.toBe(afterIdentity);
+    expect(launchMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ timeout: 60000 }));
+    expect(app.firstWindow).toHaveBeenCalledExactlyOnceWith();
+    expect(app.firstWindow.mock.invocationCallOrder[0]).toBeLessThan(app.evaluate.mock.invocationCallOrder[0]);
+    expect(synchronousReads).toMatchObject([
+      {
+        params: {
+          objectId: 'electron-handle',
+          functionDeclaration: app.evaluate.mock.calls[0]?.[0]?.toString(),
+          awaitPromise: false,
+          returnByValue: true,
+        },
+      },
+    ]);
+    expect(JSON.parse(await fs.readFile(output, 'utf8'))).toMatchObject({
+      startupIdentity: {
+        status: 'identified',
+        identityProtocol: { errors: [expect.objectContaining(collected)] },
+        identityRetry: { outcome: 'passed' },
+      },
+    });
+  });
+
+  it('accepts the initial identity result after the former combined cutoff', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const { app } = application();
+    const afterIdentity = new Error('fixture stops after the identity assertions');
+    app.firstWindow.mockResolvedValue({ waitForFunction: vi.fn().mockRejectedValue(afterIdentity) });
+    vi.spyOn(electron, 'launch').mockImplementation(async (options) => {
+      const userData = path.join(String(options?.env?.XDG_CONFIG_HOME), 'Aelix Studio');
+      app.evaluate.mockImplementationOnce(async () => {
+        clock.mockReturnValue(91_000);
+        return { pid: 123, name: 'Aelix Studio', userData, logs: path.join(userData, 'logs') };
+      });
+      return app as unknown as Awaited<ReturnType<typeof electron.launch>>;
+    });
+
+    await expect(auditStartup()).rejects.toBe(afterIdentity);
+    expect(JSON.parse(await fs.readFile(output, 'utf8')).startupIdentity).toMatchObject({ status: 'identified' });
+  });
+
+  it.each([
+    {
+      replies: [{ code: -32000, message: 'Cannot find context with specified id' }],
+      message: 'Execution context was destroyed',
+      retries: 0,
+    },
+    {
+      replies: [collected, { code: -32000, message: 'Cannot find object with given id' }],
+      message: 'Studio identity retry failed in the Electron inspector',
+      retries: 1,
+    },
+  ])('closes immediately on $message', async ({ replies, message, retries }) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { app, launch, synchronousReads } = inspectorApplication(replies);
+    vi.spyOn(electron, 'launch').mockImplementation(
+      async () => (await launch()) as unknown as Awaited<ReturnType<typeof electron.launch>>
+    );
+
+    const result = auditStartup().catch((error: unknown) => error);
+    await vi.waitFor(() => expect(app.close).toHaveBeenCalledOnce());
+    expect(await result).toMatchObject({ message: expect.stringContaining(message) });
+    expect(synchronousReads).toHaveLength(retries);
+  });
+});
 
 describe('fixture callback deadlines', () => {
   it('accepts a slow cold start above the old five second guard and logs elapsed time', async () => {
@@ -687,6 +971,33 @@ describe('Electron launch evidence and identity retry', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+
+  it('waits for the Provider window and retries the same archive identity reader', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const identity = { pid: 123, resourcesPath: '/installed/resources', archive: '/installed/resources/app.asar' };
+    const { app, launch, synchronousReads } = inspectorApplication([collected, identity]);
+    const readIdentity = function () {
+      return { archive: 'fixture' };
+    };
+    const firstWindow = vi.fn(async (owner: typeof app, timeout: number) => {
+      expect(owner).toBe(app);
+      expect(timeout).toBeGreaterThan(0);
+      expect(app.evaluate).not.toHaveBeenCalled();
+      await owner.firstWindow({ timeout });
+    });
+
+    await expect(launchWithIdentity(launch, { ...options(), readIdentity, firstWindow })).resolves.toEqual({
+      app,
+      identity,
+    });
+    expect(firstWindow).toHaveBeenCalledOnce();
+    expect(app.evaluate).toHaveBeenCalledWith(readIdentity, expect.any(String));
+    expect(synchronousReads).toMatchObject([
+      { params: { functionDeclaration: readIdentity.toString(), awaitPromise: false } },
+    ]);
+    expect(launch).toHaveBeenCalledOnce();
+    await closeElectron(app);
   });
 
   it.each(['Promise was collected: path', 'promise was collected', 'Cannot find context with specified id'])(

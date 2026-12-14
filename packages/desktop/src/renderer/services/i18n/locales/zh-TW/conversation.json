@@ -854,8 +854,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "正在 CLI 中執行",
-      "body": "此工作階段已在 Aelix CLI 或其他 Aelix 處理程序中開啟。在該處理程序關閉工作階段之前，Studio 中只能檢視。"
+      "title": "正在其他位置使用",
+      "body": "此工作階段已在其他 Aelix 處理程序中開啟，例如 Aelix CLI 或另一個 Studio 對話或視窗。在那裡關閉該工作階段之前，此處只能檢視。"
+    },
+    "cli": {
+      "title": "正在 Aelix CLI 中使用",
+      "body": "此工作階段已在 Aelix CLI 中開啟。在 CLI 關閉該工作階段之前，Studio 中只能檢視。"
+    },
+    "studio": {
+      "title": "正在另一個 Studio 對話中使用",
+      "body": "此工作階段已在另一個 Aelix Studio 對話或視窗中開啟。在關閉那個對話或從那裡切換到其他對話之前，此處只能檢視。"
     },
     "other": {
       "title": "正被其他處理程序使用",
