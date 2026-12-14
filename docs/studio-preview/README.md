@@ -265,5 +265,13 @@ The owner accepted these Beta limits:
   UI cannot interrupt that I/O.
   [Native #929](https://github.com/handochan/aelix-ai/issues/929)
 
+The pinned Host and ACP negotiate manual approval v1 only on the standalone `builtin-aelix`
+connection. Picking a changed version of the recorded profile, or opening a session whose
+recorded profile changed, shows a one-shot card in the existing permission panel. The card
+carries only lines that ACP writes and two choices; Studio offers no Always allow.
+[Host #87](https://github.com/handochan/aelix-studio-host/pull/87) · [ACP #78](https://github.com/handochan/aelix-acp/pull/78)
+
 Studio’s D16 vectors are byte-identical to the
 [ACP main fixture at `319284971d5d0320bfd5a4cb79faa99e8221736c`](https://github.com/handochan/aelix-acp/blob/319284971d5d0320bfd5a4cb79faa99e8221736c/tests/fixtures/studio-7-d16-v1.json).
+In the pinned ACP, that fixture no longer carries card frames; `acp-manual-approval-v1.json`
+defines them.
