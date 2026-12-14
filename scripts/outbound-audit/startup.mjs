@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
+import { installProtocolDiagnostics } from '../studio-preview/host-release/probes/protocolDiagnostics.mjs';
+import { readIdentityWithRetry } from '../studio-preview/host-release/verification.mjs';
 
 export function isolatedAppEnvironment(root, source = process.env) {
   const environment = {};
@@ -504,7 +506,17 @@ export async function qualifyOfflineMcp(page) {
   }
 }
 
-async function main() {
+function readStartupIdentity(electron) {
+  const { app } = electron ?? this;
+  return {
+    pid: process.pid,
+    name: app.getName(),
+    userData: app.getPath('userData'),
+    logs: app.getPath('logs'),
+  };
+}
+
+export async function main() {
   const executablePath = process.env.PROVIDER_APP_EXECUTABLE;
   const output = process.argv[2];
   const offlineMode = process.argv.includes('--offline-mode');
@@ -546,15 +558,16 @@ async function main() {
     offlineMode,
   };
   let app;
+  const protocol = installProtocolDiagnostics(() => {});
   try {
     app = await electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout: 60000 });
-    const paths = await app.evaluate(({ app }) => ({
-      name: app.getName(),
-      userData: app.getPath('userData'),
-      logs: app.getPath('logs'),
-    }));
-    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
+    protocol.restore();
     const page = await app.firstWindow();
+    const observation = (report.startupIdentity = { status: 'failed' });
+    const { name, userData, logs } = await readIdentityWithRetry(app, protocol, readStartupIdentity, { observation });
+    observation.status = 'identified';
+    const paths = { name, userData, logs };
+    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
     await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveTitle('Aelix Studio');
@@ -583,6 +596,7 @@ async function main() {
     report.errorKind = error?.name ?? 'Error';
     throw error;
   } finally {
+    protocol.dispose();
     await app?.close();
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
