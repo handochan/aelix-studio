@@ -377,6 +377,7 @@ describe('Git dependencies of a private Git install (Studio #173)', () => {
     ['HTTPS on the same host with a password of its own', 'dep @ git+https://bot:fixture@git.example.com/org/dep.git'],
     ['git://', 'dep @ git+git://git.example.com/org/dep.git'],
     ['a file: repository', 'dep @ git+file:///srv/dep.git'],
+    ['a file: address without //', 'dep @ git+file:/srv/dep.git'],
     ['an archive address', 'dep @ https://git.example.com/dep-1.0.tar.gz'],
     ['a name and version', 'dep>=1.0'],
     ['text pip refuses itself', 'not a requirement @'],

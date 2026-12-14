@@ -535,8 +535,9 @@ export type GitDependencyScan = {
 function gitAddress(url: string): Pick<GitDependency, 'transport' | 'ownPassword'> & { host: string } {
   const target = url.slice('git+'.length);
   if (!target.includes('://')) {
-    // pip takes `git+user@host:path` for an SSH address.
-    const host = /^(?:[^@/]*@)?([^:/]+):/.exec(target)?.[1];
+    // pip takes `git+user@host:path` for an SSH address; `file:/…` and other schemes without
+    // `//` are not that form.
+    const host = /^(?:file|https?|ssh|git):/i.test(target) ? undefined : /^(?:[^@/]*@)?([^:/]+):/.exec(target)?.[1];
     return { transport: host ? 'ssh' : 'other', host: host?.toLowerCase() ?? '', ownPassword: false };
   }
   const parsed = URL.parse(target);
