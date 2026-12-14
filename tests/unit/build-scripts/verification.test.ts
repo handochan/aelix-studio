@@ -496,6 +496,19 @@ function inspectorApplication(
   return { app, launch, main, synchronousReads };
 }
 
+/** Report the profile and log paths Electron selects from the scratch environment a launch receives. */
+function electronStudioPaths(env: Record<string, string | undefined> | undefined) {
+  const home = String(env?.HOME);
+  const appData =
+    process.platform === 'darwin'
+      ? path.join(home, 'Library', 'Application Support')
+      : String(process.platform === 'win32' ? env?.APPDATA : env?.XDG_CONFIG_HOME);
+  const userData = path.join(appData, 'Aelix Studio');
+  const logs =
+    process.platform === 'darwin' ? path.join(home, 'Library', 'Logs', 'Aelix Studio') : path.join(userData, 'logs');
+  return { userData, logs };
+}
+
 describe('outbound startup identity', () => {
   let root: string;
   let output: string;
@@ -508,6 +521,11 @@ describe('outbound startup identity', () => {
     process.argv = [...originalArguments.slice(0, 2), output];
     vi.stubEnv('PROVIDER_APP_EXECUTABLE', '/fixture-only');
     vi.spyOn(os, 'tmpdir').mockReturnValue(root);
+    // Point the launcher's account-home guard at a throwaway home, not the live Studio logs.
+    const account = path.join(root, 'account');
+    await fs.mkdir(account);
+    const user = os.userInfo();
+    vi.spyOn(os, 'userInfo').mockReturnValue({ ...user, homedir: account });
   });
 
   afterEach(async () => {
@@ -538,8 +556,7 @@ describe('outbound startup identity', () => {
     const afterIdentity = new Error('fixture stops after the identity assertions');
     app.firstWindow.mockResolvedValue({ waitForFunction: vi.fn().mockRejectedValue(afterIdentity) });
     const launchMock = vi.spyOn(electron, 'launch').mockImplementation(async (options) => {
-      identity.userData = path.join(String(options?.env?.XDG_CONFIG_HOME), 'Aelix Studio');
-      identity.logs = path.join(identity.userData, 'logs');
+      Object.assign(identity, electronStudioPaths(options?.env));
       return (await launch()) as unknown as Awaited<ReturnType<typeof electron.launch>>;
     });
 
@@ -572,10 +589,10 @@ describe('outbound startup identity', () => {
     const afterIdentity = new Error('fixture stops after the identity assertions');
     app.firstWindow.mockResolvedValue({ waitForFunction: vi.fn().mockRejectedValue(afterIdentity) });
     vi.spyOn(electron, 'launch').mockImplementation(async (options) => {
-      const userData = path.join(String(options?.env?.XDG_CONFIG_HOME), 'Aelix Studio');
+      const paths = electronStudioPaths(options?.env);
       app.evaluate.mockImplementationOnce(async () => {
         clock.mockReturnValue(91_000);
-        return { pid: 123, name: 'Aelix Studio', userData, logs: path.join(userData, 'logs') };
+        return { pid: 123, name: 'Aelix Studio', ...paths };
       });
       return app as unknown as Awaited<ReturnType<typeof electron.launch>>;
     });
@@ -599,12 +616,14 @@ describe('outbound startup identity', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { app, launch, synchronousReads } = inspectorApplication(replies);
+    // The isolated launch wraps close() with its home check; keep Playwright's close to observe it.
+    const close = app.close;
     vi.spyOn(electron, 'launch').mockImplementation(
       async () => (await launch()) as unknown as Awaited<ReturnType<typeof electron.launch>>
     );
 
     const result = auditStartup().catch((error: unknown) => error);
-    await vi.waitFor(() => expect(app.close).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(await result).toMatchObject({ message: expect.stringContaining(message) });
     expect(synchronousReads).toHaveLength(retries);
   });
