@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import yaml from 'js-yaml';
 import {
   qualifiedManifest,
   verifyPublishedAssets,
@@ -141,6 +142,36 @@ describe('release packaging configuration', () => {
       expect(`${prepareResult.stdout}\n${prepareResult.stderr}`).toContain('Missing macOS zip artifact');
     } finally {
       rmSync(tempDir, { force: true, recursive: true });
+    }
+  });
+});
+
+type WorkflowJob = { environment?: string; permissions?: Record<string, string> };
+
+describe('release distribution credentials', () => {
+  const workflows = readdirSync(resolve(projectRoot, '.github/workflows')).filter((name) => /\.ya?ml$/.test(name));
+  const load = (name: string) =>
+    yaml.load(readProjectFile(`.github/workflows/${name}`)) as {
+      permissions?: Record<string, string>;
+      jobs?: Record<string, WorkflowJob>;
+    };
+  const jobsOf = (name: string) => load(name).jobs ?? {};
+
+  it('runs the S3 mirror in its dedicated environment', () => {
+    const job = jobsOf('release-distribute.yml').distribute;
+    expect(job.environment).toBe('studio-release-distribution');
+    expect(job.permissions).toEqual({ contents: 'read', actions: 'read', 'id-token': 'write' });
+  });
+
+  it('grants an OIDC token to no other job', () => {
+    const grants = workflows.flatMap((name) =>
+      Object.entries(jobsOf(name))
+        .filter(([, job]) => job.permissions?.['id-token'] === 'write')
+        .map(([id]) => `${name}:${id}`)
+    );
+    expect(grants).toEqual(['release-distribute.yml:distribute']);
+    for (const name of workflows) {
+      expect(load(name).permissions?.['id-token']).toBeUndefined();
     }
   });
 });

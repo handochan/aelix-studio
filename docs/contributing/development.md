@@ -219,7 +219,8 @@ Configure these repository Actions variables:
 | `STUDIO_APPROVED_UPDATE_VERSION` | Exact product version approved for in-app updates and feed promotion under #9 |
 
 The first Beta disables in-app release discovery, downloads and installation by product version.
-About links to the standalone desktop installer on Studio Releases. After the signed
+About links to the standalone desktop installer on Studio Releases. **Help → Check for Updates…**
+and the tray entry open that About notice without a network request. After the signed
 second-version update and rollback verification is approved in #9, set the repository variable
 `STUDIO_APPROVED_UPDATE_VERSION` to the exact approved product version before building its tag.
 A different version or an unset value keeps the in-app updater closed.
@@ -229,6 +230,47 @@ evidence artifact from its successful **Build and Release** tag run. It checks t
 complete file set and hashes against that artifact before requesting AWS credentials. Expired
 evidence blocks mirroring. The first Beta is excluded from the S3 workflow. Shared updater
 metadata requires both the exact approved version variable and approval recorded by the builds.
+
+The S3 job runs in the `studio-release-distribution` environment. Store its AWS values as secrets
+of that environment, not as repository secrets:
+
+| Environment secret | Value                                                                   |
+| ------------------ | ----------------------------------------------------------------------- |
+| `AWS_ROLE_ARN`     | ARN of the IAM role that the S3 job assumes through GitHub OIDC         |
+| `AWS_REGION`       | AWS region of the distribution bucket                                   |
+| `AWS_S3_BUCKET`    | Name of the bucket that serves the `releases/` prefix to external users |
+
+The role's trust policy accepts only the GitHub OIDC provider
+`token.actions.githubusercontent.com` with these conditions:
+
+| Claim | Condition      | Value                                                                 |
+| ----- | -------------- | --------------------------------------------------------------------- |
+| `aud` | `StringEquals` | `sts.amazonaws.com`                                                   |
+| `sub` | `StringEquals` | `repo:handochan/aelix-studio:environment:studio-release-distribution` |
+
+Do not trust branch, tag or wildcard subjects. A job that names an environment receives that
+environment's `sub` instead of its ref. Grant the role only `s3:ListBucket` on the bucket with a
+`releases/` prefix condition and `s3:PutObject` on `releases/*`. Do not grant `s3:DeleteObject`.
+
+#### Owner checklist before adding any AWS or signing secret
+
+Only the repository owner performs these steps. Agents must not change these settings.
+
+1. Remove or neutralize the `dev` branch. Its upstream `release-distribute.yml` mirrors assets
+   without the `PUBLISH_RELEASE` gate. Its `build-and-release.yml` runs on pushes to `dev` and on
+   any tag, and passes all secrets to the signing build.
+2. Add a tag ruleset for all tags (`~ALL`) that restricts creation, update and deletion to the
+   owner. Workflows from before #168 can create source-only drafts for any pushed tag. A
+   tag on an old commit runs that commit's workflows.
+3. Protect `main` with a ruleset that requires pull requests and blocks force pushes.
+4. Create the `studio-release-distribution` environment with the owner as required reviewer.
+   Limit its deployment branches and tags to `main` and `v*` tags. Add the three AWS secrets
+   there.
+5. Configure the AWS role trust policy and permissions above.
+6. Repository secrets reach every workflow that runs on any branch or tag of this repository,
+   including old upstream versions. Add the signing secrets only after steps 1–3, and only when
+   the owner authorizes the signed tag build.
+7. Set `PUBLISH_RELEASE=true` last.
 
 ### Standalone Server (non-Electron)
 

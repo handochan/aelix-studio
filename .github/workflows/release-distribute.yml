@@ -24,6 +24,9 @@ jobs:
       (github.event_name == 'release' && !github.event.release.prerelease ||
       github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    # The AWS role trusts only this environment's OIDC subject. See
+    # docs/contributing/development.md "Studio Beta release builds".
+    environment: studio-release-distribution
     concurrency:
       group: studio-release-distribution
       cancel-in-progress: false

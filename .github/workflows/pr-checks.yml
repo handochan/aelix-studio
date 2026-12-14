@@ -352,7 +352,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      id-token: write
     name: Coverage Test
     if: >-
       !inputs.image_acceptance && github.event.label.name != 'run-image-acceptance' &&
