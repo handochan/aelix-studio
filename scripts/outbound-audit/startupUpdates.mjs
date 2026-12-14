@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
-import { isolatedAppEnvironment } from './startup.mjs';
+import { isolatedAppEnvironment, studioUpdatesOpen } from './startup.mjs';
+
+/** A documentation-only address (RFC 5737): never a Studio Releases URL, never resolved. */
+export const UPDATER_PROBE_CONTROL_URL = 'https://192.0.2.1/studio-updater-probe-control';
 
 /** Serialized into Electron's main process; never reads session.defaultSession. */
 export function installStartupUpdateProbe({ app, session, webContents, dialog }) {
@@ -38,8 +41,45 @@ export function installStartupUpdateProbe({ app, session, webContents, dialog })
   else app.once('browser-window-created', attachUpdater);
 }
 
-export function verifyStartupUpdateRequests(evidence, installedVersion, approvedVersion) {
-  const updateCheckExpected = installedVersion !== '0.1.0-beta.1' && installedVersion === approvedVersion;
+/**
+ * Serialized into Electron's main process after the observation window. Sends one request the way
+ * electron-updater does (net.request on its partition) so the same run proves the probe still owns
+ * that session: an attached probe records the request and cancels it before any connection.
+ */
+export function sendUpdaterProbeControl({ net, session }, url) {
+  return new Promise((resolve) => {
+    const request = net.request({ url, session: session.fromPartition('electron-updater', { cache: false }) });
+    const timer = setTimeout(() => {
+      request.abort();
+      resolve({ outcome: 'timeout' });
+    }, 15000);
+    request.on('response', (response) => {
+      clearTimeout(timer);
+      resolve({ outcome: 'response', status: response.statusCode });
+    });
+    request.on('error', (error) => {
+      clearTimeout(timer);
+      resolve({ outcome: 'error', message: String(error?.message ?? error) });
+    });
+    request.end();
+  });
+}
+
+/** Require the same-run positive control, then judge only the app's own requests. */
+export function separateProbeControl(evidence) {
+  const controls = evidence.requests.filter((address) => address === UPDATER_PROBE_CONTROL_URL);
+  assert.equal(controls.length, 1, 'The updater-session positive control must be recorded exactly once');
+  assert.equal(evidence.control?.outcome, 'error', 'The probe must cancel the positive control');
+  assert.match(evidence.control.message, /ERR_BLOCKED_BY_CLIENT/, 'The probe must cancel the positive control');
+  return {
+    ...evidence,
+    requests: evidence.requests.filter((address) => address !== UPDATER_PROBE_CONTROL_URL),
+  };
+}
+
+export function verifyStartupUpdateRequests(observed, installedVersion, approvedVersion) {
+  const evidence = separateProbeControl(observed);
+  const updateCheckExpected = studioUpdatesOpen(installedVersion, approvedVersion);
   const releases = evidence.requests.filter((address) => {
     const url = new URL(address);
     const releasePath =
@@ -62,7 +102,7 @@ export function verifyStartupUpdateRequests(evidence, installedVersion, approved
     assert.equal(releases.length, 0, 'Startup with a closed updater must not request Studio Releases');
   }
   assert.equal(evidence.errorDialogs, 0, 'Blocked startup checks must not display error dialogs');
-  return { updateCheckExpected, updateRequests: releases };
+  return { updateCheckExpected, updateRequests: releases, probeControl: 'recorded-and-cancelled' };
 }
 
 async function main() {
@@ -133,11 +173,16 @@ async function main() {
       }
     });
     await page.waitForTimeout(7000);
+    const control = await app.evaluate(sendUpdaterProbeControl, UPDATER_PROBE_CONTROL_URL);
     const evidence = await app.evaluate(() => ({
       requests: globalThis.__studioUpdateRequests,
       errorDialogs: globalThis.__studioUpdateDialogs,
     }));
-    report.observedHosts = [...new Set(evidence.requests.map((url) => new URL(url).host))];
+    evidence.control = control;
+    report.probeControlResult = control;
+    report.observedHosts = [
+      ...new Set(evidence.requests.filter((url) => url !== UPDATER_PROBE_CONTROL_URL).map((url) => new URL(url).host)),
+    ];
     report.installedVersion = await app.evaluate(({ app }) => app.getVersion());
     const sourceVersion = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
     assert.equal(report.installedVersion, sourceVersion, 'Expected the product version from the audited source');
