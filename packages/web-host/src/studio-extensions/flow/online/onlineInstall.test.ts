@@ -864,17 +864,39 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       }
     );
 
-    it('withholds unrecognized Git diagnostics relayed by a local build', async () => {
-      data(await save({ privateGit: true }));
-      runtime.install = async (_venv, _target, _spec, print) => {
-        print('fatal: fixture-only backend diagnostic');
-        return 1;
-      };
-      const state = await settle(await service.request(OWNER, request(undefined)));
-      expect(state).toMatchObject({ code: 'INSTALLER_FAILED', gitDiagnostic: 'withheld' });
-      expect(state.output).toBeUndefined();
-      expect(JSON.stringify(state)).not.toContain('fixture-only');
-    });
+    it.each([
+      [1, 'INSTALLER_FAILED'],
+      [2, 'INSTALLER_NOT_RUN'],
+    ])(
+      'shows what the installer of a private Git install printed (exit %i), which holds no credential value',
+      async (exit, code) => {
+        const home = path.join(scratch, 'user-home');
+        const sentinel = 'fixture-credential-5be1';
+        await mkdir(home);
+        await writeFile(
+          path.join(home, '.gitconfig'),
+          `[credential]\n\thelper = /opt/fixture/helper --account ${sentinel}\n\tusername = ${sentinel}\n`
+        );
+        service = start({ env: { PATH: '/usr/bin', HOME: home, SSH_AUTH_SOCK: path.join(home, 'agent.sock') } });
+        data(await save({ privateGit: true }));
+        let environment = '';
+        runtime.install = async (_venv, _target, spec, print) => {
+          environment = JSON.stringify(spec.env);
+          print(`${environment}\n`);
+          print('ERROR: ResolutionImpossible: fixture-dependency conflicts with the bundle\n');
+          print('fatal: unable to access https://someone:fixture-token@git.example.invalid/dep/\n');
+          return exit;
+        };
+        const state = await settle(await service.request(OWNER, request(undefined)));
+        expect(state).toMatchObject({ phase: 'failed', code });
+        expect(state.gitDiagnostic).toBeUndefined();
+        // Masked as every installer output is: URL credentials, never the installer's own words.
+        expect(state.output).toContain('ResolutionImpossible: fixture-dependency conflicts with the bundle');
+        expect(state.output).toContain('https://***@git.example.invalid/dep/');
+        expect(environment).not.toContain(sentinel);
+        expect(JSON.stringify(state)).not.toContain(sentinel);
+      }
+    );
 
     it('installs from a checked copy of Studio checkout and records repository, verified commit and path', async () => {
       const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-sub' });

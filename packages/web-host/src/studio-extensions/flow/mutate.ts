@@ -89,7 +89,7 @@ import {
   RESOLUTION_REPORT_LIMIT,
   type ResolvedArchive,
 } from './online/indexPip.js';
-import { privateGitAccess, runPrivateGit } from './online/credentials.js';
+import { privateGitAccess } from './online/credentials.js';
 import {
   dropProxyCredentials,
   MEMORY_ONLY_VAULT,
@@ -159,7 +159,7 @@ const REASON_LIMIT = 500;
 
 /** Turn the end of a helper child into a failure, or return when it exited with an accepted code. */
 function requireSuccess(
-  result: RunResult & Pick<ExtensionFailure, 'gitDiagnostic'>,
+  result: RunResult,
   codes: Record<number, ExtensionFailureCode>,
   what: string,
   accepted: number[] = [0]
@@ -168,17 +168,15 @@ function requireSuccess(
   if (result.timedOut) throw new ExtensionFailure('TIMEOUT', [`${what} took too long`], result.output);
   if (result.code !== null && accepted.includes(result.code)) return;
   const code = (result.failedToStart ? codes[2] : result.code !== null && codes[result.code]) || codes[1];
-  throw new ExtensionFailure(
-    code,
-    [`${what} ended with exit code ${String(result.code)}`],
-    result.output,
-    result.gitDiagnostic
-  );
+  throw new ExtensionFailure(code, [`${what} ended with exit code ${String(result.code)}`], result.output);
 }
 
 /**
  * Run the native CLI in the management form (ADR 5.2): the generation's venv interpreter,
  * `site` enabled. Call it only for a generation that passed the static scan.
+ *
+ * The installer never gets private Git access (Studio #173), so its output is masked the way
+ * every installer output is, with private Git on or off.
  */
 function runManagement(
   context: FlowContext,
@@ -186,19 +184,19 @@ function runManagement(
   env: Record<string, string>,
   native: string[],
   timeoutMs: number,
-  cwd = candidate.paths.directory,
-  privateGit = false
-): Promise<RunResult & Pick<ExtensionFailure, 'gitDiagnostic'>> {
-  const spec = {
-    command: candidate.paths.python,
-    args: ['-I', '-B', '-X', 'utf8', context.bundle.launcher, 'native', ...native],
-    env,
-    cwd,
-  };
-  const options = { timeoutMs, signal: context.signal };
-  // Even a local backend can invoke Git and relay its diagnostics through the installer.
-  if (privateGit) return runPrivateGit(context.spawn, spec, options);
-  return runToExit(context.spawn, spec, { ...options, redact: true, secrets: context.secrets });
+  cwd = candidate.paths.directory
+): Promise<RunResult> {
+  return runToExit(
+    context.spawn,
+    {
+      command: candidate.paths.python,
+      args: ['-I', '-B', '-X', 'utf8', context.bundle.launcher, 'native', ...native],
+      env,
+      cwd,
+    },
+    // Git (in pip) prints remote and submodule addresses as written, which can carry a token.
+    { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets }
+  );
 }
 
 /**
@@ -943,12 +941,12 @@ export async function mutate(
       : await runManagement(
           online,
           candidate,
-          // After Studio's own checkout the installer builds a local directory: no private Git.
+          // After Studio's own checkout the installer builds a local directory without private
+          // Git: its environment holds no credential, so its output is shown as for public Git.
           installerEnvironment.env,
           native,
           guarded.timeouts.installerMs,
-          installerEnvironment.cwd,
-          privateGit
+          installerEnvironment.cwd
         );
     refuseSizeLimit(installer);
     // Nothing after the installer goes online; the relay and its token end here.
