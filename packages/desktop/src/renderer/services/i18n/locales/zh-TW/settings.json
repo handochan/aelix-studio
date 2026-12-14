@@ -707,6 +707,7 @@
       "SUBDIRECTORY_INVALID": "儲存庫中沒有該子目錄，或它不是一般資料夾。",
       "CHECKOUT_COPY_REFUSED": "Studio 無法複製用於建置的儲存庫。儲存庫可能有超過 500,000 個項目或 128 層巢狀資料夾，或包含既不是檔案、資料夾也不是連結的項目。",
       "PRIVATE_GIT_INLINE_SECRET": "Git 認證設定含有密碼或權杖。請將其儲存於認證助手或系統鑰匙圈。",
+      "PRIVATE_GIT_DEPENDENCY": "此擴充功能依賴另一個 Git 儲存庫中的套件，該儲存庫需要你的 Git 存取權（透過 SSH，或與此儲存庫位於同一主機）。Studio 不會把你的 Git 認證資訊交給安裝程式。請以名稱指定該套件，並改從內部套件索引或 wheel 檔案安裝。",
       "BUNDLE_CHANGED": "已安裝的擴充屬於另一個 Studio 版本。請先重新設定。",
       "BUSY": "另一項變更正在進行，請在其結束後重試。",
       "CONFLICT": "期間擴充已變更，請重試。",

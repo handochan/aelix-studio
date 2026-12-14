@@ -10,7 +10,7 @@ import {
   type PrivateGitStep,
 } from '../../types.js';
 import type { FlowContext } from '../candidate.js';
-import { runPrivateGit } from './credentials.js';
+import { runPrivateGit, type BuildDeclarations } from './credentials.js';
 import { gitLocation } from './source.js';
 
 /**
@@ -158,6 +158,95 @@ function failure(result: GitResult, what: string): ExtensionFailure {
     result.gitDiagnostic,
     result.gitDiagnostic ? result.gitStep : undefined
   );
+}
+
+/**
+ * Reads `[project].dependencies` and `[build-system].requires` from `pyproject.toml` in the
+ * directory it is given, with the bundle's TOML reader: the file is opened without following a
+ * link and parsed, nothing of the project is imported and no build code runs. Prints one JSON
+ * line; `null` for what cannot be known that way.
+ */
+export const BUILD_DECLARATIONS_SOURCE = `
+# aelix-studio-build-declarations
+import json, os, stat, sys, tomllib
+
+LIMIT = 1 << 20
+FLAGS = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0)
+UNKNOWN = {'dependencies': None, 'build': None}
+
+def strings(value):
+    return value if isinstance(value, list) and all(isinstance(item, str) for item in value) else None
+
+def read(directory):
+    try:
+        fd = os.open(os.path.join(directory, 'pyproject.toml'), FLAGS)
+    except FileNotFoundError:
+        # pip builds such a project with setuptools, whose requirements only setup.py knows.
+        return {'dependencies': None, 'build': []}
+    except OSError:
+        return UNKNOWN
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return UNKNOWN
+        data = b''
+        while len(data) <= LIMIT:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        os.close(fd)
+    if len(data) > LIMIT:
+        return UNKNOWN
+    try:
+        document = tomllib.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return UNKNOWN
+    system = document.get('build-system', {})
+    build = strings(system.get('requires', [])) if isinstance(system, dict) else None
+    project = document.get('project')
+    dependencies = None
+    if isinstance(project, dict):
+        dynamic = project.get('dynamic', [])
+        if not (isinstance(dynamic, list) and 'dependencies' in dynamic):
+            dependencies = strings(project.get('dependencies', []))
+    return {'dependencies': dependencies, 'build': build}
+
+print(json.dumps(read(sys.argv[1])), flush=True)
+`;
+
+const stringList = (value: unknown): string[] | undefined =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;
+
+/**
+ * What the project in `directory` (a checked copy) declares for pip without build code; see
+ * `BuildDeclarations`. A reader that cannot answer leaves both unknown.
+ *
+ * @throws ExtensionFailure `CANCELLED`
+ */
+export async function readBuildDeclarations(
+  context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'base' | 'timeouts'>,
+  directory: string
+): Promise<BuildDeclarations> {
+  const read = await runToExit(
+    context.spawn,
+    {
+      command: context.bundle.python,
+      args: ['-I', '-S', '-B', '-X', 'utf8', '-c', BUILD_DECLARATIONS_SOURCE, directory],
+      env: context.base,
+    },
+    { timeoutMs: context.timeouts.verifyMs, signal: context.signal, tailLimit: 4 * 1024 * 1024 }
+  );
+  if (read.cancelled) throw new ExtensionFailure('CANCELLED');
+  try {
+    if (read.code !== 0) return {};
+    const answer = JSON.parse(read.stdout.trim().split('\n').at(-1) ?? '') as Record<string, unknown>;
+    const dependencies = stringList(answer.dependencies);
+    const build = stringList(answer.build);
+    return { ...(dependencies ? { dependencies } : {}), ...(build ? { build } : {}) };
+  } catch {
+    return {};
+  }
 }
 
 /** The copier's own reason, or a general one when it could not give any. */

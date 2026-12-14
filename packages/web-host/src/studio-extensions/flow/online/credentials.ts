@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parseRequirement } from '../../inspect/requirement.js';
 import { runToExit, type RunOptions, type RunResult, type Spawn, type SpawnSpec } from '../../process.js';
 import { ExtensionFailure, type PrivateGitDiagnostic } from '../../types.js';
 import type { FlowContext } from '../candidate.js';
@@ -491,4 +492,128 @@ export async function runPrivateGit(
     // A process adapter's exception can include argv, the environment, or output.
     throw new ExtensionFailure('GIT_FETCH_FAILED', [], undefined, 'withheld');
   }
+}
+
+/**
+ * The requirements a project declares for pip without build code: `[project].dependencies`
+ * (PEP 621) and `[build-system].requires` (PEP 518) of its `pyproject.toml`. Undefined where
+ * they cannot be known that way.
+ */
+export type BuildDeclarations = {
+  /**
+   * Unknown when `[project].dynamic` lists `dependencies` (the build backend computes them), when
+   * there is no `[project]` table (a `setup.py` project) or no readable `pyproject.toml`.
+   */
+  dependencies?: string[];
+  /** Empty without a `[build-system]` table (pip's default backend); unknown when unreadable. */
+  build?: string[];
+};
+
+/** A `git+` direct reference among those requirements, described without its address. */
+export type GitDependency = {
+  /** The requirement's canonical name. */
+  name: string;
+  declaredIn: 'dependencies' | 'build-system';
+  /**
+   * How Git reaches it: `ssh` for `git+ssh://…` and the `git+user@host:path` form pip reads as
+   * SSH, `https`, or `other` (`git://`, `file:`, plain `http://`).
+   */
+  transport: 'ssh' | 'https' | 'other';
+  /** It names the host of the repository being installed. */
+  sameHost: boolean;
+  /** Its address carries a password of its own, so Git asks no credential helper for it. */
+  ownPassword: boolean;
+};
+
+export type GitDependencyScan = {
+  dependencies: GitDependency[];
+  /** Declarations Studio could not read without running build code: nothing is known of them. */
+  unread: GitDependency['declaredIn'][];
+};
+
+/** The transport and host (lowercase) of a `git+` address as pip hands it to Git. */
+function gitAddress(url: string): Pick<GitDependency, 'transport' | 'ownPassword'> & { host: string } {
+  const target = url.slice('git+'.length);
+  if (!target.includes('://')) {
+    // pip takes `git+user@host:path` for an SSH address.
+    const host = /^(?:[^@/]*@)?([^:/]+):/.exec(target)?.[1];
+    return { transport: host ? 'ssh' : 'other', host: host?.toLowerCase() ?? '', ownPassword: false };
+  }
+  const parsed = URL.parse(target);
+  const transport = parsed?.protocol === 'ssh:' ? 'ssh' : parsed?.protocol === 'https:' ? 'https' : 'other';
+  return {
+    transport,
+    host: parsed?.hostname.toLowerCase() ?? '',
+    ownPassword: transport === 'https' && Boolean(parsed?.password),
+  };
+}
+
+/**
+ * The `git+` direct references (`name @ git+…`) among a project's static requirements, each
+ * placed against `repository`, the `git+…` source being installed. Requirements Studio's parser
+ * cannot read are left to pip, which refuses them itself.
+ */
+export function scanGitDependencies(declarations: BuildDeclarations, repository: string): GitDependencyScan {
+  const root = gitAddress(repository).host;
+  const scan: GitDependencyScan = { dependencies: [], unread: [] };
+  const declared: [GitDependency['declaredIn'], string[] | undefined][] = [
+    ['dependencies', declarations.dependencies],
+    ['build-system', declarations.build],
+  ];
+  for (const [declaredIn, texts] of declared) {
+    if (texts === undefined) {
+      scan.unread.push(declaredIn);
+      continue;
+    }
+    for (const text of texts) {
+      const requirement = parseRequirement(text);
+      if (requirement?.url === undefined || !/^git\+/i.test(requirement.url)) continue;
+      const { host, ...address } = gitAddress(requirement.url);
+      scan.dependencies.push({
+        name: requirement.name,
+        declaredIn,
+        ...address,
+        sameHost: host !== '' && host === root,
+      });
+    }
+  }
+  return scan;
+}
+
+/**
+ * What a private Git install does about the Git dependencies of the project it builds. This is
+ * the one place that decides it. **Provisional (Studio #173):** the owner has not decided whether
+ * the installer may get the user's Git access for such a dependency. Until then it gets none,
+ * as for everything else it does (Studio fetches the repository and the installer builds a local
+ * copy), and an install that needs it is refused before the installer runs.
+ *
+ * A dependency counts when fetching it needs the user's Git access, judged without contacting
+ * anything:
+ * - over SSH, on any host: the installer's SSH has no key, agent or user configuration, and Git
+ *   hosts authenticate every SSH connection;
+ * - over HTTPS to the host of the repository being installed, unless its address carries its own
+ *   password: the user's credential helpers for that host are what private Git was turned on for.
+ * HTTPS to another host, `git://`, `file:` and plain HTTP (refused by Studio's Git policy) do not
+ * count: they need no credential the installer lacks, or if a repository there does, the
+ * installer fails and its output, shown as for public Git, says so.
+ *
+ * Requirements that cannot be read without running build code (`scan.unread`) are not checked:
+ * the install goes on, and such a Git dependency that needs the user's access fails in the
+ * installer the same way.
+ *
+ * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, naming each such dependency, never its
+ * address, in `detail`
+ */
+export function decidePrivateGitDependencies(scan: GitDependencyScan): void {
+  const needsAccess = scan.dependencies.filter(
+    ({ transport, sameHost, ownPassword }) => transport === 'ssh' || (transport === 'https' && sameHost && !ownPassword)
+  );
+  if (needsAccess.length === 0) return;
+  throw new ExtensionFailure(
+    'PRIVATE_GIT_DEPENDENCY',
+    needsAccess.map(
+      ({ name, declaredIn, transport }) =>
+        `${name} in ${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'} is a Git dependency over ${transport === 'ssh' ? 'SSH' : 'HTTPS on the same host'}`
+    )
+  );
 }

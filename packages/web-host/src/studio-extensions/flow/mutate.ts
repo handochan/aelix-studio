@@ -78,7 +78,7 @@ import {
   type LoadExpectation,
 } from './gate.js';
 import { checkImport } from './importCheck.js';
-import { fetchGitSource, type GitCheckout } from './online/checkout.js';
+import { fetchGitSource, readBuildDeclarations, type GitCheckout } from './online/checkout.js';
 import {
   archiveRequirement,
   BOUNDED_INDEX_PIP,
@@ -89,7 +89,7 @@ import {
   RESOLUTION_REPORT_LIMIT,
   type ResolvedArchive,
 } from './online/indexPip.js';
-import { privateGitAccess } from './online/credentials.js';
+import { decidePrivateGitDependencies, privateGitAccess, scanGitDependencies } from './online/credentials.js';
 import {
   dropProxyCredentials,
   MEMORY_ONLY_VAULT,
@@ -884,6 +884,12 @@ export async function mutate(
       await removeFromState(layout, lock, staging);
       staging = undefined;
     }
+    // The installer gets no private Git access. What the project names as a Git dependency is
+    // decided before anything is built (Studio #173).
+    if (privateGit && checkout && source?.kind === 'git')
+      decidePrivateGitDependencies(
+        scanGitDependencies(await readBuildDeclarations(guarded, checkout.directory), source.url)
+      );
     hooks.progress('preparing');
     unfinished = generationId(revision + 1, hooks.suffix());
     const candidate = await createCandidate(guarded, unfinished, parent);

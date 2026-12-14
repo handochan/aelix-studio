@@ -273,6 +273,12 @@ export type ExtensionFailureCode =
    * itself. The credential helper and installer have not run.
    */
   | 'PRIVATE_GIT_INLINE_SECRET'
+  /**
+   * Private Git is on and the project names another Git repository as a dependency that needs
+   * the user's Git access (over SSH, or HTTPS on the same host), which the installer does not get.
+   * Nothing was built. Provisional, pending the owner's decision (Studio #173).
+   */
+  | 'PRIVATE_GIT_DEPENDENCY'
   /** The generation could not be used with the current bundle. */
   | 'BUNDLE_CHANGED'
   /** Another change is running, here or in another Studio process. */

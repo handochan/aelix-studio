@@ -9,11 +9,14 @@ import { runToExit, spawnChild } from '../../process';
 import { ExtensionFailure } from '../../types';
 import { managementEnvironment } from '../environment';
 import {
+  decidePrivateGitDependencies,
   gitCredentialEntries,
   parseCredentialEntries,
   privateGitAccess,
   privateGitEnvironment,
   runPrivateGit,
+  scanGitDependencies,
+  type GitDependencyScan,
 } from './credentials';
 
 const run = promisify(execFile);
@@ -342,6 +345,80 @@ describe('what private Git refuses and passes on', () => {
     await expect(
       privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000)
     ).rejects.toMatchObject({ code: 'PRIVATE_GIT_INLINE_SECRET' });
+  });
+});
+
+describe('Git dependencies of a private Git install (Studio #173)', () => {
+  const ROOT = 'git+https://git.example.com/org/extension.git@main';
+  const scan = (dependencies?: string[], build?: string[], root = ROOT): GitDependencyScan =>
+    scanGitDependencies({ ...(dependencies ? { dependencies } : {}), ...(build ? { build } : {}) }, root);
+  const decision = (found: GitDependencyScan): string | undefined => {
+    try {
+      decidePrivateGitDependencies(found);
+      return undefined;
+    } catch (error) {
+      return error instanceof ExtensionFailure ? error.code : 'other';
+    }
+  };
+
+  it.each([
+    ['SSH on another host', 'dep @ git+ssh://git@elsewhere.example/org/dep.git'],
+    ['SSH on the same host', 'dep @ git+ssh://git@git.example.com/org/dep.git@v1'],
+    ['the user@host:path form pip reads as SSH', 'dep @ git+git@elsewhere.example:org/dep.git'],
+    ['HTTPS on the same host', 'dep @ git+https://git.example.com/org/dep.git'],
+    ['HTTPS on the same host, in any letter case', 'Dep[extra] @ GIT+HTTPS://Git.Example.COM/org/dep.git'],
+    ['SSH, whatever its marker says', 'dep @ git+ssh://git@elsewhere.example/org/dep.git ; sys_platform == "win32"'],
+  ])('refuses a dependency over %s', (_case, requirement) => {
+    expect(decision(scan([requirement], []))).toBe('PRIVATE_GIT_DEPENDENCY');
+  });
+
+  it.each([
+    ['HTTPS on another host', 'dep @ git+https://elsewhere.example/org/dep.git'],
+    ['HTTPS on the same host with a password of its own', 'dep @ git+https://bot:fixture@git.example.com/org/dep.git'],
+    ['git://', 'dep @ git+git://git.example.com/org/dep.git'],
+    ['a file: repository', 'dep @ git+file:///srv/dep.git'],
+    ['an archive address', 'dep @ https://git.example.com/dep-1.0.tar.gz'],
+    ['a name and version', 'dep>=1.0'],
+    ['text pip refuses itself', 'not a requirement @'],
+  ])('lets %s through to the installer', (_case, requirement) => {
+    expect(decision(scan([requirement], [requirement]))).toBeUndefined();
+  });
+
+  it('takes the host of a root repository reached over SSH', () => {
+    const found = scan(
+      ['dep @ git+https://git.example.com/org/dep.git'],
+      [],
+      'git+ssh://git@git.example.com/org/x.git'
+    );
+    expect(decision(found)).toBe('PRIVATE_GIT_DEPENDENCY');
+  });
+
+  it('refuses build requirements too, naming each dependency and where, never its address', () => {
+    const found = scan(
+      ['runtime-dep @ git+ssh://git@elsewhere.example/a.git'],
+      ['setuptools>=61', 'build-dep @ git+https://git.example.com/b.git']
+    );
+    const failure = (() => {
+      try {
+        decidePrivateGitDependencies(found);
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(failure).toMatchObject({
+      code: 'PRIVATE_GIT_DEPENDENCY',
+      detail: [
+        'runtime-dep in [project] dependencies is a Git dependency over SSH',
+        'build-dep in [build-system] requires is a Git dependency over HTTPS on the same host',
+      ],
+    });
+    expect(JSON.stringify(failure)).not.toContain('example');
+  });
+
+  it('goes on when the requirements cannot be read without build code, and says which', () => {
+    const found = scan(undefined, undefined);
+    expect(found).toEqual({ dependencies: [], unread: ['dependencies', 'build-system'] });
+    expect(decision(found)).toBeUndefined();
   });
 });
 

@@ -695,6 +695,7 @@
       "SUBDIRECTORY_INVALID": "El subdirectorio no existe en el repositorio o no es una carpeta normal.",
       "CHECKOUT_COPY_REFUSED": "Studio no pudo copiar el repositorio para la compilación. Puede tener más de 500 000 entradas o 128 carpetas anidadas, o una entrada que no es un archivo, una carpeta ni un enlace.",
       "PRIVATE_GIT_INLINE_SECRET": "Una opción de credenciales de Git contiene una contraseña o un token. Guárdelo en un asistente de credenciales o en el llavero del sistema.",
+      "PRIVATE_GIT_DEPENDENCY": "Esta extensión depende de un paquete de otro repositorio Git que necesita su acceso a Git (por SSH o en el mismo host que este repositorio). Studio no da sus credenciales de Git al instalador. Indique ese paquete por su nombre e instálelo desde un índice de paquetes interno o un archivo wheel.",
       "BUNDLE_CHANGED": "Las extensiones instaladas pertenecen a otra versión de Studio. Configúralas de nuevo primero.",
       "BUSY": "Hay otro cambio en curso. Inténtalo de nuevo cuando termine.",
       "CONFLICT": "Las extensiones cambiaron mientras tanto. Inténtalo de nuevo.",

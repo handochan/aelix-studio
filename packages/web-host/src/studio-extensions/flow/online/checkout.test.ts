@@ -5,12 +5,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { directWriter, scriptedSpawn } from '../../../../tests/fixtures/extensionRuntime';
+import { directWriter, scriptedSpawn, tomlPython } from '../../../../tests/fixtures/extensionRuntime';
 import { spawnChild, type Spawn } from '../../process';
 import { layoutOf, type Bundle, type Layout } from '../../store/layout';
 import { ExtensionFailure } from '../../types';
 import { baseEnvironment, managementEnvironment } from '../environment';
-import { checkSubdirectory, fetchGitSource, COPY_SOURCE, copyWithoutLinks } from './checkout';
+import { checkSubdirectory, fetchGitSource, COPY_SOURCE, copyWithoutLinks, readBuildDeclarations } from './checkout';
 
 const run = promisify(execFile);
 /** The no-follow copy is plain Python; the system interpreter runs it as the bundled one would. */
@@ -418,6 +418,60 @@ except namespace['Refused'] as error:
     );
     expect([failure.code, failure.detail]).toEqual(['CHECKOUT_COPY_REFUSED', ['the repository is nested too deeply']]);
     expect(await staged()).toEqual([]);
+  });
+
+  describe('what a checked project declares for pip, read without build code (Studio #173)', () => {
+    const reader = () => ({
+      ...context(),
+      bundle: { python: tomlPython() } as Bundle,
+      timeouts: { lockMs: 20_000, environmentMs: 20_000, installerMs: 20_000, verifyMs: 20_000 },
+    });
+    const project = async (text?: string): Promise<string> => {
+      const directory = await mkdtemp(path.join(scratch, 'declarations-'));
+      if (text !== undefined) await writeFile(path.join(directory, 'pyproject.toml'), text);
+      return directory;
+    };
+
+    it.each([
+      [
+        'static requirements',
+        '[project]\nname = "x"\ndependencies = ["a>=1", "b @ git+ssh://git@h/b.git"]\n[build-system]\nrequires = ["setuptools>=61"]\n',
+        { dependencies: ['a>=1', 'b @ git+ssh://git@h/b.git'], build: ['setuptools>=61'] },
+      ],
+      [
+        'a multi-line array with comments',
+        '[project]\nname = "x"\ndependencies = [\n  # a fork\n  "b @ git+ssh://git@h/b.git",  # pinned\n]\n',
+        { dependencies: ['b @ git+ssh://git@h/b.git'], build: [] },
+      ],
+      ['no [build-system] table, so pip’s default', '[project]\nname = "x"\n', { dependencies: [], build: [] }],
+      [
+        'dependencies the build backend computes',
+        '[project]\nname = "x"\ndynamic = ["dependencies"]\n[build-system]\nrequires = ["setuptools"]\n',
+        { build: ['setuptools'] },
+      ],
+      ['no [project] table', '[build-system]\nrequires = []\n', { build: [] }],
+      ['requirements that are not text', '[project]\nname = "x"\ndependencies = [1]\n', { build: [] }],
+      ['what is not TOML', '[project\n', {}],
+    ])('reads %s', async (_case, text, expected) => {
+      expect(await readBuildDeclarations(reader(), await project(text))).toEqual(expected);
+    });
+
+    it('knows no runtime requirements without a pyproject.toml', async () => {
+      expect(await readBuildDeclarations(reader(), await project())).toEqual({ build: [] });
+    });
+
+    it('reads nothing through a linked pyproject.toml', async () => {
+      const directory = await project();
+      await symlink(path.join(outside, 'pyproject.toml'), path.join(directory, 'pyproject.toml'));
+      expect(await readBuildDeclarations(reader(), directory)).toEqual({});
+    });
+
+    it('stops when cancelled', async () => {
+      const abort = new AbortController();
+      abort.abort();
+      const failure = await refusal(readBuildDeclarations({ ...reader(), signal: abort.signal }, await project('')));
+      expect(failure.code).toBe('CANCELLED');
+    });
   });
 
   it('names no step for public Git, whose transcript is shown instead', async () => {

@@ -946,6 +946,58 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(record.distributions['demo-sub'].origin?.subdirectory).toBe('packages/demo');
     });
 
+    describe('a Git dependency the installer would need private Git for (Studio #173)', () => {
+      const reference = 'helper-lib @ git+ssh://git@git.example.invalid/org/helper-lib.git';
+      const project = async (text: string): Promise<void> => {
+        await writeFile(path.join(repository, 'pyproject.toml'), text);
+        await git(repository, 'add', '-A');
+        await git(repository, 'commit', '-qm', 'declare the dependencies');
+      };
+      const failingInstaller = (): void => {
+        runtime.install = async (_venv, _target, _spec, print) => {
+          print('fixture installer ran\n');
+          return 1;
+        };
+      };
+
+      it.each([
+        [
+          '[project] dependencies',
+          `[project]\nname = "demo-sub"\nversion = "0.1.0"\ndependencies = ["${reference}"]\n`,
+        ],
+        [
+          '[build-system] requires',
+          `[build-system]\nrequires = ["setuptools>=61", "${reference}"]\nbuild-backend = "setuptools.build_meta"\n`,
+        ],
+      ])('refuses a private Git install that names one in %s, before anything is built', async (_where, text) => {
+        await project(text);
+        data(await save({ privateGit: true }));
+        failingInstaller();
+        const state = await settle(await service.request(OWNER, request(undefined)));
+        expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_DEPENDENCY' });
+        expect(JSON.stringify(state)).not.toContain('git.example.invalid');
+        expect(installer()).toBeUndefined();
+        expect(await readdir(path.join(root, 'artifacts'))).toEqual([]);
+      });
+
+      it('goes on to the installer when the build backend computes the dependencies', async () => {
+        await project('[project]\nname = "demo-sub"\ndynamic = ["dependencies", "version"]\n');
+        data(await save({ privateGit: true }));
+        failingInstaller();
+        const state = await settle(await service.request(OWNER, request(undefined)));
+        expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+        expect(state.output).toContain('fixture installer ran');
+      });
+
+      it('leaves a public Git install to pip, as before', async () => {
+        await project(`[project]\nname = "demo-sub"\nversion = "0.1.0"\ndependencies = ["${reference}"]\n`);
+        failingInstaller();
+        const state = await settle(await service.request(OWNER, request(undefined)));
+        expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+        expect(installer()?.args).toContain('git+' + pathToFileURL(repository).href + '@main');
+      });
+    });
+
     it('finishes a public subdirectory install whose clone the lock holder cannot remove, and says so', async () => {
       const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-sub' });
       runtime.install = async (venv, requested) => {

@@ -707,6 +707,7 @@
       "SUBDIRECTORY_INVALID": "The subdirectory is missing from the repository or is not a plain folder.",
       "CHECKOUT_COPY_REFUSED": "Studio could not copy the repository for the build. It may have more than 500,000 entries or 128 nested folders, or an entry that is not a file, folder or link.",
       "PRIVATE_GIT_INLINE_SECRET": "A Git credential setting contains a password or token. Move it to a credential helper or the system keychain.",
+      "PRIVATE_GIT_DEPENDENCY": "This extension depends on a package from another Git repository that needs your Git access (over SSH or on this repository's host), and Studio does not give the installer your Git credentials. Depend on that package by name and install it from an internal package index or a wheel file instead.",
       "BUNDLE_CHANGED": "The installed extensions belong to another Studio version. Set them up again first.",
       "BUSY": "Another change is running. Try again when it ends.",
       "CONFLICT": "The extensions changed meanwhile. Try again.",

@@ -697,6 +697,7 @@
       "SUBDIRECTORY_INVALID": "Das Unterverzeichnis fehlt im Repository oder ist kein einfacher Ordner.",
       "CHECKOUT_COPY_REFUSED": "Studio konnte das Repository nicht für den Build kopieren. Es hat möglicherweise mehr als 500.000 Einträge oder 128 verschachtelte Ordner oder einen Eintrag, der weder Datei noch Ordner noch Link ist.",
       "PRIVATE_GIT_INLINE_SECRET": "Eine Git-Anmeldeeinstellung enthält ein Passwort oder Token. Speichern Sie es im Anmeldehelfer oder im Schlüsselbund des Systems.",
+      "PRIVATE_GIT_DEPENDENCY": "Diese Erweiterung hängt von einem Paket aus einem anderen Git-Repository ab, das Ihren Git-Zugang braucht (über SSH oder auf dem Host dieses Repositorys). Studio gibt dem Installationsprogramm Ihre Git-Anmeldedaten nicht. Geben Sie das Paket mit seinem Namen an und installieren Sie es stattdessen aus einem internen Paketindex oder aus einer Wheel-Datei.",
       "BUNDLE_CHANGED": "Die installierten Erweiterungen gehören zu einer anderen Studio-Version. Richten Sie sie zuerst neu ein.",
       "BUSY": "Eine andere Änderung läuft. Versuchen Sie es erneut, wenn sie beendet ist.",
       "CONFLICT": "Die Erweiterungen haben sich inzwischen geändert. Versuchen Sie es erneut.",
