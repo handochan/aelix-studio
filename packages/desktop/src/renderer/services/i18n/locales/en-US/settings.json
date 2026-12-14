@@ -705,6 +705,7 @@
       "PROXY_CHANGED": "The proxy address changed meanwhile. Enter the credentials for the new proxy.",
       "GIT_FETCH_FAILED": "The Git repository or the requested revision could not be fetched.",
       "SUBDIRECTORY_INVALID": "The subdirectory is missing from the repository or is not a plain folder.",
+      "CHECKOUT_COPY_REFUSED": "Studio could not copy the repository for the build. It may have more than 500,000 entries or 128 nested folders, or an entry that is not a file, folder or link.",
       "PRIVATE_GIT_INLINE_SECRET": "A Git credential setting contains a password or token. Move it to a credential helper or the system keychain.",
       "BUNDLE_CHANGED": "The installed extensions belong to another Studio version. Set them up again first.",
       "BUSY": "Another change is running. Try again when it ends.",

@@ -705,6 +705,7 @@
       "PROXY_CHANGED": "Bu arada proxy adresi değişti. Yeni proxy'nin kimlik bilgilerini girin.",
       "GIT_FETCH_FAILED": "Git deposu ya da istenen revizyon alınamadı.",
       "SUBDIRECTORY_INVALID": "Alt dizin depoda yok ya da düz bir klasör değil.",
+      "CHECKOUT_COPY_REFUSED": "Studio, derleme için depoyu kopyalayamadı. Depoda 500.000'den fazla öğe veya 128 düzeyden derin klasörler ya da dosya, klasör veya bağlantı olmayan bir öğe olabilir.",
       "PRIVATE_GIT_INLINE_SECRET": "Git kimlik bilgisi ayarlarından biri parola veya belirteç içeriyor. Bu değeri kimlik bilgisi yardımcısında veya sistem anahtar zincirinde saklayın.",
       "BUNDLE_CHANGED": "Kurulu uzantılar başka bir Studio sürümüne ait. Önce yeniden ayarlayın.",
       "BUSY": "Başka bir değişiklik sürüyor. Bitince yeniden deneyin.",

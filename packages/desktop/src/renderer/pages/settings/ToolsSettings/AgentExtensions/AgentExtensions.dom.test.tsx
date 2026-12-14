@@ -15,6 +15,7 @@ import type {
 } from '@aionui/web-host';
 import english from '@/renderer/services/i18n/locales/en-US/settings.json';
 import OperationView from './dialogs/OperationView';
+import { failureKey, KNOWN_CODES } from './messages';
 import { Message } from '@arco-design/web-react';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React, { useLayoutEffect } from 'react';
@@ -858,6 +859,16 @@ describe('the agent extensions screen', () => {
 
   it('says to check the credential helper when private Git authentication fails', () => {
     expect(english.agentExtensions.gitDiagnostic.authentication).toMatch(/credential helper/);
+  });
+
+  it('has its own text for a refused root copy, which names no subdirectory', () => {
+    expect(failureKey('CHECKOUT_COPY_REFUSED')).toBe('settings.agentExtensions.errors.CHECKOUT_COPY_REFUSED');
+    expect(english.agentExtensions.errors.CHECKOUT_COPY_REFUSED).not.toMatch(/subdirectory/i);
+  });
+
+  it('has English text for every code the screen knows', () => {
+    const texts: Record<string, string> = english.agentExtensions.errors;
+    expect(KNOWN_CODES.filter((code) => typeof texts[code] !== 'string')).toEqual([]);
   });
 
   it('shows the installer’s own failure and output when no Git step failed', () => {

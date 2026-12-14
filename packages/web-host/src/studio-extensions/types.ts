@@ -264,6 +264,11 @@ export type ExtensionFailureCode =
   /** The subdirectory is not a real directory inside the fetched repository (missing, a file, a link). */
   | 'SUBDIRECTORY_INVALID'
   /**
+   * Studio could not copy the checked-out repository of a root install for the build: more than
+   * 500,000 entries, more than 128 nested levels, or an entry that is not a file, directory or link.
+   */
+  | 'CHECKOUT_COPY_REFUSED'
+  /**
    * Private Git is on and a Git credential setting holds a password or token in the setting
    * itself. The credential helper and installer have not run.
    */

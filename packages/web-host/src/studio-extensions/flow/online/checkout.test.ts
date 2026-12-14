@@ -397,6 +397,29 @@ except namespace['Refused'] as error:
     expect(await staged()).toEqual([]);
   });
 
+  it('refuses a root private checkout past the copy limits with a code that names no subdirectory', async () => {
+    const deep = path.join(scratch, 'deep');
+    const leaf = path.join(deep, ...Array.from({ length: 130 }, () => 'd'));
+    await mkdir(leaf, { recursive: true });
+    await writeFile(path.join(leaf, 'file'), 'deep\n');
+    await git(scratch, 'init', '--quiet', '--initial-branch=main', deep);
+    await git(deep, 'add', '-A');
+    await git(deep, 'commit', '--quiet', '-m', 'deep');
+    const failure = await refusal(
+      fetchGitSource(
+        context(),
+        directWriter(layout.root),
+        environment(),
+        { kind: 'git', url: 'git+' + pathToFileURL(deep).href },
+        30_000,
+        undefined,
+        environment()
+      )
+    );
+    expect([failure.code, failure.detail]).toEqual(['CHECKOUT_COPY_REFUSED', ['the repository is nested too deeply']]);
+    expect(await staged()).toEqual([]);
+  });
+
   it('names no step for public Git, whose transcript is shown instead', async () => {
     const failure = await refusal(fetch('packages/demo', '', { url: pathToFileURL(path.join(scratch, 'none')).href }));
     expect([failure.gitDiagnostic, failure.gitStep]).toEqual([undefined, undefined]);

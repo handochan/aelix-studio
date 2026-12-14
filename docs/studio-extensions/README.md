@@ -660,6 +660,11 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
   ref를 확인한다. 네트워크에 닿는 `clone`·`fetch`·`checkout`·`submodule`에만 인증 환경을 준다. 루트 설치는
   전체 submodule을, 하위 경로 설치는 해당 경로에 필요한 submodule을 초기화한다. 전체 Git 객체를 가져오므로
   로컬 빌드가 과거 blob을 읽을 때도 추가 fetch가 필요 없다.
+  - 비용과 상한: blob 필터 없는 전체 clone 뒤 `.git`을 포함한 트리 전체를 복사하므로, 복사하는 동안 디스크는
+    저장소(이력 포함)의 약 2배를 쓰고(clone은 복사 뒤 지운다) 이력이 큰 저장소는 시간도 늘어난다. 1b에서는 비공개
+    루트 설치를 pip이 직접 clone했고 하위 경로 설치는 partial clone(`--filter=blob:none`)이었다. 복사 상한(50만
+    항목, 깊이 128)은 루트 설치에 처음 적용된다. 넘거나 파일·디렉터리·링크가 아닌 항목이 있으면 하위 경로를
+    말하지 않는 `CHECKOUT_COPY_REFUSED`로 끝난다. 하위 경로 설치의 복사 거절은 1b대로 `SUBDIRECTORY_INVALID`다.
   - Git 인증 helper와 설치 도구를 실행하기 전에 설정에 직접 적은 암호·토큰을 `PRIVATE_GIT_INLINE_SECRET`으로
     거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값
     (조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값(`${TOKEN:-…}`), 인증 필드에 대응하는 printf

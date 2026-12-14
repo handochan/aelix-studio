@@ -705,6 +705,7 @@
       "PROXY_CHANGED": "O endereço do proxy mudou nesse meio-tempo. Informe as credenciais do novo proxy.",
       "GIT_FETCH_FAILED": "Não foi possível obter o repositório Git ou a revisão pedida.",
       "SUBDIRECTORY_INVALID": "O subdiretório não existe no repositório ou não é uma pasta comum.",
+      "CHECKOUT_COPY_REFUSED": "O Studio não conseguiu copiar o repositório para a compilação. Ele pode ter mais de 500.000 entradas ou 128 pastas aninhadas, ou uma entrada que não é arquivo, pasta nem link.",
       "PRIVATE_GIT_INLINE_SECRET": "Uma configuração de credenciais do Git contém uma senha ou um token. Guarde esse valor em um auxiliar de credenciais ou no chaveiro do sistema.",
       "BUNDLE_CHANGED": "As extensões instaladas pertencem a outra versão do Studio. Configure-as de novo primeiro.",
       "BUSY": "Outra mudança está em andamento. Tente de novo quando terminar.",

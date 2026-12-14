@@ -278,15 +278,18 @@ async function checkoutCommit(git: GitRun, checkout: string, commit: string): Pr
 
 /**
  * Copy `source` to the new directory `target` with the bundled interpreter, never following a
- * link (see `COPY_SOURCE`). `source` itself must not be a link either.
+ * link (see `COPY_SOURCE`). `source` itself must not be a link either. A refused copy ends with
+ * `refusal`: a subdirectory install's 1b code, or for a root install a code of its own that
+ * names no subdirectory.
  *
- * @throws ExtensionFailure `SUBDIRECTORY_INVALID`, `CANCELLED`, `TIMEOUT`
+ * @throws ExtensionFailure `refusal`, `CANCELLED`, `TIMEOUT`
  */
 export async function copyWithoutLinks(
   context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'base'>,
   source: string,
   target: string,
-  timeoutMs: number
+  timeoutMs: number,
+  refusal: 'SUBDIRECTORY_INVALID' | 'CHECKOUT_COPY_REFUSED' = 'SUBDIRECTORY_INVALID'
 ): Promise<void> {
   const copied = await runToExit(
     context.spawn,
@@ -299,7 +302,7 @@ export async function copyWithoutLinks(
   );
   if (copied.cancelled) throw new ExtensionFailure('CANCELLED');
   if (copied.timedOut) throw new ExtensionFailure('TIMEOUT', ['copying the checkout took too long']);
-  if (copied.code !== 0) throw new ExtensionFailure('SUBDIRECTORY_INVALID', [copyRefusal(copied.output)]);
+  if (copied.code !== 0) throw new ExtensionFailure(refusal, [copyRefusal(copied.output)]);
 }
 
 /**
@@ -400,7 +403,8 @@ async function initializeSubmodules(git: GitRun, clone: string, subdirectory?: s
  * the check can change what is built. `notes` says, in plain English for support, what was
  * left for the next change to clean up.
  *
- * @throws ExtensionFailure `GIT_FETCH_FAILED`, `SUBDIRECTORY_INVALID`, `CANCELLED`, `TIMEOUT`
+ * @throws ExtensionFailure `GIT_FETCH_FAILED`, `SUBDIRECTORY_INVALID`, `CHECKOUT_COPY_REFUSED`, `CANCELLED`,
+ * `TIMEOUT`
  */
 export async function fetchGitSource(
   context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'layout' | 'base' | 'secrets'>,
@@ -449,7 +453,13 @@ export async function fetchGitSource(
     await checkoutCommit(git, clone, commit);
     await initializeSubmodules(git, clone, source.subdirectory);
     await checkSubdirectory(clone, source.subdirectory);
-    await copyWithoutLinks(context, clone, copy, timeoutMs);
+    await copyWithoutLinks(
+      context,
+      clone,
+      copy,
+      timeoutMs,
+      source.subdirectory === undefined ? 'CHECKOUT_COPY_REFUSED' : 'SUBDIRECTORY_INVALID'
+    );
     // Private Git removes its clone of a private repository or fails. A public clone the lock
     // holder could not remove costs disk only: as in 1b the install goes on, the next change's
     // recovery removes it, and the change reports it.

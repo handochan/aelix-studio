@@ -2000,6 +2000,7 @@ export type I18nKey =
   | 'settings.agentExtensions.errors.BUNDLE_VERSION_CONFLICT'
   | 'settings.agentExtensions.errors.BUSY'
   | 'settings.agentExtensions.errors.CANCELLED'
+  | 'settings.agentExtensions.errors.CHECKOUT_COPY_REFUSED'
   | 'settings.agentExtensions.errors.CONFLICT'
   | 'settings.agentExtensions.errors.CONNECTION_LOST'
   | 'settings.agentExtensions.errors.DIRECT_REFERENCE'
