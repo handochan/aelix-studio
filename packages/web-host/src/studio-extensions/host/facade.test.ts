@@ -137,6 +137,14 @@ describe('the extension helper on the WebUI listener', () => {
       { action: 'set_proxy_credentials', credentials },
       { action: 'install', source: { kind: 'index', name: 'demo' }, proxyCredentials: credentials },
       { action: 'upgrade', name: 'demo', proxyCredentials: credentials },
+      // A terminal CLI install (Studio #165) carries them the same way.
+      {
+        action: 'terminal_install',
+        environmentId: 'a'.repeat(32),
+        source: { kind: 'index', name: 'demo' },
+        proxyCredentials: credentials,
+        confirmed: true,
+      },
       { action: 'set_settings', settings: { proxy: 'http://ops:sentinel-secret@proxy.example:3128' } },
     ];
 

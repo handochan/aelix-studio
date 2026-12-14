@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { TerminalCliEnvironment, TerminalCliFoundBy, TerminalCliListing } from '../types.js';
@@ -35,6 +36,58 @@ export type TerminalListingOptions = {
   username?: string;
   deadlineMs?: number;
 };
+
+/** Keys the environment IDs of this process: an ID says nothing about the path it stands for. */
+const ID_KEY = randomBytes(32);
+
+/**
+ * The ID of a `listed` environment: a keyed hash of its real path, the same for every scan of
+ * this process and meaningless outside it. Replies hide paths, so a change names its target
+ * environment by this ID; the helper finds the path again in a fresh scan (`knownEnvironment`).
+ */
+export function environmentId(location: string, platform: NodeJS.Platform, identity = ''): string {
+  return opaqueId(`environment:${environmentKey(location, platform)}\0${identity}`);
+}
+
+/**
+ * What tells one environment at a place from another made there later: the device and inode
+ * of its `pyvenv.cfg`, which a new venv writes afresh. An environment replaced at the same
+ * path gets another ID, so a change asked for the old one finds nothing.
+ */
+export const venvIdentity = (stats: { dev: number | bigint; ino: number | bigint } | undefined): string =>
+  stats ? `${String(stats.dev)}:${String(stats.ino)}` : '';
+
+/**
+ * A keyed hash of `text` for this process: what replies carry in place of a value that can
+ * hold a path (an environment, a native selection key), so it can be matched again here.
+ */
+export function opaqueId(text: string): string {
+  return createHmac('sha256', ID_KEY).update(text).digest('hex').slice(0, 32);
+}
+
+/**
+ * What the last scan found for an ID: the real environment directory, its launchers, its
+ * `pyvenv.cfg` identity, and its extensions as read (unmasked), every row the list shows.
+ */
+export type KnownEnvironment = {
+  location: string;
+  launchers: string[];
+  identity: string;
+  extensions: TerminalCliEnvironment['extensions'];
+  issues: TerminalCliEnvironment['issues'];
+  truncated: boolean;
+};
+
+/** The `listed` environments of the last scan that answered, by ID, with their real paths. */
+let known = new Map<string, KnownEnvironment>();
+
+/**
+ * The real location of an environment the most recent scan listed, or undefined. Callers scan
+ * again first (`listTerminalCli`) so the answer is no older than the request.
+ */
+export function knownEnvironment(id: string): KnownEnvironment | undefined {
+  return known.get(id);
+}
 
 /** What replies hide: the home directory (as written and as its real path) and the user name. */
 export type Masks = { homes: string[]; username?: string; platform: NodeJS.Platform };
@@ -156,7 +209,8 @@ async function scanListing(
   env: NodeJS.ProcessEnv,
   home: string,
   masksReady: (masks: Masks) => void,
-  username: string | undefined
+  username: string | undefined,
+  identities: Map<string, string>
 ): Promise<void> {
   const { platform } = scan;
   const realHome = (await realpathOf(scan, home)) ?? home;
@@ -277,7 +331,9 @@ async function scanListing(
     try {
       const venv = await readCliVenv(scan, entry.location);
       if (typeof venv === 'string') return { ...base, status: venv === 'unreadable' ? 'unreadable' : 'no_cli' };
-      return { ...base, ...venv };
+      const identity = venvIdentity(await statOf(scan, path.join(entry.location, 'pyvenv.cfg')));
+      identities.set(entry.location, identity);
+      return { ...base, ...venv, id: environmentId(entry.location, platform, identity) };
     } catch (error) {
       if (error instanceof ScanStopped) throw error;
       // Nothing of the error: its text can hold paths and file names.
@@ -333,7 +389,9 @@ export function listTerminalCli(options: TerminalListingOptions = {}): Promise<T
     timedOut: false,
   };
   let masks: Masks = { homes: [home], username, platform };
-  const work = scanListing(scan, listing, env, home, (ready) => (masks = ready), username).then(
+  // The `pyvenv.cfg` identity of each listed environment, by its real location (`environmentId`).
+  const identities = new Map<string, string>();
+  const work = scanListing(scan, listing, env, home, (ready) => (masks = ready), username, identities).then(
     // Finished in time only if it ended before the deadline: work after the last file system
     // call (parsing) can carry it past.
     () => Date.now() < deadline,
@@ -349,7 +407,27 @@ export function listTerminalCli(options: TerminalListingOptions = {}): Promise<T
   const answer = Promise.race([work, timeout]).then((finished) => {
     clearTimeout(timer);
     // A copy: reading that goes on until the scan stops must not change the answer.
-    const result = sanitize(structuredClone(listing), masks);
+    const snapshot = structuredClone(listing);
+    known = new Map(
+      snapshot.environments.flatMap((environment) =>
+        environment.status === 'listed' && environment.id
+          ? [
+              [
+                environment.id,
+                {
+                  location: environment.location,
+                  launchers: environment.launchers,
+                  identity: identities.get(environment.location) ?? '',
+                  extensions: environment.extensions,
+                  issues: environment.issues,
+                  truncated: environment.truncated,
+                },
+              ] as const,
+            ]
+          : []
+      )
+    );
+    const result = sanitize(snapshot, masks);
     result.timedOut = !finished;
     result.environments.sort(
       (a, b) =>

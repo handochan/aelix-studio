@@ -66,10 +66,16 @@ export function baseEnvironment(source: NodeJS.ProcessEnv, platform: NodeJS.Plat
 export type ManagementEnvironment = {
   /** The generation's own agent directory: install records never reach `~/.aelix/agent`. */
   agentDirectory: string;
-  /** The bundle's `native-site`, so pip sees what the bundle already provides. */
-  nativeSite: string;
-  /** `file://` address of the constraints file: a different version of a bundled library fails the install. */
-  constraintsUrl: string;
+  /**
+   * The bundle's `native-site`, so pip sees what the bundle already provides. Left out for the
+   * user's terminal CLI, whose environment holds its own native.
+   */
+  nativeSite?: string;
+  /**
+   * `file://` address of the constraints file: a different version of a bundled library fails
+   * the install. Left out for the user's terminal CLI, which is not bound to the bundle.
+   */
+  constraintsUrl?: string;
   /** Set for a file import: `file://` address of the stored wheel set, the only place pip may look. */
   offlineLinksUrl?: string;
   /** Studio's only online index and a private directory for installer configuration and temporary files. */
@@ -131,8 +137,8 @@ export function managementEnvironment(
   const environment: Record<string, string> = {
     ...base,
     AELIX_CODING_AGENT_DIR: options.agentDirectory,
-    PYTHONPATH: options.nativeSite,
-    PIP_CONSTRAINT: options.constraintsUrl,
+    ...(options.nativeSite === undefined ? {} : { PYTHONPATH: options.nativeSite }),
+    ...(options.constraintsUrl === undefined ? {} : { PIP_CONSTRAINT: options.constraintsUrl }),
     // The user's pip configuration must change neither where files go nor what is contacted.
     PIP_CONFIG_FILE: nullDevice(platform),
     PIP_DISABLE_PIP_VERSION_CHECK: '1',

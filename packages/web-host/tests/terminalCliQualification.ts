@@ -1,0 +1,215 @@
+/**
+ * Real-CLI qualification of terminal CLI changes (D04 stage 2, Studio #165). Not part of the
+ * unit suite: it drives `ExtensionService` against a real, throwaway terminal `aelix` and asks
+ * that CLI itself, after each step, what it lists and loads.
+ *
+ * Never point it at a real home: it installs into, turns off, turns on and removes from the
+ * CLI it finds there. Prepare a scratch home with the public release, checked against its
+ * `SHA256SUMS` (v0.1.1: aelix 49bcf39d…, aelix_agent_core af623fc9…, aelix_ai 04a47146…,
+ * aelix_coding_agent d094f68b…):
+ *
+ *   gh release download v0.1.1 -R handochan/aelix-ai -p '*.whl' -p SHA256SUMS -D <work>/wheels
+ *   (cd <work>/wheels && shasum -a 256 -c SHA256SUMS --ignore-missing)
+ *   env -i PATH=/usr/bin:/bin HOME=<work>/home UV_CACHE_DIR=<work>/uv-cache \
+ *     UV_TOOL_DIR=<work>/home/.local/share/uv/tools UV_TOOL_BIN_DIR=<work>/home/.local/bin \
+ *     <absolute uv> tool install --python <absolute python3.12> --find-links <work>/wheels 'aelix==0.1.1'
+ *   touch <work>/home/.aelix-qualification-scratch
+ *
+ * Then, from the repository root:
+ *
+ *   HOME=<work>/home bun packages/web-host/tests/terminalCliQualification.ts <work>
+ *
+ * The service gets only `PATH=/usr/bin:/bin`, `HOME` and `TMPDIR`: nothing else of the shell
+ * running it (`UV_*`, `PIP_*`, `AELIX_*`) reaches the listing or the changes.
+ *
+ * It prints one JSON line per step, with only what the step is judged by, and exits 1 when what
+ * the CLI shows differs from what the step should have done, or when a look at the CLI itself
+ * failed (a list that did not exit 0, an RPC answer that was not a success). It also checks that a failed import changes nothing and that the
+ * screen-facing reply never names the scratch home.
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { ExtensionService } from '../src/studio-extensions/host/service';
+import type { ExtensionOperation, ExtensionReply, TerminalCliListing } from '../src/studio-extensions/types';
+import { writeWheel } from './fixtures/extensionWheels';
+
+const work = path.resolve(process.argv[2] ?? '');
+const home = path.join(work, 'home');
+// The marker says this home was made for the run: nothing else is ever changed.
+if (!process.argv[2] || process.env.HOME !== home || !existsSync(path.join(home, '.aelix-qualification-scratch'))) {
+  console.error('usage: HOME=<work>/home bun terminalCliQualification.ts <work>, a scratch home with its marker');
+  process.exit(2);
+}
+const env = { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: os.tmpdir() };
+const service = new ExtensionService({
+  runtime: path.join(work, 'no-runtime'),
+  root: path.join(work, 'userdata', 'aelix-runtime'),
+  env,
+  timeouts: { installerMs: 1_500_000, verifyMs: 1_500_000 },
+  terminal: { env, home, deadlineMs: 60_000 },
+});
+const cli = path.join(home, '.local/share/uv/tools/aelix/bin/aelix');
+let failed = false;
+
+const report = (step: string, value: Record<string, unknown>, pass: boolean): void => {
+  if (!pass) failed = true;
+  console.log(JSON.stringify({ step, pass, ...value }));
+};
+
+async function settle(reply: ExtensionReply): Promise<ExtensionOperation | ExtensionReply> {
+  if (!reply.ok) return reply;
+  let state = reply.data as ExtensionOperation;
+  while (!['completed', 'failed', 'cancelled'].includes(state.phase)) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const next = await service.request('qualification', { action: 'poll', operationId: state.operationId });
+    if (!next.ok) return next;
+    state = next.data as ExtensionOperation;
+  }
+  return state;
+}
+
+/**
+ * What that CLI lists and loads now, asked by a run of its own (not through Studio). A look that
+ * failed is not a finding: it throws.
+ */
+function observe(): { listed: string; loaded: string[] } {
+  const own = { ...env, AELIX_CODING_AGENT_DIR: path.join(home, '.aelix', 'agent') };
+  const list = spawnSync(cli, ['extension', 'list'], { env: own, encoding: 'utf8', timeout: 1_500_000 });
+  if (list.status !== 0 || list.signal) throw new Error(`aelix extension list failed (${String(list.status)})`);
+  const listed = list.stdout;
+  const request = JSON.stringify({ id: 'q', type: 'aelix_control', method: 'resources/list', params: {} }) + '\n';
+  const rpc = spawnSync(cli, ['--offline', '--mode', 'rpc', '--no-session'], {
+    env: own,
+    input: request,
+    encoding: 'utf8',
+    timeout: 1_500_000,
+  }).stdout;
+  const reply = rpc
+    .split('\n')
+    .map((line) => {
+      try {
+        return JSON.parse(line) as { id?: string; success?: boolean; data?: { extensions?: { name: string }[] } };
+      } catch {
+        return undefined;
+      }
+    })
+    .find((message) => message?.id === 'q');
+  if (reply?.success !== true || !Array.isArray(reply.data?.extensions))
+    throw new Error('resources/list did not answer with a success');
+  return { listed, loaded: reply.data.extensions.map((extension) => extension.name) };
+}
+
+/** What the step is judged by in native's settings: the filter, and whether sources point at kept copies. */
+async function settings(): Promise<{ extensions: unknown; sources: number; keptSources: number }> {
+  const text = await readFile(path.join(home, '.aelix/agent/settings.json'), 'utf8').catch(() => '{}');
+  const value = JSON.parse(text) as { extensions?: unknown; extensionSources?: { spec?: unknown }[] };
+  const sources = value.extensionSources ?? [];
+  return {
+    extensions: value.extensions ?? [],
+    sources: sources.length,
+    keptSources: sources.filter((source) => String(source.spec).includes('/terminal-imports/')).length,
+  };
+}
+
+const listing = await service.request('qualification', { action: 'list_terminal' });
+const environment = listing.ok
+  ? (listing.data as TerminalCliListing).environments.find((entry) => entry.status === 'listed')
+  : undefined;
+if (!environment?.id) {
+  report('list_terminal', { listing }, false);
+  process.exit(1);
+}
+const environmentId = environment.id;
+report('list_terminal', { location: environment.location, nativeVersion: environment.nativeVersion }, true);
+const name = 'aelix-qualification-hello';
+const wheel = await writeWheel(path.join(work, 'qualification-wheels'), { name, version: '1.0.0', entry: 'q-hello' });
+
+const unconfirmed = await service.request('qualification', {
+  action: 'terminal_install',
+  environmentId,
+  source: { kind: 'file', path: wheel },
+});
+report(
+  'install without confirmation',
+  { reply: unconfirmed },
+  !unconfirmed.ok && unconfirmed.code === 'CONFIRMATION_REQUIRED'
+);
+
+// An import whose dependency is not in the set: offline, it must fail and change nothing.
+const lonely = await writeWheel(path.join(work, 'qualification-lonely'), {
+  name: 'aelix-qualification-lonely',
+  version: '1.0.0',
+  entry: 'q-lonely',
+  requires: ['aelix-qualification-missing-dependency'],
+});
+const refused = (await settle(
+  await service.request('qualification', {
+    action: 'terminal_install',
+    environmentId,
+    source: { kind: 'file', path: lonely },
+    confirmed: true,
+  })
+)) as ExtensionOperation;
+report(
+  'offline import with a missing dependency fails and changes nothing',
+  { phase: refused.phase, code: refused.code, terminal: refused.terminal },
+  refused.phase === 'failed' && refused.terminal?.changes.length === 0
+);
+
+const installed = (await settle(
+  await service.request('qualification', {
+    action: 'terminal_install',
+    environmentId,
+    source: { kind: 'file', path: wheel },
+    confirmed: true,
+  })
+)) as ExtensionOperation;
+let seen = observe();
+report(
+  'install',
+  { phase: installed.phase, terminal: installed.terminal, ...seen, settings: await settings() },
+  installed.phase === 'completed' && seen.listed.includes(name) && seen.loaded.includes(name)
+);
+report('replies name no scratch home', {}, !JSON.stringify(installed).includes(home));
+
+const state = (await settle(
+  await service.request('qualification', { action: 'terminal_state', environmentId, confirmed: true })
+)) as ExtensionOperation;
+const row = state.terminal?.selections?.find((entry) => entry.identities.includes('q-hello'));
+report('state', { phase: state.phase, row }, state.phase === 'completed' && row?.on === true);
+
+for (const enabled of [false, true]) {
+  // oxlint-disable-next-line no-await-in-loop -- one change after another
+  const changed = (await settle(
+    await service.request('qualification', {
+      action: 'terminal_set_enabled',
+      environmentId,
+      key: row?.key ?? '',
+      enabled,
+      confirmed: true,
+    })
+  )) as ExtensionOperation;
+  seen = observe();
+  report(
+    enabled ? 'enable' : 'disable',
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    { phase: changed.phase, save: changed.terminal?.selectionSave, loaded: seen.loaded, settings: await settings() },
+    changed.phase === 'completed' && seen.loaded.includes(name) === enabled
+  );
+}
+
+const removed = (await settle(
+  await service.request('qualification', { action: 'terminal_remove', environmentId, name: 'q-hello', confirmed: true })
+)) as ExtensionOperation;
+seen = observe();
+report(
+  'remove',
+  { phase: removed.phase, terminal: removed.terminal, ...seen },
+  removed.phase === 'completed' && !seen.listed.includes(name) && !seen.loaded.includes(name)
+);
+
+await service.dispose();
+process.exit(failed ? 1 : 0);

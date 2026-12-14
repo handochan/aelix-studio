@@ -12,6 +12,11 @@ export type Child = {
   end(): void;
   kill(signal: NodeJS.Signals): void;
   exited: Promise<ChildExit>;
+  /**
+   * After the child ended: whether processes of the group it led still run. It sends no
+   * signal (signal 0 only). While any member lives, the group's ID cannot be reused.
+   */
+  groupRemains?(): boolean;
 };
 
 export type Spawn = (spec: SpawnSpec) => Child;
@@ -50,6 +55,17 @@ export const spawnChild: Spawn = (spec) => {
       if (child.stdin.writable) child.stdin.write(text);
     },
     end: () => child.stdin.end(),
+    groupRemains: () => {
+      if (!grouped || child.pid === undefined) return false;
+      try {
+        process.kill(-child.pid, 0);
+        return true;
+      } catch (error) {
+        // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
+        void error;
+        return false;
+      }
+    },
     kill: (signal) => {
       if (grouped && child.pid !== undefined) {
         try {
@@ -275,10 +291,18 @@ export type RunOptions = {
    * secret split across chunks is still masked whole.
    */
   secrets?: readonly string[];
+  /**
+   * With `redact`: a further mask applied with the credential masking, before the output is
+   * cut to its tail (the home directory and user name of a terminal CLI's output, say).
+   */
+  mask?: (text: string) => string;
   /** Written to the child once it has started. The input stays open until `closeInput` says so. */
   input?: string;
-  /** Called per complete stdout line; return true to close the input and let the child finish. */
-  closeInput?: (line: string) => boolean;
+  /**
+   * Called per complete stdout line; return true to close the input and let the child finish.
+   * `write` sends the child more input while it stays open, for a conversation of requests.
+   */
+  closeInput?: (line: string, write: (text: string) => void) => boolean;
   /** How long a stopped child gets before it is killed. */
   graceMs?: number;
   /** Longest stdout line `closeInput` waits for; a child that exceeds it is stopped. */
@@ -294,6 +318,13 @@ export type RunResult = {
   timedOut: boolean;
   cancelled: boolean;
   failedToStart: boolean;
+  /** `closeInput` threw: the conversation was ended there and the child stopped. */
+  listenerFailed?: boolean;
+  /**
+   * The child was stopped (cancel, timeout, a listener) and, once it ended, processes of its
+   * group were still running (POSIX; see `Child.groupRemains`). Nothing more is sent to them.
+   */
+  groupRemained?: boolean;
 };
 
 /**
@@ -301,7 +332,9 @@ export type RunResult = {
  * still waits for the exit, so nothing is left writing when the caller cleans up.
  */
 export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptions): Promise<RunResult> {
-  const redact = options.redact ? masker(options.secrets ?? []) : undefined;
+  const credentials = options.redact ? masker(options.secrets ?? []) : undefined;
+  const { mask } = options;
+  const redact = credentials && mask ? (text: string) => mask(credentials(text)) : credentials;
   const tail = new OutputTail(options.tailLimit ?? 4096, redact);
   const answer = new OutputTail(options.tailLimit ?? 4096, redact);
   const [stdout, stderr] = [tail.stream(), tail.stream()];
@@ -310,8 +343,11 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   const child = spawn(spec);
   let timedOut = false;
   let cancelled = false;
+  let stopped = false;
+  let listenerFailed = false;
   let killer: ReturnType<typeof setTimeout> | undefined;
   const stop = (): void => {
+    stopped = true;
     child.end();
     child.kill('SIGTERM');
     killer ??= setTimeout(() => child.kill('SIGKILL'), options.graceMs ?? 2000);
@@ -336,7 +372,17 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
     while (inputOpen && (end = pending.indexOf('\n')) >= 0) {
       const line = pending.slice(0, end);
       pending = pending.slice(end + 1);
-      if (options.closeInput(line)) {
+      let close: boolean;
+      try {
+        close = options.closeInput(line, (text) => child.write(text));
+      } catch {
+        // A listener that throws must not take the process down with an uncaught error: the
+        // conversation is over, and the child is stopped as for a line too long.
+        close = true;
+        listenerFailed = true;
+        stop();
+      }
+      if (close) {
         inputOpen = false;
         child.end();
       }
@@ -354,6 +400,9 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   try {
     const exit = await child.exited;
     return {
+      ...(listenerFailed ? { listenerFailed } : {}),
+      // Only asked, never signalled: whether what a stopped child started is still running.
+      ...(stopped && child.groupRemains?.() ? { groupRemained: true } : {}),
       code: exit.code,
       output: tail.toString(),
       stdout: answer.toString(),
