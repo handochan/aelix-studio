@@ -241,3 +241,29 @@ retain whole-command blocking as the default for other callers. This change adds
 no address exceptions or Chromium policy flags. Windows/macOS functional results
 are separate from Linux OS-level auditing. Actual head/CI counts are recorded in
 PR #35 and Issue #28; historical aelix.3 whole-app failures are preserved there.
+
+## Studio #7 resource controls
+
+The conversation tool panel reads the session selections catalog. Conversation overrides use
+the displayed rows’ opaque keys. An explicit empty tool list disables all editable tools for the
+conversation. Applying or clearing the profile returns the override to inheritance. Project-level
+changes use `selections/set` and affect other conversations and the CLI in the same workspace.
+D16 v1 project and global writes store explicit values. Restoring a value that was inherited
+stores that value explicitly and the recovery UI identifies it as such.
+
+The owner accepted these Beta limits:
+
+- When native lacks an atomic profile revision guard, ACP checks the revision before and after
+  applying by name. An A→B→A edit during apply can escape those checks.
+  [Native #925](https://github.com/handochan/aelix-ai/issues/925)
+- A project path retargeted after ACP’s final check can send a write outside the intended project.
+  A batch can save some values before a missing row is reported. Studio shows a partial-save
+  warning and rereads the selections. An unknown outcome is kept separate from a settled refusal
+  and the mutation is never replayed automatically.
+  [Native #927](https://github.com/handochan/aelix-ai/issues/927) · [Native #928](https://github.com/handochan/aelix-ai/issues/928)
+- Native settings I/O can occupy the same event loop that handles Stop. The Studio selection
+  UI cannot interrupt that I/O.
+  [Native #929](https://github.com/handochan/aelix-ai/issues/929)
+
+Studio’s D16 vectors are byte-identical to the
+[ACP main fixture at `319284971d5d0320bfd5a4cb79faa99e8221736c`](https://github.com/handochan/aelix-acp/blob/319284971d5d0320bfd5a4cb79faa99e8221736c/tests/fixtures/studio-7-d16-v1.json).

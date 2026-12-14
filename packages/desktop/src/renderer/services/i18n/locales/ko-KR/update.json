@@ -1,6 +1,8 @@
 {
   "modalTitle": "업데이트 준비 완료",
   "checking": "업데이트 확인 중...",
+  "inAppUpdatesDisabled": "이 버전에서는 앱 내 업데이트가 비활성화되어 있습니다. 새 버전의 설치 파일을 내려받아 실행하세요.",
+  "downloadInstaller": "설치 파일 다운로드",
   "checkFailed": "업데이트 확인에 실패했습니다",
   "upToDateTitle": "최신 버전입니다",
   "alreadyLatest": "이미 최신 버전입니다",

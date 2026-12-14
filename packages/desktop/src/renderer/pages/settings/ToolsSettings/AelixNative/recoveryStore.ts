@@ -14,12 +14,12 @@ import type {
 } from '@/renderer/services/runtime/NativeResources';
 
 /** Where a save was written. A restore goes back through the same path only. */
-export type RecoveryTarget = { scope: 'global' } | { scope: 'project'; conversationId: string };
+export type RecoveryTarget = { scope: 'global' } | { scope: 'project'; conversationId: string; bindingId: string };
 
 /** A saved value before Studio changed it, and which scope decided it then. */
 export type PriorValue = { on: boolean; decidedBy: ResourceRow['decidedBy'] };
 
-export type RecoveryItem = { key: string; before: PriorValue; after: boolean };
+export type RecoveryItem = { key: string; label?: string; before: PriorValue; after: boolean };
 
 /** The values Studio replaced in one scope and kind, kept in memory for the current owner and runtime. */
 export type RecoveryRecord = {
@@ -81,7 +81,7 @@ export function rememberChange(
   uncertain: boolean
 ): RecoveryRecord | undefined {
   const id = recordKey(target, kind);
-  const previous = records.get(id);
+  const previous = getRecovery(target, kind);
   const items = new Map((previous?.items ?? []).map((item) => [item.key, item]));
   for (const change of changes) {
     const row = snapshot.items.find((entry) => entry.key === change.key);
@@ -89,7 +89,12 @@ export function rememberChange(
       items.get(change.key)?.before ??
       (typeof row?.saved === 'boolean' ? { on: row.saved, decidedBy: row.decidedBy } : undefined);
     if (!before) continue;
-    items.set(change.key, { key: change.key, before, after: change.on });
+    items.set(change.key, {
+      key: change.key,
+      label: row?.label ?? items.get(change.key)?.label,
+      before,
+      after: change.on,
+    });
   }
   const kept = [...items.values()].filter((item) => item.before.on !== item.after);
   if (kept.length === 0) {
@@ -108,7 +113,10 @@ export function rememberChange(
 }
 
 export function getRecovery(target: RecoveryTarget, kind: ResourceKind): RecoveryRecord | undefined {
-  return records.get(recordKey(target, kind));
+  const record = records.get(recordKey(target, kind));
+  if (target.scope === 'project' && record?.target.scope === 'project' && record.target.bindingId !== target.bindingId)
+    return undefined;
+  return record;
 }
 
 /**
@@ -123,7 +131,7 @@ export function forgetRestored(
   revision: string | null
 ): void {
   const id = recordKey(target, kind);
-  const record = records.get(id);
+  const record = getRecovery(target, kind);
   if (!record) return;
   const items = record.items.filter((item) => !keys.includes(item.key));
   if (items.length === 0) records.delete(id);
@@ -144,9 +152,10 @@ export function compareRecovery(record: RecoveryRecord, listing: Listing): Recov
     const row = listing.items.find((entry) => entry.key === item.key);
     if (!row) return { ...item, current: null, state: 'missing' };
     const current = row.saved;
-    if (row.role !== 'item' || row.lock !== null || current === null) return { ...item, current, state: 'locked' };
-    if (current === item.before.on) return { ...item, current, state: 'restored' };
-    return { ...item, current, state: 'restorable' };
+    if (row.role !== 'item' || row.lock !== null || current === null)
+      return { ...item, label: row.label, current, state: 'locked' };
+    if (current === item.before.on) return { ...item, label: row.label, current, state: 'restored' };
+    return { ...item, label: row.label, current, state: 'restorable' };
   });
 }
 

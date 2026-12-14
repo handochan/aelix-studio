@@ -5,16 +5,16 @@
  */
 
 import { Button, Tag } from '@arco-design/web-react';
-import { Caution, Lock, Terminal } from '@icon-park/react';
+import { Browser, Caution, Lock, Terminal } from '@icon-park/react';
 import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CheckFailure } from './checkFailure';
-import type { SessionHolder } from './sessionHolder';
+import type { SessionHolder, SessionHolderKind } from './sessionHolder';
 import type { SessionRecheckState } from './useSessionHolder';
 
 export type HolderNotice = {
-  variant: 'native' | 'other' | 'unconfirmed' | 'agent';
+  variant: SessionHolderKind | 'unconfirmed' | 'agent';
   title: string;
   body: string;
   /** Existing agent-error suggestions (e.g. log in to the agent) for a failed check. */
@@ -22,10 +22,12 @@ export type HolderNotice = {
 };
 
 /**
- * Text for the blocked notice. A known holder names the holder; a failed check reuses
- * the existing agent-error guidance (title, body, suggestions) when the host gave a
- * structured agent error, and the login/installation suggestions for a plain upstream
- * failure, so an agent that needs a login still says so while sending stays paused.
+ * Text for the blocked notice. A lock names the holder (the Aelix CLI or another Studio
+ * conversation) when the host reported it, and falls back to generic lock wording for an
+ * unrecognized holder. A failed check reuses the existing agent-error guidance (title,
+ * body, suggestions) when the host gave a structured agent error, and the
+ * login/installation suggestions for a plain upstream failure, so an agent that needs a
+ * login still says so while sending stays paused.
  */
 export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFailure): HolderNotice => {
   const { t } = useTranslation();
@@ -63,6 +65,15 @@ export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFai
   };
 };
 
+const HOLDER_ICONS: Record<HolderNotice['variant'], typeof Lock> = {
+  cli: Terminal,
+  native: Lock,
+  studio: Browser,
+  other: Lock,
+  unconfirmed: Caution,
+  agent: Caution,
+};
+
 type SessionHolderBarProps = {
   /** `null` when no check has confirmed or excluded a lock yet (unconfirmed). */
   holder: SessionHolder | null;
@@ -81,7 +92,7 @@ type SessionHolderBarProps = {
 const SessionHolderBar: React.FC<SessionHolderBarProps> = ({ holder, recheckState, failure, onRecheck }) => {
   const { t } = useTranslation();
   const notice = useHolderNotice(holder, failure);
-  const HolderIcon = notice.variant === 'native' ? Terminal : notice.variant === 'other' ? Lock : Caution;
+  const HolderIcon = HOLDER_ICONS[notice.variant];
   const detail = recheckState === 'failed' ? failure?.detail : undefined;
 
   return (

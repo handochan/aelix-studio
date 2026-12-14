@@ -11,29 +11,31 @@ import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 export const SESSION_LOCKED_CODE = 'USER_AGENT_SESSION_LOCKED';
 
 /**
- * Who holds the session, as far as `data.lockedBy` can tell:
- * - `native`: the native writer lock (the CLI or another Aelix process)
- * - `other`: any other holder. `lockedBy: 'acp'` means another client holds the ACP
- *   lease, which can be another Studio window or a separate adapter process, so it
- *   gets neutral wording until the holder can be identified (request R7).
+ * Who holds the session. `data.lockedBy` names the lock and, for the native writer
+ * lock, `data.holder` names the writer when the host negotiated holder details (R7):
+ * - `cli`: the Aelix CLI holds the native writer lock.
+ * - `studio`: another Aelix Studio conversation or window holds the native writer lock.
+ * - `native`: the native writer lock without a recognized holder (`null`, missing, or
+ *   an unknown value), as Windows, Intel Macs, and hosts without R7 report it.
+ * - `other`: any other lock. `lockedBy: 'acp'` means another client holds the ACP
+ *   lease, which can be another Studio window or a separate adapter process.
  */
-export type SessionHolderKind = 'native' | 'other';
+export type SessionHolderKind = 'cli' | 'studio' | 'native' | 'other';
 
 export type SessionHolder = {
   kind: SessionHolderKind;
-  /** Verbatim `data.holder`. Always `null` until native exposes holder details (request R7). */
-  holder: unknown;
 };
+
+/** Holder values the host forwards for a native lock; anything else gets the generic wording. */
+const isKnownNativeHolder = (value: unknown): value is 'cli' | 'studio' => value === 'cli' || value === 'studio';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 const holderFromLockData = (data: unknown): SessionHolder => {
   const record = isRecord(data) ? data : {};
-  return {
-    kind: record.lockedBy === 'native' ? 'native' : 'other',
-    holder: record.holder ?? null,
-  };
+  if (record.lockedBy !== 'native') return { kind: 'other' };
+  return { kind: isKnownNativeHolder(record.holder) ? record.holder : 'native' };
 };
 
 /**

@@ -143,10 +143,35 @@ describe('D16 global resources service', () => {
 
   it('loads the pinned 137-example fixture byte for byte', async () => {
     const body = await readFile(new URL('./studio-7-d16-v1.json', import.meta.url));
+    const renderer = await readFile(
+      new URL('../../../../desktop/src/renderer/services/runtime/NativeResources/studio-7-d16-v1.json', import.meta.url)
+    );
+    expect(renderer.equals(body)).toBe(true);
     expect(fixture).toHaveLength(137);
     expect(createHash('sha256').update(body).digest('hex')).toBe(
       'c5341c0d677faa21ba8294ec3350edabc3a15942889529df4e8c6b4a00f53627'
     );
+  });
+
+  it('keeps the opaque runtime ID stable across settings writes and changes it for a new root or runtime', async () => {
+    const env = { AELIX_CODING_AGENT_DIR: root };
+    const resources = new NativeResourcesService({ runtime, env });
+    const identity = () => resources.request('desktop:test', { action: 'runtime/identity' });
+    try {
+      const initial = await identity();
+      expect(initial).toMatchObject({ ok: true, data: { runtimeId: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+      await writeFile(path.join(root, 'settings.json'), '{}');
+      expect(await identity()).toEqual(initial);
+
+      env.AELIX_CODING_AGENT_DIR = path.join(root, 'another-agent-dir');
+      const changedRoot = await identity();
+      expect(changedRoot).not.toEqual(initial);
+      await writeFile(path.join(runtime, 'launch.cjs'), '// replacement');
+      expect(await identity()).not.toEqual(changedRoot);
+      expect(mockSpawn).not.toHaveBeenCalled();
+    } finally {
+      resources.dispose();
+    }
   });
 
   it.each([

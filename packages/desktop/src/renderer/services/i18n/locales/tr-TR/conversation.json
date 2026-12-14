@@ -384,9 +384,12 @@
         "body": "Ajan bu işlemi reddetti. Ayrıntıları ve yapılandırmayı kontrol edin.",
         "restrictionsUnenforceable": "İstenen kısıtlamalar uygulanamıyor: {{methods}}. Kısıtlamaları gözden geçirin.",
         "profileUnavailable": "Profil kullanılamıyor: {{profile}}. Profili geri yükleyin veya yeni bir oturum başlatın.",
-        "extensionOwnedByLaunch": "Bu uzantı başlatma yapılandırmasıyla yönetiliyor: {{source}}. Bu yapılandırmayı değiştirin.",
+        "extensionOwnedByLaunch": "Bu uzantı başlatma yapılandırmasıyla yönetiliyor. Bu yapılandırmayı değiştirin.",
         "runtimeControlRequired": "Bu işlem çalışma zamanı denetimi gerektiriyor. Oturumun çalışma zamanı denetimlerini kullanın.",
         "clientActionRequired": "Bu işlem istemci eylemi gerektiriyor. Studio’da istenen eylemi tamamlayın.",
+        "profileReselectionRequired": "Özgün profili geri yükleyin, ardından bu konuşmayı yeniden açın.",
+        "managedExtensionConflict": "Bir uzantı bu konuşmanın yönetilen yapılandırmasıyla çakışıyor. Çakışmayı giderip konuşmayı yeniden açın.",
+        "managedExtensionNotApplied": "Devre dışı bir yönetilen uzantı yüklendi. Başlatma ayarlarını kontrol edip bu konuşmayı yeniden açın.",
         "modelSelectionRequired": {
           "title": "Önce bir model seçin",
           "body": "Model seçilmediği için mesajınız gönderilmedi. Bir model seçip mesajınızı yeniden gönderin.",
@@ -856,8 +859,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "CLI'da çalışıyor",
-      "body": "Bu oturum Aelix CLI'da veya başka bir Aelix işleminde açık. Bu işlem oturumu kapatana kadar Studio oturumu salt okunur gösterir."
+      "title": "Başka bir yerde kullanılıyor",
+      "body": "Bu oturum, Aelix CLI veya başka bir Studio sohbeti ya da penceresi gibi başka bir Aelix işleminde açık. Oturum orada kapatılana kadar bu görünüm salt okunurdur."
+    },
+    "cli": {
+      "title": "Aelix CLI'da açık",
+      "body": "Bu oturum Aelix CLI'da açık. CLI oturumu kapatana kadar Studio oturumu salt okunur gösterir."
+    },
+    "studio": {
+      "title": "Başka bir Studio sohbetinde açık",
+      "body": "Bu oturum başka bir Aelix Studio sohbetinde veya penceresinde açık. O sohbet kapatılana ya da oradan başka bir sohbete geçilene kadar bu görünüm salt okunurdur."
     },
     "other": {
       "title": "Başka bir işlem tarafından kullanılıyor",
@@ -875,6 +886,19 @@
     "paused": "Bir denetim başarılı olana kadar gönderme ve taslak kutusu duraklatılmış kalır."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "Değiştirilen profil kullanılsın mı?",
+        "allow": "Bu profili bir kez kullan",
+        "reject": "Özgün profili geri yükle"
+      },
+      "project": {
+        "title": "Proje ayarları oluşturulsun mu?",
+        "allow": "Bir kez oluştur",
+        "reject": "Reddet",
+        "description": "Bu projede .aelix/settings.json dosyası oluşturulur."
+      }
+    },
     "profile": {
       "label": "Profil",
       "title": "Profil",
@@ -908,6 +932,7 @@
       "skills": "Kullanılan beceriler: {{skills}}",
       "inherit": "Devralınan araçları kullan",
       "selectNone": "Hiçbirini seçme",
+      "unknownTool": "Kullanılamayan araç",
       "save": "Bu sohbet için kaydet",
       "listChanged": "Siz düzenlerken araç listesi değişti. Kaydetmeden önce seçiminizi gözden geçirin.",
       "discard": "Değişikliklerimi at",
@@ -940,6 +965,7 @@
       "readFailed": "Bu ayarlar okunamadı.",
       "busy": "Aelix boştayken kullanılabilir.",
       "notIdle": "Sohbet açık ve boştayken kullanılabilir.",
+      "rereading": "Geçerli ayarlar denetleniyor…",
       "writing": "Başka bir değişiklik sürüyor.",
       "applying": "Uygulanıyor... Aelix onay isterse sohbette yanıtlayın.",
       "saving": "Kaydediliyor..."

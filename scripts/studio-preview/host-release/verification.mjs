@@ -275,6 +275,71 @@ function inspectorPromiseCollected(error) {
   return error?.code === -32000 && error.messageRedacted === false && error.message === 'Promise was collected';
 }
 
+/**
+ * Retry a correlated inspector promise collection on the existing live Electron process.
+ * The caller supplies its existing deadline when it owns one. The outbound auditor bounds its driver externally.
+ */
+export async function readIdentityWithRetry(
+  app,
+  protocol,
+  readIdentity,
+  { observation, main = app.process(), diagnostic = () => {}, deadline = null, launchNumber = null }
+) {
+  observation.identityStartedAt = new Date().toISOString();
+  const result = await evaluateIdentity(app, protocol, readIdentity);
+  if (!result.failedAt) return result.identity;
+
+  observation.identityFailedAt = result.failedAt;
+  observation.identityProtocol = protocol.snapshot();
+  diagnostic();
+  if (
+    !inspectorPromiseCollected(result.protocolError) ||
+    !protocol.evaluateMainSynchronously ||
+    exited(main) ||
+    app.process() !== main ||
+    (deadline !== null && performance.now() >= deadline)
+  ) {
+    throw result.error;
+  }
+
+  const retry = {
+    startedAt: new Date().toISOString(),
+    firstProtocolError: result.protocolError,
+    method: 'synchronous-inspector',
+    outcome: 'pending',
+  };
+  observation.identityRetry = retry;
+  const startup = launchNumber === null ? 'Studio startup' : `Studio launch #${launchNumber}`;
+  console.log(`${startup}: retrying identity without awaiting a promise (Promise was collected)`);
+  diagnostic();
+  try {
+    if (exited(main) || app.process() !== main) throw new Error('Studio app changed during identity retry');
+    const read = () => protocol.evaluateMainSynchronously(app, readIdentity);
+    const timeoutMs = deadline === null ? null : deadline - performance.now();
+    if (timeoutMs !== null && timeoutMs <= 0) throw result.error;
+    const identity =
+      timeoutMs === null
+        ? await read()
+        : await boundedWait(read, 'electron-identity-retry-response', {
+            timeoutMs,
+            deadline,
+            launch: launchNumber,
+            pid: main.pid,
+            phase: 'identity',
+          });
+    if (exited(main) || app.process() !== main) throw new Error('Studio app changed during identity retry');
+    // Windows can use a launcher whose PID differs from the Electron PID.
+    const pid = identity?.pid;
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Studio identity retry returned an invalid PID');
+    retry.outcome = 'passed';
+    return identity;
+  } finally {
+    if (retry.outcome === 'pending') retry.outcome = 'failed';
+    retry.finishedAt = new Date().toISOString();
+    diagnostic();
+  }
+}
+
 /** Verify that an installed app did not use the development backend override. */
 export function verifyInstalledBackend(identity) {
   assert.equal(identity.backendOverride, undefined);
@@ -428,60 +493,14 @@ export async function launchWithIdentity(
         diagnostic();
       }
       processTimeline?.beginIdentity();
-      observation.identityStartedAt = new Date().toISOString();
-      const result = await evaluateIdentity(app, protocol, readIdentity);
-      let identity = result.identity;
-      if (result.failedAt) {
-        observation.identityFailedAt = result.failedAt;
-        observation.identityProtocol = observation.protocol = protocol.snapshot();
-        diagnostic();
-        const remaining = deadline - performance.now();
-        if (
-          !inspectorPromiseCollected(result.protocolError) ||
-          !protocol.evaluateMainSynchronously ||
-          exited(main) ||
-          app.process() !== main ||
-          remaining <= 0
-        ) {
-          throw result.error;
-        }
-        const retry = {
-          startedAt: new Date().toISOString(),
-          firstProtocolError: result.protocolError,
-          method: 'synchronous-inspector',
-          outcome: 'pending',
-        };
-        observation.identityRetry = retry;
-        console.log(
-          `Studio launch #${launchNumber}: retrying identity without awaiting a promise (Promise was collected)`
-        );
-        diagnostic();
-        try {
-          if (exited(main) || app.process() !== main) throw new Error('Studio app changed during identity retry');
-          const timeoutMs = deadline - performance.now();
-          if (timeoutMs <= 0) throw result.error;
-          identity = await boundedWait(
-            protocol.evaluateMainSynchronously(app, readIdentity),
-            'electron-identity-retry-response',
-            {
-              timeoutMs,
-              deadline,
-              launch: launchNumber,
-              pid: main.pid,
-              phase: 'identity',
-            }
-          );
-          if (exited(main) || app.process() !== main) throw new Error('Studio app changed during identity retry');
-          // Windows can use a launcher whose PID differs from the Electron PID.
-          const pid = identity?.pid;
-          if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Studio identity retry returned an invalid PID');
-          retry.outcome = 'passed';
-        } finally {
-          if (retry.outcome === 'pending') retry.outcome = 'failed';
-          retry.finishedAt = new Date().toISOString();
-          diagnostic();
-        }
-      } else if (performance.now() >= deadline) {
+      const identity = await readIdentityWithRetry(app, protocol, readIdentity, {
+        main,
+        observation,
+        diagnostic,
+        deadline,
+        launchNumber,
+      });
+      if (!observation.identityFailedAt && performance.now() >= deadline) {
         throw new Error(
           `Studio launch #${launchNumber}: identity evaluation exceeded the ${launchTimeoutMs}ms launch timeout`
         );
