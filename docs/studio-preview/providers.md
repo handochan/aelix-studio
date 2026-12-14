@@ -134,8 +134,9 @@ are re-audited before copying. Cached payload reuse requires current baseline,
 prepared identity, build recipes, exact inventory, hashes and relative contained
 symlinks. Archive a stale owned cache and rebuild; silent reuse is refused.
 
-The qualifier mounts the DMG, copies its app into a disposable `~/Applications`
-path containing spaces/Korean characters, verifies its ad-hoc signature and 309
+The qualifier mounts the DMG, copies its app into a disposable directory under
+the system temporary directory, whose path contains spaces and Korean characters.
+That directory also holds the run's scratch home. It then verifies the app's ad-hoc signature and 309
 unchanged native wheel members, then runs installed settings and response/error
 scenarios. Standalone bundled Python and ACP also launch with source/original
 interpreter reads denied and a system-only PATH. The normal Electron UI retains

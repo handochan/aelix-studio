@@ -14,10 +14,11 @@
  *   bunx tsx scripts/benchmark-startup.ts [--iterations 5] [--cooldown 2000]
  *   bunx tsx scripts/benchmark-startup.ts --with-memory
  */
+import { launchIsolatedElectron, makeScratchRoot } from './local-run/isolation.mjs';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
+import { studioLogFile } from './local-run/electronLog.mjs';
 
 // ── CLI args ────────────────────────────────────────────────────────────────
 
@@ -137,31 +138,6 @@ const AGENT_PILL = '[data-agent-pill="true"]';
 
 // ── Log file helpers ────────────────────────────────────────────────────────
 
-function getLogFilePath(): string {
-  const today = new Date().toISOString().slice(0, 10);
-  const candidates: string[] = [];
-  if (process.platform === 'darwin') {
-    candidates.push(
-      path.join(os.homedir(), 'Library', 'Logs', 'AionUi-Dev', `${today}.log`),
-      path.join(os.homedir(), 'Library', 'Logs', 'AionUi', `${today}.log`)
-    );
-  } else if (process.platform === 'win32') {
-    const appData = process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming');
-    candidates.push(path.join(appData, 'AionUi', 'logs', `${today}.log`));
-  } else {
-    candidates.push(path.join(os.homedir(), '.config', 'AionUi', 'logs', `${today}.log`));
-  }
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
-}
-
-function getLogFileSize(logPath: string): number {
-  try {
-    return fs.statSync(logPath).size;
-  } catch {
-    return 0;
-  }
-}
-
 function readNewLogLines(logPath: string, offset: number): string[] {
   try {
     const currentSize = fs.statSync(logPath).size;
@@ -221,25 +197,10 @@ function parseStartupLog(lines: string[]): ParsedMarks {
 // ── App launch ──────────────────────────────────────────────────────────────
 
 function getProjectRoot(): string {
-  // In a git worktree, __dirname points to the worktree which has no build output.
-  // Resolve the main repo root via git's common dir so Electron can find out/main/index.js.
-  try {
-    const { execSync } = require('child_process');
-    const commonDir = execSync('git rev-parse --git-common-dir', {
-      encoding: 'utf-8',
-      cwd: path.resolve(__dirname, '..'),
-    }).trim();
-    const mainRoot = path.resolve(commonDir, '..');
-    if (fs.existsSync(path.join(mainRoot, 'out/main/index.js'))) {
-      return mainRoot;
-    }
-  } catch {
-    // not in a worktree or git not available
-  }
   return path.resolve(__dirname, '..');
 }
 
-async function launchApp(timeoutMs: number, withMemory: boolean): Promise<ElectronApplication> {
+async function launchApp(timeoutMs: number, withMemory: boolean, scratch: string): Promise<ElectronApplication> {
   const projectRoot = getProjectRoot();
 
   // Ensure production build exists
@@ -247,23 +208,27 @@ async function launchApp(timeoutMs: number, withMemory: boolean): Promise<Electr
   if (!fs.existsSync(mainEntry)) {
     console.log('[bench:startup] Building production bundle (electron-vite build)...');
     const { execSync } = require('child_process');
-    execSync('npx electron-vite build', { cwd: projectRoot, stdio: 'inherit' });
+    execSync('bun run package', { cwd: projectRoot, stdio: 'inherit' });
   }
 
   const launchArgs = withMemory ? [mainEntry, '--js-flags=--expose-gc'] : [mainEntry];
-  return electron.launch({
-    args: launchArgs,
-    cwd: projectRoot,
-    env: {
-      ...process.env,
-      AIONUI_DISABLE_AUTO_UPDATE: '1',
-      AIONUI_E2E_TEST: '1',
-      AIONUI_DISABLE_DEVTOOLS: '1',
-      AIONUI_CDP_PORT: '0',
-      NODE_ENV: 'production',
+  return launchIsolatedElectron(
+    electron,
+    {
+      args: launchArgs,
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        AIONUI_DISABLE_AUTO_UPDATE: '1',
+        AIONUI_E2E_TEST: '1',
+        AIONUI_DISABLE_DEVTOOLS: '1',
+        AIONUI_CDP_PORT: '0',
+        NODE_ENV: 'production',
+      },
+      timeout: timeoutMs,
     },
-    timeout: timeoutMs,
-  });
+    scratch
+  );
 }
 
 async function resolveMainWindow(app: ElectronApplication, timeoutMs: number): Promise<Page> {
@@ -394,8 +359,8 @@ async function closeConversation(page: Page): Promise<void> {
 // ── Single iteration ────────────────────────────────────────────────────────
 
 async function runOneIteration(iteration: number, args: Args): Promise<StartupTiming> {
-  const logPath = getLogFilePath();
-  const logOffset = getLogFileSize(logPath);
+  const scratch = makeScratchRoot();
+  let logPath: string | undefined;
   const timestamp = new Date().toISOString();
 
   let failed = false;
@@ -410,7 +375,8 @@ async function runOneIteration(iteration: number, args: Args): Promise<StartupTi
   let wallTotal = 0;
 
   try {
-    app = await launchApp(args.launchTimeoutMs, args.withMemory);
+    app = await launchApp(args.launchTimeoutMs, args.withMemory, scratch);
+    logPath = await studioLogFile(app);
     const page = await resolveMainWindow(app, args.launchTimeoutMs);
     wallFirstWindow = Date.now() - wallStart;
 
@@ -454,20 +420,14 @@ async function runOneIteration(iteration: number, args: Args): Promise<StartupTi
     failed = true;
     failureReason = err instanceof Error ? err.message : String(err);
     wallTotal = Date.now() - wallStart;
-  } finally {
-    if (app) {
-      try {
-        await app.evaluate(async ({ app: a }) => a.exit(0));
-      } catch {
-        // ignore
-      }
-      await app.close().catch(() => {});
-    }
   }
-
-  // Wait briefly for the log file to flush after process exit
-  await new Promise((r) => setTimeout(r, 500));
-  const logLines = readNewLogLines(logPath, logOffset);
+  let logLines: string[] = [];
+  try {
+    await app?.close();
+    if (logPath) logLines = readNewLogLines(logPath, 0);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
   const marks = parseStartupLog(logLines);
 
   return {

@@ -11,7 +11,8 @@
  *   AIONUI_PORT           : static server port (production 25982, development 25983/25984)
  *   AIONUI_HOST           : listen host; set to 0.0.0.0 to imply --remote
  *   AIONUI_ALLOW_REMOTE   : "1"/"true" to expose to LAN
- *   AIONUI_DATA_DIR       : override userData path
+ *   AIONUI_DATA_DIR       : persistent data dir, like --data-dir (default: a temporary profile).
+ *                           Neither may be the home root or a Studio desktop path.
  *   AIONUI_LOG_DIR        : override log dir (default <dataDir>/logs)
  *   AIONUI_STATIC_DIR     : override static dir (default out/renderer)
  *   AIONUI_BACKEND_BIN    : absolute path to aioncore binary (else PATH lookup)
@@ -33,7 +34,7 @@ import {
 } from '@aionui/web-host';
 import { verifyDefaultHostBundle } from '../packages/shared-scripts/src/default-host.js';
 import { openBrowserUrl, shouldAutoOpenBrowser } from '../packages/web-cli/src/browser.js';
-import { getStandaloneWebDataFolder } from '../packages/desktop/src/common/config/appIdentity';
+import { standaloneEnvironment } from './local-run/isolation.mjs';
 import { getStudioWebUIDefaultPort } from '@aionui/web-host/webui-defaults';
 
 const DEFAULT_PORT = getStudioWebUIDefaultPort(
@@ -53,52 +54,6 @@ const getFlag = (name: string): string | undefined => {
   const next = args[idx + 1];
   return next && !next.startsWith('--') ? next : undefined;
 };
-
-/**
- * Resolve the directory where aelix-studio-host persists its SQLite DB.
- *
- * `bun run webui` runs **independently of the Electron desktop app** — it must
- * work on hosts that never installed Aelix Studio.app, and its default work dir must
- * NOT collide with Electron's.
- *
- *   --data-dir <path>       CLI override (highest priority)
- *   $AIONUI_DATA_DIR        env override (same effect)
- *   otherwise               ~/.aelix-studio-web         (production)
- *                           ~/.aelix-studio-web-dev     (dev, default)
- *                           ~/.aelix-studio-web-dev-2   (dev + AIONUI_MULTI_INSTANCE=1)
- *
- * Why a dedicated `-web` name, not the same `~/.aelix-studio[-dev]` that Electron
- * uses: on macOS, Electron's getDataPath() (packages/desktop/src/process/utils/
- * utils.ts) creates `~/.aelix-studio-dev` as a **symlink** to
- * `~/Library/Application Support/Aelix Studio-Dev/aionui` so CLI tools (claude,
- * gemini, qwen…) don't choke on the literal space in "Application Support".
- * If standalone webui runs first on a clean machine, it would create the
- * symlink location as a **real directory** instead. When Electron is later
- * installed, its `ensureCliSafeSymlink` refuses to overwrite a real dir and
- * falls back to returning the space-containing path — and then every ACP
- * agent inside the desktop app starts failing on CLI commands. Using
- * `.aelix-studio-web` keeps standalone webui's data dir off of the path Electron's
- * symlink needs.
- *
- * If the user wants the two to share data they opt-in explicitly via
- *   --data-dir ~/.aelix-studio-dev                     (or equivalent on other OSes)
- * which is safe because by that point Electron has created the symlink and
- * `bun run webui` just follows it.
- */
-function resolveBackendDataDir(): string {
-  const override = getFlag('--data-dir') ?? process.env.AIONUI_DATA_DIR;
-  if (override && override.trim().length > 0) {
-    const resolved = path.resolve(override);
-    fs.mkdirSync(resolved, { recursive: true });
-    return resolved;
-  }
-  const dir = path.join(
-    os.homedir(),
-    getStandaloneWebDataFolder(process.env.NODE_ENV === 'production', process.env.AIONUI_MULTI_INSTANCE === '1')
-  );
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
 
 function parseBoolean(v: string | undefined): boolean {
   if (!v) return false;
@@ -166,7 +121,8 @@ function resolveBackendBinary(hostBundleDirectory: string): string {
  */
 function augmentPathWithNvm(): void {
   if (process.platform === 'win32') return;
-  const nvmDir = process.env.NVM_DIR || path.join(os.homedir(), '.nvm');
+  // The account's nvm, not one under a scratch HOME.
+  const nvmDir = process.env.NVM_DIR || path.join(os.userInfo().homedir, '.nvm');
   const versionsDir = path.join(nvmDir, 'versions', 'node');
   if (!fs.existsSync(versionsDir)) return;
   try {
@@ -200,8 +156,22 @@ async function fetchAdminUsername(backendPort: number): Promise<string> {
 }
 
 async function main(): Promise<void> {
+  // Find agent CLIs and build with the developer toolchain, then isolate before resolving host state.
   augmentPathWithNvm();
   runPackageIfNeeded();
+  const { env, finish } = standaloneEnvironment({
+    data: getFlag('--data-dir') ?? process.env.AIONUI_DATA_DIR,
+    log: process.env.AIONUI_LOG_DIR,
+  });
+  process.on('exit', () => {
+    try {
+      finish();
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  });
+  Object.assign(process.env, env);
   const port = resolvePort();
   const allowRemote = resolveAllowRemote();
   const autoOpenBrowser = shouldAutoOpenBrowser({
@@ -213,11 +183,12 @@ async function main(): Promise<void> {
   // One working dir for the whole standalone webui: backend SQLite and chat
   // history live here. Admin credentials live in the backend's users table.
   // This keeps `bun run webui` fully self-contained on hosts without Aelix Studio.app.
-  const workDir = resolveBackendDataDir();
+  const workDir = env.AIONUI_DATA_DIR;
+  fs.mkdirSync(workDir, { recursive: true });
   const staticDir = resolveStaticDir();
   const hostBundleDirectory = resolveHostBundleDirectory();
   const backendBin = resolveBackendBinary(hostBundleDirectory);
-  const logDir = process.env.AIONUI_LOG_DIR ?? path.join(workDir, 'logs');
+  const logDir = env.AIONUI_LOG_DIR;
 
   console.log('[webui] work dir   :', workDir);
   console.log('[webui] static dir :', staticDir);
@@ -292,7 +263,7 @@ async function main(): Promise<void> {
         const adminUsername = await fetchAdminUsername(handle.backendPort);
         console.log('');
         console.log(`Login username: ${adminUsername}`);
-        console.log('(forgot the password? stop WebUI, then run `bun run resetpass`)');
+        console.log(`(forgot the password? stop WebUI, then run \`bun run resetpass --data-dir ${workDir}\`)`);
       }
     }
   } catch (err) {

@@ -1,4 +1,5 @@
 /** Audit production defaults without the E2E/CI/update-disable environment guards. */
+import { isolatedEnvironment, launchIsolatedElectron } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -9,25 +10,30 @@ import { _electron as electron, expect } from '@playwright/test';
 import { installProtocolDiagnostics } from '../studio-preview/host-release/probes/protocolDiagnostics.mjs';
 import { readIdentityWithRetry } from '../studio-preview/host-release/verification.mjs';
 
+/** Scratch home and app data without the test-only profile, data and log overrides. */
+export const PRODUCTION_DEFAULTS = { overrides: false };
+
 export function isolatedAppEnvironment(root, source = process.env) {
   const environment = {};
   for (const key of ['SYSTEMROOT', 'SystemRoot', 'WINDIR', 'DISPLAY', 'XAUTHORITY', 'TMP', 'TEMP']) {
     if (source[key]) environment[key] = source[key];
   }
-  return {
-    ...environment,
-    PATH: process.platform === 'win32' ? `${source.SystemRoot}\\System32;${source.SystemRoot}` : '/usr/bin:/bin',
-    CFFIXED_USER_HOME: path.join(root, 'home'),
-    HOME: path.join(root, 'home'),
-    USERPROFILE: path.join(root, 'home'),
-    XDG_CONFIG_HOME: path.join(root, 'config'),
-    XDG_CACHE_HOME: path.join(root, 'cache'),
-    APPDATA: path.join(root, 'appdata'),
-    LOCALAPPDATA: path.join(root, 'localappdata'),
-    AELIX_CODING_AGENT_DIR: path.join(root, 'agent'),
-    AELIX_CODING_AGENT_SESSION_DIR: path.join(root, 'sessions'),
-    AELIX_AUTH_PATH: path.join(root, 'agent', 'auth.json'),
-  };
+  return isolatedEnvironment(
+    root,
+    {
+      ...environment,
+      PATH: process.platform === 'win32' ? `${source.SystemRoot}\\System32;${source.SystemRoot}` : '/usr/bin:/bin',
+      AELIX_CODING_AGENT_DIR: path.join(root, 'agent'),
+      AELIX_CODING_AGENT_SESSION_DIR: path.join(root, 'sessions'),
+      AELIX_AUTH_PATH: path.join(root, 'agent', 'auth.json'),
+    },
+    PRODUCTION_DEFAULTS
+  );
+}
+
+/** Windows Electron takes its profile from SHGetFolderPath, so a production-defaults launch would use the real one. */
+export function assertProductionDefaultsPlatform(platform = process.platform) {
+  assert.notEqual(platform, 'win32', 'Windows Electron ignores the scratch profile of a production-defaults audit');
 }
 
 /** Use the app's normal document guest and verify loopback loading and blocked external assets. */
@@ -521,6 +527,7 @@ export async function main() {
   const output = process.argv[2];
   const offlineMode = process.argv.includes('--offline-mode');
   assert.ok(executablePath && output, 'Installed app path and report path are required');
+  assertProductionDefaultsPlatform();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-default-outbound-'));
   const environment = isolatedAppEnvironment(root);
   for (const key of [
@@ -534,9 +541,13 @@ export async function main() {
   ]) {
     fs.mkdirSync(environment[key], { recursive: true });
   }
-  const profile = path.join(environment.XDG_CONFIG_HOME, 'Aelix Studio');
-  const upstreamProfile = path.join(environment.XDG_CONFIG_HOME, 'AionUi');
-  fs.mkdirSync(upstreamProfile);
+  const appData =
+    process.platform === 'darwin'
+      ? path.join(environment.HOME, 'Library', 'Application Support')
+      : environment.XDG_CONFIG_HOME;
+  const profile = path.join(appData, 'Aelix Studio');
+  const upstreamProfile = path.join(appData, 'AionUi');
+  fs.mkdirSync(upstreamProfile, { recursive: true });
   fs.writeFileSync(path.join(upstreamProfile, 'sentinel'), 'upstream');
   const config = path.join(profile, 'config/aionui-config.txt');
   fs.mkdirSync(path.dirname(config), { recursive: true });
@@ -560,14 +571,24 @@ export async function main() {
   let app;
   const protocol = installProtocolDiagnostics(() => {});
   try {
-    app = await electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout: 60000 });
+    app = await launchIsolatedElectron(
+      electron,
+      { executablePath, args: [], cwd: root, env: environment, timeout: 60000 },
+      root,
+      PRODUCTION_DEFAULTS
+    );
     protocol.restore();
     const page = await app.firstWindow();
     const observation = (report.startupIdentity = { status: 'failed' });
     const { name, userData, logs } = await readIdentityWithRetry(app, protocol, readStartupIdentity, { observation });
     observation.status = 'identified';
     const paths = { name, userData, logs };
-    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
+    // Electron keeps macOS logs in the scratch home's Library; other platforms log inside the profile.
+    const profileLogs =
+      process.platform === 'darwin'
+        ? path.join(environment.HOME, 'Library', 'Logs', 'Aelix Studio')
+        : path.join(profile, 'logs');
+    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: profileLogs });
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
     await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveTitle('Aelix Studio');

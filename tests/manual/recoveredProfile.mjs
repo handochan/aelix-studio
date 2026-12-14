@@ -1,3 +1,4 @@
+import { launchIsolatedElectron, rethrowHomeChange } from '../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,7 +43,7 @@ export async function qualifyRecoveredProfile({ executablePath, environment, roo
   let pid = null;
   record({ status: 'running', initialBytes: 0 });
   try {
-    app = await electron.launch({ executablePath, args: [], cwd: root, env, timeout: 60000 });
+    app = await launchIsolatedElectron(electron, { executablePath, args: [], cwd: root, env, timeout: 60000 }, root);
     pid = app.process().pid;
     record({ status: 'launched', pid, initialBytes: 0 });
     const page = await app.firstWindow();
@@ -103,7 +104,7 @@ export async function qualifyRecoveredProfile({ executablePath, environment, roo
     throw error;
   } finally {
     if (app) {
-      await closeElectron(app).catch(() => {});
+      await closeElectron(app).catch(rethrowHomeChange);
     }
   }
 }

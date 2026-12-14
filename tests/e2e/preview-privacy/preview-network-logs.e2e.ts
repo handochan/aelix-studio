@@ -1,3 +1,4 @@
+import { launchIsolatedElectron } from '../../../scripts/local-run/isolation.mjs';
 import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -154,10 +155,14 @@ test('preview failures keep file paths and image bytes out of Chromium logs', as
         });
       `
     );
-    app = await _electron.launch({
-      args: [main],
-      env: { ...process.env, HOME: home, USERPROFILE: home, DATA_DIR: data, XDG_DATA_HOME: data },
-    });
+    app = await launchIsolatedElectron(
+      _electron,
+      {
+        args: [main],
+        env: { ...process.env, HOME: home, USERPROFILE: home, DATA_DIR: data },
+      },
+      sandbox
+    );
     const page = await app.firstWindow();
     await app
       .context()

@@ -18,6 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from prepare import host_target, venv_path
+from localHome import guard_studio_home, isolated_environment
 sys.path.insert(0, str(Path(__file__).parents[1] / 'host-release'))
 from identity import host_identity, macho_code_identity
 sys.path.insert(0, str(Path(__file__).parent))
@@ -510,12 +511,7 @@ def main(args):
         if len(matches) != 1:
             raise ValueError('Expected one current-host installer artifact')
         artifact = matches[0]
-    if sys.platform == 'darwin':
-        applications = Path.home() / 'Applications'
-        applications.mkdir(exist_ok=True)
-    else:
-        applications = None
-    with tempfile.TemporaryDirectory(prefix='Studio Provider 한글-', dir=applications) as temporary:
+    with tempfile.TemporaryDirectory(prefix='Studio Provider 한글-') as temporary, guard_studio_home(roots=[temporary]):
         directory = Path(temporary).resolve()
         copy_failure_report = output.with_name('installer-copy-failure.json')
         if sys.platform == 'win32':
@@ -578,7 +574,7 @@ def main(args):
             system_path = (os.environ.get('SystemRoot', os.environ.get('SYSTEMROOT', r'C:\Windows')) + r'\System32;'
                            + os.environ.get('SystemRoot', os.environ.get('SYSTEMROOT', r'C:\Windows'))
                            if sys.platform == 'win32' else '/usr/bin:/bin')
-            environment = dict(os.environ, PATH=system_path, PYTHONDONTWRITEBYTECODE='1')
+            environment = isolated_environment(directory, dict(os.environ, PATH=system_path, PYTHONDONTWRITEBYTECODE='1'))
             probe_code = installed_runtime_probe(probe_payload)
             probe = subprocess.check_output([*wrapper, *isolated, 'helper', '-c', probe_code],
                                             env=environment, text=True, encoding='utf-8', timeout=30)

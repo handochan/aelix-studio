@@ -21,8 +21,10 @@ and `~/.aelix-studio-config`, with corresponding development suffixes.
 The private `aionui/` database subdirectory lets the extension runtime discover
 the same profile from a direct Desktop database path or the macOS CLI-safe
 symlink. The extension state remains at `<Studio profile>/aelix-runtime`.
-Standalone WebUI source commands use `-dev` or `-dev-2` outside production.
-An explicit standalone `--data-dir` or `AIONUI_DATA_DIR` selects another directory.
+Standalone WebUI source commands use a temporary profile. An explicit
+`--data-dir` or `AIONUI_DATA_DIR` selects a persistent directory, which must not
+be the home root or a Studio desktop path. See
+[local run isolation](../contributing/local-run-isolation.md).
 A first launch starts with a fresh profile and leaves the upstream app's
 profiles, temporary data, and URL registration independent.
 

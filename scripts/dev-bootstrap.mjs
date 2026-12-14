@@ -4,7 +4,6 @@ import path from 'node:path';
 import process from 'node:process';
 
 const DEFAULT_PORTS = [5173, 9230];
-const KILLABLE_NAMES = new Set(['electron', 'aelix-studio', 'aelix studio', 'aelix studio.exe']);
 
 const log = (...args) => console.log('[dev-bootstrap]', ...args);
 const warn = (...args) => console.warn('[dev-bootstrap]', ...args);
@@ -64,71 +63,6 @@ function getProcessName(pid) {
   }
 }
 
-function listLikelyConflictingProcesses() {
-  try {
-    if (isWindows()) {
-      const output = run(
-        "powershell -NoProfile -Command \"Get-Process | Where-Object { $_.ProcessName -in @('electron','AionUi','node','bun') } | Select-Object ProcessName,Id | ConvertTo-Json -Compress\""
-      );
-      const parsed = output ? JSON.parse(output) : [];
-      return Array.isArray(parsed) ? parsed : [parsed];
-    }
-
-    const output = run(`ps -A -o pid=,comm= | egrep "electron|AionUi|node|bun" || true`);
-    return output
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .map((line) => {
-        const [pidRaw, ...nameParts] = line.trim().split(/\s+/);
-        return { Id: Number(pidRaw), ProcessName: nameParts.join(' ') };
-      })
-      .filter((x) => Number.isFinite(x.Id));
-  } catch {
-    return [];
-  }
-}
-
-function killPid(pid) {
-  if (!pid || pid === process.pid) return false;
-  try {
-    process.kill(pid, 'SIGKILL');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function cleanupPorts(ports) {
-  const killed = [];
-  for (const port of ports) {
-    const pids = getPidsListeningOnPort(port);
-    for (const pid of pids) {
-      const name = (getProcessName(pid) || '').toLowerCase();
-      if (!name) continue;
-      if (!KILLABLE_NAMES.has(name) && name !== 'node' && name !== 'bun') continue;
-      if (killPid(pid)) {
-        killed.push({ pid, port, name });
-      }
-    }
-  }
-  return killed;
-}
-
-function cleanupByName() {
-  const processes = listLikelyConflictingProcesses();
-  const killed = [];
-  for (const proc of processes) {
-    const pid = Number(proc.Id ?? proc.id);
-    const rawName = String(proc.ProcessName ?? proc.name ?? '').toLowerCase();
-    if (!pid || pid === process.pid) continue;
-    if (!['electron', 'aionui'].some((k) => rawName.includes(k))) continue;
-    if (killPid(pid)) {
-      killed.push({ pid, name: rawName });
-    }
-  }
-  return killed;
-}
-
 function doctor() {
   log(`platform=${process.platform} node=${process.version}`);
   try {
@@ -151,16 +85,10 @@ function doctor() {
 }
 
 function launch(scriptName, withExtensions) {
-  if (!scriptName) {
+  if (!['start', 'webui', 'cli'].includes(scriptName)) {
     throw new Error(
       'Missing script name. Usage: node scripts/dev-bootstrap.mjs launch <start|webui|cli> [--extensions]'
     );
-  }
-
-  const killedByName = cleanupByName();
-  const killedByPort = cleanupPorts(DEFAULT_PORTS);
-  if (killedByName.length > 0 || killedByPort.length > 0) {
-    log(`killed ${killedByName.length + killedByPort.length} stale process(es)`);
   }
 
   const env = { ...process.env };

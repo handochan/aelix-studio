@@ -13,6 +13,7 @@
  * Vitest unit suite (`tests/unit/migrateAssistants.test.ts`); scenarios
  * 8-10 here validate the HTTP invariants that glue depends on.
  */
+import { guardStudioHome, isolatedEnvironment } from '../../../../scripts/local-run/isolation.mjs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -374,6 +375,8 @@ test.describe('Assistant User Data Migration (T5)', () => {
       return json.data;
     }
 
+    let verifyBackendHome: (() => void) | undefined;
+
     async function stopBackend(): Promise<void> {
       if (!backend) return;
       const p = backend;
@@ -401,9 +404,10 @@ test.describe('Assistant User Data Migration (T5)', () => {
       delete parentEnv.AIONUI_EXTENSION_STATES_FILE;
       delete parentEnv.AIONUI_E2E_TEST;
       delete parentEnv.AIONUI_CDP_PORT;
+      verifyBackendHome = guardStudioHome({ roots: [dataDir] });
       backend = spawn(bin, ['--local', '--port', String(MIGRATION_BACKEND_PORT), '--data-dir', dataDir], {
         stdio: ['ignore', logFd, logFd],
-        env: { ...parentEnv, RUST_LOG: 'warn' },
+        env: isolatedEnvironment(dataDir, { ...parentEnv, RUST_LOG: 'warn' }),
       });
       try {
         await waitForHealthy();
@@ -420,6 +424,8 @@ test.describe('Assistant User Data Migration (T5)', () => {
 
     test.afterEach(async () => {
       await stopBackend();
+      verifyBackendHome?.();
+      verifyBackendHome = undefined;
       if (dataDir && fs.existsSync(dataDir)) {
         fs.rmSync(dataDir, { recursive: true, force: true });
       }

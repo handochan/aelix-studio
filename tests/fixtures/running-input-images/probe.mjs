@@ -1,3 +1,4 @@
+import { launchIsolatedElectron } from '../../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -37,17 +38,21 @@ let fixtureUploadDirectory;
 try {
   let page;
   if (kind === 'electron') {
-    app = await _electron.launch({
-      executablePath: target,
-      env: {
-        ...process.env,
-        AIONUI_E2E_TEST: '1',
-        AIONUI_E2E_USER_DATA_DIR: userData,
-        AIONUI_DISABLE_DEVTOOLS: '1',
-        AIONUI_CDP_PORT: '0',
+    app = await launchIsolatedElectron(
+      _electron,
+      {
+        executablePath: target,
+        env: {
+          ...process.env,
+          AIONUI_E2E_TEST: '1',
+          AIONUI_E2E_USER_DATA_DIR: userData,
+          AIONUI_DISABLE_DEVTOOLS: '1',
+          AIONUI_CDP_PORT: '0',
+        },
+        timeout: 30_000,
       },
-      timeout: 30_000,
-    });
+      userData
+    );
     page = await app.firstWindow();
     await page.waitForURL('file:**/out/renderer/index.html**');
     assert.match(page.url(), /app\.asar\/out\/renderer\/index\.html/);

@@ -1,3 +1,4 @@
+import { launchIsolatedElectron, rethrowHomeChange } from '../../../scripts/local-run/isolation.mjs';
 import { test, expect, type ElectronApplication, type Page, _electron as electron } from '@playwright/test';
 import fs from 'fs';
 import os from 'os';
@@ -38,7 +39,7 @@ async function launchAppWithoutExtensions(): Promise<ElectronApplication> {
     launchArgs.push('--no-sandbox');
   }
 
-  return electron.launch({
+  return launchIsolatedElectron(electron, {
     args: launchArgs,
     cwd: projectRoot,
     env: {
@@ -65,9 +66,12 @@ test.describe.serial('Extension: Empty Directory / No Extensions', () => {
   });
 
   test.afterAll(async () => {
-    await electronApp?.close().catch(() => {});
-    fs.rmSync(stateSandboxDir, { recursive: true, force: true });
-    fs.rmSync(emptyExtensionsDir, { recursive: true, force: true });
+    try {
+      await electronApp?.close().catch(rethrowHomeChange);
+    } finally {
+      fs.rmSync(stateSandboxDir, { recursive: true, force: true });
+      fs.rmSync(emptyExtensionsDir, { recursive: true, force: true });
+    }
   });
 
   test('loads with zero extension contributions', async () => {
