@@ -15,6 +15,7 @@ import {
   createFakeBundle,
   fakeRuntime,
   installWheel,
+  scriptedSpawn,
   type FakeRuntimeOptions,
 } from '../../../../tests/fixtures/extensionRuntime';
 import { writeWheel } from '../../../../tests/fixtures/extensionWheels';
@@ -978,6 +979,48 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         expect(JSON.stringify(state)).not.toContain('git.example.invalid');
         expect(installer()).toBeUndefined();
         expect(await readdir(path.join(root, 'artifacts'))).toEqual([]);
+      });
+
+      it.each([
+        ['installs one anyone can read, such as a public fork, on the root’s host', 0, 'INSTALLER_FAILED'],
+        ['refuses one on the root’s host that asks for a sign-in', 128, 'PRIVATE_GIT_DEPENDENCY'],
+      ])('%s, after one credential-less probe', async (_case, probeExit, code) => {
+        // The root is reached over HTTPS; the test serves it from the local repository.
+        const home = path.join(scratch, 'user-home');
+        await mkdir(home);
+        await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper = osxkeychain\n');
+        const probes: Parameters<typeof spawn>[0][] = [];
+        const rewrite = `url.${pathToFileURL(repository).href}.insteadOf=https://git.invalid/owner/demo.git`;
+        service = start({
+          env: { PATH: '/usr/bin', HOME: home, SSH_AUTH_SOCK: path.join(home, 'agent.sock') },
+          spawn: (spec) => {
+            if (spec.command !== 'git') return spawn(spec);
+            if (!spec.args.includes('ls-remote')) return spawn({ ...spec, args: ['-c', rewrite, ...spec.args] });
+            probes.push(spec);
+            return scriptedSpawn((_spec, child) => child.exit(probeExit))(spec);
+          },
+        });
+        await project(
+          '[project]\nname = "demo-sub"\nversion = "0.1.0"\n' +
+            'dependencies = ["lib @ git+https://git.invalid/someone-else/lib.git@v1"]\n'
+        );
+        data(await save({ privateGit: true }));
+        failingInstaller();
+        const state = await settle(
+          await service.request(OWNER, {
+            action: 'install',
+            source: { kind: 'git', url: 'git+https://git.invalid/owner/demo.git@main' },
+          })
+        );
+        expect(state).toMatchObject({ phase: 'failed', code });
+        expect(probes.map((probe) => probe.args)).toEqual([
+          ['-c', 'protocol.version=2', 'ls-remote', 'https://git.invalid/someone-else/lib.git', 'HEAD'],
+        ]);
+        // The probe runs as the installer would: no helper of the user's, no askpass, no prompt, no agent.
+        const env = probes[0].env;
+        expect(env).toMatchObject({ GIT_ASKPASS: '/usr/bin/false', GIT_TERMINAL_PROMPT: '0' });
+        expect(env).not.toHaveProperty('SSH_AUTH_SOCK');
+        expect(Object.values(env).some((value) => value.includes('osxkeychain'))).toBe(false);
       });
 
       it('goes on to the installer when the build backend computes the dependencies', async () => {

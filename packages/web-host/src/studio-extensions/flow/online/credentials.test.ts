@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { scriptedSpawn } from '../../../../tests/fixtures/extensionRuntime';
 import { runToExit, spawnChild } from '../../process';
 import { ExtensionFailure } from '../../types';
@@ -14,6 +16,7 @@ import {
   parseCredentialEntries,
   privateGitAccess,
   privateGitEnvironment,
+  publicGitCheck,
   runPrivateGit,
   scanGitDependencies,
   type GitDependencyScan,
@@ -369,24 +372,39 @@ describe('Git dependencies of a private Git install (Studio #173)', () => {
   const ROOT = 'git+https://git.example.com/org/extension.git@main';
   const scan = (dependencies?: string[], build?: string[], root = ROOT): GitDependencyScan =>
     scanGitDependencies({ ...(dependencies ? { dependencies } : {}), ...(build ? { build } : {}) }, root);
-  const decision = (found: GitDependencyScan): string | undefined => {
-    try {
-      decidePrivateGitDependencies(found);
-      return undefined;
-    } catch (error) {
-      return error instanceof ExtensionFailure ? error.code : 'other';
-    }
-  };
+  /** A probe that answers `answer` and records what it was asked. */
+  const probe = (answer = false) => vi.fn(async (_url: string) => answer);
+  const decision = async (found: GitDependencyScan, isPublic = probe()): Promise<string | undefined> =>
+    decidePrivateGitDependencies(found, isPublic).then(
+      () => undefined,
+      (error: unknown) => (error instanceof ExtensionFailure ? error.code : 'other')
+    );
 
   it.each([
     ['SSH on another host', 'dep @ git+ssh://git@elsewhere.example/org/dep.git'],
     ['SSH on the same host', 'dep @ git+ssh://git@git.example.com/org/dep.git@v1'],
     ['the user@host:path form pip reads as SSH', 'dep @ git+git@elsewhere.example:org/dep.git'],
+    ['SSH, whatever its marker says', 'dep @ git+ssh://git@elsewhere.example/org/dep.git ; sys_platform == "win32"'],
+  ])('refuses a dependency over %s without probing it', async (_case, requirement) => {
+    const isPublic = probe(true);
+    expect(await decision(scan([requirement], []), isPublic)).toBe('PRIVATE_GIT_DEPENDENCY');
+    expect(isPublic).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['HTTPS on the same host', 'dep @ git+https://git.example.com/org/dep.git'],
     ['HTTPS on the same host, in any letter case', 'Dep[extra] @ GIT+HTTPS://Git.Example.COM/org/dep.git'],
-    ['SSH, whatever its marker says', 'dep @ git+ssh://git@elsewhere.example/org/dep.git ; sys_platform == "win32"'],
-  ])('refuses a dependency over %s', (_case, requirement) => {
-    expect(decision(scan([requirement], []))).toBe('PRIVATE_GIT_DEPENDENCY');
+  ])('refuses a dependency over %s that cannot be read without credentials', async (_case, requirement) => {
+    const isPublic = probe(false);
+    expect(await decision(scan([requirement], []), isPublic)).toBe('PRIVATE_GIT_DEPENDENCY');
+    expect(isPublic.mock.calls).toEqual([[requirement.slice(requirement.indexOf('@') + 2)]]);
+  });
+
+  it('installs a public dependency on the same host, such as a public fork, after one probe', async () => {
+    const isPublic = probe(true);
+    const fork = 'lib @ git+https://git.example.com/someone-else/lib.git@v1';
+    expect(await decision(scan([fork], []), isPublic)).toBeUndefined();
+    expect(isPublic.mock.calls).toEqual([['git+https://git.example.com/someone-else/lib.git@v1']]);
   });
 
   it.each([
@@ -398,45 +416,168 @@ describe('Git dependencies of a private Git install (Studio #173)', () => {
     ['an archive address', 'dep @ https://git.example.com/dep-1.0.tar.gz'],
     ['a name and version', 'dep>=1.0'],
     ['text pip refuses itself', 'not a requirement @'],
-  ])('lets %s through to the installer', (_case, requirement) => {
-    expect(decision(scan([requirement], [requirement]))).toBeUndefined();
+  ])('lets %s through to the installer without probing it', async (_case, requirement) => {
+    const isPublic = probe(false);
+    expect(await decision(scan([requirement], [requirement]), isPublic)).toBeUndefined();
+    expect(isPublic).not.toHaveBeenCalled();
   });
 
-  it('takes the host of a root repository reached over SSH', () => {
+  it('takes the host of a root repository reached over SSH', async () => {
     const found = scan(
       ['dep @ git+https://git.example.com/org/dep.git'],
       [],
       'git+ssh://git@git.example.com/org/x.git'
     );
-    expect(decision(found)).toBe('PRIVATE_GIT_DEPENDENCY');
+    expect(await decision(found)).toBe('PRIVATE_GIT_DEPENDENCY');
   });
 
-  it('refuses build requirements too, naming each dependency and where, never its address', () => {
+  it('refuses build requirements too, naming each dependency and where, never its address', async () => {
     const found = scan(
       ['runtime-dep @ git+ssh://git@elsewhere.example/a.git'],
       ['setuptools>=61', 'build-dep @ git+https://git.example.com/b.git']
     );
-    const failure = (() => {
-      try {
-        decidePrivateGitDependencies(found);
-      } catch (error) {
-        return error;
-      }
-    })();
+    const failure = await decidePrivateGitDependencies(found, probe()).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       code: 'PRIVATE_GIT_DEPENDENCY',
       detail: [
         'runtime-dep in [project] dependencies is a Git dependency over SSH',
-        'build-dep in [build-system] requires is a Git dependency over HTTPS on the same host',
+        'build-dep in [build-system] requires is a Git dependency on the same host that cannot be read without credentials',
       ],
     });
     expect(JSON.stringify(failure)).not.toContain('example');
   });
 
-  it('goes on when the requirements cannot be read without build code, and says which', () => {
+  it('goes on when the requirements cannot be read without build code, and says which', async () => {
     const found = scan(undefined, undefined);
     expect(found).toEqual({ dependencies: [], unread: ['dependencies', 'build-system'] });
-    expect(decision(found)).toBeUndefined();
+    expect(await decision(found)).toBeUndefined();
+  });
+});
+
+// The real Git against local HTTP servers: Studio's policy refuses plain HTTP, so the probe's
+// HTTPS address is rewritten to the server here. Git sources are not offered on Windows.
+describe.skipIf(process.platform === 'win32')('the credential-less probe with the real Git (Studio #173)', () => {
+  let root = '';
+  let address = '';
+  let answer: 'public' | 'sign-in' | 'silent' = 'public';
+  const server = createServer((request, response) => {
+    if (answer === 'silent') return;
+    if (answer === 'sign-in')
+      return void response.writeHead(401, { 'www-authenticate': 'Basic realm="fixture"' }).end();
+    // A static ("dumb HTTP") server is enough for Git to list a repository.
+    const parts = new URL(request.url ?? '/', 'http://x').pathname.split('/').filter((part) => part && part !== '..');
+    readFile(path.join(root, 'served', ...parts)).then(
+      (data) => response.writeHead(200, { 'content-type': 'text/plain' }).end(data),
+      () => response.writeHead(404).end()
+    );
+  });
+  beforeAll(async () => {
+    root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'studio-probe-')));
+    const env = { PATH: '/usr/bin:/bin', HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+    const git = (...args: string[]) =>
+      run('git', ['-c', 'user.name=Studio Test', '-c', 'user.email=s@test.invalid', ...args], { cwd: root, env });
+    await git('init', '--quiet', '--initial-branch=main', 'source');
+    await git('-C', 'source', 'commit', '--quiet', '--allow-empty', '-m', 'first');
+    await mkdir(path.join(root, 'served'));
+    await git('clone', '--quiet', '--bare', 'source', path.join('served', 'lib.git'));
+    await git('-C', path.join('served', 'lib.git'), 'update-server-info');
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  }, 30_000);
+  afterAll(async () => {
+    server.closeAllConnections();
+    server.close();
+    if (root) await rm(root, { recursive: true, force: true });
+  });
+
+  /** The installer's environment, as Studio builds it, with the test's rewrite to the local server. */
+  const installer = () => {
+    const env = managementEnvironment({ PATH: '/usr/bin:/bin' }, process.platform, {
+      agentDirectory: path.join(root, 'agent'),
+      nativeSite: '/bundle/native-site',
+      constraintsUrl: 'file:///constraints.txt',
+      online: { indexUrl: 'https://index.invalid/simple/', home: root, work: root },
+    });
+    const count = Number(env.GIT_CONFIG_COUNT);
+    return {
+      env: {
+        ...env,
+        GIT_CONFIG_COUNT: String(count + 2),
+        [`GIT_CONFIG_KEY_${count}`]: `url.${address}.insteadOf`,
+        [`GIT_CONFIG_VALUE_${count}`]: 'https://git.invalid/',
+        [`GIT_CONFIG_KEY_${count + 1}`]: 'protocol.http.allow',
+        [`GIT_CONFIG_VALUE_${count + 1}`]: 'always',
+      },
+      cwd: root,
+    };
+  };
+
+  it('finds a repository anyone can list public', async () => {
+    answer = 'public';
+    expect(await publicGitCheck({ spawn: spawnChild }, installer())('git+https://git.invalid/lib.git@main')).toBe(true);
+  });
+
+  it('finds a repository that asks for a sign-in not public, with no credential to give', async () => {
+    answer = 'sign-in';
+    expect(await publicGitCheck({ spawn: spawnChild }, installer())('git+https://git.invalid/lib.git')).toBe(false);
+  });
+
+  it('finds a repository that does not answer in time not public', async () => {
+    answer = 'silent';
+    expect(await publicGitCheck({ spawn: spawnChild }, installer(), 1000)('git+https://git.invalid/lib.git')).toBe(
+      false
+    );
+  });
+});
+
+describe('the credential-less probe of a dependency (Studio #173)', () => {
+  const INSTALLER = { env: { PATH: '/usr/bin:/bin', GIT_TERMINAL_PROMPT: '0' }, cwd: '/data/staging/install-work' };
+  const URL = 'git+https://git.example.com/someone-else/lib.git@v1#egg=lib';
+
+  it('lists the repository’s HEAD in the installer’s environment, without the revision or fragment', async () => {
+    const spawn = scriptedSpawn((_spec, child) => {
+      child.print('0123 HEAD\n');
+      child.exit(0);
+    });
+    expect(await publicGitCheck({ spawn }, INSTALLER)(URL)).toBe(true);
+    expect(spawn.calls).toEqual([
+      {
+        command: 'git',
+        args: ['-c', 'protocol.version=2', 'ls-remote', 'https://git.example.com/someone-else/lib.git', 'HEAD'],
+        env: INSTALLER.env,
+        cwd: INSTALLER.cwd,
+      },
+    ]);
+  });
+
+  it('says not public when Git asks for credentials it does not have', async () => {
+    const spawn = scriptedSpawn((_spec, child) => {
+      child.complain("fatal: could not read Username for 'https://git.example.com': terminal prompts disabled\n");
+      child.exit(128);
+    });
+    expect(await publicGitCheck({ spawn }, INSTALLER)(URL)).toBe(false);
+  });
+
+  it('says not public when the probe takes too long, and stops it', async () => {
+    const spawn = scriptedSpawn(() => {});
+    expect(await publicGitCheck({ spawn }, INSTALLER, 50)(URL)).toBe(false);
+    expect(spawn.children[0].signals).toContain('SIGTERM');
+  });
+
+  it('probes nothing once the change is cancelled', async () => {
+    const spawn = scriptedSpawn((_spec, child) => child.exit(0));
+    const abort = new AbortController();
+    abort.abort();
+    await expect(publicGitCheck({ spawn, signal: abort.signal }, INSTALLER)(URL)).rejects.toMatchObject({
+      code: 'CANCELLED',
+    });
+    expect(spawn.calls).toEqual([]);
+  });
+
+  it('probes only HTTPS addresses', async () => {
+    const spawn = scriptedSpawn((_spec, child) => child.exit(0));
+    expect(await publicGitCheck({ spawn }, INSTALLER)('git+http://git.example.com/lib.git')).toBe(false);
+    expect(spawn.calls).toEqual([]);
   });
 });
 

@@ -89,7 +89,12 @@ import {
   RESOLUTION_REPORT_LIMIT,
   type ResolvedArchive,
 } from './online/indexPip.js';
-import { decidePrivateGitDependencies, privateGitAccess, scanGitDependencies } from './online/credentials.js';
+import {
+  decidePrivateGitDependencies,
+  privateGitAccess,
+  publicGitCheck,
+  scanGitDependencies,
+} from './online/credentials.js';
 import {
   dropProxyCredentials,
   MEMORY_ONLY_VAULT,
@@ -877,6 +882,13 @@ export async function mutate(
         checkout = fetched.checkout;
         resolvedCommit = fetched.commit;
         notes.push(...(fetched.notes ?? []));
+        // The installer gets no private Git access. What the project names as a Git dependency is
+        // decided before anything is built (Studio #173), with probes run as the installer would.
+        if (privateGit && checkout)
+          await decidePrivateGitDependencies(
+            scanGitDependencies(await readBuildDeclarations(guarded, checkout.directory), source.url),
+            publicGitCheck(online, installer)
+          );
       }
       if (guarded.signal?.aborted) throw new ExtensionFailure('CANCELLED');
       const origin = upgrade ? parent?.distributions[upgrade]?.origin : undefined;
@@ -884,12 +896,6 @@ export async function mutate(
       await removeFromState(layout, lock, staging);
       staging = undefined;
     }
-    // The installer gets no private Git access. What the project names as a Git dependency is
-    // decided before anything is built (Studio #173).
-    if (privateGit && checkout && source?.kind === 'git')
-      decidePrivateGitDependencies(
-        scanGitDependencies(await readBuildDeclarations(guarded, checkout.directory), source.url)
-      );
     hooks.progress('preparing');
     unfinished = generationId(revision + 1, hooks.suffix());
     const candidate = await createCandidate(guarded, unfinished, parent);

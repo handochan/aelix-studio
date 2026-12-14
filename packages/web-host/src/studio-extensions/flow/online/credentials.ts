@@ -590,10 +590,12 @@ export type BuildDeclarations = {
   build?: string[];
 };
 
-/** A `git+` direct reference among those requirements, described without its address. */
+/** A `git+` direct reference among those requirements. Its address goes to the probe only, never into a reply. */
 export type GitDependency = {
   /** The requirement's canonical name. */
   name: string;
+  /** The `git+…` address as the requirement gives it. */
+  url: string;
   declaredIn: 'dependencies' | 'build-system';
   /**
    * How Git reaches it: `ssh` for `git+ssh://…` and the `git+user@host:path` form pip reads as
@@ -653,6 +655,7 @@ export function scanGitDependencies(declarations: BuildDeclarations, repository:
       const { host, ...address } = gitAddress(requirement.url);
       scan.dependencies.push({
         name: requirement.name,
+        url: requirement.url,
         declaredIn,
         ...address,
         sameHost: host !== '' && host === root,
@@ -662,6 +665,55 @@ export function scanGitDependencies(declarations: BuildDeclarations, repository:
   return scan;
 }
 
+/** How long the credential-less probe of one dependency may take. */
+export const PUBLIC_PROBE_TIMEOUT_MS = 15_000;
+
+/** Whether a Git repository can be read with no credential at all. */
+export type PublicGitCheck = (url: string) => Promise<boolean>;
+
+/** The repository a `git+https://…` address names, without pip's `@revision` and fragment. */
+function probedRepository(url: string): string | undefined {
+  const repository = URL.parse(url.slice('git+'.length));
+  if (repository?.protocol !== 'https:') return undefined;
+  repository.hash = '';
+  const at = repository.pathname.lastIndexOf('@');
+  if (at >= 0) repository.pathname = repository.pathname.slice(0, at);
+  return repository.href;
+}
+
+/**
+ * The check `decidePrivateGitDependencies` asks: `git -c protocol.version=2 ls-remote <repository>
+ * HEAD` in the installer's own environment, which has no credential helper, no askpass and no
+ * prompt (`GIT_TERMINAL_PROMPT=0`) and goes through the user's proxy under Studio's transport
+ * policy, as a public Git install does. The output is discarded. Only exit code 0 within
+ * `timeoutMs` says public; any failure, a timeout included, says not.
+ *
+ * @throws ExtensionFailure `CANCELLED`
+ */
+export function publicGitCheck(
+  context: Pick<FlowContext, 'spawn' | 'signal'>,
+  installer: { env: Record<string, string>; cwd: string },
+  timeoutMs = PUBLIC_PROBE_TIMEOUT_MS
+): PublicGitCheck {
+  return async (url) => {
+    const repository = probedRepository(url);
+    if (repository === undefined) return false;
+    if (context.signal?.aborted) throw new ExtensionFailure('CANCELLED');
+    const listed = await runToExit(
+      context.spawn,
+      {
+        command: 'git',
+        args: ['-c', 'protocol.version=2', 'ls-remote', repository, 'HEAD'],
+        env: installer.env,
+        cwd: installer.cwd,
+      },
+      { timeoutMs, signal: context.signal, tailLimit: 1024 }
+    ).catch((): undefined => undefined);
+    if (listed?.cancelled) throw new ExtensionFailure('CANCELLED');
+    return listed?.code === 0 && !listed.timedOut;
+  };
+}
+
 /**
  * What a private Git install does about the Git dependencies of the project it builds. This is
  * the one place that decides it. **Provisional (Studio #173):** the owner has not decided whether
@@ -669,33 +721,42 @@ export function scanGitDependencies(declarations: BuildDeclarations, repository:
  * as for everything else it does (Studio fetches the repository and the installer builds a local
  * copy), and an install that needs it is refused before the installer runs.
  *
- * A dependency counts when fetching it needs the user's Git access, judged without contacting
- * anything:
+ * A dependency counts when fetching it needs the user's Git access:
  * - over SSH, on any host: the installer's SSH has no key, agent or user configuration, and Git
  *   hosts authenticate every SSH connection;
  * - over HTTPS to the host of the repository being installed, unless its address carries its own
- *   password: the user's credential helpers for that host are what private Git was turned on for.
+ *   password or `isPublic` lists it without any credential. That probe runs once for each such
+ *   dependency and contacts only that host, which the install has already contacted; any failure
+ *   or a timeout leaves the dependency counted. A public fork on the same host installs as in 1b.
  * HTTPS to another host, `git://`, `file:` and plain HTTP (refused by Studio's Git policy) do not
- * count: they need no credential the installer lacks, or if a repository there does, the
- * installer fails and its output, shown as for public Git, says so.
+ * count and are not probed: they need no credential the installer lacks, or if a repository there
+ * does, the installer fails and its output, shown as for public Git, says so.
  *
  * Requirements that cannot be read without running build code (`scan.unread`) are not checked:
  * the install goes on, and such a Git dependency that needs the user's access fails in the
- * installer the same way.
+ * installer the same way. With online installs off (Studio's offline mode) no install gets here,
+ * so nothing is probed.
  *
  * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, naming each such dependency, never its
- * address, in `detail`
+ * address, in `detail`; `CANCELLED` from a probe
  */
-export function decidePrivateGitDependencies(scan: GitDependencyScan): void {
-  const needsAccess = scan.dependencies.filter(
-    ({ transport, sameHost, ownPassword }) => transport === 'ssh' || (transport === 'https' && sameHost && !ownPassword)
-  );
+export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPublic: PublicGitCheck): Promise<void> {
+  const needsAccess: GitDependency[] = [];
+  for (const dependency of scan.dependencies) {
+    const { transport, sameHost, ownPassword, url } = dependency;
+    if (
+      transport === 'ssh' ||
+      // oxlint-disable-next-line no-await-in-loop -- one probe at a time, in the order declared
+      (transport === 'https' && sameHost && !ownPassword && !(await isPublic(url)))
+    )
+      needsAccess.push(dependency);
+  }
   if (needsAccess.length === 0) return;
   throw new ExtensionFailure(
     'PRIVATE_GIT_DEPENDENCY',
     needsAccess.map(
       ({ name, declaredIn, transport }) =>
-        `${name} in ${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'} is a Git dependency over ${transport === 'ssh' ? 'SSH' : 'HTTPS on the same host'}`
+        `${name} in ${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'} is a Git dependency ${transport === 'ssh' ? 'over SSH' : 'on the same host that cannot be read without credentials'}`
     )
   );
 }
