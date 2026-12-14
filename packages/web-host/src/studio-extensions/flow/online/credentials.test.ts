@@ -273,7 +273,14 @@ describe('what private Git refuses and passes on', () => {
     ['a value exported first', `!f() { export PASS=hunter22; echo "password=$PASS"; }; f`],
     ['a positional argument', '/opt/helper hunter22'],
     ['a short option', '/opt/helper -t hunter22'],
-    ['a field name split by quotes', `!f() { echo "username=x"; echo "pass""word=hunter22"; }; f`],
+    ['a value a command substitution prints', `!f() { echo "password=$(echo hunter22)"; }; f`],
+    // The second review: what a comment says is no setting, and a key option may name a file.
+    ['an example in a comment', `!f() { echo "password=$TOKEN"; } # password=example\nf`],
+    ['an address example in a comment', '!pass show git # https://someone:hunter22@git.example.com'],
+    ['a key file', '/opt/helper --key /run/keys/git.pem'],
+    ['a key file in the home', '/opt/helper --key=~/.config/helper/key'],
+    ['an auth value that is a lookup', '/opt/helper --auth "$GIT_AUTH"'],
+    ['a literal percent before the placeholder', `!f() { printf 'password=%%%s\\n' "$T"; }; f`],
   ])('keeps the review case %s', (_case, value) => {
     expect(refusal(value)).toBeUndefined();
   });
@@ -302,6 +309,16 @@ describe('what private Git refuses and passes on', () => {
     ['a printf inside backquotes', "!f() { echo `printf 'password=%s' hunter22`; }; f"],
     ['a here-document inside a command substitution', `!f() { echo "$(cat <<'END'\npassword=hunter22\nEND\n)"; }; f`],
     ['a here-string', '!f() { cat <<< "password=hunter22"; }; f'],
+    // The second review: literal forms the first reading missed.
+    ['a field name split by quotes', `!f() { echo "username=x"; echo "pass""word=hunter22"; }; f`],
+    ['a field name with an escaped letter', '!f() { echo p\\assword=hunter22; }; f'],
+    ['an ANSI-C quoted value', "!f() { echo password=$'hunter22'; }; f"],
+    ['printf run through command', "!f() { command printf 'password=%s\\n' hunter22; }; f"],
+    ['printf by its path', "!f() { /usr/bin/printf 'password=%s\\n' hunter22; }; f"],
+    ['a literal --pat', '/opt/helper --pat hunter22'],
+    ['a literal --auth', '/opt/helper --auth=hunter22'],
+    ['a literal --key', '/opt/helper --key hunter22'],
+    ['a literal default inside a here-document', `!f() { cat <<EOF\npassword=\${TOKEN:-hunter22}\nEOF\n}; f`],
     [
       'a here-document opened on a line that goes on',
       `!f() { cat <<EOF; printf 'x=%s\\n' "$X"; }\npassword=lit\nEOF\nf`,

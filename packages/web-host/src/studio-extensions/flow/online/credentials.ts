@@ -107,15 +107,25 @@ const URL_PASSWORD = /[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/i;
 // Match only credential-bearing names, so an unrelated switch cannot consume the next option.
 const SECRET_NAME = '(?:[\\w-]*?(?:password|passwd|token|secret|api[-_]?key|access[-_]?key)|credential)';
 const SECRET_FIELD = new RegExp('^' + SECRET_NAME + '$', 'i');
-const ASSIGNMENT = new RegExp(`(?:^|[\\s;{(!])(['"]?)(?:--${SECRET_NAME}[= \\t]+|${SECRET_NAME}=)`, 'gi');
+/** A credential name and its value in one word: `password=…`, `GH_TOKEN=…`, `--token=…`. */
+const SECRET_ASSIGNMENT = new RegExp('^(?:--)?' + SECRET_NAME + '=', 'i');
+/** An option whose next word is a credential: `--token`, `--password`, `--api-key`, … */
+const SECRET_OPTION = new RegExp('^--' + SECRET_NAME + '$', 'i');
+/** Options that may name a key file instead: their value counts only when it is not a path. */
+const KEY_OPTION = /^--(?:pat|auth|key)$/i;
+const KEY_ASSIGNMENT = /^--(?:pat|auth|key)=/i;
 const DEFAULT_VALUE = /\$\{(\w+):?[-=]([^}]+)\}/g;
+/** The inside of `${NAME:-default}` (or `-`, `=`, `:=`). */
+const PARAMETER_DEFAULT = /^(\w+):?[-=]([\s\S]+)$/;
 /** Only printf conversions and escapes (`%s\n`): printf takes the value from an argument, checked on its own. */
-const PLACEHOLDER = /^(?:%[-+ #0]*\d*(?:\.\d*)?[a-z]|\\[a-z\\])+$/i;
+const PLACEHOLDER = /^(?:%%|%[-+ #0]*\d*(?:\.\d*)?[a-z]|\\[a-z\\])+$/i;
 const CONVERSION = /%[-+ #0]*\d*(?:\.\d*)?[a-z]/iy;
 /** The start of a credential protocol line up to its value: `password=`. */
 const SECRET_LINE = new RegExp('^[\\t ]*' + SECRET_NAME + '=$', 'i');
 const DOCUMENT_FIELD = /^\t*([\w-]+)=(.+)$/;
 const ASSIGNED = /^[A-Za-z_]\w*=/;
+/** Words that run the next one as the command: `command printf …`. */
+const COMMAND_PREFIXES = new Set(['command', 'builtin', 'exec']);
 /** How deep command substitutions are read; deeper ones are taken as opaque lookups. */
 const NESTING_LIMIT = 16;
 
@@ -123,16 +133,15 @@ const NESTING_LIMIT = 16;
 type ShellWord = {
   /** Its literal text, with quotes and escapes removed; a substitution adds nothing. */
   text: string;
-  /** It starts with a substitution outside single quotes (`$TOKEN`, `"$(pass …)"`, a backquote). */
-  lookup: boolean;
-  /** It holds a substitution anywhere outside single quotes. */
-  expands: boolean;
+  /** The places in `text` where a substitution outside single quotes stood (`$TOKEN`, `"$(pass …)"`, a backquote). */
+  expansions: number[];
 };
 
 /** The body lines of a here-document, and whether its delimiter was quoted (then nothing in it expands). */
 type HereDocument = { lines: string[]; quoted: boolean };
 
-type ShellText = { commands: ShellWord[][]; documents: HereDocument[] };
+/** Commands, here-document bodies, and the inside of every `${…}`, none of them in a comment. */
+type ShellText = { commands: ShellWord[][]; documents: HereDocument[]; parameters: string[] };
 
 /** Index of `quote` from `at`, or the end. */
 function quoteEnd(source: string, at: number, quote: string): number {
@@ -182,11 +191,15 @@ function parenthesisEnd(source: string, at: number): number {
  * as commands of their own, and the bodies of here-documents. It never throws: text it
  * cannot close (a quote without its end, say) runs to the end of the command.
  */
-function readShell(source: string, into: ShellText = { commands: [], documents: [] }, depth = 0): ShellText {
+function readShell(
+  source: string,
+  into: ShellText = { commands: [], documents: [], parameters: [] },
+  depth = 0
+): ShellText {
   let command: ShellWord[] = [];
   let word: ShellWord | undefined;
   const pending: { delimiter: string; quoted: boolean; strip: boolean }[] = [];
-  const current = (): ShellWord => (word ??= { text: '', lookup: false, expands: false });
+  const current = (): ShellWord => (word ??= { text: '', expansions: [] });
   const endWord = (): void => {
     if (word) command.push(word);
     word = undefined;
@@ -214,16 +227,18 @@ function readShell(source: string, into: ShellText = { commands: [], documents: 
       const close = parenthesisEnd(source, at + 2);
       inside = source.slice(at + 2, close);
       end = close + 1;
-    } else if (next === '{') end = quoteEnd(source, at + 2, '}') + 1;
-    else if (next !== undefined && /[\w@*#?$!-]/.test(next)) {
+    } else if (next === '{') {
+      const close = quoteEnd(source, at + 2, '}');
+      into.parameters.push(source.slice(at + 2, close));
+      end = close + 1;
+    } else if (next !== undefined && /[\w@*#?$!-]/.test(next)) {
       end = at + 2;
       if (/[A-Za-z_]/.test(next)) while (end < source.length && /\w/.test(source[end])) end += 1;
     } else {
       target.text += '$';
       return at + 1;
     }
-    if (target.text === '') target.lookup = true;
-    target.expands = true;
+    target.expansions.push(target.text.length);
     if (inside !== undefined && depth < NESTING_LIMIT) readShell(inside, into, depth + 1);
     return end;
   };
@@ -347,59 +362,93 @@ function secretConversions(format: string): boolean[] {
   return secret;
 }
 
+/** Whether `word` holds a literal value from `from` on: text there, no substitution where it starts, no printf placeholder. */
+function literalFrom(word: ShellWord, from: number): boolean {
+  const value = word.text.slice(from);
+  return value !== '' && !word.expansions.includes(from) && !PLACEHOLDER.test(value);
+}
+
+const pathLike = (text: string): boolean => /^(?:[/~]|\.\.?\/)/.test(text);
+
 /**
- * Whether a simple command is a printf whose argument for a credential field is a literal:
- * `printf 'password=%s\n' hunter22`. printf uses its format again for further arguments.
+ * Whether a simple command gives a credential name a literal value: `password=hunter22`,
+ * `--token=…`, `--token …`, and `--pat`, `--auth` or `--key` with a value that is not a path.
+ * Words are as `sh` reads them, so `"pass""word=…"`, `p\assword=…` and `password=$'…'` are the
+ * same assignment, and text in a comment is no word at all.
  */
-function printsLiteralSecret(words: ShellWord[]): boolean {
-  const start = words.findIndex((word) => !ASSIGNED.test(word.text));
-  if (start < 0 || words[start].text !== 'printf' || words[start].expands) return false;
-  let rest = words.slice(start + 1);
-  if (rest[0]?.text === '--' && !rest[0].expands) rest = rest.slice(1);
-  const [format, ...values] = rest;
-  // `printf -v name` writes to a variable; a format that expands cannot be read here.
-  if (!format || format.expands || format.text.startsWith('-')) return false;
-  const secret = secretConversions(format.text);
-  return (
-    secret.length > 0 &&
-    values.some((value, index) => secret[index % secret.length] && value.text !== '' && !value.lookup)
-  );
+function assignsLiteralSecret(words: ShellWord[]): boolean {
+  return words.some((word, index) => {
+    const assignment = SECRET_ASSIGNMENT.exec(word.text);
+    if (assignment) return literalFrom(word, assignment[0].length);
+    const keyed = KEY_ASSIGNMENT.exec(word.text);
+    if (keyed) return literalFrom(word, keyed[0].length) && !pathLike(word.text.slice(keyed[0].length));
+    const next = words[index + 1];
+    if (!next || word.expansions.length > 0) return false;
+    if (SECRET_OPTION.test(word.text)) return literalFrom(next, 0);
+    return KEY_OPTION.test(word.text) && literalFrom(next, 0) && !pathLike(next.text);
+  });
 }
 
 /**
- * Whether a helper command holds a credential as literal text: a `password=`, `token=` or
- * `--token` value (and similar names) that is not a lookup (`$TOKEN`, `"$(pass …)"`), a
- * literal default (`${TOKEN:-…}`), a printf argument for a credential field, or a credential
- * field in a here-document. A printf placeholder (`password=%s`) is not a value. A secret the
- * command computes in other ways (`P=…; echo "password=$P"`) is not found; it never reaches
- * output either, which private Git withholds.
+ * Whether a simple command is a printf whose argument for a credential field is a literal:
+ * `printf 'password=%s\n' hunter22`, also as `command printf` or `/usr/bin/printf`. printf uses
+ * its format again for further arguments.
+ */
+function printsLiteralSecret(words: ShellWord[]): boolean {
+  let start = 0;
+  // Assignments, then `command`, `builtin` or `exec` and their options, come before the command.
+  while (
+    start < words.length &&
+    (ASSIGNED.test(words[start].text) ||
+      COMMAND_PREFIXES.has(words[start].text) ||
+      (start > 0 && COMMAND_PREFIXES.has(words[start - 1].text) && words[start].text.startsWith('-')))
+  )
+    start += 1;
+  const program = words[start];
+  if (!program || program.expansions.length > 0 || path.posix.basename(program.text) !== 'printf') return false;
+  let rest = words.slice(start + 1);
+  if (rest[0]?.text === '--' && rest[0].expansions.length === 0) rest = rest.slice(1);
+  const [format, ...values] = rest;
+  // `printf -v name` writes to a variable; a format that expands cannot be read here.
+  if (!format || format.expansions.length > 0 || format.text.startsWith('-')) return false;
+  const secret = secretConversions(format.text);
+  return secret.length > 0 && values.some((value, index) => secret[index % secret.length] && literalFrom(value, 0));
+}
+
+/** A literal default for a credential name: `${TOKEN:-hunter22}`, not `${TOKEN_FILE:-/run/t}` or `${TOKEN:-$OTHER}`. */
+const literalDefault = (name: string, fallback: string): boolean => SECRET_FIELD.test(name) && !/^[$`]/.test(fallback);
+
+/**
+ * Whether a helper command holds a credential as literal text, read the way `sh` reads it: a
+ * credential name with a literal value (`password=`, `token=`, `--token`, and similar names; see
+ * `assignsLiteralSecret`), a literal default (`${TOKEN:-…}`), a printf argument for a credential
+ * field, a password in an address, or a credential field in a here-document. A lookup (`$TOKEN`,
+ * `"$(pass …)"`, a backquote) is no literal, nor is a printf placeholder (`password=%s`), nor
+ * anything in a comment. A secret the command computes (`P=…; echo "password=$P"`,
+ * `$(echo …)`, a positional argument) is not found; it never reaches output either, which
+ * private Git withholds.
  */
 function hasInlineSecret(command: string): boolean {
-  // A default in TOKEN_FILE describes a path. A literal default in TOKEN is a credential.
-  for (const [, name, value] of command.matchAll(DEFAULT_VALUE))
-    if (SECRET_FIELD.test(name) && !/^[$`]/.test(value)) return true;
-  for (const match of command.matchAll(ASSIGNMENT)) {
-    const rest = command.slice(match.index + match[0].length);
-    // Quotes may surround the whole assignment or just the value. Whitespace inside
-    // quotes is part of the credential, and a single-quoted dollar sign is literal.
-    const quote = match[1] || (/^['"]/.test(rest) ? rest[0] : '');
-    const start = quote && !match[1] ? 1 : 0;
-    const end = quote ? rest.indexOf(quote, start) : rest.search(/[\s'";]/);
-    const value = rest.slice(start, end < 0 ? undefined : end);
-    if (!value || PLACEHOLDER.test(value)) continue;
-    if (quote === "'" || !/^[$`]/.test(value)) return true;
-    for (const [, , fallback] of value.matchAll(DEFAULT_VALUE)) if (!/^[$`]/.test(fallback)) return true;
+  const { commands, documents, parameters } = readShell(command.startsWith('!') ? command.slice(1) : command);
+  for (const parameter of parameters) {
+    const found = PARAMETER_DEFAULT.exec(parameter);
+    if (found && literalDefault(found[1], found[2])) return true;
   }
-  const { commands, documents } = readShell(command.startsWith('!') ? command.slice(1) : command);
+  for (const words of commands)
+    if (words.some((word) => URL_PASSWORD.test(word.text)) || assignsLiteralSecret(words) || printsLiteralSecret(words))
+      return true;
   // In a here-document whitespace and quotes after '=' are field data. With a quoted
   // delimiter even a leading '$' is a literal, not a lookup in a credential store.
   for (const { lines, quoted } of documents)
     for (const line of lines) {
+      if (URL_PASSWORD.test(line)) return true;
+      if (!quoted)
+        for (const [, name, fallback] of line.matchAll(DEFAULT_VALUE)) if (literalDefault(name, fallback)) return true;
       const field = DOCUMENT_FIELD.exec(line);
       if (field && SECRET_FIELD.test(field[1]) && !PLACEHOLDER.test(field[2]) && (quoted || !/^[$`]/.test(field[2])))
         return true;
     }
-  return commands.some(printsLiteralSecret);
+  return false;
 }
 
 /** Refuse settings with an inline credential before any helper or installer runs. */
@@ -408,9 +457,8 @@ function refuseInlineSecrets(entries: readonly [string, string][]): void {
     const field = name.slice(name.lastIndexOf('.') + 1);
     if (
       URL_PASSWORD.test(name) ||
-      URL_PASSWORD.test(value) ||
       (value !== '' && SECRET_FIELD.test(field)) ||
-      (HELPER.test(name) && hasInlineSecret(value))
+      (HELPER.test(name) ? hasInlineSecret(value) : URL_PASSWORD.test(value))
     )
       throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
   }

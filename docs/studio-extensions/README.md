@@ -666,12 +666,14 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     항목, 깊이 128)은 루트 설치에 처음 적용된다. 넘거나 파일·디렉터리·링크가 아닌 항목이 있으면 하위 경로를
     말하지 않는 `CHECKOUT_COPY_REFUSED`로 끝난다. 하위 경로 설치의 복사 거절은 1b대로 `SUBDIRECTORY_INVALID`다.
   - Git 인증 helper와 설치 도구를 실행하기 전에 설정에 직접 적은 암호·토큰을 `PRIVATE_GIT_INLINE_SECRET`으로
-    거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값
-    (조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값(`${TOKEN:-…}`), 인증 필드에 대응하는 printf
-    인수, heredoc 본문의 인증 필드(따옴표 구분자면 `$`도 리터럴)다. printf 형식 지정자(`password=%s`)는 값이 아니라
-    그 인수를 따로 본다. helper 명령은 `sh`처럼 읽는다(따옴표·이스케이프·주석, 명령 치환 안쪽, heredoc 본문만).
-    다른 방식으로 계산한 값(`P=…; echo "password=$P"`, 위치 인수)은 찾지 못하지만 비공개 Git의 출력은 모두
-    보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
+    거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값과
+    `--pat`·`--auth`·`--key` 뒤의 경로가 아닌 값(조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값
+    (`${TOKEN:-…}`), 인증 필드에 대응하는 printf 인수(`command printf`·`/usr/bin/printf` 포함), heredoc 본문의 인증
+    필드(따옴표 구분자면 `$`도 리터럴)다. printf 형식 지정자(`password=%s`)는 값이 아니라 그 인수를 따로 본다.
+    helper 명령은 `sh`처럼 단어로 읽고(따옴표·이스케이프·`$'…'`, 명령 치환 안쪽, heredoc 본문) 그 단어로 판정한다.
+    그래서 `"pass""word=…"`·`p\assword=…`·`password=$'…'`도 같은 리터럴이고, 주석 안의 글은 판정하지 않는다.
+    계산한 값(`P=…; echo "password=$P"`, `$(echo …)`, base64, `printf -v`, 변수에 담은 형식), 위치 인수와 `-p` 같은
+    짧은 옵션은 찾지 못하지만 비공개 Git의 출력은 모두 보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
     Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버린다. `get`과
     `erase`는 Git이 보내는 그대로 전달하고 `store`는 전달하지 않는다. Git은 인증에 성공하면 설정된 모든 helper에
     `store`를 보내고 그 출력과 종료 상태는 쓰지 않으므로 Git이 보는 것은 같다. 그래서 저장 helper(`store`,
