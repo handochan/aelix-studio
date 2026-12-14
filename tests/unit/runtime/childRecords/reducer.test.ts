@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  callsInFlight,
   childCardId,
   createChildRecordsState,
+  MAX_BUFFER_BYTES,
   MAX_BUFFER_FRAMES,
+  MAX_CONCURRENT_CALLS,
+  MAX_READ_RETRIES,
   selectChildRecordsNeeds,
   type ChildRecordsState,
+  type HostReply,
 } from '@/renderer/services/runtime/ChildRecords';
+import { applyPage } from '@/renderer/services/runtime/ChildRecords/records';
+import { parseEventsPage } from '@/renderer/services/runtime/ChildRecords/wire';
 import {
   FIXTURE_SOURCE,
   Harness,
@@ -189,6 +196,14 @@ describe('S3 child records', () => {
     expect(child.events.slice(-4).map((event) => event.kind)).toEqual(['stuck', 'wrapUp', 'wrapUp', 'approval']);
   });
 
+  it('bounds record text by code point without splitting a surrogate pair', () => {
+    const text = 'a' + '🙂'.repeat(600);
+    const event = { event: 'text', data: { id: 'sub-b', seq: 1, epoch: EPOCH, text } };
+    const result = { epoch: EPOCH, events: [event], nextSeq: 2, lowSeq: 1, gap: false, hasMore: false };
+    const [record] = parseEventsPage({ result }, 'sub-b')!.events;
+    expect(record).toEqual({ kind: 'text', seq: 1, text: 'a' + '🙂'.repeat(511) });
+  });
+
   it('follows the latest wrap-up mark without a state frame', () => {
     const harness = recordedTwoChildren();
     hint(harness, [{ id: 'sub-b', state: 'running', end: null, seq: 10 }]);
@@ -285,6 +300,22 @@ describe('S3 relay sequence and ACK', () => {
     expect(Object.keys(harness.state.children)).toEqual(['sub-b']);
   });
 
+  it('discards the attempt before buffered frames pass 512 KiB, even under 32 frames', () => {
+    const harness = new Harness('c-17');
+    const discover = harness.start('discover')!;
+    harness.dispatch({ type: 'discovered', tag: discover, reply: hostReply(discoveryFor()) });
+    harness.dispatch({ type: 'subscribeSent', attempt: harness.state.attempt, sent: true });
+    harness.dispatch({ type: 'ack', data: { conversationId: 'c-17', bindingId: 'b-21', relaySeq: 0 } });
+    harness.start('list', {});
+    const frame = wire('post-ack-buffer-full', 1).data as Record<string, unknown>;
+    const half = MAX_BUFFER_BYTES / 2;
+    harness.dispatch({ type: 'relay', data: { ...frame, relaySeq: 1 }, bytes: half });
+    harness.dispatch({ type: 'relay', data: { ...frame, relaySeq: 2 }, bytes: half });
+    expect(harness.state).toMatchObject({ phase: 'snapshot', bufferBytes: MAX_BUFFER_BYTES });
+    harness.dispatch({ type: 'relay', data: { ...frame, relaySeq: 3 }, bytes: 1 });
+    expect(harness.state).toMatchObject({ phase: 'backoff', release: 'b-21', buffer: [], bufferBytes: 0 });
+  });
+
   it('refreshes the snapshot on a compact resync without resubscribing (terminal-batch-overflow)', () => {
     const rows = [
       { id: 'sub-a', parentToolCallId: 'call-1', profile: 'worker', state: 'running', end: null, seq: 3, lowSeq: 1 },
@@ -346,8 +377,20 @@ describe('S3 reconnect and replay', () => {
     expect(seqs(harness.state, 'sub-b')).toEqual(rendered.map(([, , seq]) => seq));
   });
 
+  /**
+   * `same-epoch-replay` with the reply to read 94 lost on the way to Studio: exchange 95
+   * is the same read again (same `afterSeq`), issued after the read backoff.
+   */
+  function retriedAfterLostReply(): Harness {
+    const source = trace('same-epoch-replay');
+    const harness = shownThroughFour().replay(source, { until: 12 });
+    harness.answer('94', { kind: 'failure', status: 0 });
+    expect(harness.state.children['sub-b']).toMatchObject({ read: 'retrying', cursor: 4 });
+    return harness.replay(source, { from: 18 });
+  }
+
   it('appends only the missing records after a same-epoch reconnect (same-epoch-replay)', () => {
-    const harness = shownThroughFour().replay(trace('same-epoch-replay'));
+    const harness = retriedAfterLostReply();
     const appended = (trace('same-epoch-replay').expect.appendKeys as [string, string, number][]).map(
       ([, , seq]) => seq
     );
@@ -355,22 +398,37 @@ describe('S3 reconnect and replay', () => {
     expect(harness.state.children['sub-b'].cursor).toBe(trace('same-epoch-replay').expect.currentCursor);
   });
 
-  it('drops the duplicate page of a racing read by (epoch, id, seq)', () => {
-    const harness = shownThroughFour().replay(trace('same-epoch-replay'));
-    expect(harness.unsolicited).toEqual(['95']);
+  it('sends exchange 95 itself: the same read after a lost reply (same-epoch-replay)', () => {
+    const harness = retriedAfterLostReply();
+    expect(harness.unsolicited).toEqual([]);
+    expect(harness.exchanges.get('95')).toMatchObject({ childId: 'sub-b', afterSeq: 4 });
     const ends = harness.state.children['sub-b'].events.filter((event) => event.kind === 'toolEnd');
     expect(ends).toHaveLength(trace('same-epoch-replay').expect.renderedToolEnds as number);
+    expect(harness.state.children['sub-b']).toMatchObject({ read: 'open', readFailures: 0 });
+  });
+
+  it('drops a late reply of the lost read once its retry owns the read', () => {
+    const source = trace('same-epoch-replay');
+    const harness = shownThroughFour().replay(source, { until: 12 });
+    harness.answer('94', { kind: 'failure', status: 0 });
+    harness.replay(source, { from: 18, until: 18 });
+    const before = harness.state;
+    harness.receive(source.frames[17]);
+    expect(harness.state).toBe(before);
+    harness.replay(source, { from: 19 });
+    expect(seqs(harness.state, 'sub-b')).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(harness.state.conflicts).toBe(0);
   });
 
   it('keeps the first frame when a duplicate seq carries other content', () => {
-    const source = structuredClone(trace('same-epoch-replay'));
-    const duplicate = resultOf(source.frames[23].wire).events as Wire[];
-    (duplicate[1].data as Record<string, unknown>).status = 'error';
-    const harness = shownThroughFour().replay(source);
-    const end = harness.state.children['sub-b'].events.find((event) => event.kind === 'toolEnd');
-    expect(end).toMatchObject({ seq: 6, status: 'ok' });
-    expect(harness.state.conflicts).toBe(1);
+    const late = structuredClone(trace('same-epoch-replay').frames[17].wire);
+    ((resultOf(late).events as Wire[])[1].data as Record<string, unknown>).status = 'error';
+    const child = retriedAfterLostReply().state.children['sub-b'];
+    const reply = hostReply(late);
+    const page = parseEventsPage(reply.kind === 'success' ? reply.data : undefined, 'sub-b')!;
+    const applied = applyPage(child, page, 4);
+    expect(applied.conflicts).toBe(1);
+    expect(applied.child.events.find((event) => event.kind === 'toolEnd')).toMatchObject({ seq: 6, status: 'ok' });
   });
 
   it('folds the hint buffered before the list reply after the snapshot', () => {
@@ -560,6 +618,189 @@ describe('S3 reconnect and replay', () => {
   });
 });
 
+/** `ids` listed under call-1 with records through `seq` known and none read yet. */
+const listed = (ids: string[], seq = 4): Harness =>
+  seedReady({
+    list: {
+      epoch: EPOCH,
+      children: ids.map((id) => ({
+        id,
+        parentToolCallId: 'call-1',
+        profile: 'worker',
+        state: 'running',
+        end: null,
+        seq,
+        lowSeq: 1,
+      })),
+      nextPage: null,
+      childApprovals: true,
+      notice: null,
+    },
+  });
+/** The children a read is due for now. */
+const reads = (harness: Harness): string[] =>
+  harness.needs().flatMap((need) => (need.kind === 'events' ? [need.payload.childId] : []));
+/** Issue the model's own read of `childId` (none read yet). */
+const readOf = (harness: Harness, childId: string) => harness.start('events', { epoch: EPOCH, childId })!;
+const fail = (status: number, extra: Partial<Extract<HostReply, { kind: 'failure' }>> = {}): HostReply => ({
+  kind: 'failure',
+  status,
+  ...extra,
+});
+
+describe('S3 read pacing and retries', () => {
+  it('reads only the children whose records are open', () => {
+    const harness = listed(['sub-a', 'sub-b', 'sub-c']);
+    expect(reads(harness)).toEqual([]);
+    harness.expand('sub-b');
+    expect(reads(harness)).toEqual(['sub-b']);
+    harness.expand('sub-b', false);
+    expect(reads(harness)).toEqual([]);
+  });
+
+  it('does not read an ended child nobody opened, even when a newer seq is announced', () => {
+    const harness = listed(['sub-a']);
+    hint(harness, [{ id: 'sub-a', state: 'done', end: 'completed', seq: 9 }]);
+    expect(harness.state.children['sub-a']).toMatchObject({ state: 'done', knownSeq: 9 });
+    expect(reads(harness)).toEqual([]);
+  });
+
+  it.each([
+    ['a lost reply', fail(0)],
+    ['a timeout', fail(408)],
+    ['a rate limit', fail(429, { code: 'EXT_RATE_LIMITED' })],
+    ['a server error', fail(503)],
+  ])('retries the same read after %s, after backoff', (_name, reply) => {
+    const harness = listed(['sub-a']);
+    harness.expand('sub-a');
+    harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply });
+    expect(harness.state.children['sub-a']).toMatchObject({ read: 'retrying', readFailures: 1, cursor: 0 });
+    expect(reads(harness)).toEqual([]);
+    expect(harness.needs()).toContainEqual({
+      kind: 'readBackoff',
+      epoch: EPOCH,
+      childId: 'sub-a',
+      failures: 1,
+      retryAfterMs: null,
+    });
+    harness.dispatch({ type: 'readBackoffScheduled', epoch: EPOCH, childId: 'sub-a' });
+    expect(harness.needs().some((need) => need.kind === 'readBackoff')).toBe(false);
+    harness.dispatch({ type: 'readRetry', epoch: EPOCH, childId: 'sub-a', failures: 1 });
+    expect(harness.needs()).toContainEqual(
+      expect.objectContaining({ kind: 'events', payload: { epoch: EPOCH, childId: 'sub-a' } })
+    );
+  });
+
+  it('carries the Retry-After of a rate-limited discovery or list into the attempt backoff', () => {
+    const harness = new Harness('c-17');
+    const limited = fail(429, { code: 'EXT_RATE_LIMITED', retryAfterMs: 2000 });
+    harness.dispatch({ type: 'discovered', tag: harness.start('discover')!, reply: limited });
+    expect(harness.needs()).toEqual([{ kind: 'backoff', attempt: 2, failures: 1, retryAfterMs: 2000 }]);
+    const resynced = listed([]);
+    resynced.dispatch({
+      type: 'relay',
+      bytes: 64,
+      data: {
+        conversationId: 'c-17',
+        bindingId: 'b-21',
+        relaySeq: 1,
+        method: '_aelix/session/children/activity',
+        payload: { epoch: EPOCH, resync: true },
+      },
+    });
+    resynced.dispatch({ type: 'listed', tag: resynced.start('list', {})!, reply: limited });
+    expect(resynced.needs()).toContainEqual(expect.objectContaining({ kind: 'backoff', retryAfterMs: 2000 }));
+  });
+
+  it('carries the Retry-After of a rate-limited read into its backoff', () => {
+    const harness = listed(['sub-a']);
+    harness.expand('sub-a');
+    const reply = fail(429, { code: 'EXT_RATE_LIMITED', retryAfterMs: 1000 });
+    harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply });
+    expect(harness.needs()).toContainEqual(expect.objectContaining({ kind: 'readBackoff', retryAfterMs: 1000 }));
+  });
+
+  it('shows a recoverable failure once the retries run out, and reads again when asked', () => {
+    const harness = listed(['sub-a']);
+    harness.expand('sub-a');
+    for (let failure = 1; failure <= MAX_READ_RETRIES + 1; failure += 1) {
+      harness.settleTimers();
+      harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply: fail(502) });
+    }
+    expect(harness.state.children['sub-a']).toMatchObject({ read: 'failed', readFailures: MAX_READ_RETRIES + 1 });
+    harness.settleTimers();
+    expect(harness.needs()).toEqual([]);
+    harness.dispatch({ type: 'retryRead', epoch: EPOCH, childId: 'sub-a' });
+    expect(harness.state.children['sub-a']).toMatchObject({ read: 'open', readFailures: 0 });
+    expect(reads(harness)).toEqual(['sub-a']);
+  });
+
+  it('fails at once on a terminal refusal, and reopening the records retries', () => {
+    const harness = listed(['sub-a']);
+    harness.expand('sub-a');
+    harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply: fail(400, { code: 'EXT_INVALID' }) });
+    expect(harness.state.children['sub-a']).toMatchObject({ read: 'failed', readFailures: 1 });
+    expect(harness.needs()).toEqual([]);
+    harness.expand('sub-a', false);
+    harness.expand('sub-a');
+    expect(reads(harness)).toEqual(['sub-a']);
+  });
+
+  it('resets the failure count once a page arrives', () => {
+    const harness = listed(['sub-a'], 1);
+    harness.expand('sub-a');
+    harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply: fail(0) });
+    harness.settleTimers();
+    const page = {
+      epoch: EPOCH,
+      events: [eventsOf('events-two-children', 5)[0]],
+      nextSeq: 2,
+      lowSeq: 1,
+      gap: false,
+      hasMore: false,
+    };
+    const tag = readOf(harness, 'sub-a');
+    harness.dispatch({ type: 'eventsRead', tag, reply: { kind: 'success', data: { result: page } } });
+    expect(harness.state.children['sub-a']).toMatchObject({ read: 'open', readFailures: 0, cursor: 1 });
+  });
+
+  it('lets a retry timer reopen only the retrying read it was set for', () => {
+    const harness = listed(['sub-a']);
+    harness.expand('sub-a');
+    harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply: fail(0) });
+    harness.settleTimers();
+    harness.dispatch({ type: 'eventsRead', tag: readOf(harness, 'sub-a'), reply: fail(0) });
+    const second = harness.state;
+    expect(second.children['sub-a']).toMatchObject({ read: 'retrying', readFailures: 2 });
+    harness.dispatch({ type: 'readRetry', epoch: EPOCH, childId: 'sub-a', failures: 1 });
+    expect(harness.state).toBe(second);
+    const refused = listed(['sub-a']);
+    refused.expand('sub-a');
+    refused.dispatch({ type: 'eventsRead', tag: readOf(refused, 'sub-a'), reply: fail(400, { code: 'EXT_INVALID' }) });
+    const failed = refused.state;
+    refused.dispatch({ type: 'readRetry', epoch: EPOCH, childId: 'sub-a', failures: 1 });
+    expect(refused.state).toBe(failed);
+  });
+
+  it(`keeps at most ${MAX_CONCURRENT_CALLS} calls in flight per binding across attempts`, () => {
+    const ids = ['c1', 'c2', 'c3', 'c4', 'c5'];
+    const harness = listed(ids);
+    for (const id of ids) harness.expand(id);
+    expect(reads(harness)).toEqual(['c1', 'c2', 'c3', 'c4']);
+    const tags = ['c1', 'c2', 'c3', 'c4'].map((id) => readOf(harness, id));
+    expect(callsInFlight(harness.state)).toBe(MAX_CONCURRENT_CALLS);
+    hint(harness, [{ id: 'c1', state: 'paused', end: null, seq: 9 }]);
+    expect(harness.state.phase).toBe('snapshot');
+    expect(harness.needs()).toEqual([]);
+    const page = { epoch: EPOCH, events: [], nextSeq: 5, lowSeq: 1, gap: false, hasMore: false };
+    const before = harness.state.children;
+    harness.dispatch({ type: 'eventsRead', tag: tags[0], reply: { kind: 'success', data: { result: page } } });
+    expect(harness.state.children).toBe(before);
+    expect(callsInFlight(harness.state)).toBe(MAX_CONCURRENT_CALLS - 1);
+    expect(harness.needs().map((need) => need.kind)).toEqual(['list']);
+  });
+});
+
 const subAUnder = (seq: number) => [
   { id: 'sub-a', parentToolCallId: 'call-1', profile: 'worker', state: 'running', end: null, seq, lowSeq: 1 },
 ];
@@ -680,17 +921,32 @@ describe('S3 scoping and identity', () => {
     expect(harness.state.children['sub-a'].state).toBe('running');
   });
 
-  it.each(['negative-cursor', 'future-cursor'])('%s forces a fresh snapshot without retrying the read', (id) => {
-    const harness = recordedTwoChildren();
+  /**
+   * These vectors probe the Host with cursors Studio never sends, so their own request
+   * stays unsolicited and its reply unapplied; the same reply then answers Studio's own
+   * next sub-b read (after seq 6).
+   */
+  function answerOwnRead(harness: Harness, id: string, seq: number): void {
     harness.replay(trace(id));
     expect(harness.unsolicited).toEqual([String(studioFrames(trace(id))[0].exchange)]);
+    expect(harness.state.phase).toBe('ready');
+    hint(harness, [{ id: 'sub-b', state: 'running', end: null, seq }]);
+    const tag = harness.start('events', { epoch: EPOCH, childId: 'sub-b', afterSeq: 6 })!;
+    const reply = studioFrames(trace(id)).find((frame) => frame.from === 'host')!;
+    harness.dispatch({ type: 'eventsRead', tag, reply: hostReply(reply.wire) });
+  }
+
+  it.each(['negative-cursor', 'future-cursor'])('%s forces a fresh snapshot without retrying the read', (id) => {
+    const harness = recordedTwoChildren();
+    answerOwnRead(harness, id, trace(id).given.childSeq as number);
     expect(harness.state.phase).toBe('snapshot');
     expect(harness.state.children['sub-b'].read).toBe('ended');
+    expect(harness.needs().some((need) => need.kind === 'readBackoff')).toBe(false);
   });
 
   it('shows no live records for a tombstoned or foreign child ID (evicted-tombstone)', () => {
     const harness = recordedTwoChildren();
-    harness.replay(trace('evicted-tombstone'));
+    answerOwnRead(harness, 'evicted-tombstone', 9);
     expect(harness.state.children['sub-b']).toMatchObject({ live: false, read: 'unavailable', cursor: 6 });
     hint(harness, [{ id: 'sub-b', state: 'running', end: null, seq: 12 }]);
     expect(harness.needs().filter((need) => need.kind === 'events')).toEqual([]);

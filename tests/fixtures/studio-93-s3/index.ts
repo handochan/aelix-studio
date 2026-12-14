@@ -136,7 +136,8 @@ export class Harness {
   state: ChildRecordsState;
   readonly unsolicited: string[] = [];
   readonly actions: ChildRecordsAction[] = [];
-  private readonly exchanges = new Map<string, RequestTag>();
+  /** Tags of the trace exchanges the model issued itself, by exchange label. */
+  readonly exchanges = new Map<string, RequestTag>();
 
   constructor(start: ChildRecordsState | string) {
     this.state = typeof start === 'string' ? createChildRecordsState(start) : start;
@@ -152,20 +153,45 @@ export class Harness {
     return selectChildRecordsNeeds(this.state);
   }
 
-  /** Run timers and fire-and-forget sends the way the driver would before the next request. */
+  /**
+   * Run timers and fire-and-forget sends the way the driver would before the next request.
+   * A release the trace does not show is allowed (`relay-sequence-gap` omits it).
+   */
   settleTimers(): void {
-    for (let step = 0; step < 8; step += 1) {
+    for (let step = 0; step < 16; step += 1) {
       const need = this.needs()[0];
       if (need?.kind === 'release') this.dispatch({ type: 'released' });
       else if (need?.kind === 'backoff') {
         this.dispatch({ type: 'backoffScheduled', attempt: need.attempt });
         this.dispatch({ type: 'retry', attempt: need.attempt });
+      } else if (need?.kind === 'readBackoff') {
+        const { epoch, childId, failures } = need;
+        this.dispatch({ type: 'readBackoffScheduled', epoch, childId });
+        this.dispatch({ type: 'readRetry', epoch, childId, failures });
       } else return;
     }
   }
 
-  /** Issue the reducer's own request for `kind`/`payload`, as a driver would. */
+  /** The user opens a child's records, which is what lets the model read it. */
+  expand(childId: string, open = true): void {
+    const child = this.state.children[childId];
+    if (child && child.expanded !== open) this.dispatch({ type: 'expand', epoch: child.epoch, childId, open });
+  }
+
+  /** Answer an issued exchange with `reply` (a lost reply is `{kind:'failure', status: 0}`). */
+  answer(exchange: string, reply: HostReply): void {
+    const tag = this.exchanges.get(exchange);
+    if (!tag) throw new Error('unknown exchange ' + exchange);
+    const type = tag.kind === 'discover' ? 'discovered' : tag.kind === 'list' ? 'listed' : 'eventsRead';
+    this.dispatch({ type, tag, reply });
+  }
+
+  /**
+   * Issue the reducer's own request for `kind`/`payload`, as a driver would. A read in
+   * the trace means the user opened that child, so its child is expanded first.
+   */
   start(kind: 'discover' | 'list' | 'events', payload?: Record<string, unknown>): RequestTag | undefined {
+    if (kind === 'events' && typeof payload?.childId === 'string') this.expand(payload.childId);
     this.settleTimers();
     const need = this.needs().find(
       (candidate) =>
@@ -198,24 +224,18 @@ export class Harness {
       this.exchanges.set(label, tag);
       return;
     }
-    // Not requested by the reducer (another tab, a retry race): still observe its reply.
+    // Not requested by the reducer: recorded, and its reply is never applied.
     this.unsolicited.push(label);
-    const childId = typeof payload.childId === 'string' ? payload.childId : undefined;
-    const unsolicitedTag: RequestTag = {
-      key: kind === 'list' ? 'list' : 'events:' + childId,
-      kind,
-      attempt: this.state.attempt,
-      bindingId: String(body.bindingId),
-      epoch: typeof payload.epoch === 'string' ? payload.epoch : this.state.epoch,
-      ...(childId ? { childId } : {}),
-      ...(typeof payload.afterSeq === 'number' ? { afterSeq: payload.afterSeq } : {}),
-      ...(typeof payload.page === 'string' ? { page: payload.page } : {}),
-    };
-    this.exchanges.set(label, unsolicitedTag);
   }
 
   private socket(frame: Frame): void {
     const name = frame.wire.name;
+    if (name === 'conversation.unsubscribeAcpExtensions') {
+      // A release the trace shows must be one the model asked for.
+      if (this.needs()[0]?.kind === 'release') this.dispatch({ type: 'released' });
+      else this.unsolicited.push(String(name));
+      return;
+    }
     this.settleTimers();
     if (name === 'conversation.subscribeAcpExtensions') {
       const need = this.needs().find((candidate) => candidate.kind === 'subscribe');
@@ -300,6 +320,7 @@ export function seedReady(options: SeedOptions): Harness {
   const list = harness.start('list', {})!;
   harness.dispatch({ type: 'listed', tag: list, reply: { kind: 'success', data: { result: options.list } } });
   for (const [childId, events] of Object.entries(options.events ?? {})) {
+    harness.expand(childId);
     const need = harness
       .needs()
       .find((candidate) => candidate.kind === 'events' && candidate.payload.childId === childId);

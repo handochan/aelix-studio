@@ -22,9 +22,30 @@ export type ChildRecordView = {
   items: ChildRecordItem[];
   /** False for a superseded binding/epoch or an unlisted child: last confirmed only. */
   live: boolean;
-  unavailable: boolean;
+  epoch: string;
+  /** The user opened its records (kept by the model, so it survives a remount). */
+  expanded: boolean;
+  status: ChildRecordStatus;
   trimmed: boolean;
 };
+
+/**
+ * - `idle`: every known record is shown (or the records are last confirmed only).
+ * - `loading`: records are known to be missing and a read is due or running.
+ * - `retrying`: a read failed and the same read runs again after backoff.
+ * - `failed`: retries ran out, the failure is terminal, or the attempt ended with records missing.
+ * - `unavailable`: the runtime no longer lists the child.
+ */
+export type ChildRecordStatus = 'idle' | 'loading' | 'retrying' | 'failed' | 'unavailable';
+
+function statusOf(child: ChildRecord): ChildRecordStatus {
+  if (child.read === 'unavailable') return 'unavailable';
+  if (!child.live) return 'idle';
+  const missing = child.recovering || child.knownSeq > child.cursor;
+  if (child.read === 'failed' || (child.read === 'ended' && missing)) return 'failed';
+  if (child.read === 'retrying') return 'retrying';
+  return missing ? 'loading' : 'idle';
+}
 
 export type CardRecords = {
   /** Records for the card's own progress rows, by child ID. */
@@ -105,7 +126,9 @@ export function presentChildRecord(child: ChildRecord): ChildRecordView {
     end: child.end,
     items,
     live: child.live,
-    unavailable: child.read === 'unavailable',
+    epoch: child.epoch,
+    expanded: child.expanded,
+    status: statusOf(child),
     trimmed: child.trimmed,
   };
   views.set(child, view);

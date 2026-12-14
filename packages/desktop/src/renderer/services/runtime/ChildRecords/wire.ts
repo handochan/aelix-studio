@@ -46,14 +46,18 @@ export const token = (value: unknown): string | undefined =>
 const seqOf = (value: unknown, min: number): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min ? value : undefined;
 
-/** Control-strip and bound display text the way native already does. */
-const text = (value: unknown, limit: number): string | undefined =>
-  typeof value === 'string'
-    ? value
-        .replace(/\p{Cc}/gu, ' ')
-        .slice(0, limit)
-        .trim()
-    : undefined;
+/** Control-strip and bound display text the way native already does: by code point, never splitting a pair. */
+function text(value: unknown, limit: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  let bounded = '';
+  let count = 0;
+  for (const point of value) {
+    if (count === limit) break;
+    bounded += point;
+    count += 1;
+  }
+  return bounded.replace(/\p{Cc}/gu, ' ').trim();
+}
 
 const nullableToken = (value: unknown): string | null | undefined => (value === null ? null : token(value));
 const nullableText = (value: unknown, limit: number): string | null | undefined =>

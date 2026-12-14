@@ -43,20 +43,40 @@ const ROWS = [
 
 const ok = (result: unknown): HostReply => ({ kind: 'success', data: { result } });
 
-/** A Host that answers discovery, the ACK, the list and every child read at once. */
-function host(options: { discovery?: Wire; epoch?: string; rows?: unknown[]; events?: Record<string, Wire[]> } = {}) {
+/**
+ * A Host that answers discovery, the ACK, the list and every child read at once;
+ * `failReads` answers the first reads instead.
+ */
+function host(
+  options: {
+    discovery?: Wire;
+    epoch?: string;
+    rows?: unknown[];
+    events?: Record<string, Wire[]>;
+    failReads?: HostReply[];
+  } = {}
+) {
   const epoch = options.epoch ?? EPOCH;
   const listeners = new Map<string, Set<(data: unknown) => void>>();
   const calls: string[] = [];
+  const reads: string[] = [];
+  const failures = [...(options.failReads ?? [])];
+  let discoveries = 0;
   const restamp = (events: Wire[]): Wire[] =>
     events.map((event) => ({ ...event, data: { ...(event.data as Record<string, unknown>), epoch } }));
   const transport: ChildRecordsTransport = {
-    discover: async () => hostReply(options.discovery ?? discoveryFor()),
+    discover: async () => {
+      discoveries += 1;
+      return hostReply(options.discovery ?? discoveryFor());
+    },
     call: async (_conversationId, body) => {
       calls.push(body.method);
       if (body.method.endsWith('/children/list')) {
         return ok({ epoch, children: options.rows ?? ROWS, nextPage: null, childApprovals: true, notice: null });
       }
+      reads.push(String(body.payload.childId));
+      const failure = failures.shift();
+      if (failure) return failure;
       const events =
         body.payload.afterSeq === undefined
           ? restamp((options.events ?? EVENTS)[String(body.payload.childId)] ?? [])
@@ -81,7 +101,7 @@ function host(options: { discovery?: Wire; epoch?: string; rows?: unknown[]; eve
       return () => set.delete(listener);
     },
   };
-  return { transport, calls };
+  return { transport, calls, reads, discoveries: () => discoveries };
 }
 
 const card = (id: string, meta: Record<string, unknown>, title = 'agent'): IMessageAcpToolCall =>
@@ -133,15 +153,20 @@ function renderChat(messages: IMessageAcpToolCall[], transport: ChildRecordsTran
 }
 
 describe('S3 child records panel', () => {
-  it('lets each of two children expand its own text and tool records', async () => {
-    renderChat([parentCard(), childCard], host().transport);
+  it('reads and shows only the records a user opens, one child at a time', async () => {
+    const live = host();
+    renderChat([parentCard(), childCard], live.transport);
     await waitFor(() => expect(screen.getAllByRole('button', { name: showName })).toHaveLength(2));
+    expect(live.reads).toEqual([]);
     fireEvent.click(within(itemOf('sub-a')).getByRole('button', { name: showName }));
-    expect(within(itemOf('sub-a')).getByText('Fixture progress A')).toBeInTheDocument();
+    expect(within(itemOf('sub-a')).getByText('acp.subagents.records.loading')).toBeInTheDocument();
+    expect(await within(itemOf('sub-a')).findByText('Fixture progress A')).toBeInTheDocument();
+    expect(live.reads).toEqual(['sub-a']);
     expect(screen.queryByText('Fixture progress B')).not.toBeInTheDocument();
     fireEvent.click(within(itemOf('sub-b')).getByRole('button', { name: showName }));
     const records = within(itemOf('sub-b'));
-    expect(records.getByText('Fixture progress B')).toBeInTheDocument();
+    expect(await records.findByText('Fixture progress B')).toBeInTheDocument();
+    expect(live.reads).toEqual(['sub-a', 'sub-b']);
     expect(
       records.getByText('acp.subagents.records.tool(name=write,status=acp.subagents.records.toolStatus.ok)')
     ).toBeInTheDocument();
@@ -151,6 +176,7 @@ describe('S3 child records panel', () => {
   it('shows the state changes once each, in seq order', async () => {
     renderChat([parentCard()], host().transport);
     fireEvent.click(await screen.findByRole('button', { name: showName }));
+    await within(itemOf('sub-a')).findByText('Fixture progress A');
     const kinds = within(itemOf('sub-a'))
       .getAllByRole('listitem')
       .map((element) => element.getAttribute('data-record-kind'));
@@ -163,6 +189,8 @@ describe('S3 child records panel', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: showName })).toHaveLength(2));
     fireEvent.click(within(itemOf('sub-a')).getByRole('button', { name: showName }));
     fireEvent.click(within(itemOf('sub-b')).getByRole('button', { name: showName }));
+    await screen.findByText('Fixture progress A');
+    await screen.findByText('Fixture progress B');
     const hide = within(itemOf('sub-a')).getByRole('button', { name: /^acp\.subagents\.records\.hide/ });
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(hide);
@@ -200,12 +228,35 @@ describe('S3 child records panel', () => {
     );
   });
 
-  it('keeps the ordinary parent card and sends nothing when the runtime has no S3', async () => {
+  it('shows a read that cannot complete and reads it again on retry', async () => {
+    const live = host({ failReads: [{ kind: 'failure', status: 400, code: 'EXT_INVALID' }] });
+    renderChat([parentCard()], live.transport);
+    fireEvent.click(await screen.findByRole('button', { name: showName }));
+    expect(await within(itemOf('sub-a')).findByText('acp.subagents.records.failed')).toBeInTheDocument();
+    expect(screen.queryByText('Fixture progress A')).not.toBeInTheDocument();
+    fireEvent.click(within(itemOf('sub-a')).getByRole('button', { name: 'acp.subagents.records.retry' }));
+    expect(await within(itemOf('sub-a')).findByText('Fixture progress A')).toBeInTheDocument();
+    expect(screen.queryByText('acp.subagents.records.failed')).not.toBeInTheDocument();
+    expect(live.reads).toEqual(['sub-a', 'sub-a']);
+  });
+
+  it('says a lost read is being retried instead of showing no records', async () => {
+    const live = host({ failReads: [{ kind: 'failure', status: 0 }] });
+    renderChat([parentCard()], live.transport);
+    fireEvent.click(await screen.findByRole('button', { name: showName }));
+    expect(await within(itemOf('sub-a')).findByText('acp.subagents.records.retrying')).toBeInTheDocument();
+    expect(within(itemOf('sub-a')).getByText('acp.subagents.records.loading')).toBeInTheDocument();
+    expect(within(itemOf('sub-a')).queryByText('acp.subagents.records.empty')).not.toBeInTheDocument();
+    expect(within(itemOf('sub-a')).queryByRole('button', { name: 'acp.subagents.records.retry' })).toBeNull();
+  });
+
+  it('keeps the ordinary parent card and sends only the discovery GET when the runtime has no S3', async () => {
     const legacy = host({ discovery: trace('h1-request-only').frames[7].wire });
     renderChat([parentCard(), childCard], legacy.transport);
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole('button', { name: showName })).not.toBeInTheDocument();
+    expect(legacy.discoveries()).toBe(1);
     expect(legacy.calls).toEqual([]);
   });
 
@@ -213,8 +264,29 @@ describe('S3 child records panel', () => {
     const off = host();
     renderChat([parentCard()], off.transport, false);
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(off.discoveries()).toBe(0);
     expect(off.calls).toEqual([]);
     expect(screen.getByText('acp.subagents.child(profile=worker,index=1)')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: showName })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the runtime has no S3', true],
+    ['the chat is not an Aelix chat', false],
+  ])('does not tag a stored adapter-closed card as last confirmed when %s', async (_name, enabled) => {
+    const closed = parentCard('call-1', ['sub-a'], {
+      id: 'sub-a',
+      epoch: EPOCH,
+      seq: 5,
+      event: 'state',
+      end: 'stopped',
+      closedBy: 'adapter',
+    });
+    const legacy = host({ discovery: trace('h1-request-only').frames[7].wire });
+    renderChat([closed], legacy.transport, enabled);
+    await waitFor(() => expect(legacy.discoveries()).toBe(enabled ? 1 : 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByText('acp.subagents.child(profile=worker,index=1)')).toBeInTheDocument();
+    expect(document.querySelector('[data-card-last-confirmed]')).toBeNull();
   });
 });

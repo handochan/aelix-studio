@@ -76,8 +76,8 @@
       "loadFailed": "无法加载完整报告。"
     },
     "records": {
-      "show": "查看记录（{{total}}）",
-      "hide": "收起记录（{{total}}）",
+      "show": "查看记录",
+      "hide": "收起记录",
       "title": "{{id}} 的记录",
       "empty": "暂无记录。",
       "lastConfirmed": "最后确认",
@@ -105,7 +105,11 @@
       "wrapUpCleared": "收尾请求已清除",
       "approvalAsked": "等待批准：{{name}}",
       "approvalClosed": "批准请求已结束：{{name}}",
-      "stuck": "可能卡住：{{value}}"
+      "stuck": "可能卡住：{{value}}",
+      "loading": "正在加载记录…",
+      "retrying": "记录加载失败，正在重试…",
+      "failed": "部分记录未能加载。",
+      "retry": "重试"
     }
   },
   "runningInput": {

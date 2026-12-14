@@ -76,8 +76,8 @@
       "loadFailed": "Le rapport complet n'a pas pu être chargé."
     },
     "records": {
-      "show": "Afficher les entrées ({{total}})",
-      "hide": "Masquer les entrées ({{total}})",
+      "show": "Afficher les entrées",
+      "hide": "Masquer les entrées",
       "title": "Entrées de {{id}}",
       "empty": "Aucune entrée pour l’instant.",
       "lastConfirmed": "Dernier état confirmé",
@@ -105,7 +105,11 @@
       "wrapUpCleared": "Demande de conclusion retirée",
       "approvalAsked": "En attente d’approbation : {{name}}",
       "approvalClosed": "Demande d’approbation close : {{name}}",
-      "stuck": "Peut-être bloqué : {{value}}"
+      "stuck": "Peut-être bloqué : {{value}}",
+      "loading": "Chargement des entrées…",
+      "retrying": "Impossible de charger les entrées. Nouvelle tentative…",
+      "failed": "Certaines entrées n’ont pas pu être chargées.",
+      "retry": "Réessayer"
     }
   },
   "runningInput": {

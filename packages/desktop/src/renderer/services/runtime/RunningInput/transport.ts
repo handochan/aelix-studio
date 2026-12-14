@@ -33,6 +33,8 @@ export type RelayFailure = Readonly<{
   status: number;
   code?: (typeof RELAY_CODES)[number];
   rpcCode?: number;
+  /** A rate-limited or unavailable reply's `Retry-After`, in milliseconds (at most 30 s). */
+  retryAfterMs?: number;
   reportedCode?: string;
   emptyBody?: boolean;
   malformedEnvelope?: boolean;
@@ -51,6 +53,16 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 type JsonBody = { body: unknown; empty: boolean };
 
+const RETRY_AFTER_CEILING_MS = 30_000;
+
+/** `Retry-After` as delta-seconds or an HTTP date, bounded; absent or unreadable is undefined. */
+function retryAfterOf(response: Response): number | undefined {
+  const value = typeof response.headers?.get === 'function' ? response.headers.get('retry-after') : null;
+  if (!value) return undefined;
+  const seconds = /^\d+$/.test(value.trim()) ? Number(value.trim()) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(seconds) ? Math.min(Math.max(seconds, 0), RETRY_AFTER_CEILING_MS) : undefined;
+}
+
 /** Send one JSON request and preserve the status of replies with malformed or empty bodies. */
 export async function requestJson(
   url: string,
@@ -58,7 +70,7 @@ export async function requestJson(
   lifetime: AbortSignal | undefined,
   timeoutMs: number,
   maxResponseBytes?: number
-): Promise<JsonBody & { status: number }> {
+): Promise<JsonBody & { status: number; retryAfterMs?: number }> {
   try {
     const timeout = AbortSignal.timeout(timeoutMs);
     const response = await fetchFromDesktopOrBrowser(url, {
@@ -68,15 +80,17 @@ export async function requestJson(
       redirect: 'error',
       signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout,
     });
+    const retryAfterMs = response.status === 429 || response.status === 503 ? retryAfterOf(response) : undefined;
+    const retry = retryAfterMs === undefined ? {} : { retryAfterMs };
     try {
       const parsed =
         maxResponseBytes === undefined
           ? { body: (await response.json()) as unknown, empty: false }
           : await readBoundedJson(response, maxResponseBytes);
-      return { status: response.status, ...parsed };
+      return { status: response.status, ...parsed, ...retry };
     } catch {
       // The caller classifies a missing or invalid envelope using the HTTP status.
-      return { status: response.status, body: undefined, empty: false };
+      return { status: response.status, body: undefined, empty: false, ...retry };
     }
   } catch {
     return { status: 0, body: undefined, empty: false };
@@ -126,6 +140,7 @@ export async function requestRelay(
     status,
     body: responseBody,
     empty,
+    retryAfterMs,
   } = await requestJson(
     getBaseUrl() + path,
     {
@@ -161,6 +176,7 @@ export async function requestRelay(
       status,
       code,
       rpcCode: code === 'EXT_AGENT_ERROR' ? rpcCode : undefined,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       ...(maxResponseBytes === undefined
         ? {}
         : {

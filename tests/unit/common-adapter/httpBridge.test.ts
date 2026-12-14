@@ -28,6 +28,7 @@ import {
   BackendConnectionError,
   isBackendHttpError,
   wsEmitter,
+  wsFrameEmitter,
   wsMappedEmitter,
   stubEmitter,
   httpRequest,
@@ -592,6 +593,33 @@ describe('httpBridge', () => {
         ]);
       } finally {
         unsubscribe();
+        socket.close();
+        debug.mockRestore();
+      }
+    });
+
+    it('gives frame listeners the received text and plain listeners only the data', () => {
+      const name = 'conversation.acpExtension';
+      const data = { marker: '별' };
+      const text = JSON.stringify({ name, data }, null, 2);
+      const plain = vi.fn();
+      const framed = vi.fn();
+      const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+      vi.stubGlobal('window', { __backendPort: 13400 });
+      vi.stubGlobal('WebSocket', FakeWebSocket);
+      const offPlain = wsEmitter<unknown>(name).on(plain);
+      const offFramed = wsFrameEmitter(name).on(framed);
+      const socket = FakeWebSocket.instances.at(-1)!;
+      try {
+        socket.dispatchMessage(text);
+        expect(plain).toHaveBeenCalledExactlyOnceWith(data);
+        expect(framed).toHaveBeenCalledExactlyOnceWith(data, text);
+        offFramed();
+        socket.dispatchMessage(text);
+        expect(plain).toHaveBeenCalledTimes(2);
+        expect(framed).toHaveBeenCalledTimes(1);
+      } finally {
+        offPlain();
         socket.close();
         debug.mockRestore();
       }

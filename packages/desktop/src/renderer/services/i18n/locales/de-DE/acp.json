@@ -76,8 +76,8 @@
       "loadFailed": "Der vollständige Bericht konnte nicht geladen werden."
     },
     "records": {
-      "show": "Einträge anzeigen ({{total}})",
-      "hide": "Einträge ausblenden ({{total}})",
+      "show": "Einträge anzeigen",
+      "hide": "Einträge ausblenden",
       "title": "Einträge von {{id}}",
       "empty": "Noch keine Einträge.",
       "lastConfirmed": "Zuletzt bestätigt",
@@ -105,7 +105,11 @@
       "wrapUpCleared": "Abschlussanforderung aufgehoben",
       "approvalAsked": "Wartet auf Freigabe: {{name}}",
       "approvalClosed": "Freigabeanfrage beendet: {{name}}",
-      "stuck": "Möglicherweise festgefahren: {{value}}"
+      "stuck": "Möglicherweise festgefahren: {{value}}",
+      "loading": "Einträge werden geladen…",
+      "retrying": "Einträge konnten nicht geladen werden. Neuer Versuch läuft…",
+      "failed": "Einige Einträge konnten nicht geladen werden.",
+      "retry": "Erneut versuchen"
     }
   },
   "runningInput": {

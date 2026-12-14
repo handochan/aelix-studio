@@ -1,9 +1,10 @@
 import { Button, Tag } from '@arco-design/web-react';
 import { Down, Right } from '@icon-park/react';
-import React, { useId, useState } from 'react';
+import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ChildEnd, ChildState } from '@/renderer/services/runtime/ChildRecords';
-import type { ChildRecordItem, ChildRecordView, ChildToolStatus } from './cardChildren';
+import { useChildRecordsActions } from './ChildRecordsContext';
+import type { ChildRecordItem, ChildRecordStatus, ChildRecordView, ChildToolStatus } from './cardChildren';
 
 const STATE_KEYS = {
   starting: 'acp.subagents.states.starting',
@@ -26,6 +27,17 @@ const TOOL_KEYS = {
   noResult: 'acp.subagents.records.toolStatus.noResult',
   other: 'acp.subagents.records.toolStatus.other',
 } as const satisfies Record<ChildToolStatus, string>;
+
+const STATUS_KEYS = {
+  retrying: 'acp.subagents.records.retrying',
+  failed: 'acp.subagents.records.failed',
+  unavailable: 'acp.subagents.records.unavailable',
+} as const satisfies Partial<Record<ChildRecordStatus, string>>;
+/** What an open list without records says; a failure is already named next to the toggle. */
+function emptyKey(status: ChildRecordStatus) {
+  if (status === 'idle') return 'acp.subagents.records.empty' as const;
+  return status === 'loading' || status === 'retrying' ? ('acp.subagents.records.loading' as const) : null;
+}
 
 const RecordItem: React.FC<{ item: ChildRecordItem }> = ({ item }) => {
   const { t } = useTranslation();
@@ -78,13 +90,17 @@ const RecordItem: React.FC<{ item: ChildRecordItem }> = ({ item }) => {
 };
 
 /**
- * One child's own text and tool records, collapsed until asked for. Read-only:
- * slice 2 adds the approval, steer and stop controls next to the toggle.
+ * One child's own text and tool records, collapsed until asked for. The model keeps
+ * the open state and reads only open children. Read-only: slice 2 adds the approval,
+ * steer and stop controls next to the toggle.
  */
 const ChildRecords: React.FC<{ view: ChildRecordView }> = ({ view }) => {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const actions = useChildRecordsActions();
+  const open = view.expanded;
   const regionId = useId();
+  const status = view.status === 'idle' || view.status === 'loading' ? undefined : view.status;
+  const empty = view.items.length === 0 ? emptyKey(view.status) : null;
   return (
     <div className='mt-4px min-w-0' data-child-records={view.id} data-child-live={view.live}>
       <div className='flex flex-wrap items-center gap-8px'>
@@ -95,16 +111,21 @@ const ChildRecords: React.FC<{ view: ChildRecordView }> = ({ view }) => {
           aria-expanded={open}
           aria-controls={regionId}
           icon={open ? <Down theme='outline' size='12' /> : <Right theme='outline' size='12' />}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => actions?.expand(view.epoch, view.id, !open)}
         >
-          {t(open ? 'acp.subagents.records.hide' : 'acp.subagents.records.show', { total: view.items.length })}
+          {t(open ? 'acp.subagents.records.hide' : 'acp.subagents.records.show')}
         </Button>
         {!view.live && (
           <Tag size='small' data-child-last-confirmed='true'>
             {t('acp.subagents.records.lastConfirmed')}
           </Tag>
         )}
-        {view.unavailable && <span>{t('acp.subagents.records.unavailable')}</span>}
+        {status && <span data-child-status={status}>{t(STATUS_KEYS[status])}</span>}
+        {status === 'failed' && (
+          <Button size='mini' type='text' className='!px-0' onClick={() => actions?.retryRead(view.epoch, view.id)}>
+            {t('acp.subagents.records.retry')}
+          </Button>
+        )}
       </div>
       {open && (
         <div
@@ -118,7 +139,7 @@ const ChildRecords: React.FC<{ view: ChildRecordView }> = ({ view }) => {
               {t('acp.subagents.records.trimmed')}
             </div>
           )}
-          {view.items.length === 0 && <div role='listitem'>{t('acp.subagents.records.empty')}</div>}
+          {empty && <div role='listitem'>{t(empty)}</div>}
           {view.items.map((item) => (
             <div key={item.key} role='listitem' data-record-kind={item.kind} className='min-w-0 break-words'>
               <RecordItem item={item} />

@@ -76,8 +76,8 @@
       "loadFailed": "無法載入完整報告。"
     },
     "records": {
-      "show": "檢視記錄（{{total}}）",
-      "hide": "收合記錄（{{total}}）",
+      "show": "檢視記錄",
+      "hide": "收合記錄",
       "title": "{{id}} 的記錄",
       "empty": "尚無記錄。",
       "lastConfirmed": "最後確認",
@@ -105,7 +105,11 @@
       "wrapUpCleared": "收尾要求已清除",
       "approvalAsked": "等待核准：{{name}}",
       "approvalClosed": "核准要求已結束：{{name}}",
-      "stuck": "可能卡住：{{value}}"
+      "stuck": "可能卡住：{{value}}",
+      "loading": "正在載入記錄…",
+      "retrying": "記錄載入失敗，正在重試…",
+      "failed": "部分記錄無法載入。",
+      "retry": "重試"
     }
   },
   "runningInput": {

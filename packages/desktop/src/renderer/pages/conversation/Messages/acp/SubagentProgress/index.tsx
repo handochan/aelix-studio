@@ -3,7 +3,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import CancelReport from './CancelReport';
 import ChildRecords from './ChildRecords';
-import { useCardChildRecords } from './ChildRecordsContext';
+import { useCardChildRecords, useChildRecordsSupported } from './ChildRecordsContext';
 import type { ChildCard } from './cardChildren';
 import type { CancelReportView, SubagentProgress, SubagentState } from './types';
 export { isChildCard, readCardChild, type ChildCard } from './cardChildren';
@@ -51,6 +51,8 @@ const SubagentProgressPanel: React.FC<{
     rows.map((child) => child.id),
     card?.epoch
   );
+  // Current ACP marks adapter-closed cards even without S3; the tag belongs to S3 chats only.
+  const lastConfirmed = useChildRecordsSupported() && card?.closedByAdapter === true;
   if (!progress && records.extra.length === 0) return null;
   const number = new Intl.NumberFormat(i18n?.language, { maximumSignificantDigits: 6 });
   const tokens = new Intl.NumberFormat(i18n?.language, { maximumFractionDigits: 0 });
@@ -58,7 +60,7 @@ const SubagentProgressPanel: React.FC<{
   const unavailable = t('acp.subagents.unavailable');
   return (
     <>
-      {card?.closedByAdapter && (
+      {lastConfirmed && (
         <div className='mt-8px'>
           <Tag size='small' data-card-last-confirmed='true'>
             {t('acp.subagents.records.lastConfirmed')}

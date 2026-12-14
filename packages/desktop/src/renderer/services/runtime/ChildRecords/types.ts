@@ -69,18 +69,21 @@ export type ChildRefusal = { refused: string };
 /** A host reply as the relay transport reports it. */
 export type HostReply =
   | { kind: 'success'; data: unknown }
-  | { kind: 'failure'; status: number; code?: string; rpcCode?: number };
+  | { kind: 'failure'; status: number; code?: string; rpcCode?: number; retryAfterMs?: number };
 
 /** A missing interval of a child's records, shown once. */
 export type ChildGap = { from: number; through: number };
 
 /**
- * - `open`: reads continue whenever a newer seq is known.
+ * - `open`: reads continue while the child is expanded and a newer seq is known.
+ * - `retrying`: a read was lost, timed out, rate limited or hit a server error;
+ *   the same read is retried after backoff.
  * - `ended`: the last attempt ended (typed refusal, empty or nonadvancing page);
- *   shows the last confirmed records until a newer seq is announced.
+ *   shows the last confirmed records until a newer seq is announced or the user retries.
+ * - `failed`: retries ran out or the failure is terminal; the user can retry.
  * - `unavailable`: the runtime no longer lists the child (unknown or tombstoned).
  */
-export type ChildReadState = 'open' | 'ended' | 'unavailable';
+export type ChildReadState = 'open' | 'retrying' | 'ended' | 'failed' | 'unavailable';
 
 export type ChildRecord = {
   id: string;
@@ -108,6 +111,14 @@ export type ChildRecord = {
   read: ChildReadState;
   /** False once the binding, epoch or listing that produced it is gone. */
   live: boolean;
+  /** The user opened its records; only open children are read. */
+  expanded: boolean;
+  /** Consecutive transient read failures (backoff exponent). */
+  readFailures: number;
+  /** The retry of a `retrying` read is scheduled. */
+  retryScheduled: boolean;
+  /** Delay the host asked for with the last rate-limited read. */
+  retryAfterMs: number | null;
 };
 
 /**
@@ -126,6 +137,8 @@ export type RequestKind = 'discover' | 'list' | 'events';
 
 /** Identifies one issued request; results of another attempt or binding are dropped. */
 export type RequestTag = {
+  /** Unique per request; a reply applies only while it is the key's current request. */
+  id: number;
   key: string;
   kind: RequestKind;
   attempt: number;
@@ -148,6 +161,8 @@ export type ChildRecordsState = {
   failures: number;
   backoffNext: 'discover' | 'snapshot';
   backoffScheduled: boolean;
+  /** Delay the Host asked for (`Retry-After`) with the failure that started this backoff. */
+  backoffRetryAfterMs: number | null;
   subscribeSent: boolean;
   acked: boolean;
   /** A subscription that must be released before the next one. */
@@ -165,8 +180,13 @@ export type ChildRecordsState = {
   children: Record<string, ChildRecord>;
   /** Children of an earlier epoch or binding, kept as last confirmed display. */
   retired: ChildRecord[];
-  /** Keys of requests issued in this attempt and not yet settled. */
-  started: Record<string, true>;
+  /** Request ID of each key issued in this attempt and not yet answered. */
+  started: Record<string, number>;
+  /** Relay calls not yet answered, of any attempt, by request ID: their binding. */
+  inFlight: Record<number, string>;
+  nextRequestId: number;
+  /** Discovery advertised the S3 reads for the current binding. */
+  supported: boolean;
   /** Frames that contradicted an identity already published for their seq. */
   conflicts: number;
   /** Binding of the live frame that last triggered discovery, probed once. */
@@ -193,7 +213,13 @@ export type ChildRecordsAction =
   /** The realtime socket was replaced; its subscriptions are gone. */
   | { type: 'transportLost' }
   /** A live `message.stream` frame; only `acp_tool_call` frames with `_meta["aelix/child"]` matter. */
-  | { type: 'projection'; data: unknown };
+  | { type: 'projection'; data: unknown }
+  /** The user opened or closed one child's records. */
+  | { type: 'expand'; epoch: string; childId: string; open: boolean }
+  /** The user asked to read a failed or incomplete child again. */
+  | { type: 'retryRead'; epoch: string; childId: string }
+  | { type: 'readBackoffScheduled'; epoch: string; childId: string }
+  | { type: 'readRetry'; epoch: string; childId: string; failures: number };
 
 export type ChildRecordsNeed =
   | { kind: 'discover'; tag: RequestTag }
@@ -201,4 +227,5 @@ export type ChildRecordsNeed =
   | { kind: 'subscribe'; bindingId: string; attempt: number }
   | { kind: 'list'; tag: RequestTag; payload: { epoch?: string; page?: string } }
   | { kind: 'events'; tag: RequestTag; payload: { epoch: string; childId: string; afterSeq?: number } }
-  | { kind: 'backoff'; attempt: number; failures: number };
+  | { kind: 'backoff'; attempt: number; failures: number; retryAfterMs: number | null }
+  | { kind: 'readBackoff'; epoch: string; childId: string; failures: number; retryAfterMs: number | null };

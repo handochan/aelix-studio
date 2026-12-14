@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACK_TIMEOUT_MS,
   MAX_CONCURRENT_CALLS,
+  MAX_READ_RETRIES,
   STABLE_MS,
   backoffDelay,
   startChildRecords,
@@ -26,7 +27,7 @@ type Pending = {
 function fakeHost() {
   const pending: Pending[] = [];
   const sent: { name: string; data: unknown }[] = [];
-  const listeners = new Map<string, Set<(data: unknown) => void>>();
+  const listeners = new Map<string, Set<(data: unknown, frameBytes?: number) => void>>();
   let socketOpen = true;
   const transport: ChildRecordsTransport = {
     discover: (_conversationId, signal) =>
@@ -52,7 +53,8 @@ function fakeHost() {
     closeSocket: () => {
       socketOpen = false;
     },
-    emit: (name: string, data?: unknown) => listeners.get(name)?.forEach((listener) => listener(data)),
+    emit: (name: string, data?: unknown, frameBytes?: number) =>
+      listeners.get(name)?.forEach((listener) => listener(data, frameBytes)),
     /** Answer the oldest open request. */
     async answer(reply: HostReply): Promise<Pending> {
       const next = pending.shift();
@@ -150,25 +152,86 @@ describe('S3 child records driver', () => {
     ]);
   });
 
-  it('reads each listed child from the start', async () => {
-    const { host } = await ready(['sub-a', 'sub-b']);
+  it('reads a listed child only once its records are opened, from the start', async () => {
+    const { host, driver } = await ready(['sub-a', 'sub-b']);
+    expect(host.pending).toEqual([]);
+    driver.expand(EPOCH, 'sub-b', true);
     expect(host.pending.map((request) => request.body)).toEqual([
-      { bindingId: 'b-21', method: '_aelix/session/children/events', payload: { epoch: EPOCH, childId: 'sub-a' } },
       { bindingId: 'b-21', method: '_aelix/session/children/events', payload: { epoch: EPOCH, childId: 'sub-b' } },
     ]);
   });
 
+  const page = (id: string) => ok({ epoch: EPOCH, events: [], nextSeq: 3, lowSeq: 1, gap: false, hasMore: false, id });
+
   it(`keeps at most ${MAX_CONCURRENT_CALLS} relay calls in flight per binding`, async () => {
-    const { host } = await ready(['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+    const { host, driver } = await ready(['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+    for (const id of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) driver.expand(EPOCH, id, true);
     expect(host.pending).toHaveLength(MAX_CONCURRENT_CALLS);
-    const page = (id: string) =>
-      ok({ epoch: EPOCH, events: [], nextSeq: 3, lowSeq: 1, gap: false, hasMore: false, id });
     await host.answer(page('c1'));
     expect(host.pending).toHaveLength(MAX_CONCURRENT_CALLS);
     expect(host.pending.map((request) => request.body?.payload.childId)).toEqual(['c2', 'c3', 'c4', 'c5']);
   });
 
-  it('measures buffered frames in UTF-8 bytes of their JSON', async () => {
+  it(`counts the calls of a superseded attempt toward the ${MAX_CONCURRENT_CALLS}-call cap`, async () => {
+    const { host, driver } = await ready(['c1', 'c2', 'c3', 'c4']);
+    for (const id of ['c1', 'c2', 'c3', 'c4']) driver.expand(EPOCH, id, true);
+    expect(host.pending).toHaveLength(MAX_CONCURRENT_CALLS);
+    // A compact resync replaces the attempt while the four reads are still open.
+    host.emit('conversation.acpExtension', {
+      ...ack(1),
+      method: '_aelix/session/children/activity',
+      payload: { epoch: EPOCH, resync: true },
+    });
+    expect(driver.getState().phase).toBe('snapshot');
+    expect(host.pending).toHaveLength(MAX_CONCURRENT_CALLS);
+    await host.answer(page('c1'));
+    expect(host.pending.map((request) => request.body?.method)).toEqual([
+      ...Array.from({ length: MAX_CONCURRENT_CALLS - 1 }, () => '_aelix/session/children/events'),
+      '_aelix/session/children/list',
+    ]);
+  });
+
+  it('retries a lost read with the same cursor after backoff, then shows the failure', async () => {
+    const { host, time, driver } = await ready(['sub-a']);
+    driver.expand(EPOCH, 'sub-a', true);
+    for (let failure = 1; failure <= MAX_READ_RETRIES; failure += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      const lost = await host.answer({ kind: 'failure', status: 0 });
+      expect(host.pending).toEqual([]);
+      expect(driver.getState().children['sub-a']).toMatchObject({ read: 'retrying', readFailures: failure });
+      time.advance(backoffDelay(failure, () => 0.5));
+      expect(host.pending.map((request) => request.body)).toEqual([lost.body]);
+    }
+    await host.answer({ kind: 'failure', status: 503 });
+    time.advance(30_000);
+    expect(host.pending).toEqual([]);
+    expect(driver.getState().children['sub-a'].read).toBe('failed');
+    driver.retryRead(EPOCH, 'sub-a');
+    expect(host.pending.map((request) => request.body?.payload)).toEqual([{ epoch: EPOCH, childId: 'sub-a' }]);
+  });
+
+  it('waits at least the Retry-After of a rate-limited read', async () => {
+    const { host, time, driver } = await ready(['sub-a']);
+    driver.expand(EPOCH, 'sub-a', true);
+    await host.answer({ kind: 'failure', status: 429, code: 'EXT_RATE_LIMITED', retryAfterMs: 5000 });
+    time.advance(4999);
+    expect(host.pending).toEqual([]);
+    time.advance(1);
+    expect(host.pending).toHaveLength(1);
+  });
+
+  it('bounds the post-ACK buffer by the received frame text when the transport has it', async () => {
+    const { host, driver } = start();
+    await host.answer(hostReply(discoveryFor()));
+    host.emit('conversation.acpExtensionsSubscribed', ack());
+    const frame = { ...ack(1), method: '_aelix/session/children/activity', payload: { epoch: EPOCH, children: [] } };
+    host.emit('conversation.acpExtension', frame, 300 * 1024);
+    expect(driver.getState().bufferBytes).toBe(300 * 1024);
+    host.emit('conversation.acpExtension', { ...frame, relaySeq: 2 }, 300 * 1024);
+    expect(driver.getState()).toMatchObject({ phase: 'backoff', buffer: [], bufferBytes: 0 });
+  });
+
+  it('measures buffered frames in UTF-8 bytes of their JSON without the frame text', async () => {
     const { host, driver } = start();
     await host.answer(hostReply(discoveryFor()));
     host.emit('conversation.acpExtensionsSubscribed', ack());
@@ -187,6 +250,15 @@ describe('S3 child records driver', () => {
     await host.answer({ kind: 'failure', status: 503 });
     expect(host.pending).toEqual([]);
     time.advance(backoffDelay(1, () => 0.5) - 1);
+    expect(host.pending).toEqual([]);
+    time.advance(1);
+    expect(host.pending.map((request) => request.kind)).toEqual(['discover']);
+  });
+
+  it('waits at least the Retry-After before retrying a rate-limited discovery', async () => {
+    const { host, time } = start(0.5);
+    await host.answer({ kind: 'failure', status: 429, code: 'EXT_RATE_LIMITED', retryAfterMs: 5000 });
+    time.advance(4999);
     expect(host.pending).toEqual([]);
     time.advance(1);
     expect(host.pending.map((request) => request.kind)).toEqual(['discover']);
@@ -272,6 +344,7 @@ describe('S3 child records driver', () => {
 
   it('unsubscribes on dispose, stops listening and ignores late replies', async () => {
     const { host, time, driver, changes } = await ready(['sub-a']);
+    driver.expand(EPOCH, 'sub-a', true);
     const read = host.pending[0];
     driver.dispose();
     expect(host.sent.at(-1)).toEqual({

@@ -1,32 +1,51 @@
 import { nextAfterSeq } from './records';
 import type { ChildRecord, ChildRecordsNeed, ChildRecordsState, RequestTag } from './types';
 
-/** Concurrent relay calls per binding (contract limit). */
+/** Concurrent relay calls per binding (contract limit), counted across attempts. */
 export const MAX_CONCURRENT_CALLS = 4;
 
-const tagOf = (state: ChildRecordsState, kind: RequestTag['kind'], key: string): RequestTag => ({
-  key,
-  kind,
-  attempt: state.attempt,
-  bindingId: state.bindingId,
-  epoch: state.epoch,
-});
-
-/** Whether the child has records to read now. */
+/** Whether the user opened the child and it has records to read now. */
 export const wantsRead = (child: ChildRecord): boolean =>
-  child.live && child.read === 'open' && (child.recovering || child.knownSeq > child.cursor);
+  child.live && child.expanded && child.read === 'open' && (child.recovering || child.knownSeq > child.cursor);
+
+/** Relay calls of the current binding still waiting for a reply, whatever their attempt. */
+export const callsInFlight = (state: ChildRecordsState): number =>
+  Object.values(state.inFlight).filter((bindingId) => bindingId === state.bindingId).length;
 
 /**
  * What the transport should do next, highest priority first. Each need disappears
  * once its starting action (`requestStarted`, `subscribeSent`, `released`,
- * `backoffScheduled`) is dispatched, so a driver can loop until none is left.
+ * `backoffScheduled`, `readBackoffScheduled`) is dispatched, so a driver can loop
+ * until none is left.
  */
 export function selectChildRecordsNeeds(state: ChildRecordsState): ChildRecordsNeed[] {
   const needs: ChildRecordsNeed[] = [];
+  // Every request need gets its own ID, so several can be issued from one selection.
+  let nextId = state.nextRequestId;
+  const tagOf = (kind: RequestTag['kind'], key: string): RequestTag => ({
+    id: nextId++,
+    key,
+    kind,
+    attempt: state.attempt,
+    bindingId: state.bindingId,
+    epoch: state.epoch,
+  });
   if (state.release) needs.push({ kind: 'release', bindingId: state.release });
+  for (const child of Object.values(state.children)) {
+    if (child.live && child.read === 'retrying' && !child.retryScheduled) {
+      needs.push({
+        kind: 'readBackoff',
+        epoch: child.epoch,
+        childId: child.id,
+        failures: child.readFailures,
+        retryAfterMs: child.retryAfterMs,
+      });
+    }
+  }
+  let budget = MAX_CONCURRENT_CALLS - callsInFlight(state);
   switch (state.phase) {
     case 'discovering':
-      if (!state.started.discover) needs.push({ kind: 'discover', tag: tagOf(state, 'discover', 'discover') });
+      if (!state.started.discover) needs.push({ kind: 'discover', tag: tagOf('discover', 'discover') });
       return needs;
     case 'subscribing':
       if (!state.subscribeSent && state.bindingId && !state.release) {
@@ -34,24 +53,26 @@ export function selectChildRecordsNeeds(state: ChildRecordsState): ChildRecordsN
       }
       return needs;
     case 'snapshot': {
-      if (state.started.list) return needs;
+      if (state.started.list || budget <= 0) return needs;
       const { page, side } = state.snapshot;
-      const tag = { ...tagOf(state, 'list', 'list'), ...(page ? { page } : {}) };
+      const tag = { ...tagOf('list', 'list'), ...(page ? { page } : {}) };
       needs.push({ kind: 'list', tag, payload: page && side ? { epoch: side.epoch, page } : {} });
       return needs;
     }
     case 'backoff':
-      if (!state.backoffScheduled) needs.push({ kind: 'backoff', attempt: state.attempt, failures: state.failures });
+      if (!state.backoffScheduled) {
+        const { attempt, failures, backoffRetryAfterMs: retryAfterMs } = state;
+        needs.push({ kind: 'backoff', attempt, failures, retryAfterMs });
+      }
       return needs;
     case 'ready': {
-      let budget = MAX_CONCURRENT_CALLS - Object.keys(state.started).length;
       for (const child of Object.values(state.children)) {
         if (budget <= 0) break;
         const key = 'events:' + child.id;
         if (state.started[key] || !wantsRead(child)) continue;
         const afterSeq = nextAfterSeq(child);
         const tag: RequestTag = {
-          ...tagOf(state, 'events', key),
+          ...tagOf('events', key),
           epoch: child.epoch,
           childId: child.id,
           ...(afterSeq === undefined ? {} : { afterSeq }),

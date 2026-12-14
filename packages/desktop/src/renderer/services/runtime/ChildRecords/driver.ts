@@ -13,8 +13,11 @@ export type ChildRecordsTransport = {
   call: (conversationId: string, body: RelayCallBody, signal: AbortSignal) => Promise<HostReply>;
   /** Send one realtime frame; `false` when the socket is not open. */
   send: (name: string, data: unknown) => boolean;
-  /** Listen to one realtime event name. */
-  listen: (name: string, listener: (data: unknown) => void) => () => void;
+  /**
+   * Listen to one realtime event name. For relay frames a transport that sees the
+   * raw WebSocket text passes its UTF-8 size as `frameBytes`.
+   */
+  listen: (name: string, listener: (data: unknown, frameBytes?: number) => void) => () => void;
 };
 
 export type ChildRecordsClock = {
@@ -44,6 +47,7 @@ const defaultClock: ChildRecordsClock = {
   random: Math.random,
 };
 
+/** Fallback size of a frame whose raw text the transport cannot see: its data re-serialized. */
 const utf8Bytes = (value: unknown): number => {
   try {
     return new TextEncoder().encode(JSON.stringify(value) ?? '').length;
@@ -54,7 +58,14 @@ const utf8Bytes = (value: unknown): number => {
 
 const failed: HostReply = { kind: 'failure', status: 0 };
 
-export type ChildRecordsDriver = { getState: () => ChildRecordsState; dispose: () => void };
+export type ChildRecordsDriver = {
+  getState: () => ChildRecordsState;
+  /** Open or close one child's records; only open children are read. */
+  expand: (epoch: string, childId: string, open: boolean) => void;
+  /** Read a failed or incomplete child again. */
+  retryRead: (epoch: string, childId: string) => void;
+  dispose: () => void;
+};
 
 /**
  * Run the read side of one conversation's S3 children: discovery, subscription,
@@ -137,7 +148,17 @@ export function startChildRecords(options: {
       case 'backoff': {
         const { attempt } = need;
         dispatch({ type: 'backoffScheduled', attempt });
-        later(backoffDelay(need.failures, clock.random), () => dispatch({ type: 'retry', attempt }));
+        // A rate-limited attempt waits at least as long as the Host asked.
+        const delay = Math.max(backoffDelay(need.failures, clock.random), need.retryAfterMs ?? 0);
+        later(delay, () => dispatch({ type: 'retry', attempt }));
+        return;
+      }
+      case 'readBackoff': {
+        const { epoch, childId, failures } = need;
+        dispatch({ type: 'readBackoffScheduled', epoch, childId });
+        // A rate-limited read waits at least as long as the Host asked.
+        const delay = Math.max(backoffDelay(failures, clock.random), need.retryAfterMs ?? 0);
+        later(delay, () => dispatch({ type: 'readRetry', epoch, childId, failures }));
         return;
       }
       default:
@@ -162,7 +183,9 @@ export function startChildRecords(options: {
 
   const unlisten = [
     transport.listen(S3_EVENTS.ack, (data) => dispatch({ type: 'ack', data })),
-    transport.listen(S3_EVENTS.frame, (data) => dispatch({ type: 'relay', data, bytes: utf8Bytes(data) })),
+    transport.listen(S3_EVENTS.frame, (data, frameBytes) =>
+      dispatch({ type: 'relay', data, bytes: frameBytes ?? utf8Bytes(data) })
+    ),
     transport.listen(S3_EVENTS.error, (data) => dispatch({ type: 'relayError', data })),
     transport.listen(STREAM_EVENTS.reconnected, () => dispatch({ type: 'transportLost' })),
     transport.listen(STREAM_EVENTS.message, (data) => dispatch({ type: 'projection', data })),
@@ -171,6 +194,8 @@ export function startChildRecords(options: {
 
   return {
     getState: () => state,
+    expand: (epoch, childId, open) => dispatch({ type: 'expand', epoch, childId, open }),
+    retryRead: (epoch, childId) => dispatch({ type: 'retryRead', epoch, childId }),
     dispose: () => {
       if (disposed) return;
       // Navigation releases this socket's subscription.

@@ -76,8 +76,8 @@
       "loadFailed": "전체 보고를 불러오지 못했습니다."
     },
     "records": {
-      "show": "기록 보기 ({{total}})",
-      "hide": "기록 숨기기 ({{total}})",
+      "show": "기록 보기",
+      "hide": "기록 숨기기",
       "title": "{{id}}의 기록",
       "empty": "아직 기록이 없습니다.",
       "lastConfirmed": "마지막 확인 상태",
@@ -105,7 +105,11 @@
       "wrapUpCleared": "마무리 요청 해제됨",
       "approvalAsked": "승인 대기: {{name}}",
       "approvalClosed": "승인 요청 종료: {{name}}",
-      "stuck": "멈춤 가능성: {{value}}"
+      "stuck": "멈춤 가능성: {{value}}",
+      "loading": "기록을 불러오는 중…",
+      "retrying": "기록을 불러오지 못해 다시 시도하는 중…",
+      "failed": "일부 기록을 불러오지 못했습니다.",
+      "retry": "다시 시도"
     }
   },
   "runningInput": {

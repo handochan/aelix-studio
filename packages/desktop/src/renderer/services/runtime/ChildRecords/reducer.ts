@@ -25,6 +25,8 @@ import {
 export const MAX_BUFFER_FRAMES = 32;
 export const MAX_BUFFER_BYTES = 512 * 1024;
 const MAX_RETIRED = 64;
+/** Transient failures of one child's read retried before it shows as failed. */
+export const MAX_READ_RETRIES = 4;
 const EMPTY_SNAPSHOT: ChildRecordsState['snapshot'] = { rows: [], page: null, side: null };
 
 export function createChildRecordsState(conversationId: string): ChildRecordsState {
@@ -37,6 +39,7 @@ export function createChildRecordsState(conversationId: string): ChildRecordsSta
     failures: 0,
     backoffNext: 'discover',
     backoffScheduled: false,
+    backoffRetryAfterMs: null,
     subscribeSent: false,
     acked: false,
     release: null,
@@ -51,6 +54,9 @@ export function createChildRecordsState(conversationId: string): ChildRecordsSta
     children: {},
     retired: [],
     started: {},
+    inFlight: {},
+    nextRequestId: 1,
+    supported: false,
     conflicts: 0,
     probedBinding: null,
   };
@@ -64,11 +70,31 @@ const nextAttempt = (state: ChildRecordsState): ChildRecordsState => ({
   backoffScheduled: false,
 });
 
-const settle = (state: ChildRecordsState, tag: RequestTag): ChildRecordsState => {
-  if (!state.started[tag.key]) return state;
-  const { [tag.key]: _settled, ...started } = state.started;
-  return { ...state, started };
-};
+/** Whether a reply answers the request currently issued for its key. */
+const owns = (state: ChildRecordsState, tag: RequestTag): boolean => state.started[tag.key] === tag.id;
+
+/** A reply arrived, current or not: free its call slot, and its key when it still owns it. */
+function finish(state: ChildRecordsState, tag: RequestTag): ChildRecordsState {
+  const tracked = tag.id in state.inFlight;
+  const owned = owns(state, tag);
+  if (!tracked && !owned) return state;
+  const { [tag.id]: _call, ...inFlight } = state.inFlight;
+  const { [tag.key]: _key, ...started } = state.started;
+  return { ...state, inFlight: tracked ? inFlight : state.inFlight, started: owned ? started : state.started };
+}
+
+/** Lost replies, timeouts, rate limits and server errors are worth the same request again. */
+const isTransient = (reply: Extract<HostReply, { kind: 'failure' }>): boolean =>
+  reply.status === 0 || reply.status === 408 || reply.status === 429 || reply.status >= 500;
+
+/** A failed read retries the same read after backoff, until retries run out or the failure is terminal. */
+function failedRead(child: ChildRecord, reply: Extract<HostReply, { kind: 'failure' }>): ChildRecord {
+  const readFailures = child.readFailures + 1;
+  if (!isTransient(reply) || readFailures > MAX_READ_RETRIES) {
+    return { ...child, read: 'failed', readFailures, retryScheduled: false };
+  }
+  return { ...child, read: 'retrying', readFailures, retryScheduled: false, retryAfterMs: reply.retryAfterMs ?? null };
+}
 
 /** Keep a superseded generation's children as last confirmed display only. */
 function retireChildren(state: ChildRecordsState): ChildRecordsState {
@@ -97,12 +123,13 @@ const clearTransport = (state: ChildRecordsState): ChildRecordsState => ({
  * Transport discontinuity (priority 2): the subscription and in-flight pages are void.
  * Release it when it may still be live, then rediscover after backoff.
  */
-function discontinue(state: ChildRecordsState, release: boolean): ChildRecordsState {
+function discontinue(state: ChildRecordsState, release: boolean, retryAfterMs?: number): ChildRecordsState {
   const releasable = release && state.acked && state.bindingId ? state.bindingId : null;
   return {
     ...clearTransport(nextAttempt(state)),
     phase: 'backoff',
     backoffNext: 'discover',
+    backoffRetryAfterMs: retryAfterMs ?? null,
     failures: state.failures + 1,
     release: releasable ?? state.release,
   };
@@ -122,16 +149,44 @@ function refreshSnapshot(state: ChildRecordsState): ChildRecordsState {
 }
 
 /** Retry the snapshot after backoff while keeping the subscription (retention moved). */
-const backoffSnapshot = (state: ChildRecordsState): ChildRecordsState => ({
+const backoffSnapshot = (state: ChildRecordsState, retryAfterMs?: number): ChildRecordsState => ({
   ...nextAttempt(state),
   phase: 'backoff',
   backoffNext: 'snapshot',
+  backoffRetryAfterMs: retryAfterMs ?? null,
   failures: state.failures + 1,
   snapshot: EMPTY_SNAPSHOT,
 });
 
 function goDormant(state: ChildRecordsState, bindingId: string | null): ChildRecordsState {
-  return { ...clearTransport(dropBinding(state)), phase: 'unsupported', bindingId, subscribable: false };
+  return {
+    ...clearTransport(dropBinding(state)),
+    phase: 'unsupported',
+    bindingId,
+    subscribable: false,
+    supported: false,
+  };
+}
+
+/** Change the child of `epoch`, current or last confirmed; anything else is left alone. */
+function updateChild(
+  state: ChildRecordsState,
+  epoch: string,
+  childId: string,
+  change: (child: ChildRecord) => ChildRecord
+): ChildRecordsState {
+  const current = state.children[childId];
+  if (current?.epoch === epoch) {
+    const next = change(current);
+    return next === current ? state : { ...state, children: { ...state.children, [childId]: next } };
+  }
+  const index = state.retired.findLastIndex((child) => child.id === childId && child.epoch === epoch);
+  if (index < 0) return state;
+  const next = change(state.retired[index]);
+  if (next === state.retired[index]) return state;
+  const retired = [...state.retired];
+  retired[index] = next;
+  return { ...state, retired };
 }
 
 const withChild = (state: ChildRecordsState, child: ChildRecord, conflict = false): ChildRecordsState => ({
@@ -216,12 +271,13 @@ const isStaleBinding = (reply: HostReply): boolean =>
   reply.kind === 'failure' && (reply.code === 'EXT_STALE_BINDING' || reply.code === 'EXT_NO_LIVE_TASK');
 
 function onDiscovered(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
-  if (tag.kind !== 'discover' || tag.attempt !== state.attempt || state.phase !== 'discovering') return state;
-  const settled = settle(state, tag);
+  const current =
+    tag.kind === 'discover' && owns(state, tag) && tag.attempt === state.attempt && state.phase === 'discovering';
+  const settled = finish(state, tag);
+  if (!current) return settled;
   if (reply.kind === 'failure') {
     // Transient failures retry; a missing task, denial or auth failure waits for a new binding.
-    const transient = reply.status === 0 || reply.status >= 500 || reply.status === 429;
-    return transient ? discontinue(settled, false) : goDormant(settled, null);
+    return isTransient(reply) ? discontinue(settled, false, reply.retryAfterMs) : goDormant(settled, null);
   }
   const discovery = parseDiscovery(reply.data);
   if (!discovery) return goDormant(settled, null);
@@ -232,15 +288,23 @@ function onDiscovered(state: ChildRecordsState, tag: RequestTag, reply: HostRepl
     ...clearTransport(base),
     bindingId: discovery.bindingId,
     subscribable: discovery.activity,
+    supported: true,
     phase: discovery.activity ? 'subscribing' : 'snapshot',
   };
 }
 
 function onListed(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
-  const current = tag.kind === 'list' && tag.attempt === state.attempt && tag.bindingId === state.bindingId;
-  if (!current || state.phase !== 'snapshot') return state;
-  const settled = settle(state, tag);
-  if (reply.kind === 'failure') return isStaleBinding(reply) ? discontinue(settled, false) : backoffSnapshot(settled);
+  const current =
+    tag.kind === 'list' &&
+    owns(state, tag) &&
+    tag.attempt === state.attempt &&
+    tag.bindingId === state.bindingId &&
+    state.phase === 'snapshot';
+  const settled = finish(state, tag);
+  if (!current) return settled;
+  if (reply.kind === 'failure') {
+    return isStaleBinding(reply) ? discontinue(settled, false) : backoffSnapshot(settled, reply.retryAfterMs);
+  }
   const refusal = parseRefusal(reply.data);
   if (refusal) {
     // An expired or foreign page token restarts at the first page.
@@ -262,24 +326,24 @@ function onListed(state: ChildRecordsState, tag: RequestTag, reply: HostReply): 
 function onEventsRead(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
   const current =
     tag.kind === 'events' &&
+    owns(state, tag) &&
     tag.attempt === state.attempt &&
     tag.bindingId === state.bindingId &&
     tag.epoch === state.epoch &&
     state.phase === 'ready';
-  const child = tag.childId === undefined ? undefined : state.children[tag.childId];
-  // A late read of this attempt still frees its slot; an older attempt's slots are already gone.
-  if (!current || !child || child.epoch !== tag.epoch || !child.live) {
-    return tag.attempt === state.attempt ? settle(state, tag) : state;
-  }
-  const settled = settle(state, tag);
+  // Every reply frees its call slot; only the key's current request may change the child.
+  const settled = finish(state, tag);
+  const known = tag.childId === undefined ? undefined : state.children[tag.childId];
+  if (!current || !known || known.epoch !== tag.epoch || !known.live) return settled;
   if (reply.kind === 'failure') {
     if (isStaleBinding(reply)) return discontinue(settled, false);
     // Foreign, unknown or tombstoned IDs get no live records.
     if (reply.code === 'EXT_AGENT_ERROR' && reply.rpcCode === -33102) {
-      return withChild(settled, { ...child, read: 'unavailable', live: false });
+      return withChild(settled, { ...known, read: 'unavailable', live: false });
     }
-    return withChild(settled, { ...child, read: 'ended' });
+    return withChild(settled, failedRead(known, reply));
   }
+  const child: ChildRecord = { ...known, readFailures: 0, retryAfterMs: null };
   const refusal = parseRefusal(reply.data);
   if (refusal) {
     const ended = withChild(settled, { ...child, read: 'ended' });
@@ -354,10 +418,18 @@ function onProjection(state: ChildRecordsState, data: unknown): ChildRecordsStat
 
 export function reduceChildRecords(state: ChildRecordsState, action: ChildRecordsAction): ChildRecordsState {
   switch (action.type) {
-    case 'requestStarted':
-      return action.tag.attempt === state.attempt
-        ? { ...state, started: { ...state.started, [action.tag.key]: true } }
-        : state;
+    case 'requestStarted': {
+      const { tag } = action;
+      if (tag.attempt !== state.attempt) return state;
+      // Relay calls count toward the binding's cap until they are answered; discovery is a plain GET.
+      const binding = tag.kind === 'discover' ? null : tag.bindingId;
+      return {
+        ...state,
+        started: { ...state.started, [tag.key]: tag.id },
+        inFlight: binding === null ? state.inFlight : { ...state.inFlight, [tag.id]: binding },
+        nextRequestId: Math.max(state.nextRequestId, tag.id + 1),
+      };
+    }
     case 'discovered':
       return onDiscovered(state, action.tag, action.reply);
     case 'listed':
@@ -399,6 +471,29 @@ export function reduceChildRecords(state: ChildRecordsState, action: ChildRecord
         : { ...state, release: null };
     case 'projection':
       return onProjection(state, action.data);
+    case 'expand':
+      return updateChild(state, action.epoch, action.childId, (child) => {
+        // Opening a failed child again is a retry.
+        const reopen = action.open && child.live && child.read === 'failed';
+        if (child.expanded === action.open && !reopen) return child;
+        return { ...child, expanded: action.open, ...(reopen ? { read: 'open', readFailures: 0 } : {}) };
+      });
+    case 'retryRead':
+      return updateChild(state, action.epoch, action.childId, (child) =>
+        child.live && (child.read === 'failed' || child.read === 'ended')
+          ? { ...child, read: 'open', readFailures: 0, retryScheduled: false }
+          : child
+      );
+    case 'readBackoffScheduled':
+      return updateChild(state, action.epoch, action.childId, (child) =>
+        child.read === 'retrying' ? { ...child, retryScheduled: true } : child
+      );
+    case 'readRetry':
+      return updateChild(state, action.epoch, action.childId, (child) =>
+        child.read === 'retrying' && child.readFailures === action.failures
+          ? { ...child, read: 'open', retryScheduled: false }
+          : child
+      );
     default:
       return state;
   }
