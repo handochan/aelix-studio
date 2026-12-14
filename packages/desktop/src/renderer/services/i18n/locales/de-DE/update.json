@@ -1,6 +1,8 @@
 {
   "modalTitle": "Software-Update",
   "checking": "Auf Updates wird geprüft...",
+  "inAppUpdatesDisabled": "In dieser Version sind Updates in der App deaktiviert. Laden Sie zum Aktualisieren ein neueres Installationsprogramm herunter und führen Sie es aus.",
+  "downloadInstaller": "Installationsprogramm herunterladen",
   "checkFailed": "Update-Prüfung fehlgeschlagen",
   "upToDateTitle": "Du bist aktuell",
   "alreadyLatest": "Du bist bereits auf der neuesten Version",

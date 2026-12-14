@@ -103,9 +103,11 @@ vi.mock('@/common', () => ({
 }));
 
 import UpdateNotificationCard from '@/renderer/components/settings/UpdateNotificationCard';
+import { OPEN_ABOUT_EVENT } from '@/renderer/components/settings/useUpdateNotificationController';
 
 describe('UpdateNotificationCard', () => {
   beforeEach(() => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
     vi.stubGlobal('__APP_VERSION__', '2.1.15');
     mocks.manualProgressHandler = null;
     mocks.autoStatusHandler = null;
@@ -685,5 +687,46 @@ describe('UpdateNotificationCard', () => {
     await waitFor(() => {
       expect(mocks.autoUpdateCheckMock).toHaveBeenCalled();
     });
+  });
+});
+
+describe('UpdateNotificationCard with a closed updater', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', false);
+    vi.stubGlobal('__APP_VERSION__', '0.1.0-beta.1');
+    mocks.autoUpdateRestoreDownloadedMock.mockResolvedValue({ success: true, data: { ready: false } });
+    mocks.consumeInstallerLastFailureMock.mockResolvedValue({ success: true, data: null });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['the Help menu', () => mocks.updateOpenHandler?.({ source: 'menu' })],
+    [
+      'the tray',
+      () => window.dispatchEvent(new CustomEvent('aionui-open-update-modal', { detail: { source: 'tray' } })),
+    ],
+  ])('opens the About notice from %s without checking for updates', async (_entry, open) => {
+    const openAbout = vi.fn();
+    window.addEventListener(OPEN_ABOUT_EVENT, openAbout);
+    try {
+      render(<UpdateNotificationCard />);
+      await waitFor(() => expect(mocks.updateOpenHandler).toBeTruthy());
+      await act(async () => {
+        open();
+      });
+
+      expect(openAbout).toHaveBeenCalledTimes(1);
+      expect(mocks.updateCheckMock).not.toHaveBeenCalled();
+      expect(mocks.autoUpdateCheckMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('update-notification-card')).not.toBeInTheDocument();
+      expect(screen.queryByText('update.upToDateTitle')).not.toBeInTheDocument();
+    } finally {
+      window.removeEventListener(OPEN_ABOUT_EVENT, openAbout);
+    }
   });
 });

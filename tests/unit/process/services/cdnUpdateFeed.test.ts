@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildStudioFeedOptions, startupUpdateEnabled, initializeDesktopUpdates } from '@/process/services/updateFeed';
 
 describe('Studio update preference', () => {
@@ -13,7 +13,15 @@ describe('Studio update preference', () => {
 });
 
 describe('manual and background update lifecycle', () => {
-  const setup = (enabled = true, discontinued = false) => {
+  beforeEach(() => vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps a later build closed until its update feed is approved', () => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', false);
+    expect(setup().schedule).not.toHaveBeenCalled();
+  });
+
+  const setup = (enabled = true, discontinued = false, version = '0.1.0-beta.2') => {
     const updater = {
       initialize: vi.fn(),
       setBeforeQuitAndInstall: vi.fn(),
@@ -22,6 +30,7 @@ describe('manual and background update lifecycle', () => {
     const options = {
       readAutoCheck: vi.fn().mockResolvedValue(enabled),
       discontinued,
+      version,
       broadcast: vi.fn(),
       beforeQuit: vi.fn(),
     };
@@ -52,5 +61,8 @@ describe('manual and background update lifecycle', () => {
   });
   it('does not schedule a discontinued-build check', () => {
     expect(setup(true, true).schedule).not.toHaveBeenCalled();
+  });
+  it('does not schedule a first-Beta check even with the automatic preference enabled', () => {
+    expect(setup(true, false, '0.1.0-beta.1').schedule).not.toHaveBeenCalled();
   });
 });

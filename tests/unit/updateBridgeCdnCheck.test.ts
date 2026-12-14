@@ -5,6 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { app } from 'electron';
 
 vi.mock('@/common/platform/bridge', () => ({
   bridge: {
@@ -93,6 +94,7 @@ afterAll(() => {
 
 it('refuses direct releases IPC while offline without fetching', async () => {
   readOfflineMode.mockReturnValueOnce(true);
+  vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   try {
@@ -129,7 +131,10 @@ const handler = async () => {
   return vi.mocked(ipcBridge.update.check.provider).mock.calls.at(-1)![0];
 };
 describe('manual Studio release checks', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
+  });
   afterEach(() => vi.unstubAllGlobals());
   it('uses Studio Releases even when a legacy renderer asks for AionUi', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify([release()])));
@@ -175,5 +180,19 @@ describe('manual Studio release checks', () => {
   it('handles an empty Studio feed without proposing an upstream update', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('[]')));
     expect((await (await handler())({})).data?.updateAvailable).toBe(false);
+  });
+  it.each([
+    { name: 'empty', releases: [] },
+    { name: 'prerelease-only', releases: [release('0.1.0-beta.2', true)] },
+  ])('keeps the first Beta closed with a $name feed even when opting into prereleases', async ({ releases }) => {
+    const check = await handler();
+    vi.mocked(app.getVersion).mockReturnValueOnce('0.1.0-beta.1');
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(releases)));
+    vi.stubGlobal('fetch', fetch);
+    expect(await check({ includePrerelease: true })).toEqual({
+      success: true,
+      data: { currentVersion: '0.1.0-beta.1', updateAvailable: false },
+    });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

@@ -15,6 +15,7 @@ import { useSettingsViewMode } from '../settingsViewContext';
 import { isElectronDesktop, openExternalUrl } from '@/renderer/utils/platform';
 import FeedbackReportModal from './FeedbackReportModal';
 import { ipcBridge } from '@/common';
+import { studioUpdatesEnabled } from '@/common/update/updatePolicy';
 import { useOfflineMode } from '@/renderer/hooks/config/useOfflineMode';
 import { getIncludePrerelease, runUpdateCheck } from '@/renderer/components/settings/checkForUpdatesShared';
 import { UPDATE_AVAILABLE_EVENT } from '@/renderer/components/settings/useUpdateNotificationController';
@@ -33,6 +34,8 @@ import {
 // which is a workspace placeholder permanently pinned at "0.0.0".
 declare const __APP_VERSION__: string;
 
+const STUDIO_RELEASES_URL = 'https://github.com/handochan/aelix-studio/releases';
+
 type LinkItem =
   | { title: string; url: string; icon: React.ReactNode; onClick?: never }
   | { title: string; onClick: () => void; icon: React.ReactNode; url?: never };
@@ -42,6 +45,7 @@ const AboutModalContent: React.FC = () => {
   const viewMode = useSettingsViewMode();
   const isPageMode = viewMode === 'page';
   const isElectron = isElectronDesktop();
+  const updatesEnabled = IS_DISCONTINUED_BUILD || studioUpdatesEnabled(__APP_VERSION__);
 
   const [offline, setOffline] = useOfflineMode(isElectron);
   const offlineHintId = useId();
@@ -52,14 +56,15 @@ const AboutModalContent: React.FC = () => {
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [updateReadyState, setLocalUpdateReadyState] = useState<UpdateReadyState>(() => getUpdateReadyState());
   const [checking, setChecking] = useState(false);
+  const updateReady = updatesEnabled && updateReadyState.ready;
 
   useEffect(() => {
-    if (isElectron)
+    if (isElectron && updatesEnabled)
       void ipcBridge.systemSettings.getAutoUpdateEnabled
         .invoke()
         .then(setAutoCheck)
         .catch(() => {});
-  }, [isElectron]);
+  }, [isElectron, updatesEnabled]);
 
   const changeOfflineMode = async (enabled: boolean) => {
     setOfflineSaving(true);
@@ -114,7 +119,8 @@ const AboutModalContent: React.FC = () => {
       return;
     }
 
-    if (updateReadyState.ready) {
+    if (!updatesEnabled) return;
+    if (updateReady) {
       if (updateReadyState.preparing) return;
       if (updateReadyState.filePath) {
         void ipcBridge.shell.openFile.invoke(updateReadyState.filePath);
@@ -158,7 +164,7 @@ const AboutModalContent: React.FC = () => {
     },
     {
       title: t('settings.updateLog'),
-      url: 'https://github.com/handochan/aelix-studio/releases',
+      url: STUDIO_RELEASES_URL,
       icon: <Right theme='outline' size='16' className='rtl-mirror' />,
     },
     {
@@ -217,20 +223,22 @@ const AboutModalContent: React.FC = () => {
             {/* Check Update Section */}
             {isElectron && (
               <div className='flex flex-col items-center gap-12px w-full max-w-300px bg-fill-2 p-16px rounded-lg'>
-                <div className='flex flex-col gap-8px w-full'>
-                  <div className='flex items-center justify-between gap-8px'>
-                    <Typography.Text>{t('settings.autoUpdateCheck')}</Typography.Text>
-                    <Switch
-                      aria-label={t('settings.autoUpdateCheck')}
-                      checked={autoCheck}
-                      loading={autoCheckSaving}
-                      onChange={(enabled) => void changeAutoCheck(enabled)}
-                    />
+                {updatesEnabled && (
+                  <div className='flex flex-col gap-8px w-full'>
+                    <div className='flex items-center justify-between gap-8px'>
+                      <Typography.Text>{t('settings.autoUpdateCheck')}</Typography.Text>
+                      <Switch
+                        aria-label={t('settings.autoUpdateCheck')}
+                        checked={autoCheck}
+                        loading={autoCheckSaving}
+                        onChange={(enabled) => void changeAutoCheck(enabled)}
+                      />
+                    </div>
+                    <Typography.Text className='text-12px text-t-secondary'>
+                      {t('settings.autoUpdateCheckDescription')}
+                    </Typography.Text>
                   </div>
-                  <Typography.Text className='text-12px text-t-secondary'>
-                    {t('settings.autoUpdateCheckDescription')}
-                  </Typography.Text>
-                </div>
+                )}
                 <div className='flex flex-col gap-8px w-full'>
                   <div className='flex items-center justify-between gap-8px'>
                     <Typography.Text>{t('settings.offlineMode')}</Typography.Text>
@@ -245,7 +253,7 @@ const AboutModalContent: React.FC = () => {
                   </div>
                   <Typography.Text className='text-12px text-t-secondary'>
                     {t('settings.offlineModeDescription')}
-                    {offline && !updateReadyState.ready && (
+                    {updatesEnabled && offline && !updateReady && (
                       <>
                         {' '}
                         <span id={offlineHintId}>{t('settings.offlineUpdateHint')}</span>
@@ -253,30 +261,42 @@ const AboutModalContent: React.FC = () => {
                     )}
                   </Typography.Text>
                 </div>
-                <Button
-                  type='primary'
-                  long
-                  loading={checking || updateReadyState.preparing}
-                  disabled={
-                    updateReadyState.preparing || (!updateReadyState.ready && (offline !== false || offlineSaving))
-                  }
-                  aria-describedby={offline && !updateReadyState.ready ? offlineHintId : undefined}
-                  onClick={() => void checkUpdate()}
-                >
-                  {updateReadyState.preparing
-                    ? t('update.preparingInstall')
-                    : updateReadyState.ready
-                      ? t('settings.updateReadyInstall', { version: updateReadyState.version })
-                      : checking
-                        ? t('settings.checkingForUpdates')
-                        : t('settings.checkForUpdates')}
-                </Button>
-                <div className='flex items-center justify-between w-full'>
-                  <Typography.Text className='text-12px text-t-secondary'>
-                    {t('settings.includePrereleaseUpdates')}
-                  </Typography.Text>
-                  <Switch size='small' checked={includePrerelease} onChange={handlePrereleaseChange} />
-                </div>
+                {updatesEnabled && (
+                  <Button
+                    type='primary'
+                    long
+                    loading={checking || updateReadyState.preparing}
+                    disabled={updateReadyState.preparing || (!updateReady && (offline !== false || offlineSaving))}
+                    aria-describedby={offline && !updateReady ? offlineHintId : undefined}
+                    onClick={() => void checkUpdate()}
+                  >
+                    {updateReadyState.preparing
+                      ? t('update.preparingInstall')
+                      : updateReady
+                        ? t('settings.updateReadyInstall', { version: updateReadyState.version })
+                        : checking
+                          ? t('settings.checkingForUpdates')
+                          : t('settings.checkForUpdates')}
+                  </Button>
+                )}
+                {updatesEnabled && (
+                  <div className='flex items-center justify-between w-full'>
+                    <Typography.Text className='text-12px text-t-secondary'>
+                      {t('settings.includePrereleaseUpdates')}
+                    </Typography.Text>
+                    <Switch size='small' checked={includePrerelease} onChange={handlePrereleaseChange} />
+                  </div>
+                )}
+                {!updatesEnabled && (
+                  <div data-testid='studio-updates-closed' className='flex flex-col gap-8px w-full'>
+                    <Typography.Text className='text-12px text-t-secondary'>
+                      {t('update.inAppUpdatesDisabled')}
+                    </Typography.Text>
+                    <Button long onClick={() => void openLink(STUDIO_RELEASES_URL)}>
+                      {t('update.downloadInstaller')}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>

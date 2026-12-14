@@ -26,6 +26,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 env:
   BUN_INSTALL_REGISTRY: 'https://registry.npmjs.org/'
   AELIX_STUDIO_HOST_NODE_MIRROR: 'https://nodejs.org/dist/'

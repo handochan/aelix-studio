@@ -1,6 +1,8 @@
 {
   "modalTitle": "Mise à jour du logiciel",
   "checking": "Vérification des mises à jour...",
+  "inAppUpdatesDisabled": "Les mises à jour depuis l’application sont désactivées dans cette version. Pour la mettre à jour, téléchargez et lancez un programme d’installation plus récent.",
+  "downloadInstaller": "Télécharger le programme d’installation",
   "checkFailed": "Échec de la vérification des mises à jour",
   "upToDateTitle": "Vous êtes à jour",
   "alreadyLatest": "Vous êtes déjà sur la dernière version",

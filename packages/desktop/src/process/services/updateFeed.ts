@@ -1,4 +1,5 @@
 /** Studio updates are automatic or user initiated and use only the Studio release repository. */
+import { studioUpdatesEnabled } from '@/common/update/updatePolicy';
 import type { GithubOptions } from 'builder-util-runtime';
 import type { BeforeQuitAndInstallCallback, StatusBroadcastCallback } from './autoUpdaterService';
 
@@ -27,6 +28,7 @@ export function initializeDesktopUpdates(
     beforeQuit: BeforeQuitAndInstallCallback;
     readAutoCheck: () => Promise<boolean>;
     discontinued: boolean;
+    version: string;
   },
   schedule: (callback: () => void, delay: number) => void = (callback, delay) => {
     setTimeout(callback, delay);
@@ -34,7 +36,7 @@ export function initializeDesktopUpdates(
 ): void {
   updater.initialize(options.broadcast);
   updater.setBeforeQuitAndInstall(options.beforeQuit);
-  if (!options.discontinued) {
+  if (!options.discontinued && studioUpdatesEnabled(options.version)) {
     schedule(() => {
       void options
         .readAutoCheck()
