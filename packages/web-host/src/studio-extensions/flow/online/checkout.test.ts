@@ -366,6 +366,43 @@ except namespace['Refused'] as error:
     expect(await staged()).toEqual([]);
   });
 
+  it('names the Git step a private run failed at, and nothing of what Git said (Studio #173)', async () => {
+    await clearStaging();
+    const privateRun = (revision: string, url?: string) =>
+      refusal(
+        fetchGitSource(
+          context(),
+          directWriter(layout.root),
+          environment(),
+          source('packages/demo', revision, url),
+          30_000,
+          undefined,
+          environment()
+        )
+      );
+    const cloned = await privateRun('', pathToFileURL(path.join(scratch, 'none')).href);
+    expect([cloned.code, cloned.gitDiagnostic, cloned.gitStep, cloned.output]).toEqual([
+      'GIT_FETCH_FAILED',
+      'withheld',
+      'clone',
+      undefined,
+    ]);
+    const fetched = await privateRun('@' + 'a'.repeat(40));
+    expect([fetched.code, fetched.gitDiagnostic, fetched.gitStep, fetched.output]).toEqual([
+      'GIT_FETCH_FAILED',
+      'revision',
+      'fetch',
+      undefined,
+    ]);
+    expect(await staged()).toEqual([]);
+  });
+
+  it('names no step for public Git, whose transcript is shown instead', async () => {
+    const failure = await refusal(fetch('packages/demo', '', { url: pathToFileURL(path.join(scratch, 'none')).href }));
+    expect([failure.gitDiagnostic, failure.gitStep]).toEqual([undefined, undefined]);
+    expect(failure.output).toMatch(/does not appear to be a git repository/);
+  });
+
   it('hides credentials of addresses in what Git said', async () => {
     const spawn = scriptedSpawn((_spec, child) => {
       child.complain(
@@ -513,6 +550,31 @@ except namespace['Refused'] as error:
         ]);
         expect(failure.output).toMatch(/transport 'file' not allowed/);
       });
+    });
+
+    it('names the submodule step when a private run fails there', async () => {
+      const policy = managementEnvironment(
+        baseEnvironment({ PATH: '/usr/bin:/bin' }, process.platform),
+        process.platform,
+        {
+          agentDirectory: path.join(scratch, 'agent'),
+          nativeSite: '/bundle/native-site',
+          constraintsUrl: 'file:///constraints.txt',
+          online: { indexUrl: 'https://index.invalid/simple/', home: path.join(scratch, 'home'), work: scratch },
+        }
+      );
+      const failure = await refusal(
+        fetchGitSource(
+          context(),
+          directWriter(layout.root),
+          policy,
+          source('pkg', '', pathToFileURL(parent).href),
+          30_000,
+          undefined,
+          policy
+        )
+      );
+      expect([failure.code, failure.gitStep, failure.output]).toEqual(['GIT_FETCH_FAILED', 'submodule', undefined]);
     });
 
     it('fetches no submodule over a transport the installer policy keeps from submodules', async () => {

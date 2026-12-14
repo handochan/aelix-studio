@@ -284,6 +284,9 @@ export type ExtensionFailureCode =
 
 export type PrivateGitDiagnostic = 'authentication' | 'helper' | 'network' | 'repository' | 'revision' | 'withheld';
 
+/** Which of Studio's own private Git commands failed: the command, never its arguments. */
+export type PrivateGitStep = 'clone' | 'fetch' | 'checkout' | 'submodule';
+
 export type ExtensionOperation = {
   operationId: string;
   action: 'install' | 'update' | 'upgrade' | 'remove';
@@ -295,6 +298,8 @@ export type ExtensionOperation = {
   output?: string;
   /** Value-free classification of a private Git failure, localized by the client. */
   gitDiagnostic?: PrivateGitDiagnostic;
+  /** With `gitDiagnostic`, the Git step that failed, so the user can run that command to see Git's words. */
+  gitStep?: PrivateGitStep;
   /** The generation that became current. */
   generation?: string;
 };
@@ -469,7 +474,8 @@ export class ExtensionFailure extends Error {
     readonly code: ExtensionFailureCode,
     readonly detail: string[] = [],
     readonly output?: string,
-    readonly gitDiagnostic?: PrivateGitDiagnostic
+    readonly gitDiagnostic?: PrivateGitDiagnostic,
+    readonly gitStep?: PrivateGitStep
   ) {
     super(detail[0] ?? code);
     this.name = 'ExtensionFailure';

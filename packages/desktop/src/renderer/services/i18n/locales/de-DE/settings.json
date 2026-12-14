@@ -652,12 +652,18 @@
       "searched": "Durchsuchte Orte"
     },
     "gitDiagnostic": {
-      "authentication": "Git-Authentifizierung fehlgeschlagen. Prüfen Sie das Konto oder den SSH-Schlüssel für dieses Repository.",
+      "authentication": "Git-Authentifizierung fehlgeschlagen. Prüfen Sie das Konto, den SSH-Schlüssel oder den Anmeldehelfer für dieses Repository.",
       "helper": "Der Git-Anmeldehelfer ist fehlgeschlagen. Prüfen Sie die Helferkonfiguration für dieses Repository.",
       "network": "Git konnte keine Verbindung zur Gegenstelle herstellen. Prüfen Sie die Netzwerk- und Proxy-Einstellungen.",
       "repository": "Git konnte das Repository nicht finden.",
       "revision": "Git konnte die angeforderte Revision nicht finden.",
       "withheld": "Studio hat die Diagnose für privates Git ausgeblendet. Führen Sie denselben Git-Befehl im Terminal aus, um die Details zu sehen."
+    },
+    "gitStep": {
+      "clone": "Fehlgeschlagener Schritt: Klonen des Repositorys (git clone).",
+      "fetch": "Fehlgeschlagener Schritt: Abrufen der angeforderten Revision (git fetch).",
+      "checkout": "Fehlgeschlagener Schritt: Auschecken der Revision (git checkout).",
+      "submodule": "Fehlgeschlagener Schritt: Abrufen eines Submoduls (git submodule update)."
     },
     "errors": {
       "NOT_A_WHEEL": "Diese Datei ist kein Python-Wheel (.whl).",

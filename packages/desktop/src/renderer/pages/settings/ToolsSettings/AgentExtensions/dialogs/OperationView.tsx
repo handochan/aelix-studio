@@ -76,11 +76,22 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
         {operation.phase === 'failed' && (
           <Alert
             type='error'
-            content={t(
-              operation.gitDiagnostic
-                ? `settings.agentExtensions.gitDiagnostic.${operation.gitDiagnostic}`
-                : failureKey(operation.code)
-            )}
+            content={
+              <div className='flex flex-col gap-4px'>
+                <span>
+                  {t(
+                    operation.gitDiagnostic
+                      ? `settings.agentExtensions.gitDiagnostic.${operation.gitDiagnostic}`
+                      : failureKey(operation.code)
+                  )}
+                </span>
+                {operation.gitDiagnostic && operation.gitStep && (
+                  <span data-testid='operation-git-step'>
+                    {t(`settings.agentExtensions.gitStep.${operation.gitStep}`)}
+                  </span>
+                )}
+              </div>
+            }
             data-testid='operation-failure'
           />
         )}

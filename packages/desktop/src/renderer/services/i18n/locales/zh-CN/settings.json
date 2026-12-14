@@ -662,12 +662,18 @@
       "searched": "查找过的位置"
     },
     "gitDiagnostic": {
-      "authentication": "Git 身份验证失败。请检查此仓库使用的账户或 SSH 密钥。",
+      "authentication": "Git 身份验证失败。请检查此仓库使用的账户、SSH 密钥或凭据助手。",
       "helper": "Git 凭据助手运行失败。请检查此仓库的助手配置。",
       "network": "Git 无法连接到远程仓库。请检查网络和代理设置。",
       "repository": "Git 找不到仓库。",
       "revision": "Git 找不到请求的修订版本。",
       "withheld": "Studio 已隐藏私有 Git 诊断信息。请在终端中运行相同的 Git 命令以查看详情。"
+    },
+    "gitStep": {
+      "clone": "失败的步骤：克隆仓库（git clone）。",
+      "fetch": "失败的步骤：获取请求的修订版本（git fetch）。",
+      "checkout": "失败的步骤：检出修订版本（git checkout）。",
+      "submodule": "失败的步骤：获取子模块（git submodule update）。"
     },
     "errors": {
       "NOT_A_WHEEL": "此文件不是 Python wheel（.whl）。",

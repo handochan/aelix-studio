@@ -3,7 +3,12 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { OutputTail, redactUrlCredentials, runToExit, type RunResult } from '../../process.js';
 import { removeFromState, type StateWriter } from '../../store/lock.js';
-import { ExtensionFailure, type OnlineExtensionSource, type PrivateGitDiagnostic } from '../../types.js';
+import {
+  ExtensionFailure,
+  type OnlineExtensionSource,
+  type PrivateGitDiagnostic,
+  type PrivateGitStep,
+} from '../../types.js';
 import type { FlowContext } from '../candidate.js';
 import { runPrivateGit } from './credentials.js';
 import { gitLocation } from './source.js';
@@ -30,11 +35,13 @@ export type GitCheckout = {
   staging: string;
 };
 
-type GitResult = RunResult & { gitDiagnostic?: PrivateGitDiagnostic };
+type GitResult = RunResult & { gitDiagnostic?: PrivateGitDiagnostic; gitStep?: PrivateGitStep };
 type GitRun = (args: string[], cwd: string) => Promise<GitResult>;
 
 /** The Git commands of a fetch that reach the remote. */
-const NETWORK_COMMANDS = new Set(['clone', 'fetch', 'checkout', 'submodule']);
+const NETWORK_COMMANDS = new Set<string>(['clone', 'fetch', 'checkout', 'submodule'] satisfies PrivateGitStep[]);
+const isNetworkCommand = (command: string | undefined): command is PrivateGitStep =>
+  command !== undefined && NETWORK_COMMANDS.has(command);
 
 /**
  * Copy a directory tree without following a link anywhere (`openat`-style: every name is
@@ -148,7 +155,8 @@ function failure(result: GitResult, what: string): ExtensionFailure {
     'GIT_FETCH_FAILED',
     [`${what} ended with exit code ${String(result.code)}`],
     output,
-    result.gitDiagnostic
+    result.gitDiagnostic,
+    result.gitDiagnostic ? result.gitStep : undefined
   );
 }
 
@@ -411,8 +419,10 @@ export async function fetchGitSource(
     const spec = { command: 'git', args, cwd, env };
     const options = { timeoutMs, signal: context.signal };
     if (privateGitEnv) {
-      if (NETWORK_COMMANDS.has(args[0])) spec.env = privateGitEnv;
-      return runPrivateGit(context.spawn, spec, options);
+      const step = args[0];
+      if (!isNetworkCommand(step)) return runPrivateGit(context.spawn, spec, options);
+      // Only the step is said, never an argument: the screen names the command to run again.
+      return { ...(await runPrivateGit(context.spawn, { ...spec, env: privateGitEnv }, options)), gitStep: step };
     }
     const result = await runToExit(context.spawn, spec, { ...options, redact: true, secrets: context.secrets });
     transcript.push(result.output + '\n');

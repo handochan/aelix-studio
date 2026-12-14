@@ -662,12 +662,18 @@
       "searched": "Bakılan konumlar"
     },
     "gitDiagnostic": {
-      "authentication": "Git kimlik doğrulaması başarısız oldu. Bu depo için hesabı veya SSH anahtarını kontrol edin.",
+      "authentication": "Git kimlik doğrulaması başarısız oldu. Bu depo için hesabı, SSH anahtarını veya kimlik bilgisi yardımcısını kontrol edin.",
       "helper": "Git kimlik bilgisi yardımcısı başarısız oldu. Bu depo için yardımcı ayarlarını kontrol edin.",
       "network": "Git uzak depoya bağlanamadı. Ağ ve proxy ayarlarını kontrol edin.",
       "repository": "Git depoyu bulamadı.",
       "revision": "Git istenen revizyonu bulamadı.",
       "withheld": "Studio, özel Git tanı iletisini gizledi. Ayrıntıları görmek için aynı Git komutunu terminalinizde çalıştırın."
+    },
+    "gitStep": {
+      "clone": "Başarısız adım: deponun klonlanması (git clone).",
+      "fetch": "Başarısız adım: istenen revizyonun alınması (git fetch).",
+      "checkout": "Başarısız adım: revizyona geçilmesi (git checkout).",
+      "submodule": "Başarısız adım: bir alt modülün alınması (git submodule update)."
     },
     "errors": {
       "NOT_A_WHEEL": "Bu dosya bir Python wheel (.whl) değil.",

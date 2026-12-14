@@ -662,12 +662,18 @@
       "searched": "探した場所"
     },
     "gitDiagnostic": {
-      "authentication": "Git の認証に失敗しました。このリポジトリのアカウントまたは SSH 鍵を確認してください。",
+      "authentication": "Git の認証に失敗しました。このリポジトリのアカウント、SSH 鍵、または認証ヘルパーを確認してください。",
       "helper": "Git の認証ヘルパーが失敗しました。このリポジトリのヘルパー設定を確認してください。",
       "network": "Git がリモートに接続できませんでした。ネットワークとプロキシの設定を確認してください。",
       "repository": "Git がリポジトリを見つけられませんでした。",
       "revision": "Git が指定のリビジョンを見つけられませんでした。",
       "withheld": "Studio は非公開 Git の診断内容を非表示にしました。詳細はターミナルで同じ Git コマンドを実行して確認してください。"
+    },
+    "gitStep": {
+      "clone": "失敗した手順：リポジトリのクローン (git clone)",
+      "fetch": "失敗した手順：要求したリビジョンの取得 (git fetch)",
+      "checkout": "失敗した手順：リビジョンのチェックアウト (git checkout)",
+      "submodule": "失敗した手順：サブモジュールの取得 (git submodule update)"
     },
     "errors": {
       "NOT_A_WHEEL": "Python wheel（.whl）ファイルではありません。",

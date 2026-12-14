@@ -13,6 +13,7 @@ import type {
   StudioExtensionsRequest,
   TerminalCliListing,
 } from '@aionui/web-host';
+import english from '@/renderer/services/i18n/locales/en-US/settings.json';
 import OperationView from './dialogs/OperationView';
 import { Message } from '@arco-design/web-react';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -837,6 +838,42 @@ describe('the agent extensions screen', () => {
     );
     expect(screen.queryByText('settings.agentExtensions.progress.output')).toBeNull();
     expect(screen.queryByText('fixture-only Git text')).toBeNull();
+  });
+
+  it('names the failed Git step with the private Git classification, value-free', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'GIT_FETCH_FAILED',
+      gitDiagnostic: 'authentication',
+      gitStep: 'submodule',
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(
+      'settings.agentExtensions.gitDiagnostic.authentication'
+    );
+    expect(screen.getByTestId('operation-git-step')).toHaveTextContent('settings.agentExtensions.gitStep.submodule');
+  });
+
+  it('says to check the credential helper when private Git authentication fails', () => {
+    expect(english.agentExtensions.gitDiagnostic.authentication).toMatch(/credential helper/);
+  });
+
+  it('shows the installer’s own failure and output when no Git step failed', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'INSTALLER_FAILED',
+      output: 'ResolutionImpossible: fixture-dependency',
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(
+      'settings.agentExtensions.errors.INSTALLER_FAILED'
+    );
+    expect(screen.queryByTestId('operation-git-step')).toBeNull();
+    expect(screen.getByText('settings.agentExtensions.progress.output')).toBeInTheDocument();
   });
 
   describe('a change in progress', () => {

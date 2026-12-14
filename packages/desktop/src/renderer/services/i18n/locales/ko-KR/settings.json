@@ -662,12 +662,18 @@
       "searched": "찾아본 위치"
     },
     "gitDiagnostic": {
-      "authentication": "Git 인증에 실패했습니다. 이 저장소에 사용하는 계정이나 SSH 키를 확인하세요.",
+      "authentication": "Git 인증에 실패했습니다. 이 저장소에 사용하는 계정, SSH 키 또는 인증 도우미를 확인하세요.",
       "helper": "Git 인증 도우미가 실패했습니다. 이 저장소의 도우미 설정을 확인하세요.",
       "network": "Git이 원격 저장소에 연결할 수 없습니다. 네트워크와 프록시 설정을 확인하세요.",
       "repository": "Git이 저장소를 찾을 수 없습니다.",
       "revision": "Git이 요청한 리비전을 찾을 수 없습니다.",
       "withheld": "Studio에서 비공개 Git 진단 내용을 숨겼습니다. 자세한 내용은 터미널에서 같은 Git 명령을 실행해 확인하세요."
+    },
+    "gitStep": {
+      "clone": "실패한 단계는 저장소 복제(git clone)입니다.",
+      "fetch": "실패한 단계는 요청한 리비전 가져오기(git fetch)입니다.",
+      "checkout": "실패한 단계는 리비전 체크아웃(git checkout)입니다.",
+      "submodule": "실패한 단계는 하위 모듈 가져오기(git submodule update)입니다."
     },
     "errors": {
       "NOT_A_WHEEL": "Python wheel(.whl) 파일이 아닙니다.",

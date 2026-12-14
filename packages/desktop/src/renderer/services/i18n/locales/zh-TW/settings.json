@@ -662,12 +662,18 @@
       "searched": "尋找過的位置"
     },
     "gitDiagnostic": {
-      "authentication": "Git 驗證失敗。請檢查此儲存庫使用的帳號或 SSH 金鑰。",
+      "authentication": "Git 驗證失敗。請檢查此儲存庫使用的帳號、SSH 金鑰或認證助手。",
       "helper": "Git 認證助手執行失敗。請檢查此儲存庫的助手設定。",
       "network": "Git 無法連線至遠端儲存庫。請檢查網路與代理伺服器設定。",
       "repository": "Git 找不到儲存庫。",
       "revision": "Git 找不到指定的修訂版本。",
       "withheld": "Studio 已隱藏私人 Git 診斷資訊。請在終端機執行相同的 Git 指令以查看詳細資訊。"
+    },
+    "gitStep": {
+      "clone": "失敗的步驟：複製儲存庫（git clone）。",
+      "fetch": "失敗的步驟：取得要求的修訂版本（git fetch）。",
+      "checkout": "失敗的步驟：簽出修訂版本（git checkout）。",
+      "submodule": "失敗的步驟：取得子模組（git submodule update）。"
     },
     "errors": {
       "NOT_A_WHEEL": "此檔案不是 Python wheel（.whl）。",

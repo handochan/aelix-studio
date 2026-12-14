@@ -741,7 +741,12 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         data(await save({ privateGit: true }));
         const state = await install();
         expect(await readFile(marker, 'utf8')).toBe('qZ get\n');
-        expect(state).toMatchObject({ phase: 'failed', code: 'GIT_FETCH_FAILED', gitDiagnostic: 'helper' });
+        expect(state).toMatchObject({
+          phase: 'failed',
+          code: 'GIT_FETCH_FAILED',
+          gitDiagnostic: 'helper',
+          gitStep: 'clone',
+        });
         expect(state.output).toBeUndefined();
         const failure = await fetch.mock.results[0].value.catch((error: unknown) => error);
         expect(failure).toMatchObject({ code: 'GIT_FETCH_FAILED', gitDiagnostic: 'helper', output: undefined });

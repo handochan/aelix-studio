@@ -383,7 +383,7 @@ export class ExtensionService {
       code: ExtensionFailureCode,
       detail: string[],
       output?: string,
-      gitDiagnostic?: ExtensionOperation['gitDiagnostic']
+      git: Pick<ExtensionOperation, 'gitDiagnostic' | 'gitStep'> = {}
     ): void => {
       tracked.state = {
         operationId: tracked.state.operationId,
@@ -391,7 +391,8 @@ export class ExtensionService {
         phase: code === 'CANCELLED' ? 'cancelled' : 'failed',
         code,
         ...(detail.length > 0 ? { detail: detail.map(redactUrlCredentials) } : {}),
-        ...(gitDiagnostic ? { gitDiagnostic } : {}),
+        ...(git.gitDiagnostic ? { gitDiagnostic: git.gitDiagnostic } : {}),
+        ...(git.gitDiagnostic && git.gitStep ? { gitStep: git.gitStep } : {}),
         ...(output ? { output: redactUrlCredentials(output) } : {}),
       };
     };
@@ -408,7 +409,8 @@ export class ExtensionService {
           ? { ...tracked.state, phase: 'already_latest' }
           : { ...tracked.state, phase: 'switched', generation: outcome.generation };
     } catch (error) {
-      if (error instanceof ExtensionFailure) finish(error.code, error.detail, error.output, error.gitDiagnostic);
+      if (error instanceof ExtensionFailure)
+        finish(error.code, error.detail, error.output, { gitDiagnostic: error.gitDiagnostic, gitStep: error.gitStep });
       else {
         this.unexpected(error);
         finish('INTERNAL', []);

@@ -662,12 +662,18 @@
       "searched": "Emplacements examinés"
     },
     "gitDiagnostic": {
-      "authentication": "Échec de l’authentification Git. Vérifiez le compte ou la clé SSH de ce dépôt.",
+      "authentication": "Échec de l’authentification Git. Vérifiez le compte, la clé SSH ou l’assistant d’identification de ce dépôt.",
       "helper": "L’assistant d’identification Git a échoué. Vérifiez sa configuration pour ce dépôt.",
       "network": "Git ne peut pas joindre le dépôt distant. Vérifiez le réseau et les paramètres du proxy.",
       "repository": "Git ne trouve pas le dépôt.",
       "revision": "Git ne trouve pas la révision demandée.",
       "withheld": "Studio a masqué le diagnostic Git privé. Exécutez la même commande Git dans votre terminal pour en voir les détails."
+    },
+    "gitStep": {
+      "clone": "Étape en échec : clonage du dépôt (git clone).",
+      "fetch": "Étape en échec : récupération de la révision demandée (git fetch).",
+      "checkout": "Étape en échec : extraction de la révision (git checkout).",
+      "submodule": "Étape en échec : récupération d’un sous-module (git submodule update)."
     },
     "errors": {
       "NOT_A_WHEEL": "Ce fichier n'est pas un wheel Python (.whl).",

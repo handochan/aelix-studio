@@ -662,12 +662,18 @@
       "searched": "Places looked in"
     },
     "gitDiagnostic": {
-      "authentication": "Git authentication failed. Check the account or SSH key for this repository.",
+      "authentication": "Git authentication failed. Check the account, SSH key or credential helper for this repository.",
       "helper": "The Git credential helper failed. Check the helper configured for this repository.",
       "network": "Git could not connect to the remote. Check the network and proxy settings.",
       "repository": "Git could not find the repository.",
       "revision": "Git could not find the requested revision.",
       "withheld": "Studio withheld the private Git diagnostic. Run the same Git command in your terminal to see the details."
+    },
+    "gitStep": {
+      "clone": "Failed step: cloning the repository (git clone).",
+      "fetch": "Failed step: fetching the requested revision (git fetch).",
+      "checkout": "Failed step: checking out the revision (git checkout).",
+      "submodule": "Failed step: fetching a submodule (git submodule update)."
     },
     "errors": {
       "NOT_A_WHEEL": "This file is not a Python wheel (.whl).",

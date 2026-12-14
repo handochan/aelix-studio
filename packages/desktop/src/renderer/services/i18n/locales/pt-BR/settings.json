@@ -662,12 +662,18 @@
       "searched": "Locais verificados"
     },
     "gitDiagnostic": {
-      "authentication": "A autenticação do Git falhou. Verifique a conta ou a chave SSH deste repositório.",
+      "authentication": "A autenticação do Git falhou. Verifique a conta, a chave SSH ou o auxiliar de credenciais deste repositório.",
       "helper": "O auxiliar de credenciais do Git falhou. Verifique a configuração do auxiliar para este repositório.",
       "network": "O Git não conseguiu se conectar ao repositório remoto. Verifique a rede e o proxy.",
       "repository": "O Git não encontrou o repositório.",
       "revision": "O Git não encontrou a revisão solicitada.",
       "withheld": "O Studio ocultou o diagnóstico do Git privado. Execute o mesmo comando Git no terminal para ver os detalhes."
+    },
+    "gitStep": {
+      "clone": "Etapa com falha: clonar o repositório (git clone).",
+      "fetch": "Etapa com falha: buscar a revisão solicitada (git fetch).",
+      "checkout": "Etapa com falha: fazer checkout da revisão (git checkout).",
+      "submodule": "Etapa com falha: buscar um submódulo (git submodule update)."
     },
     "errors": {
       "NOT_A_WHEEL": "Este arquivo não é um wheel Python (.whl).",
