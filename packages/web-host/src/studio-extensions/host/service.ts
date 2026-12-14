@@ -379,13 +379,20 @@ export class ExtensionService {
   }
 
   private async run(tracked: Tracked, change: MutationRequest, context: FlowContext): Promise<void> {
-    const finish = (code: ExtensionFailureCode, detail: string[], output?: string): void => {
+    const finish = (
+      code: ExtensionFailureCode,
+      detail: string[],
+      output?: string,
+      git: Pick<ExtensionOperation, 'gitDiagnostic' | 'gitStep'> = {}
+    ): void => {
       tracked.state = {
         operationId: tracked.state.operationId,
         action: tracked.state.action,
         phase: code === 'CANCELLED' ? 'cancelled' : 'failed',
         code,
         ...(detail.length > 0 ? { detail: detail.map(redactUrlCredentials) } : {}),
+        ...(git.gitDiagnostic ? { gitDiagnostic: git.gitDiagnostic } : {}),
+        ...(git.gitDiagnostic && git.gitStep ? { gitStep: git.gitStep } : {}),
         ...(output ? { output: redactUrlCredentials(output) } : {}),
       };
     };
@@ -400,9 +407,15 @@ export class ExtensionService {
       tracked.state =
         'alreadyLatest' in outcome
           ? { ...tracked.state, phase: 'already_latest' }
-          : { ...tracked.state, phase: 'switched', generation: outcome.generation };
+          : {
+              ...tracked.state,
+              phase: 'switched',
+              generation: outcome.generation,
+              ...(outcome.notes ? { detail: outcome.notes.map(redactUrlCredentials) } : {}),
+            };
     } catch (error) {
-      if (error instanceof ExtensionFailure) finish(error.code, error.detail, error.output);
+      if (error instanceof ExtensionFailure)
+        finish(error.code, error.detail, error.output, { gitDiagnostic: error.gitDiagnostic, gitStep: error.gitStep });
       else {
         this.unexpected(error);
         finish('INTERNAL', []);

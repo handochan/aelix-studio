@@ -3,26 +3,22 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { OutputTail, redactUrlCredentials, runToExit, type RunResult } from '../../process.js';
 import { removeFromState, type StateWriter } from '../../store/lock.js';
-import { ExtensionFailure, type OnlineExtensionSource } from '../../types.js';
+import {
+  ExtensionFailure,
+  type OnlineExtensionSource,
+  type PrivateGitDiagnostic,
+  type PrivateGitStep,
+} from '../../types.js';
 import type { FlowContext } from '../candidate.js';
+import { runPrivateGit, type BuildDeclarations } from './credentials.js';
 import { gitLocation } from './source.js';
 
 /**
- * A git subdirectory install, step one (Studio #32 1b): Studio fetches the repository itself,
- * checks the requested subdirectory and hands native a checked copy of the repository as a
- * local path. pip never chooses a path inside a repository, so a name in the repository that
- * is a link cannot lead the build outside it.
- *
- * Git runs by name from the installer environment's `PATH` (`/usr/bin:/bin` on macOS and
- * Linux), as pip runs it, with the same environment the installer of a git source gets: the
- * same isolation, the same proxy and transport policy and, when the user turned it on, the
- * same private Git access. The revision is resolved as pip resolves it (a branch, then a tag,
- * then a commit) and checked out detached by its object name; the checkout must then be at
- * exactly that commit.
- *
- * Only the submodules the requested subdirectory needs are initialized (those on its path and
- * those inside it): the rest of the repository is never built, so the hosts its other
- * submodules name are not contacted.
+ * Studio checks out a private Git source (or a public subdirectory) and hands native a
+ * verified local directory. Only network commands receive the opted-in Git credentials.
+ * The revision is resolved as pip resolves it and checked out detached by object name.
+ * For a root install all submodules are in scope; for a subdirectory only submodules on
+ * its path or below it are initialized.
  *
  * The clone and the copy live in staging directories of the store (`artifacts/.staging-…`):
  * the lock holder removes them, and recovery removes what an interruption left.
@@ -39,7 +35,13 @@ export type GitCheckout = {
   staging: string;
 };
 
-type GitRun = (args: string[], cwd: string) => Promise<RunResult>;
+type GitResult = RunResult & { gitDiagnostic?: PrivateGitDiagnostic; gitStep?: PrivateGitStep };
+type GitRun = (args: string[], cwd: string) => Promise<GitResult>;
+
+/** The Git commands of a fetch that reach the remote. */
+const NETWORK_COMMANDS = new Set<string>(['clone', 'fetch', 'checkout', 'submodule'] satisfies PrivateGitStep[]);
+const isNetworkCommand = (command: string | undefined): command is PrivateGitStep =>
+  command !== undefined && NETWORK_COMMANDS.has(command);
 
 /**
  * Copy a directory tree without following a link anywhere (`openat`-style: every name is
@@ -145,11 +147,106 @@ if __name__ == '__main__':
     main(sys.argv[1], sys.argv[2])
 `;
 
-function failure(result: RunResult, what: string): ExtensionFailure {
+function failure(result: GitResult, what: string): ExtensionFailure {
   if (result.cancelled) return new ExtensionFailure('CANCELLED');
-  const output = redactUrlCredentials(result.output);
-  if (result.timedOut) return new ExtensionFailure('TIMEOUT', [`${what} took too long`], output);
-  return new ExtensionFailure('GIT_FETCH_FAILED', [`${what} ended with exit code ${String(result.code)}`], output);
+  const output = result.gitDiagnostic ? undefined : redactUrlCredentials(result.output);
+  if (result.timedOut) return new ExtensionFailure('TIMEOUT', [`${what} took too long`], output, result.gitDiagnostic);
+  return new ExtensionFailure(
+    'GIT_FETCH_FAILED',
+    [`${what} ended with exit code ${String(result.code)}`],
+    output,
+    result.gitDiagnostic,
+    result.gitDiagnostic ? result.gitStep : undefined
+  );
+}
+
+/**
+ * Reads `[project].dependencies` and `[build-system].requires` from `pyproject.toml` in the
+ * directory it is given, with the bundle's TOML reader: the file is opened without following a
+ * link and parsed, nothing of the project is imported and no build code runs. Prints one JSON
+ * line; `null` for what cannot be known that way.
+ */
+export const BUILD_DECLARATIONS_SOURCE = `
+# aelix-studio-build-declarations
+import json, os, stat, sys, tomllib
+
+LIMIT = 1 << 20
+FLAGS = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0)
+UNKNOWN = {'dependencies': None, 'build': None}
+
+def strings(value):
+    return value if isinstance(value, list) and all(isinstance(item, str) for item in value) else None
+
+def read(directory):
+    try:
+        fd = os.open(os.path.join(directory, 'pyproject.toml'), FLAGS)
+    except FileNotFoundError:
+        # pip builds such a project with setuptools, whose requirements only setup.py knows.
+        return {'dependencies': None, 'build': []}
+    except OSError:
+        return UNKNOWN
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return UNKNOWN
+        data = b''
+        while len(data) <= LIMIT:
+            chunk = os.read(fd, 1 << 16)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        os.close(fd)
+    if len(data) > LIMIT:
+        return UNKNOWN
+    try:
+        document = tomllib.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return UNKNOWN
+    system = document.get('build-system', {})
+    build = strings(system.get('requires', [])) if isinstance(system, dict) else None
+    project = document.get('project')
+    dependencies = None
+    if isinstance(project, dict):
+        dynamic = project.get('dynamic', [])
+        if not (isinstance(dynamic, list) and 'dependencies' in dynamic):
+            dependencies = strings(project.get('dependencies', []))
+    return {'dependencies': dependencies, 'build': build}
+
+print(json.dumps(read(sys.argv[1])), flush=True)
+`;
+
+const stringList = (value: unknown): string[] | undefined =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;
+
+/**
+ * What the project in `directory` (a checked copy) declares for pip without build code; see
+ * `BuildDeclarations`. A reader that cannot answer leaves both unknown.
+ *
+ * @throws ExtensionFailure `CANCELLED`
+ */
+export async function readBuildDeclarations(
+  context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'base' | 'timeouts'>,
+  directory: string
+): Promise<BuildDeclarations> {
+  const read = await runToExit(
+    context.spawn,
+    {
+      command: context.bundle.python,
+      args: ['-I', '-S', '-B', '-X', 'utf8', '-c', BUILD_DECLARATIONS_SOURCE, directory],
+      env: context.base,
+    },
+    { timeoutMs: context.timeouts.verifyMs, signal: context.signal, tailLimit: 4 * 1024 * 1024 }
+  );
+  if (read.cancelled) throw new ExtensionFailure('CANCELLED');
+  try {
+    if (read.code !== 0) return {};
+    const answer = JSON.parse(read.stdout.trim().split('\n').at(-1) ?? '') as Record<string, unknown>;
+    const dependencies = stringList(answer.dependencies);
+    const build = stringList(answer.build);
+    return { ...(dependencies ? { dependencies } : {}), ...(build ? { build } : {}) };
+  } catch {
+    return {};
+  }
 }
 
 /** The copier's own reason, or a general one when it could not give any. */
@@ -208,7 +305,12 @@ async function objectNameLength(git: GitRun, checkout: string): Promise<number> 
  * commit-ish. The revision was checked when the request was parsed: it starts with a letter,
  * digit or `_` and has no `..`, so it can be neither an option nor a range.
  */
-async function revisionCommit(git: GitRun, checkout: string, revision: string | undefined): Promise<string> {
+async function revisionCommit(
+  git: GitRun,
+  checkout: string,
+  revision: string | undefined,
+  privateGit: boolean
+): Promise<string> {
   if (
     revision !== undefined &&
     /^[0-9a-f]+$/i.test(revision) &&
@@ -219,7 +321,12 @@ async function revisionCommit(git: GitRun, checkout: string, revision: string | 
     const fetched = await git(['fetch', '--quiet', 'origin', object], checkout);
     if (fetched.code !== 0) throw failure(fetched, 'fetching the revision');
     if (await isCommit(git, checkout, object)) return object;
-    throw new ExtensionFailure('GIT_FETCH_FAILED', ['the requested revision is not in the repository']);
+    throw new ExtensionFailure(
+      'GIT_FETCH_FAILED',
+      ['the requested revision is not in the repository'],
+      undefined,
+      privateGit ? 'revision' : undefined
+    );
   }
   const found =
     revision === undefined
@@ -234,7 +341,12 @@ async function revisionCommit(git: GitRun, checkout: string, revision: string | 
     const commit = await resolveCommit(git, checkout, 'FETCH_HEAD');
     if (commit) return commit;
   }
-  throw new ExtensionFailure('GIT_FETCH_FAILED', ['the requested revision is not in the repository']);
+  throw new ExtensionFailure(
+    'GIT_FETCH_FAILED',
+    ['the requested revision is not in the repository'],
+    undefined,
+    privateGit ? 'revision' : undefined
+  );
 }
 
 /**
@@ -255,15 +367,18 @@ async function checkoutCommit(git: GitRun, checkout: string, commit: string): Pr
 
 /**
  * Copy `source` to the new directory `target` with the bundled interpreter, never following a
- * link (see `COPY_SOURCE`). `source` itself must not be a link either.
+ * link (see `COPY_SOURCE`). `source` itself must not be a link either. A refused copy ends with
+ * `refusal`: a subdirectory install's 1b code, or for a root install a code of its own that
+ * names no subdirectory.
  *
- * @throws ExtensionFailure `SUBDIRECTORY_INVALID`, `CANCELLED`, `TIMEOUT`
+ * @throws ExtensionFailure `refusal`, `CANCELLED`, `TIMEOUT`
  */
 export async function copyWithoutLinks(
   context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'base'>,
   source: string,
   target: string,
-  timeoutMs: number
+  timeoutMs: number,
+  refusal: 'SUBDIRECTORY_INVALID' | 'CHECKOUT_COPY_REFUSED' = 'SUBDIRECTORY_INVALID'
 ): Promise<void> {
   const copied = await runToExit(
     context.spawn,
@@ -276,7 +391,7 @@ export async function copyWithoutLinks(
   );
   if (copied.cancelled) throw new ExtensionFailure('CANCELLED');
   if (copied.timedOut) throw new ExtensionFailure('TIMEOUT', ['copying the checkout took too long']);
-  if (copied.code !== 0) throw new ExtensionFailure('SUBDIRECTORY_INVALID', [copyRefusal(copied.output)]);
+  if (copied.code !== 0) throw new ExtensionFailure(refusal, [copyRefusal(copied.output)]);
 }
 
 /**
@@ -288,10 +403,10 @@ export async function copyWithoutLinks(
  *
  * @throws ExtensionFailure `SUBDIRECTORY_INVALID`
  */
-export async function checkSubdirectory(checkout: string, subdirectory: string): Promise<string> {
+export async function checkSubdirectory(checkout: string, subdirectory?: string): Promise<string> {
   const refuse = (reason: string): ExtensionFailure =>
     new ExtensionFailure('SUBDIRECTORY_INVALID', [`the subdirectory ${reason}`]);
-  const parts = subdirectory.split('/');
+  const parts = subdirectory?.split('/') ?? [];
   // The request parser allows only plain names; repeat the essentials before touching the disk.
   if (parts.some((part) => ['', '.', '..'].includes(part) || ['\\', ':', '\0'].some((mark) => part.includes(mark))))
     throw refuse('is not a relative path of plain names');
@@ -300,6 +415,7 @@ export async function checkSubdirectory(checkout: string, subdirectory: string):
   const rootStats = await lstat(root).catch((): undefined => undefined);
   if (!rootStats?.isDirectory() || (await realpath(root)) !== root)
     throw refuse('is in a checkout that is not where its path says');
+  if (subdirectory === undefined) return root;
   let current = root;
   for (const part of parts) {
     current = path.join(current, part);
@@ -341,8 +457,8 @@ async function isGitlink(git: GitRun, tree: string, relative: string): Promise<b
  * the repository is never fetched. Which transports a submodule may use is the environment's
  * Git policy (HTTPS, and SSH with private Git).
  */
-async function initializeSubmodules(git: GitRun, clone: string, subdirectory: string): Promise<void> {
-  const parts = subdirectory.split('/');
+async function initializeSubmodules(git: GitRun, clone: string, subdirectory?: string): Promise<void> {
+  const parts = subdirectory?.split('/') ?? [];
   // The working tree the next names are in, and the names walked inside it.
   let tree = clone;
   let inside: string[] = [];
@@ -360,7 +476,7 @@ async function initializeSubmodules(git: GitRun, clone: string, subdirectory: st
     inside = [];
   }
   // A missing or linked subdirectory is its own fault, not the submodule step's.
-  await checkSubdirectory(clone, subdirectory);
+  if (subdirectory) await checkSubdirectory(clone, subdirectory);
   if (!(await declaresSubmodules(tree))) return;
   const within = inside.length > 0 ? ['--', inside.join('/')] : [];
   const updated = await git(['submodule', 'update', '--init', '--recursive', '--quiet', ...within], tree);
@@ -373,9 +489,11 @@ async function initializeSubmodules(git: GitRun, clone: string, subdirectory: st
  * the whole checkout (with its Git metadata, which some builds read) into a new staging
  * directory without following links, remove the clone, and check the subdirectory again in
  * the copy. The copy is what native installs from: nothing that happens to the clone after
- * the check can change what is built.
+ * the check can change what is built. `notes` says, in plain English for support, what was
+ * left for the next change to clean up.
  *
- * @throws ExtensionFailure `GIT_FETCH_FAILED`, `SUBDIRECTORY_INVALID`, `CANCELLED`, `TIMEOUT`
+ * @throws ExtensionFailure `GIT_FETCH_FAILED`, `SUBDIRECTORY_INVALID`, `CHECKOUT_COPY_REFUSED`, `CANCELLED`,
+ * `TIMEOUT`
  */
 export async function fetchGitSource(
   context: Pick<FlowContext, 'spawn' | 'signal' | 'bundle' | 'layout' | 'base' | 'secrets'>,
@@ -383,19 +501,24 @@ export async function fetchGitSource(
   env: Record<string, string>,
   source: Extract<OnlineExtensionSource, { kind: 'git' }>,
   timeoutMs: number,
-  installedCommit?: string
-): Promise<{ commit: string; checkout?: GitCheckout }> {
+  installedCommit?: string,
+  privateGitEnv?: Record<string, string>
+): Promise<{ commit: string; checkout?: GitCheckout; notes?: string[] }> {
   const { layout } = context;
   const suffix = randomBytes(6).toString('hex');
   const clone = path.join(layout.artifacts, `.staging-git-${suffix}`);
   const copy = path.join(layout.artifacts, `.staging-source-${suffix}`);
   const transcript = new OutputTail(4096, redactUrlCredentials);
   const git: GitRun = async (args, cwd) => {
-    const result = await runToExit(
-      context.spawn,
-      { command: 'git', args, env, cwd },
-      { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets }
-    );
+    const spec = { command: 'git', args, cwd, env };
+    const options = { timeoutMs, signal: context.signal };
+    if (privateGitEnv) {
+      const step = args[0];
+      if (!isNetworkCommand(step)) return runPrivateGit(context.spawn, spec, options);
+      // Only the step is said, never an argument: the screen names the command to run again.
+      return { ...(await runPrivateGit(context.spawn, { ...spec, env: privateGitEnv }, options)), gitStep: step };
+    }
+    const result = await runToExit(context.spawn, spec, { ...options, redact: true, secrets: context.secrets });
     transcript.push(result.output + '\n');
     return { ...result, output: result.code === 0 ? result.output : transcript.toString() };
   };
@@ -404,30 +527,50 @@ export async function fetchGitSource(
   };
   try {
     const { repository, revision } = gitLocation(source);
-    // pip clones the same way: without blobs it does not need yet (a server that cannot filter
-    // sends everything). No checkout yet: the revision decides what is checked out.
+    // A private checkout must have its objects before the build, including historical
+    // blobs a versioning backend may inspect. Public Git keeps pip's partial clone.
     const cloned = await git(
-      ['clone', '--quiet', '--filter=blob:none', '--no-checkout', '--', repository, clone],
+      ['clone', '--quiet', ...(privateGitEnv ? [] : ['--filter=blob:none']), '--no-checkout', '--', repository, clone],
       layout.artifacts
     );
     if (cloned.code !== 0) throw failure(cloned, 'fetching the repository');
-    const commit = await revisionCommit(git, clone, revision);
-    if (commit === installedCommit || source.subdirectory === undefined) {
+    const commit = await revisionCommit(git, clone, revision, privateGitEnv !== undefined);
+    if (commit === installedCommit || (!privateGitEnv && source.subdirectory === undefined)) {
       await discard(clone);
       return { commit };
     }
     await checkoutCommit(git, clone, commit);
     await initializeSubmodules(git, clone, source.subdirectory);
     await checkSubdirectory(clone, source.subdirectory);
-    await copyWithoutLinks(context, clone, copy, timeoutMs);
-    await discard(clone);
+    await copyWithoutLinks(
+      context,
+      clone,
+      copy,
+      timeoutMs,
+      source.subdirectory === undefined ? 'CHECKOUT_COPY_REFUSED' : 'SUBDIRECTORY_INVALID'
+    );
+    // Private Git removes its clone of a private repository or fails. A public clone the lock
+    // holder could not remove costs disk only: as in 1b the install goes on, the next change's
+    // recovery removes it, and the change reports it.
+    const notes: string[] = [];
+    if (privateGitEnv) await removeFromState(layout, writer, clone);
+    else {
+      const removed = await removeFromState(layout, writer, clone).then(
+        () => true,
+        () => false
+      );
+      if (!removed) notes.push('the temporary clone could not be removed; the next change removes it');
+    }
     return {
       commit,
       checkout: { directory: await checkSubdirectory(copy, source.subdirectory), commit, staging: copy },
+      ...(notes.length > 0 ? { notes } : {}),
     };
   } catch (error) {
     await discard(clone);
     await discard(copy);
+    if (privateGitEnv && error instanceof ExtensionFailure && error.code === 'GIT_FETCH_FAILED' && !error.gitDiagnostic)
+      throw new ExtensionFailure(error.code, error.detail, undefined, 'withheld');
     throw error;
   }
 }

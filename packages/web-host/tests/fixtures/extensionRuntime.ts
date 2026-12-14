@@ -19,6 +19,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { FlowContext } from '../../src/studio-extensions/flow/candidate';
 import { baseEnvironment } from '../../src/studio-extensions/flow/environment';
@@ -108,6 +109,23 @@ export class ScriptedChild implements Child {
     this.finished = true;
     this.resolveExit({ code, signal, failedToStart });
   }
+}
+
+let tomlInterpreter: string | undefined;
+
+/**
+ * A system interpreter with `tomllib` (Python 3.11 or later), found on PATH, to run Studio's
+ * pyproject reader as the bundled 3.12 runs it. The bundle is not there in unit tests.
+ */
+export function tomlPython(): string {
+  if (tomlInterpreter) return tomlInterpreter;
+  for (const name of ['python3', 'python3.14', 'python3.13', 'python3.12', 'python3.11'])
+    for (const directory of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+      const candidate = path.join(directory, name);
+      if (spawnSync(candidate, ['-I', '-c', 'import tomllib'], { stdio: 'ignore' }).status === 0)
+        return (tomlInterpreter = candidate);
+    }
+  throw new Error('these tests need Python 3.11 or later (with tomllib) on PATH');
 }
 
 /** A spawn function that hands every call to `script` and records it. */
@@ -347,6 +365,9 @@ export function fakeRuntime(options: FakeRuntimeOptions): ReturnType<typeof scri
     const inline = args.includes('-c') ? args[args.indexOf('-c') + 1] : '';
     // Studio's no-follow tree copy is plain Python; the system's runs it as the bundle's would.
     if (inline.includes('aelix-studio-copy-tree')) return bridge(spawnChild({ ...spec, command: 'python3' }));
+    // Studio's pyproject reader needs `tomllib`, as the bundle's interpreter has it.
+    if (inline.includes('aelix-studio-build-declarations'))
+      return bridge(spawnChild({ ...spec, command: tomlPython() }));
     if (inline.includes('try_lock')) {
       const mode = args[args.indexOf('-c') + 2];
       if (mode === 'hold') {

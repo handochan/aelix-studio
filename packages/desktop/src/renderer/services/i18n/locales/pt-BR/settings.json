@@ -661,6 +661,20 @@
       "truncatedGlobal": "Nem todos os itens foram lidos.",
       "searched": "Locais verificados"
     },
+    "gitDiagnostic": {
+      "authentication": "A autenticação do Git falhou. Verifique a conta, a chave SSH ou o auxiliar de credenciais deste repositório.",
+      "helper": "O auxiliar de credenciais do Git falhou. Verifique a configuração do auxiliar para este repositório.",
+      "network": "O Git não conseguiu se conectar ao repositório remoto. Verifique a rede e o proxy.",
+      "repository": "O Git não encontrou o repositório.",
+      "revision": "O Git não encontrou a revisão solicitada.",
+      "withheld": "O Studio ocultou o diagnóstico do Git privado. Execute o mesmo comando Git no terminal para ver os detalhes."
+    },
+    "gitStep": {
+      "clone": "Etapa com falha: clonar o repositório (git clone).",
+      "fetch": "Etapa com falha: buscar a revisão solicitada (git fetch).",
+      "checkout": "Etapa com falha: fazer checkout da revisão (git checkout).",
+      "submodule": "Etapa com falha: buscar um submódulo (git submodule update)."
+    },
     "errors": {
       "NOT_A_WHEEL": "Este arquivo não é um wheel Python (.whl).",
       "INVALID_WHEEL": "Não foi possível ler este wheel.",
@@ -691,6 +705,9 @@
       "PROXY_CHANGED": "O endereço do proxy mudou nesse meio-tempo. Informe as credenciais do novo proxy.",
       "GIT_FETCH_FAILED": "Não foi possível obter o repositório Git ou a revisão pedida.",
       "SUBDIRECTORY_INVALID": "O subdiretório não existe no repositório ou não é uma pasta comum.",
+      "CHECKOUT_COPY_REFUSED": "O Studio não conseguiu copiar o repositório para a compilação. Ele pode ter mais de 500.000 entradas ou 128 pastas aninhadas, ou uma entrada que não é arquivo, pasta nem link.",
+      "PRIVATE_GIT_INLINE_SECRET": "Uma configuração de credenciais do Git contém uma senha ou um token. Guarde esse valor em um auxiliar de credenciais ou no chaveiro do sistema.",
+      "PRIVATE_GIT_DEPENDENCY": "Esta extensão depende de um pacote de outro repositório Git que precisa do seu acesso ao Git (por SSH ou no mesmo host deste repositório). O Studio não passa suas credenciais do Git ao instalador. Indique esse pacote pelo nome e instale-o a partir de um índice de pacotes interno ou de um arquivo wheel.",
       "BUNDLE_CHANGED": "As extensões instaladas pertencem a outra versão do Studio. Configure-as de novo primeiro.",
       "BUSY": "Outra mudança está em andamento. Tente de novo quando terminar.",
       "CONFLICT": "As extensões mudaram nesse meio-tempo. Tente de novo.",

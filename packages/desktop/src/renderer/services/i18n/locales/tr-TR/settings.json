@@ -661,6 +661,20 @@
       "truncatedGlobal": "Tüm öğeler okunmadı.",
       "searched": "Bakılan konumlar"
     },
+    "gitDiagnostic": {
+      "authentication": "Git kimlik doğrulaması başarısız oldu. Bu depo için hesabı, SSH anahtarını veya kimlik bilgisi yardımcısını kontrol edin.",
+      "helper": "Git kimlik bilgisi yardımcısı başarısız oldu. Bu depo için yardımcı ayarlarını kontrol edin.",
+      "network": "Git uzak depoya bağlanamadı. Ağ ve proxy ayarlarını kontrol edin.",
+      "repository": "Git depoyu bulamadı.",
+      "revision": "Git istenen revizyonu bulamadı.",
+      "withheld": "Studio, özel Git tanı iletisini gizledi. Ayrıntıları görmek için aynı Git komutunu terminalinizde çalıştırın."
+    },
+    "gitStep": {
+      "clone": "Başarısız adım: deponun klonlanması (git clone).",
+      "fetch": "Başarısız adım: istenen revizyonun alınması (git fetch).",
+      "checkout": "Başarısız adım: revizyona geçilmesi (git checkout).",
+      "submodule": "Başarısız adım: bir alt modülün alınması (git submodule update)."
+    },
     "errors": {
       "NOT_A_WHEEL": "Bu dosya bir Python wheel (.whl) değil.",
       "INVALID_WHEEL": "Bu wheel okunamadı.",
@@ -691,6 +705,9 @@
       "PROXY_CHANGED": "Bu arada proxy adresi değişti. Yeni proxy'nin kimlik bilgilerini girin.",
       "GIT_FETCH_FAILED": "Git deposu ya da istenen revizyon alınamadı.",
       "SUBDIRECTORY_INVALID": "Alt dizin depoda yok ya da düz bir klasör değil.",
+      "CHECKOUT_COPY_REFUSED": "Studio, derleme için depoyu kopyalayamadı. Depoda 500.000'den fazla öğe veya 128 düzeyden derin klasörler ya da dosya, klasör veya bağlantı olmayan bir öğe olabilir.",
+      "PRIVATE_GIT_INLINE_SECRET": "Git kimlik bilgisi ayarlarından biri parola veya belirteç içeriyor. Bu değeri kimlik bilgisi yardımcısında veya sistem anahtar zincirinde saklayın.",
+      "PRIVATE_GIT_DEPENDENCY": "Bu uzantı, Git erişiminizi gerektiren başka bir Git deposundaki bir pakete bağlı (SSH üzerinden veya bu depoyla aynı sunucuda). Studio, Git kimlik bilgilerinizi kurulum aracına vermez. Bu paketi adıyla belirtin ve bunun yerine dahili bir paket dizininden veya bir wheel dosyasından kurun.",
       "BUNDLE_CHANGED": "Kurulu uzantılar başka bir Studio sürümüne ait. Önce yeniden ayarlayın.",
       "BUSY": "Başka bir değişiklik sürüyor. Bitince yeniden deneyin.",
       "CONFLICT": "Bu arada uzantılar değişti. Yeniden deneyin.",

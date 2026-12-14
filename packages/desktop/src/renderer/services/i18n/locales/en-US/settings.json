@@ -661,6 +661,20 @@
       "truncatedGlobal": "Not all entries were read.",
       "searched": "Places looked in"
     },
+    "gitDiagnostic": {
+      "authentication": "Git authentication failed. Check the account, SSH key or credential helper for this repository.",
+      "helper": "The Git credential helper failed. Check the helper configured for this repository.",
+      "network": "Git could not connect to the remote. Check the network and proxy settings.",
+      "repository": "Git could not find the repository.",
+      "revision": "Git could not find the requested revision.",
+      "withheld": "Studio withheld the private Git diagnostic. Run the same Git command in your terminal to see the details."
+    },
+    "gitStep": {
+      "clone": "Failed step: cloning the repository (git clone).",
+      "fetch": "Failed step: fetching the requested revision (git fetch).",
+      "checkout": "Failed step: checking out the revision (git checkout).",
+      "submodule": "Failed step: fetching a submodule (git submodule update)."
+    },
     "errors": {
       "NOT_A_WHEEL": "This file is not a Python wheel (.whl).",
       "INVALID_WHEEL": "This wheel could not be read.",
@@ -691,6 +705,9 @@
       "PROXY_CHANGED": "The proxy address changed meanwhile. Enter the credentials for the new proxy.",
       "GIT_FETCH_FAILED": "The Git repository or the requested revision could not be fetched.",
       "SUBDIRECTORY_INVALID": "The subdirectory is missing from the repository or is not a plain folder.",
+      "CHECKOUT_COPY_REFUSED": "Studio could not copy the repository for the build. It may have more than 500,000 entries or 128 nested folders, or an entry that is not a file, folder or link.",
+      "PRIVATE_GIT_INLINE_SECRET": "A Git credential setting contains a password or token. Move it to a credential helper or the system keychain.",
+      "PRIVATE_GIT_DEPENDENCY": "This extension depends on a package from another Git repository that needs your Git access (over SSH or on this repository's host), and Studio does not give the installer your Git credentials. Depend on that package by name and install it from an internal package index or a wheel file instead.",
       "BUNDLE_CHANGED": "The installed extensions belong to another Studio version. Set them up again first.",
       "BUSY": "Another change is running. Try again when it ends.",
       "CONFLICT": "The extensions changed meanwhile. Try again.",

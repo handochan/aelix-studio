@@ -642,7 +642,7 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     확인(1a′)에서 실제 lock holder로 봉인 파일 저장과 삭제]**
 - **비공개 Git.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로 기본
   꺼짐이다. 꺼져 있으면 위의 격리 그대로다. 켜도 이름 설치는 PR #77의 격리 그대로다(로그인할 저장소가 없다).
-  git 설치(pip이 git source를 설치할 때와 Studio의 하위 경로 fetch)에만 다음을 더한다. 사용자의 `SSH_AUTH_SOCK`, 사용자 SSH
+  비공개 git 설치에서 Studio가 저장소를 가져올 때만 다음을 더한다. 사용자의 `SSH_AUTH_SOCK`, 사용자 SSH
   설정과 키(`-F /dev/null`과 `IdentityFile=none` 등을 빼고 `BatchMode=yes`·`StrictHostKeyChecking=yes`·
   `UpdateHostKeys=no`는 명령행에 남긴다. 명령행이 설정보다 우선한다), 사용자 Git 설정 중 `credential.*` 항목
   (`/usr/bin:/bin`의 `git`으로 사용자 `HOME`에서 저장소 밖 디렉터리를 기준으로 읽어 하나씩 넘긴다. 다른 Git 설정은
@@ -654,6 +654,83 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
   내지 않으므로 비공개 Git도 적용하지 않는다. 처음 접속하는 SSH host는 터미널에서 한 번 접속해 known-hosts에
   넣어야 한다. **[실행: 단위 시험과 실제 Git 설정 읽기. 실제 SSH agent와 HTTPS credential helper로 비공개 저장소
   설치는 실행하지 않았다]**
+- **비공개 Git 인증 정보와 출력(#173).** 비공개 Git을 켜면 Studio가 루트와 하위 경로 모두 staging에 clone하고
+  ref를 확인한다. 네트워크에 닿는 `clone`·`fetch`·`checkout`·`submodule`에만 인증 환경을 준다. 루트 설치는
+  전체 submodule을, 하위 경로 설치는 해당 경로에 필요한 submodule을 초기화한다. 전체 Git 객체를 가져오므로
+  로컬 빌드가 과거 blob을 읽을 때도 추가 fetch가 필요 없다.
+  - 비용과 상한: blob 필터 없는 전체 clone 뒤 `.git`을 포함한 트리 전체를 복사하므로, 복사하는 동안 디스크는
+    저장소(이력 포함)의 약 2배를 쓰고(clone은 복사 뒤 지운다) 이력이 큰 저장소는 시간도 늘어난다. 1b에서는 비공개
+    루트 설치를 pip이 직접 clone했고 하위 경로 설치는 partial clone(`--filter=blob:none`)이었다. 복사 상한(50만
+    항목, 깊이 128)은 루트 설치에 처음 적용된다. 넘거나 파일·디렉터리·링크가 아닌 항목이 있으면 하위 경로를
+    말하지 않는 `CHECKOUT_COPY_REFUSED`로 끝난다. 하위 경로 설치의 복사 거절은 1b대로 `SUBDIRECTORY_INVALID`다.
+  - Git 인증 helper와 설치 도구를 실행하기 전에 설정에 직접 적은 암호·토큰을 `PRIVATE_GIT_INLINE_SECRET`으로
+    거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값과
+    `--pat`·`--auth`·`--key` 뒤의 경로가 아닌 값(조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값
+    (`${TOKEN:-…}`), 인증 필드에 대응하는 printf 인수(`command printf`·`/usr/bin/printf` 포함), heredoc 본문의 인증
+    필드(따옴표 구분자면 `$`도 리터럴)다. printf 형식 지정자(`password=%s`)는 값이 아니라 그 인수를 따로 본다.
+    helper 명령은 `sh`처럼 단어로 읽고(따옴표·이스케이프·`$'…'`, 명령 치환 안쪽, heredoc 본문) 그 단어로 판정한다.
+    그래서 `"pass""word=…"`·`p\assword=…`·`password=$'…'`도 같은 리터럴이고, 주석 안의 글은 판정하지 않는다.
+    계산한 값(`P=…; echo "password=$P"`, `$(echo …)`, base64, `printf -v`, 변수에 담은 형식), 위치 인수와 `-p` 같은
+    짧은 옵션은 찾지 못하지만 비공개 Git의 출력은 모두 보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
+    Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버리고, `get`·`store`·
+    `erase`를 Git이 보내는 그대로 받는다. 그래서 `get` 중에 갱신한 token·refresh token(git-credential-oauth, GCM 등)도
+    Git의 `store`로 사용자 저장소에 남는다. 예외는 Git 내장 `store`·`cache` helper가 파일·socket을 리터럴 절대 경로로
+    지정하지 않은 경우(기본 위치, 상대 경로, `~`·변수)다. 그 위치가 이 실행의 HOME(`~/.git-credentials`,
+    `~/.cache/git/credential/socket`)이나 작업 디렉터리, 곧 Studio의 staging이므로 이때만 `store`를 넘기지
+    않는다. Git은 `store`의 출력과 종료 상태를 쓰지 않으므로 Git이 보는 것은 같다. 남는 위험: 사용자가 지정한 다른
+    helper(`!` 명령 등)가 `$HOME`·`$TMPDIR`·상대 경로에 쓰면 그 파일은 staging에 생긴다. 잠금 보유자가 빌드 전에
+    staging을 지우고, 중단되면 다음 변경의 복구가 지운다. **[실행: 실제 `git credential fill`·`approve`·`reject`를
+    임시 HOME에서 실행해 기본 위치·상대 경로·경로로 지정한 내장 `store`와 기본 socket의 `cache`가 아무 파일도 만들지
+    않고, 사용자 helper는 `get`·`store`·`erase`를 모두 받음, 절대 경로의 `store --file`에는 저장됨, `cache --socket`과
+    refresh하는 helper에서 새 token·refresh token이 남음]**
+  - Git 작업용 HOME·임시 디렉터리는 빌드 전에 잠금 보유자가 삭제한다. 설치 도구에는 확인한 로컬 복사본과 별도의
+    격리 환경을 준다. 인증 설정·helper·agent·세션 버스 주소를 설치 환경이나 설정 파일에 복사하지 않는다.
+  - 설치기가 기록한 PEP 610 로컬 경로가 복사본의 설치 대상과 일치하는지 확인한 뒤 저장소 URL·커밋·요청한 ref와
+    선택적 하위 경로를 기록한다. 업그레이드는 이 기록과 활성 세대의 출처를 먼저 대조한다.
+  - Studio 자신의 비공개 Git 실행(`clone`·`fetch`·`checkout`·`submodule`)이 실패하면 Git 원문 없이
+    인증·helper·네트워크·저장소·revision 오류 분류만 전달하고 화면에서 번역한다. 분류할 수 없으면 터미널에서
+    같은 Git 명령을 실행하도록 안내한다. 분류와 함께 실패한 단계(`gitStep`: 위 네 명령 이름뿐, 인수 없음)를
+    전달하고 화면이 어느 명령인지 현지화해 보여 준다. helper를 찾지 못하거나 시작하지 못하면 stderr가 사라지고
+    Git은 인증 정보 없이 진행하므로 인증 실패로 분류된다. 그래서 인증 실패 문구는 계정·SSH 키와 함께 인증 도우미도
+    확인하라고 한다. Git stdout 원문은 내부 판정에만 쓴다.
+  - 설치 도구는 인증 정보를 받지 않으므로(위) 그 출력은 이 기준 밖이다. 의존성 충돌, 빌드 오류,
+    `INSTALLER_NOT_RUN` 같은 설치 도구 실패는 비공개 Git이 켜져 있어도 공개 Git과 같은 가림(주소의 사용자 부분,
+    relay token)을 거친 출력과 실패 코드의 문구로 보여 준다.
+    공개 Git, 이름·파일 설치 및 오프라인 되돌리기는 기존 경로를 따른다.
+  - **Git 의존성 (잠정 제한, 소유자 결정 대기).** 1b에서는 설치 도구 환경 전체가 비공개 Git 접근을 받았으므로
+    확장이 다른 비공개 저장소를 Git 직접 참조(`name @ git+…`)로 요구해도 pip의 Git이 가져왔다. 지금 설치 도구는 그
+    접근을 받지 않는다. 그래서 Studio는 설치 도구를 실행하기 전에 확인한 복사본의 `pyproject.toml`에서
+    `[project].dependencies`(PEP 621)와 `[build-system].requires`(PEP 518)를 번들 Python의 `tomllib`로 읽는다.
+    빌드 코드는 실행하지 않고, 링크를 따라가지 않으며, 1 MiB까지만 읽는다.
+    - 세는 참조: SSH(`git+ssh://`와 pip이 SSH로 읽는 `git+user@host:path`, 호스트와 무관. 설치 도구의 SSH에는 키·
+      agent·사용자 설정이 없고 Git 호스트는 SSH 연결마다 인증한다)와, 설치하는 저장소와 같은 호스트의 HTTPS 중
+      인증 정보 없이 읽을 수 없는 것(주소에 자체 암호가 있는 것은 제외). 같은 호스트의 HTTPS는 의존성마다 한 번
+      인증 정보 없이 확인한다. 설치 도구와 같은 환경(helper·askpass·prompt 없음, 사용자 proxy와 Studio 전송 정책)에서
+      `git -c protocol.version=2 ls-remote <저장소> HEAD`를 15초 제한으로 실행하고 출력은 버린다. 성공하면 공개
+      저장소로 보고 세지 않으므로 같은 호스트의 공개 fork는 1b처럼 설치된다. 실패하거나 시간을 넘기면 센다. 이
+      확인은 설치가 이미 접속한 루트의 호스트에만 접속하고, 오프라인 모드에서는 온라인 설치 자체가 시작 전에
+      거절되고 켜는 순간 진행 중인 것도 취소되므로 실행되지 않는다. 다른 호스트의 HTTPS, `git://`, `file:`, 평문
+      HTTP는 세지도 확인하지도 않는다. 그런 저장소가 인증을 요구하면 설치 도구가 실패하고 그 출력이 보인다. 환경
+      marker는 평가하지 않으므로 다른 플랫폼용 참조도 센다.
+    - 세는 참조가 있으면 아무것도 빌드하기 전에 `PRIVATE_GIT_DEPENDENCY`로 거절한다. `detail`에는 의존성 이름과
+      선언 위치만 남기고 주소는 남기지 않는다. 화면은 그 패키지를 이름으로 지정해 내부 패키지 index나 wheel
+      파일로 설치하라고 안내한다.
+    - 정적으로 읽을 수 없는 것은 확인하지 않고 설치를 계속한다. `[project].dynamic`에 `dependencies`가 있거나
+      `[project]` 표가 없거나(`setup.py` 프로젝트) `pyproject.toml`을 읽을 수 없을 때의 런타임 의존성, 빌드 backend가
+      `get_requires_for_build_wheel`로 더하는 요구, extras(`optional-dependencies`), 의존성의 의존성이다. 그중
+      사용자 접근이 필요한 Git 의존성은 설치 도구에서 실패한다.
+    - 감지한 것은 모두 `flow/online/credentials.ts`의 `decidePrivateGitDependencies` 한 곳으로 가고 판정도 거기서만
+      한다. 설치 도구에 이 경우만 사용자 Git 인증 정보를 줄지, Studio가 그 의존성도 직접 가져와 로컬 경로로 넘길지는
+      소유자 결정을 기다린다. 지금 동작은 그때까지의 잠정 제한이다. **[실행: 실제 `tomllib`로 정적·동적·여러 줄
+      배열·표 없음·파일 없음·링크·TOML 아님, 판정 단위 시험, 실제 Git 확인이 공개 저장소(dumb HTTP)는 공개로, 401과
+      응답 없음(시간 초과)은 공개가 아닌 것으로 보는 것, 서비스에서 SSH 의존성(런타임·빌드)이 설치 도구 실행 전에
+      거절되고, 같은 호스트의 공개 의존성은 확인 한 번 뒤 설치 도구로 가고 로그인을 요구하면 거절되며, 확인이
+      사용자 helper·agent 없는 환경에서 실행되는 것, 동적 의존성과 공개 Git은 설치 도구로 가는 것, 설치 앱
+      qualification에서 번들 Python의 reader가 SSH 의존성을 읽어 거절하는 것(reader가 읽지 못하면 설치가 계속되므로
+      조용히 꺼지지 않게 확인한다). 단위 시험은 PATH의 Python 3.11 이상 `tomllib`로 reader를 실행한다
+      (docs/contributing/development.md)]**
+  - WebUI도 같은 서비스 응답을 쓴다. 터미널 CLI(#171)가 재사용할 설정 읽기·helper 변환·비공개 Git 실행 함수는
+    `flow/online/credentials.ts`에 있다.
 - **Git 하위 경로.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로
   지원한다. 요청은 URL fragment가 아니라 별도 필드(`subdirectory`)로 받는다. `#subdirectory=` 등 URL fragment는
   여전히 pip 실행 전에 거절한다. 필드는 `/`로 이은 일반 이름만 받는다(`.`·`..`·빈 이름·절대 경로·드라이브·
@@ -680,7 +757,9 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
      실패한다. 파일은 `O_NONBLOCK`으로 열고 연 descriptor를 `fstat`해 일반 파일일 때만 읽는다. 목록을 읽은 뒤
      FIFO로 바뀐 이름도 기다리지 않고 거절한다. 링크는 Git이 checkout한 그대로 링크로 복사하고 가리키는 것은
      읽지 않는다. 파일·디렉터리·링크가 아닌 것은 거절한다. Windows에서는 복사를 거절한다(`dir_fd` 열기가 없고
-     git 설치도 내지 않는다). clone은 lock holder가 지운다.
+     git 설치도 내지 않는다). clone은 lock holder가 지운다. 공개 Git에서 지우지 못하면(1b와 같이) 설치는 계속하고
+     완료 응답의 `detail`에 남긴 것을 알리며, 다음 변경의 복구가 지운다. 비공개 Git은 clone을 지우지 못하면
+     실패한다.
   6. 복사본에서 4의 확인을 다시 하고 그 디렉터리를 native에 로컬 경로로 넘긴다. 설치가 끝나면 lock holder가
      복사본을 지운다. 중단으로 남은 staging은 다음 변경의 복구가 지운다.
 

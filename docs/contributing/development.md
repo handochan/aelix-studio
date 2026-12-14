@@ -5,7 +5,7 @@
 - **Node.js** 22 or higher
 - **bun** — Package manager & runtime ([install](https://bun.sh))
 - **Rust stable + Cargo** — Required to build the local AionCore backend ([install](https://rustup.rs))
-- **Python** 3.11+ (for native module compilation)
+- **Python** 3.11+ on `PATH` (for native module compilation, and for the Studio extension helper's unit tests; see [Testing](#testing))
 - **prek** — PR code checker (`npm install -g @j178/prek`)
 
 On Windows, install the Rust MSVC toolchain. If Rust compilation fails because native build tools are missing, install **Microsoft C++ Build Tools** from the Visual Studio installer, then reopen your terminal.
@@ -314,6 +314,12 @@ Only the repository owner performs these steps. Agents must not change these set
 | `bun run test:e2e`           | Run end-to-end tests (Playwright)                 |
 | `bun run test:packaged:i18n` | Run i18n integration tests against packaged build |
 | `bun run test:packaged:bun`  | Run Bun packaged integration tests                |
+
+The Studio extension helper's unit tests (`packages/web-host/src/studio-extensions/`) run the real `git` and run
+Studio's `pyproject.toml` reader with a system Python that has `tomllib` (3.11 or later), as the bundled 3.12 does.
+They look for `python3`, then `python3.14` to `python3.11`, on `PATH`. Where only an older `python3` is found
+(macOS's `/usr/bin/python3` is 3.9), those tests fail with `these tests need Python 3.11 or later (with tomllib) on
+PATH`; install one, for example with `uv python install 3.12`, and put it on `PATH`.
 
 ### Debug
 

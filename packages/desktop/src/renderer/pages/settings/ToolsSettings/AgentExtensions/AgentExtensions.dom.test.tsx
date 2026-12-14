@@ -13,6 +13,9 @@ import type {
   StudioExtensionsRequest,
   TerminalCliListing,
 } from '@aionui/web-host';
+import english from '@/renderer/services/i18n/locales/en-US/settings.json';
+import OperationView from './dialogs/OperationView';
+import { failureKey, KNOWN_CODES } from './messages';
 import { Message } from '@arco-design/web-react';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React, { useLayoutEffect } from 'react';
@@ -819,6 +822,69 @@ describe('the agent extensions screen', () => {
     expect(ready).toHaveClass('!bg-success-light-1', '!text-success-6');
     expect(unbound).toHaveClass('!bg-warning-light-1', '!text-warning-6');
     expect(ready.getAttribute('style') ?? '').not.toContain('color');
+  });
+
+  it('shows the localized private Git classification without rendering installer output', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'GIT_FETCH_FAILED',
+      gitDiagnostic: 'withheld',
+      output: 'fixture-only Git text',
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(
+      'settings.agentExtensions.gitDiagnostic.withheld'
+    );
+    expect(screen.queryByText('settings.agentExtensions.progress.output')).toBeNull();
+    expect(screen.queryByText('fixture-only Git text')).toBeNull();
+  });
+
+  it('names the failed Git step with the private Git classification, value-free', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'GIT_FETCH_FAILED',
+      gitDiagnostic: 'authentication',
+      gitStep: 'submodule',
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(
+      'settings.agentExtensions.gitDiagnostic.authentication'
+    );
+    expect(screen.getByTestId('operation-git-step')).toHaveTextContent('settings.agentExtensions.gitStep.submodule');
+  });
+
+  it('says to check the credential helper when private Git authentication fails', () => {
+    expect(english.agentExtensions.gitDiagnostic.authentication).toMatch(/credential helper/);
+  });
+
+  it('has its own text for a refused root copy, which names no subdirectory', () => {
+    expect(failureKey('CHECKOUT_COPY_REFUSED')).toBe('settings.agentExtensions.errors.CHECKOUT_COPY_REFUSED');
+    expect(english.agentExtensions.errors.CHECKOUT_COPY_REFUSED).not.toMatch(/subdirectory/i);
+  });
+
+  it('has English text for every code the screen knows', () => {
+    const texts: Record<string, string> = english.agentExtensions.errors;
+    expect(KNOWN_CODES.filter((code) => typeof texts[code] !== 'string')).toEqual([]);
+  });
+
+  it('shows the installer’s own failure and output when no Git step failed', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'INSTALLER_FAILED',
+      output: 'ResolutionImpossible: fixture-dependency',
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(
+      'settings.agentExtensions.errors.INSTALLER_FAILED'
+    );
+    expect(screen.queryByTestId('operation-git-step')).toBeNull();
+    expect(screen.getByText('settings.agentExtensions.progress.output')).toBeInTheDocument();
   });
 
   describe('a change in progress', () => {

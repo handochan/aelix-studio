@@ -259,10 +259,26 @@ export type ExtensionFailureCode =
    * The credentials it carried were for the earlier address and were not used: ask again.
    */
   | 'PROXY_CHANGED'
-  /** Studio could not fetch the repository or find the requested revision. Git's text is in `output`. */
+  /** Studio could not fetch the repository or find the requested revision. Only public Git may include a transcript. */
   | 'GIT_FETCH_FAILED'
   /** The subdirectory is not a real directory inside the fetched repository (missing, a file, a link). */
   | 'SUBDIRECTORY_INVALID'
+  /**
+   * Studio could not copy the checked-out repository of a root install for the build: more than
+   * 500,000 entries, more than 128 nested levels, or an entry that is not a file, directory or link.
+   */
+  | 'CHECKOUT_COPY_REFUSED'
+  /**
+   * Private Git is on and a Git credential setting holds a password or token in the setting
+   * itself. The credential helper and installer have not run.
+   */
+  | 'PRIVATE_GIT_INLINE_SECRET'
+  /**
+   * Private Git is on and the project names another Git repository as a dependency that needs
+   * the user's Git access (over SSH, or HTTPS on the same host), which the installer does not get.
+   * Nothing was built. Provisional, pending the owner's decision (Studio #173).
+   */
+  | 'PRIVATE_GIT_DEPENDENCY'
   /** The generation could not be used with the current bundle. */
   | 'BUNDLE_CHANGED'
   /** Another change is running, here or in another Studio process. */
@@ -277,15 +293,28 @@ export type ExtensionFailureCode =
   | 'NOT_FOUND'
   | 'INTERNAL';
 
+export type PrivateGitDiagnostic = 'authentication' | 'helper' | 'network' | 'repository' | 'revision' | 'withheld';
+
+/** Which of Studio's own private Git commands failed: the command, never its arguments. */
+export type PrivateGitStep = 'clone' | 'fetch' | 'checkout' | 'submodule';
+
 export type ExtensionOperation = {
   operationId: string;
   action: 'install' | 'update' | 'upgrade' | 'remove';
   phase: ExtensionPhase;
   code?: ExtensionFailureCode;
-  /** Reasons in plain English, for logs and support. The screen maps `code` to its own text. */
+  /**
+   * Reasons in plain English, for logs and support. The screen maps `code` to its own text. A
+   * change that switched can carry notes too, such as a temporary directory left for the next
+   * change to remove; it still succeeded.
+   */
   detail?: string[];
   /** The end of the installer output, length-limited. */
   output?: string;
+  /** Value-free classification of a private Git failure, localized by the client. */
+  gitDiagnostic?: PrivateGitDiagnostic;
+  /** With `gitDiagnostic`, the Git step that failed, so the user can run that command to see Git's words. */
+  gitStep?: PrivateGitStep;
   /** The generation that became current. */
   generation?: string;
 };
@@ -459,7 +488,9 @@ export class ExtensionFailure extends Error {
   constructor(
     readonly code: ExtensionFailureCode,
     readonly detail: string[] = [],
-    readonly output?: string
+    readonly output?: string,
+    readonly gitDiagnostic?: PrivateGitDiagnostic,
+    readonly gitStep?: PrivateGitStep
   ) {
     super(detail[0] ?? code);
     this.name = 'ExtensionFailure';
