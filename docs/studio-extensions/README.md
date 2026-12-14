@@ -658,8 +658,13 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
   ref를 확인한다. 네트워크에 닿는 `clone`·`fetch`·`checkout`·`submodule`에만 인증 환경을 준다. 루트 설치는
   전체 submodule을, 하위 경로 설치는 해당 경로에 필요한 submodule을 초기화한다. 전체 Git 객체를 가져오므로
   로컬 빌드가 과거 blob을 읽을 때도 추가 fetch가 필요 없다.
-  - Git 인증 helper와 설치 도구를 실행하기 전에 사용자 설정의 인라인 암호·토큰(인증 필드를 담은 heredoc 포함)을
-    `PRIVATE_GIT_INLINE_SECRET`으로 거절한다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
+  - Git 인증 helper와 설치 도구를 실행하기 전에 설정에 직접 적은 암호·토큰을 `PRIVATE_GIT_INLINE_SECRET`으로
+    거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값
+    (조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값(`${TOKEN:-…}`), 인증 필드에 대응하는 printf
+    인수, heredoc 본문의 인증 필드(따옴표 구분자면 `$`도 리터럴)다. printf 형식 지정자(`password=%s`)는 값이 아니라
+    그 인수를 따로 본다. helper 명령은 `sh`처럼 읽는다(따옴표·이스케이프·주석, 명령 치환 안쪽, heredoc 본문만).
+    다른 방식으로 계산한 값(`P=…; echo "password=$P"`, 위치 인수)은 찾지 못하지만 비공개 Git의 출력은 모두
+    보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
     Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버린다.
   - Git 작업용 HOME·임시 디렉터리는 빌드 전에 잠금 보유자가 삭제한다. 설치 도구에는 확인한 로컬 복사본과 별도의
     격리 환경을 준다. 인증 설정·helper·agent·세션 버스 주소를 설치 환경이나 설정 파일에 복사하지 않는다.

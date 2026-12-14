@@ -108,7 +108,271 @@ const SECRET_NAME = '(?:[\\w-]*?(?:password|passwd|token|secret|api[-_]?key|acce
 const SECRET_FIELD = new RegExp('^' + SECRET_NAME + '$', 'i');
 const ASSIGNMENT = new RegExp(`(?:^|[\\s;{(!])(['"]?)(?:--${SECRET_NAME}[= \\t]+|${SECRET_NAME}=)`, 'gi');
 const DEFAULT_VALUE = /\$\{(\w+):?[-=]([^}]+)\}/g;
+/** Only printf conversions and escapes (`%s\n`): printf takes the value from an argument, checked on its own. */
+const PLACEHOLDER = /^(?:%[-+ #0]*\d*(?:\.\d*)?[a-z]|\\[a-z\\])+$/i;
+const CONVERSION = /%[-+ #0]*\d*(?:\.\d*)?[a-z]/iy;
+/** The start of a credential protocol line up to its value: `password=`. */
+const SECRET_LINE = new RegExp('^[\\t ]*' + SECRET_NAME + '=$', 'i');
+const DOCUMENT_FIELD = /^\t*([\w-]+)=(.+)$/;
+const ASSIGNED = /^[A-Za-z_]\w*=/;
+/** How deep command substitutions are read; deeper ones are taken as opaque lookups. */
+const NESTING_LIMIT = 16;
 
+/** A word of a helper command as `sh` splits it, enough to tell a literal from a lookup. */
+type ShellWord = {
+  /** Its literal text, with quotes and escapes removed; a substitution adds nothing. */
+  text: string;
+  /** It starts with a substitution outside single quotes (`$TOKEN`, `"$(pass …)"`, a backquote). */
+  lookup: boolean;
+  /** It holds a substitution anywhere outside single quotes. */
+  expands: boolean;
+};
+
+/** The body lines of a here-document, and whether its delimiter was quoted (then nothing in it expands). */
+type HereDocument = { lines: string[]; quoted: boolean };
+
+type ShellText = { commands: ShellWord[][]; documents: HereDocument[] };
+
+/** Index of `quote` from `at`, or the end. */
+function quoteEnd(source: string, at: number, quote: string): number {
+  const end = source.indexOf(quote, at);
+  return end < 0 ? source.length : end;
+}
+
+function backquoteEnd(source: string, at: number): number {
+  let index = at;
+  while (index < source.length && source[index] !== '`') index += source[index] === '\\' ? 2 : 1;
+  return Math.min(index, source.length);
+}
+
+function doubleQuoteEnd(source: string, at: number): number {
+  let index = at;
+  while (index < source.length && source[index] !== '"') {
+    if (source[index] === '\\') index += 2;
+    else if (source.startsWith('$(', index)) index = parenthesisEnd(source, index + 2) + 1;
+    else if (source[index] === '`') index = backquoteEnd(source, index + 1) + 1;
+    else index += 1;
+  }
+  return Math.min(index, source.length);
+}
+
+/** Index of the `)` that closes a `$(` whose inside starts at `at`, or the end. */
+function parenthesisEnd(source: string, at: number): number {
+  let depth = 1;
+  let index = at;
+  while (index < source.length) {
+    const character = source[index];
+    if (character === '\\') index += 2;
+    else if (character === "'") index = quoteEnd(source, index + 1, "'") + 1;
+    else if (character === '"') index = doubleQuoteEnd(source, index + 1) + 1;
+    else if (character === '`') index = backquoteEnd(source, index + 1) + 1;
+    else {
+      if (character === '(') depth += 1;
+      else if (character === ')' && --depth === 0) return index;
+      index += 1;
+    }
+  }
+  return source.length;
+}
+
+/**
+ * Read a helper command the way `sh` does, as far as telling literals from lookups needs:
+ * simple commands of words (quotes, escapes, comments), the inside of command substitutions
+ * as commands of their own, and the bodies of here-documents. It never throws: text it
+ * cannot close (a quote without its end, say) runs to the end of the command.
+ */
+function readShell(source: string, into: ShellText = { commands: [], documents: [] }, depth = 0): ShellText {
+  let command: ShellWord[] = [];
+  let word: ShellWord | undefined;
+  const pending: { delimiter: string; quoted: boolean; strip: boolean }[] = [];
+  const current = (): ShellWord => (word ??= { text: '', lookup: false, expands: false });
+  const endWord = (): void => {
+    if (word) command.push(word);
+    word = undefined;
+  };
+  const endCommand = (): void => {
+    endWord();
+    if (command.length > 0) into.commands.push(command);
+    command = [];
+  };
+  /** A substitution at `at` (`$…` or a backquote) in `target`. Returns the index after it. */
+  const substitution = (at: number, target: ShellWord): number => {
+    const next = source[at + 1];
+    let end: number;
+    let inside: string | undefined;
+    if (source[at] === '`') {
+      const close = backquoteEnd(source, at + 1);
+      inside = source.slice(at + 1, close);
+      end = close + 1;
+    } else if (next === "'") {
+      // `$'…'` is quoting with escapes: literal text, not a lookup.
+      const close = quoteEnd(source, at + 2, "'");
+      target.text += source.slice(at + 2, close);
+      return close + 1;
+    } else if (next === '(') {
+      const close = parenthesisEnd(source, at + 2);
+      inside = source.slice(at + 2, close);
+      end = close + 1;
+    } else if (next === '{') end = quoteEnd(source, at + 2, '}') + 1;
+    else if (next !== undefined && /[\w@*#?$!-]/.test(next)) {
+      end = at + 2;
+      if (/[A-Za-z_]/.test(next)) while (end < source.length && /\w/.test(source[end])) end += 1;
+    } else {
+      target.text += '$';
+      return at + 1;
+    }
+    if (target.text === '') target.lookup = true;
+    target.expands = true;
+    if (inside !== undefined && depth < NESTING_LIMIT) readShell(inside, into, depth + 1);
+    return end;
+  };
+  const doubleQuoted = (start: number, target: ShellWord): number => {
+    let at = start;
+    while (at < source.length && source[at] !== '"') {
+      const character = source[at];
+      if (character === '\\') {
+        const next = source[at + 1] ?? '';
+        if (next !== '\n') target.text += '$`"\\'.includes(next) ? next : character + next;
+        at += 2;
+      } else if (character === '$' || character === '`') at = substitution(at, target);
+      else {
+        target.text += character;
+        at += 1;
+      }
+    }
+    return at + 1;
+  };
+  /** A here-document operator ends at `at`: note its delimiter. Returns the index after it. */
+  const hereDocument = (start: number): number => {
+    let at = start;
+    const strip = source[at] === '-';
+    if (strip) at += 1;
+    while (source[at] === ' ' || source[at] === '\t') at += 1;
+    let delimiter = '';
+    let quoted = false;
+    while (at < source.length && !/[\s;&|()<>]/.test(source[at])) {
+      const character = source[at];
+      if (character === "'" || character === '"') {
+        const close = quoteEnd(source, at + 1, character);
+        delimiter += source.slice(at + 1, close);
+        quoted = true;
+        at = close + 1;
+      } else if (character === '\\') {
+        delimiter += source[at + 1] ?? '';
+        quoted = true;
+        at += 2;
+      } else {
+        delimiter += character;
+        at += 1;
+      }
+    }
+    pending.push({ delimiter, quoted, strip });
+    return at;
+  };
+  /** The bodies of the here-documents noted on the line that ended before `start`. */
+  const documents = (start: number): number => {
+    let at = start;
+    for (const { delimiter, quoted, strip } of pending.splice(0)) {
+      const lines: string[] = [];
+      while (at < source.length) {
+        const end = quoteEnd(source, at, '\n');
+        const line = source.slice(at, end);
+        at = end + 1;
+        if ((strip ? line.replace(/^\t+/, '') : line) === delimiter) break;
+        lines.push(line);
+      }
+      into.documents.push({ lines, quoted });
+    }
+    return at;
+  };
+  let at = 0;
+  while (at < source.length) {
+    const character = source[at];
+    if (character === ' ' || character === '\t') {
+      endWord();
+      at += 1;
+    } else if (character === '\n') {
+      endCommand();
+      at = documents(at + 1);
+    } else if (character === '#' && word === undefined) at = quoteEnd(source, at, '\n');
+    else if (source.startsWith('<<<', at)) {
+      // A here-string: its word follows as an ordinary word.
+      endCommand();
+      at += 3;
+    } else if (source.startsWith('<<', at)) {
+      endWord();
+      at = hereDocument(at + 2);
+    } else if (';&|()<>'.includes(character) || ((character === '{' || character === '}') && word === undefined)) {
+      endCommand();
+      at += 1;
+    } else if (character === "'") {
+      const close = quoteEnd(source, at + 1, "'");
+      current().text += source.slice(at + 1, close);
+      at = close + 1;
+    } else if (character === '"') at = doubleQuoted(at + 1, current());
+    else if (character === '\\') {
+      if (source[at + 1] !== '\n') current().text += source[at + 1] ?? '';
+      at += 2;
+    } else if (character === '$' || character === '`') at = substitution(at, current());
+    else {
+      current().text += character;
+      at += 1;
+    }
+  }
+  endCommand();
+  return into;
+}
+
+/** For each conversion of a printf format, whether it prints the value of a credential field (`password=%s`). */
+function secretConversions(format: string): boolean[] {
+  const secret: boolean[] = [];
+  let line = '';
+  for (let at = 0; at < format.length; at += 1) {
+    const character = format[at];
+    if (character === '\n' || (character === '\\' && format[at + 1] === 'n')) {
+      if (character === '\\') at += 1;
+      line = '';
+    } else if (character === '\\' || (character === '%' && format[at + 1] === '%')) {
+      line += format[at + 1] ?? '';
+      at += 1;
+    } else if (character === '%') {
+      CONVERSION.lastIndex = at;
+      const conversion = CONVERSION.exec(format);
+      if (!conversion) return [];
+      secret.push(SECRET_LINE.test(line));
+      at += conversion[0].length - 1;
+    } else line += character;
+  }
+  return secret;
+}
+
+/**
+ * Whether a simple command is a printf whose argument for a credential field is a literal:
+ * `printf 'password=%s\n' hunter22`. printf uses its format again for further arguments.
+ */
+function printsLiteralSecret(words: ShellWord[]): boolean {
+  const start = words.findIndex((word) => !ASSIGNED.test(word.text));
+  if (start < 0 || words[start].text !== 'printf' || words[start].expands) return false;
+  let rest = words.slice(start + 1);
+  if (rest[0]?.text === '--' && !rest[0].expands) rest = rest.slice(1);
+  const [format, ...values] = rest;
+  // `printf -v name` writes to a variable; a format that expands cannot be read here.
+  if (!format || format.expands || format.text.startsWith('-')) return false;
+  const secret = secretConversions(format.text);
+  return (
+    secret.length > 0 &&
+    values.some((value, index) => secret[index % secret.length] && value.text !== '' && !value.lookup)
+  );
+}
+
+/**
+ * Whether a helper command holds a credential as literal text: a `password=`, `token=` or
+ * `--token` value (and similar names) that is not a lookup (`$TOKEN`, `"$(pass …)"`), a
+ * literal default (`${TOKEN:-…}`), a printf argument for a credential field, or a credential
+ * field in a here-document. A printf placeholder (`password=%s`) is not a value. A secret the
+ * command computes in other ways (`P=…; echo "password=$P"`) is not found; it never reaches
+ * output either, which private Git withholds.
+ */
 function hasInlineSecret(command: string): boolean {
   // A default in TOKEN_FILE describes a path. A literal default in TOKEN is a credential.
   for (const [, name, value] of command.matchAll(DEFAULT_VALUE))
@@ -121,18 +385,20 @@ function hasInlineSecret(command: string): boolean {
     const start = quote && !match[1] ? 1 : 0;
     const end = quote ? rest.indexOf(quote, start) : rest.search(/[\s'";]/);
     const value = rest.slice(start, end < 0 ? undefined : end);
-    if (!value) continue;
+    if (!value || PLACEHOLDER.test(value)) continue;
     if (quote === "'" || !/^[$`]/.test(value)) return true;
     for (const [, , fallback] of value.matchAll(DEFAULT_VALUE)) if (!/^[$`]/.test(fallback)) return true;
   }
+  const { commands, documents } = readShell(command.startsWith('!') ? command.slice(1) : command);
   // In a here-document whitespace and quotes after '=' are field data. With a quoted
   // delimiter even a leading '$' is a literal, not a lookup in a credential store.
-  if (command.includes('<<')) {
-    const quoted = /<<-?\s*['"\\]/.test(command);
-    for (const [, field, value] of command.matchAll(/^\t*([\w-]+)=(.+)$/gm))
-      if (SECRET_FIELD.test(field) && (quoted || !/^[$`]/.test(value))) return true;
-  }
-  return false;
+  for (const { lines, quoted } of documents)
+    for (const line of lines) {
+      const field = DOCUMENT_FIELD.exec(line);
+      if (field && SECRET_FIELD.test(field[1]) && !PLACEHOLDER.test(field[2]) && (quoted || !/^[$`]/.test(field[2])))
+        return true;
+    }
+  return commands.some(printsLiteralSecret);
 }
 
 /** Refuse settings with an inline credential before any helper or installer runs. */

@@ -224,6 +224,99 @@ describe('what private Git refuses and passes on', () => {
     }
   });
 
+  // The delta review's table (Studio #173): a helper that only looks a credential up passes,
+  // a credential written into the setting is refused. A printf placeholder is not a value.
+  it.each([
+    ['printf, single-quoted format, value from a command', `!f() { printf 'password=%s\\n' "$(pass show git)"; }; f`],
+    [
+      'printf, double-quoted format, value from the environment',
+      `!f() { printf "password=%s\\n" "$GITHUB_TOKEN"; }; f`,
+    ],
+    ['printf, a real newline in the format', `!f() { printf "username=%s\npassword=%s\n" "$U" "$P"; }; f`],
+    ['printf with --', `!f() { printf -- 'password=%s\\n' "$TOK"; }; f`],
+    ['printf with a format from a variable', `!f() { fmt='password=%s\\n'; printf "$fmt" "$(pass git)"; }; f`],
+    ['echo of a variable', `!f() { echo "password=\${GITHUB_TOKEN}"; }; f`],
+    ['GitHub Actions style', `!f() { sleep 1; echo "username=x-access-token"; echo "password=\${GH_TOKEN}"; }; f`],
+    ['aws codecommit', '!aws codecommit credential-helper $@'],
+    ['git-credential-oauth', 'oauth'],
+    ['--token-file', '/opt/helper --token-file /run/token'],
+    ['--token-env', '/opt/helper --token-env GITHUB_TOKEN'],
+    ['--token-command', `/opt/helper --token-command 'pass show git'`],
+    ['vault', `!f() { echo "password=$(vault kv get -field=token secret/git)"; }; f`],
+    ['1Password', `!f() { echo "password=$(op read op://vault/git/token)"; }; f`],
+    ['a here-document of variables', `!f() { cat <<EOF\nusername=$GIT_USER\npassword=$GIT_TOKEN\nEOF\n}; f`],
+    ['a quoted here-document without credential fields', `!f() { cat <<'EOF'\nusername=bot\nEOF\n}; f`],
+    [
+      'a lookup on its own line next to a quoted here-document',
+      `!f() {\nTOKEN=$(security find-generic-password -w -s git)\ncat <<'EOF'\nusername=bot\nEOF\necho "password=$TOKEN"; }; f`,
+    ],
+    [
+      'a lookup on its own line',
+      `!f() {\nTOKEN=$(security find-generic-password -w -s git)\necho "password=$TOKEN"; }; f`,
+    ],
+    ['--secret-store', '/opt/helper --secret-store keychain'],
+    ['--password-stdin', '/opt/helper --password-stdin'],
+    ['--no-token', '/opt/helper --no-token'],
+    ['--access-key-id', '/opt/helper --access-key-id AKIA_FAKE'],
+    ['--api-key-file', '/opt/helper --api-key-file /run/k'],
+    ['--token=$TOKEN', '/opt/helper --token=$TOKEN'],
+    ['--token "$TOKEN"', '/opt/helper --token "$TOKEN"'],
+    ['--token ${TOKEN}', '/opt/helper --token ${TOKEN}'],
+    ['--token $(cat …)', '/opt/helper --token $(cat /run/f)'],
+    ['--token `cat …`', '/opt/helper --token `cat /run/f`'],
+    // A secret computed in other ways is not found; private Git withholds all of its output.
+    ['a value decoded at run time', `!f() { echo "password=$(echo aHVudGVyMg== | base64 -d)"; }; f`],
+    ['a value assigned first', `!f() { P=hunter22; echo "password=$P"; }; f`],
+    ['a value exported first', `!f() { export PASS=hunter22; echo "password=$PASS"; }; f`],
+    ['a positional argument', '/opt/helper hunter22'],
+    ['a short option', '/opt/helper -t hunter22'],
+    ['a field name split by quotes', `!f() { echo "username=x"; echo "pass""word=hunter22"; }; f`],
+  ])('keeps the review case %s', (_case, value) => {
+    expect(refusal(value)).toBeUndefined();
+  });
+
+  it.each([
+    ['credential.credentialStore', 'secretservice'],
+    ['credential.gitHubAuthModes', 'browser'],
+    ['credential.azreposCredentialType', 'oauth'],
+    ['credential.traceSecrets', 'false'],
+    ['credential.bitbucketAlwaysRefreshCredentials', 'true'],
+    ['credential.cacheOptions', '--timeout 300'],
+    ['credential.oauthRefreshToken', ''],
+    ['credential.https://user@host.example.helper', 'osxkeychain'],
+    ['credential.https://host.example.username', 'alice'],
+  ])('keeps the review setting %s = %j', (name, value) => {
+    expect(refusal(value, name)).toBeUndefined();
+  });
+
+  it.each([
+    ['a single-quoted --token value, which is literal text', "/opt/helper --token '$TOKEN'"],
+    ['a literal printf argument for a password field', `!f() { printf "password=%s\\n" hunter22; }; f`],
+    ['a single-quoted printf argument', "!f() { printf 'password=%s\\n' 'hunter22'; }; f"],
+    ['a printf argument the format is used again for', `!f() { printf 'password=%s\\n' "$X" hunter22; }; f`],
+    ['a printf after an assignment', "!f() { LC_ALL=C printf 'password=%b' hunter22; }; f"],
+    ['a printf inside a command substitution', `!f() { echo "$(printf 'password=%s' hunter22)"; }; f`],
+    ['a printf inside backquotes', "!f() { echo `printf 'password=%s' hunter22`; }; f"],
+    ['a here-document inside a command substitution', `!f() { echo "$(cat <<'END'\npassword=hunter22\nEND\n)"; }; f`],
+    ['a here-string', '!f() { cat <<< "password=hunter22"; }; f'],
+    [
+      'a here-document opened on a line that goes on',
+      `!f() { cat <<EOF; printf 'x=%s\\n' "$X"; }\npassword=lit\nEOF\nf`,
+    ],
+  ])('refuses %s', (_case, value) => {
+    expect(refusal(value)).toBe('PRIVATE_GIT_INLINE_SECRET');
+  });
+
+  it.each([
+    ['nested command substitutions', '$('.repeat(2000) + 'echo hi' + ')'.repeat(2000)],
+    ['unclosed backquotes', '`'.repeat(4000)],
+    ['unclosed double quotes', '"'.repeat(4000)],
+    ['here-document operators only', '<<'.repeat(2000)],
+    ['an unclosed format', "!f() { printf 'password=%s"],
+  ])('reads %s without failing, and finds no literal there', (_case, value) => {
+    expect(refusal(value)).toBeUndefined();
+  });
+
   it('refuses a password in the address of an entry', () => {
     expect(refusal('osxkeychain', 'credential.https://someone:hunter22@git.example.com.helper')).toBe(
       'PRIVATE_GIT_INLINE_SECRET'
