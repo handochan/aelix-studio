@@ -56,41 +56,41 @@
   },
   "acp": {
     "repository": "handochan/aelix-acp",
-    "commit": "cc9677a4da14241e9eed28e32716032c3e744204",
+    "commit": "2fca8d21b7b02635164274da3bb7e0aa159dc5cc",
     "version": "0.2.0a1",
-    "archiveSha256": "66755b98ea39010b85b9d140174777cdae553d672e7edcac0cefbdba3744386a",
+    "archiveSha256": "b8057a2171fbb8070d5bf290fd945ff3eddbd80add32098bad3193594fdd6fee",
     "runtimeReferenceSha256": "15b4d7a5313021d5dad448ca1965253ee32579c4ca416384c11af892f578e074"
   },
   "aioncore": {
     "repository": "handochan/aelix-studio-host",
-    "tag": "host-v0.2.2-aelix.13",
-    "commit": "b1592579f09f1721a327140bef8bfd33dbbeac32",
-    "tree": "43564d064cf70fc49734cf94b091ab88c85840ee",
-    "provenanceFile": "aelix-studio-host-0.2.2-aelix.13-provenance.json",
-    "provenanceSha256": "a003de7ccd3a6492d132f49bf7ac7ecbe9c7217b77d8c9d62447f1d525c21687",
+    "tag": "host-v0.2.2-aelix.14",
+    "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
+    "tree": "c1decf1c04a57ab1e8dd547efecfbd648597652d",
+    "provenanceFile": "aelix-studio-host-0.2.2-aelix.14-provenance.json",
+    "provenanceSha256": "544c03adae23d2422c7b9beb8d3973212a357c168439a6f2dc940bc2c5442244",
     "assets": {
       "darwin-arm64": {
-        "filename": "aelix-studio-host-0.2.2-aelix.13-aarch64-apple-darwin.tar.gz",
-        "sha256": "b521ccaf6cb677c83d104084125a35bea99d4684c93e45862caae8cb82a67258"
+        "filename": "aelix-studio-host-0.2.2-aelix.14-aarch64-apple-darwin.tar.gz",
+        "sha256": "fdb6fa7f436275b9d8f38d57b26823f11a808d1aab1f87b7d9a8462558d0029b"
       },
       "darwin-x64": {
-        "filename": "aelix-studio-host-0.2.2-aelix.13-x86_64-apple-darwin.tar.gz",
-        "sha256": "4432ad77c6d46a3c048b817fcdea9f3bedb82d3cdc5d44768baab05d4f2b6132"
+        "filename": "aelix-studio-host-0.2.2-aelix.14-x86_64-apple-darwin.tar.gz",
+        "sha256": "0f558ae3512433a7e81ace42bfc0de27408db41eaf7b61a7b9d6422af7efa174"
       },
       "linux-arm64": {
-        "filename": "aelix-studio-host-0.2.2-aelix.13-aarch64-unknown-linux-gnu.tar.gz",
-        "sha256": "e0ea50c1a4f4ae54e4cdead93c65e185c29b4070184d5b66cd5265cac6fd5033"
+        "filename": "aelix-studio-host-0.2.2-aelix.14-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "f59d49fa4d922a134a0f9bda2aee4331561e54488ecee5d0a51b62f0507a8d11"
       },
       "linux-x64": {
-        "filename": "aelix-studio-host-0.2.2-aelix.13-x86_64-unknown-linux-gnu.tar.gz",
-        "sha256": "5620fedd677bce354ad46a7f6a135cf93ad1b1ff143c3b12a312fd97aa427c66"
+        "filename": "aelix-studio-host-0.2.2-aelix.14-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "ebf57c982b1ea27571f6fbe99e4aed4816d79223b8c3217183d573fabc391b7c"
       },
       "win32-x64": {
-        "filename": "aelix-studio-host-0.2.2-aelix.13-x86_64-pc-windows-msvc.zip",
-        "sha256": "efca1ed470058b44addc2cb1045f27b952346db6b30aa21ea7329aaeba7862f1"
+        "filename": "aelix-studio-host-0.2.2-aelix.14-x86_64-pc-windows-msvc.zip",
+        "sha256": "ceb681f558743b9a0999ac2643220a80330d48ecef8146fe400cdff5a37b6fd6"
       }
     },
-    "sourceManifestSha256": "2e2987f0bef9753ca3e1181619021bda94cda838cc6d4c9fd7a60b7065145f8f"
+    "sourceManifestSha256": "d0da1c3dc51938c76f09850223beb5f607c2373d9afce6d761c8f923aeb4bbb3"
   },
   "acceptance": {
     "hostTargets": [],
