@@ -14,6 +14,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "node scripts/local-run/dev.mjs",
+    "dev:account": "node scripts/local-run/devAccount.mjs",
     "start": "node scripts/local-run/dev.mjs",
     "start:multi": "cross-env AIONUI_MULTI_INSTANCE=1 node scripts/local-run/dev.mjs",
     "cli": "node scripts/local-run/dev.mjs",

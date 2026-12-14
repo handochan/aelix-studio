@@ -4,13 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bytecodeFor } from '../../../scripts/local-run/bytecode.mjs';
+import { ACCOUNT_BANNER, NOT_INTERACTIVE, runAccountDev } from '../../../scripts/local-run/devAccount.mjs';
 import {
   assertElectronIsolation,
   assertSandboxHome,
   guardStudioHome,
   isolatedEnvironment,
   makeScratchRoot,
-  scratchOverride,
+  standaloneDirectory,
 } from '../../../scripts/local-run/isolation.mjs';
 
 const roots: string[] = [];
@@ -206,7 +207,7 @@ describe('isolated environment', () => {
   it('rejects the real account home and paths outside the scratch root', () => {
     expect(() => isolatedEnvironment(os.userInfo().homedir)).toThrow(/scratch root/);
     expect(() => isolatedEnvironment(scratch(), {}, { profile: '../escape' })).toThrow(/escapes scratch/);
-    expect(() => scratchOverride(os.userInfo().homedir)).toThrow(/temporary directory/);
+    expect(() => standaloneDirectory(os.userInfo().homedir)).toThrow(/outside the home root/);
   });
 
   it('refuses to create directories through a redirected scratch home', () => {
@@ -428,5 +429,78 @@ describe('isolated launchers', () => {
         "require('fs').symlinkSync(process.env.TARGET, require('path').join(process.env.ACCOUNT, '.aelix-studio'), 'junction')";
       await expect(node(code, { ACCOUNT: account, TARGET: scratch() })).rejects.toThrow(/changed real-home state/);
     });
+  });
+});
+
+describe('owner workflow', () => {
+  let account: string;
+
+  beforeEach(() => {
+    account = scratch();
+    const user = os.userInfo();
+    vi.spyOn(os, 'userInfo').mockReturnValue({ ...user, homedir: account });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('accepts a persistent WebUI directory that is not a Studio desktop path', () => {
+    const profile = path.join(account, 'webui-profile', 'data');
+    expect(standaloneDirectory(profile)).toBe(profile);
+  });
+
+  it('refuses the home root, its ancestors and the Studio desktop paths', () => {
+    const refused = [
+      account,
+      path.dirname(account),
+      path.join(account, '.aelix-studio-dev'),
+      path.join(account, 'Library', 'Application Support', 'Aelix Studio', 'aionui'),
+      path.join(account, 'Library', 'Logs', 'Aelix Studio-Dev'),
+      path.join(account, '.config', 'Aelix Studio', 'aionui'),
+    ].filter((directory) => {
+      try {
+        standaloneDirectory(directory);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(refused).toHaveLength(6);
+  });
+
+  it('refuses a directory that reaches a Studio profile through a link', () => {
+    const real = path.join(account, 'Library', 'Application Support', 'Aelix Studio-Dev');
+    fs.mkdirSync(real, { recursive: true });
+    fs.symlinkSync(real, path.join(account, 'shortcut'), 'junction');
+    expect(() => standaloneDirectory(path.join(account, 'shortcut', 'aionui'))).toThrow(/Studio desktop paths/);
+  });
+
+  it('refuses the account-profile launcher without an interactive terminal', () => {
+    const spawnProcess = vi.fn();
+    const log = { error: vi.fn(), warn: vi.fn() };
+    expect(runAccountDev({ stdin: { isTTY: false }, spawnProcess, log })).toBeNull();
+    expect(spawnProcess).not.toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledWith(NOT_INTERACTIVE);
+  });
+
+  it('starts the unisolated development app with a banner at an interactive terminal', () => {
+    const child = new EventEmitter();
+    const spawnProcess = vi.fn(() => child);
+    const log = { error: vi.fn(), warn: vi.fn() };
+    expect(runAccountDev({ stdin: { isTTY: true }, spawnProcess, log, args: ['--inspect'] })).toBe(child);
+    expect(log.warn).toHaveBeenCalledWith(ACCOUNT_BANNER);
+    // The inherited environment is the account's own: no scratch home is substituted.
+    expect(spawnProcess).toHaveBeenCalledWith(
+      process.execPath,
+      [
+        expect.stringMatching(/electron-vite\.js$/),
+        'dev',
+        '--config',
+        'packages/desktop/electron.vite.config.ts',
+        '--inspect',
+      ],
+      { stdio: 'inherit' }
+    );
   });
 });

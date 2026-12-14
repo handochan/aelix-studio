@@ -263,23 +263,24 @@ export async function runIsolated(command, args, options = {}, { root, paths } =
   }
 }
 
-/** Validate standalone WebUI storage overrides, including ancestors of paths that do not exist yet. */
-export function scratchOverride(value) {
-  const tempRoots = [fs.realpathSync(os.tmpdir())];
-  if (process.platform === 'darwin') tempRoots.push('/private/tmp');
+/**
+ * Validate an explicit standalone WebUI data or log directory, also one that does not exist yet.
+ * Any directory is accepted except the account home, its ancestors and the Studio desktop paths
+ * (aliases, profiles and logs), including through a link.
+ */
+export function standaloneDirectory(value) {
   const requested = path.resolve(value);
   let existing = requested;
   while (!fs.lstatSync(existing, { throwIfNoEntry: false })) existing = path.dirname(existing);
   const resolved = path.resolve(fs.realpathSync(existing), path.relative(existing, requested));
   const realHome = accountHome();
+  const studio = STUDIO_PATHS.map((entry) => path.join(realHome, entry));
   if (
-    !tempRoots.some((temp) => resolved !== temp && isWithin(temp, resolved)) ||
-    isWithin(resolved, realHome) ||
-    (process.platform === 'darwin' && isWithin(realHome, resolved))
+    [requested, resolved].some(
+      (candidate) => isWithin(candidate, realHome) || studio.some((entry) => isWithin(entry, candidate))
+    )
   ) {
-    throw new Error(
-      'Studio local WebUI data and logs must be in a private directory under the system temporary directory'
-    );
+    throw new Error('Studio WebUI data and logs need a directory outside the home root and the Studio desktop paths');
   }
   return resolved;
 }
@@ -289,8 +290,10 @@ export function standaloneEnvironment({ data, log } = {}) {
   const root = makeScratchRoot();
   try {
     const env = isolatedEnvironment(root);
-    if (data !== undefined) env.AIONUI_DATA_DIR = scratchOverride(data);
-    if (log !== undefined) env.AIONUI_LOG_DIR = scratchOverride(log);
+    if (data !== undefined) env.AIONUI_DATA_DIR = standaloneDirectory(data);
+    // An explicit data directory also scopes the default log directory.
+    if (log !== undefined) env.AIONUI_LOG_DIR = standaloneDirectory(log);
+    else if (data !== undefined) env.AIONUI_LOG_DIR = path.join(env.AIONUI_DATA_DIR, 'logs');
     return {
       env,
       finish: () => {

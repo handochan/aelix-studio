@@ -62,14 +62,26 @@ holds bytecode for a source inside the installed payload or runtime, including
 one imported through a link into it. This also covers the read-only Linux
 `/opt` payload.
 
-For reusable repository WebUI scratch data on macOS, use a fresh directory
-under the system temporary directory. Pass the same directory to the offline
-password reset after stopping the WebUI.
+## Owner workflow
+
+Every repository launcher stays isolated by default, because agents run them
+unattended. Two exceptions are for the account owner only:
+
+- `bun run dev:account` runs the development app with this account's real
+  Studio-Dev profile, aliases and logs, like `bun run dev` before isolation. It
+  prints a banner and refuses to start unless stdin is an interactive terminal.
+  It runs without a scratch home or a guard. No environment variable turns
+  isolation off.
+- `bun run webui` keeps a temporary profile unless you pass `--data-dir` (or
+  `AIONUI_DATA_DIR`). That directory may be anywhere except the home root, its
+  ancestors and the Studio desktop paths (aliases, profiles and logs), also when
+  reached through a link. The data directory also holds the logs, unless
+  `AIONUI_LOG_DIR` names another permitted directory. Pass the same directory to
+  the offline password reset after stopping the WebUI.
 
 ```sh
-studio_test_data="$(mktemp -d)"
-bun run webui --no-build --no-open --data-dir "$studio_test_data"
-bun run resetpass --data-dir "$studio_test_data"
+bun run webui --no-build --no-open --data-dir ~/.aelix-studio-web-dev
+bun run resetpass --data-dir ~/.aelix-studio-web-dev
 ```
 
 Run `bun run package` in the same worktree before using `--no-build` or the
@@ -96,7 +108,7 @@ default log directory. The table records the pre-fix behavior at
 | `scripts/outbound-audit/startup.mjs`, `startupUpdates.mjs`, `bundles/monacoSmoke.mjs`                                           | All three already set                                                                                   | Scratch production defaults or mini-app userData                            | Scratch defaults                                                                                | Shared Node environment and guard. Production checks keep the ordinary profile resolution without the test overrides and refuse Windows.                                                                               |
 | `scripts/benchmark-startup.ts`, `benchmark-acp-startup.ts`                                                                      | Account                                                                                                 | Default profile                                                             | Account. Driver also looked under the account's logs.                                           | Scratch Electron. Benchmarks read the launched app's dated log. Cold startup builds in the current worktree.                                                                                                           |
 | `tests/fixtures/running-input-images/{probe.mjs,realHost.ts,packaged/run.mjs,packaged/webui.mjs}`                               | Account or partial                                                                                      | Scratch profile or explicit host data                                       | Account for packaged macOS. Direct host logs followed scratch data.                             | Scratch launcher environment for Electron, packaged WebUI and host.                                                                                                                                                    |
-| `scripts/webui.ts`, `resetpass.ts`, package/Just WebUI commands                                                                 | Account                                                                                                 | Account default or explicit directory                                       | Data-relative or explicit override                                                              | Scratch by default. Explicit data and log overrides must resolve inside a temporary directory.                                                                                                                         |
+| `scripts/webui.ts`, `resetpass.ts`, package/Just WebUI commands                                                                 | Account                                                                                                 | Account default or explicit directory                                       | Data-relative or explicit override                                                              | Scratch by default. An explicit data or log directory may be persistent, but never the home root or a Studio desktop path.                                                                                             |
 | `scripts/smoke-test-web-cli.sh`, `smoke-test-install-web.sh`                                                                    | HOME only                                                                                               | Scratch default or explicit CLI data                                        | Scratch CLI default                                                                             | All three home roots and guarded CLI start/stop cycles.                                                                                                                                                                |
 | `scripts/studio-preview/fixtures/hostOutboundControl.py`, `tests/manual/aelixCompactBeforeRules.py`                             | HOME and USERPROFILE                                                                                    | Explicit scratch host data                                                  | Scratch host defaults                                                                           | Shared environment and guard for each direct host run.                                                                                                                                                                 |
 | `tests/integration/migrateAssistants.realFixture.test.ts`                                                                       | Account                                                                                                 | Scratch database and staged legacy config                                   | Scratch host default                                                                            | Shared scratch environment and guard.                                                                                                                                                                                  |

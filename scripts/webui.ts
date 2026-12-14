@@ -11,7 +11,8 @@
  *   AIONUI_PORT           : static server port (production 25982, development 25983/25984)
  *   AIONUI_HOST           : listen host; set to 0.0.0.0 to imply --remote
  *   AIONUI_ALLOW_REMOTE   : "1"/"true" to expose to LAN
- *   AIONUI_DATA_DIR       : override userData path
+ *   AIONUI_DATA_DIR       : persistent data dir, like --data-dir (default: a temporary profile).
+ *                           Neither may be the home root or a Studio desktop path.
  *   AIONUI_LOG_DIR        : override log dir (default <dataDir>/logs)
  *   AIONUI_STATIC_DIR     : override static dir (default out/renderer)
  *   AIONUI_BACKEND_BIN    : absolute path to aioncore binary (else PATH lookup)
@@ -262,7 +263,7 @@ async function main(): Promise<void> {
         const adminUsername = await fetchAdminUsername(handle.backendPort);
         console.log('');
         console.log(`Login username: ${adminUsername}`);
-        console.log('(to reset a scratch profile, stop WebUI and run `bun run resetpass --data-dir <work dir>`)');
+        console.log(`(forgot the password? stop WebUI, then run \`bun run resetpass --data-dir ${workDir}\`)`);
       }
     }
   } catch (err) {
