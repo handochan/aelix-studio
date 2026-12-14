@@ -407,7 +407,12 @@ export class ExtensionService {
       tracked.state =
         'alreadyLatest' in outcome
           ? { ...tracked.state, phase: 'already_latest' }
-          : { ...tracked.state, phase: 'switched', generation: outcome.generation };
+          : {
+              ...tracked.state,
+              phase: 'switched',
+              generation: outcome.generation,
+              ...(outcome.notes ? { detail: outcome.notes.map(redactUrlCredentials) } : {}),
+            };
     } catch (error) {
       if (error instanceof ExtensionFailure)
         finish(error.code, error.detail, error.output, { gitDiagnostic: error.gitDiagnostic, gitStep: error.gitStep });

@@ -397,7 +397,8 @@ async function initializeSubmodules(git: GitRun, clone: string, subdirectory?: s
  * the whole checkout (with its Git metadata, which some builds read) into a new staging
  * directory without following links, remove the clone, and check the subdirectory again in
  * the copy. The copy is what native installs from: nothing that happens to the clone after
- * the check can change what is built.
+ * the check can change what is built. `notes` says, in plain English for support, what was
+ * left for the next change to clean up.
  *
  * @throws ExtensionFailure `GIT_FETCH_FAILED`, `SUBDIRECTORY_INVALID`, `CANCELLED`, `TIMEOUT`
  */
@@ -409,7 +410,7 @@ export async function fetchGitSource(
   timeoutMs: number,
   installedCommit?: string,
   privateGitEnv?: Record<string, string>
-): Promise<{ commit: string; checkout?: GitCheckout }> {
+): Promise<{ commit: string; checkout?: GitCheckout; notes?: string[] }> {
   const { layout } = context;
   const suffix = randomBytes(6).toString('hex');
   const clone = path.join(layout.artifacts, `.staging-git-${suffix}`);
@@ -449,10 +450,22 @@ export async function fetchGitSource(
     await initializeSubmodules(git, clone, source.subdirectory);
     await checkSubdirectory(clone, source.subdirectory);
     await copyWithoutLinks(context, clone, copy, timeoutMs);
-    await removeFromState(layout, writer, clone);
+    // Private Git removes its clone of a private repository or fails. A public clone the lock
+    // holder could not remove costs disk only: as in 1b the install goes on, the next change's
+    // recovery removes it, and the change reports it.
+    const notes: string[] = [];
+    if (privateGitEnv) await removeFromState(layout, writer, clone);
+    else if (
+      !(await removeFromState(layout, writer, clone).then(
+        () => true,
+        () => false
+      ))
+    )
+      notes.push('the temporary clone could not be removed; the next change removes it');
     return {
       commit,
       checkout: { directory: await checkSubdirectory(copy, source.subdirectory), commit, staging: copy },
+      ...(notes.length > 0 ? { notes } : {}),
     };
   } catch (error) {
     await discard(clone);

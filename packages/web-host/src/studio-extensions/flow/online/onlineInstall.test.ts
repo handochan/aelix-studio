@@ -946,6 +946,26 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(record.distributions['demo-sub'].origin?.subdirectory).toBe('packages/demo');
     });
 
+    it('finishes a public subdirectory install whose clone the lock holder cannot remove, and says so', async () => {
+      const wheel = await writeWheel(path.join(scratch, 'wheels'), { name: 'demo-sub' });
+      runtime.install = async (venv, requested) => {
+        await installWheel(venv, wheel);
+        await writeFile(
+          path.join(venv.site, 'demo_sub-0.1.0.dist-info', 'direct_url.json'),
+          JSON.stringify({ url: pathToFileURL(requested).href, dir_info: {} })
+        );
+        return 0;
+      };
+      runtime.holderFails = (change) =>
+        change.op === 'remove' && (change.path ?? '').startsWith('artifacts/.staging-git-');
+      const state = await settle(await service.request(OWNER, request('packages/demo')));
+      expect(state).toMatchObject({
+        phase: 'switched',
+        detail: ['the temporary clone could not be removed; the next change removes it'],
+      });
+      expect((await listing()).extensions.map((extension) => extension.distribution)).toEqual(['demo-sub']);
+    });
+
     it('builds a root private checkout with real pip, records its URL and commit, and upgrades the same version', async () => {
       const home = path.join(scratch, 'git-home');
       const sentinel = 'fixture-account-32c918';

@@ -292,7 +292,11 @@ export type ExtensionOperation = {
   action: 'install' | 'update' | 'upgrade' | 'remove';
   phase: ExtensionPhase;
   code?: ExtensionFailureCode;
-  /** Reasons in plain English, for logs and support. The screen maps `code` to its own text. */
+  /**
+   * Reasons in plain English, for logs and support. The screen maps `code` to its own text. A
+   * change that switched can carry notes too, such as a temporary directory left for the next
+   * change to remove; it still succeeded.
+   */
   detail?: string[];
   /** The end of the installer output, length-limited. */
   output?: string;

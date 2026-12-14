@@ -137,7 +137,8 @@ export type MutationHooks = {
   now(): Date;
 };
 
-export type MutationOutcome = { generation: string; revision: number } | { alreadyLatest: true };
+/** `notes`: plain English for support about what a change that switched left to clean up. */
+export type MutationOutcome = { generation: string; revision: number; notes?: string[] } | { alreadyLatest: true };
 
 const EMPTY_SITE: SiteSnapshot = {
   distributions: new Map(),
@@ -787,6 +788,7 @@ export async function mutate(
   let relay: ProxyRelay | undefined;
   let checkout: GitCheckout | undefined;
   let staging: string | undefined;
+  const notes: string[] = [];
   try {
     const { bundle, layout, platform } = guarded;
     const stale = base.record && !sameBinding(base.record.binding, bundle.binding);
@@ -874,6 +876,7 @@ export async function mutate(
         );
         checkout = fetched.checkout;
         resolvedCommit = fetched.commit;
+        notes.push(...(fetched.notes ?? []));
       }
       if (guarded.signal?.aborted) throw new ExtensionFailure('CANCELLED');
       const origin = upgrade ? parent?.distributions[upgrade]?.origin : undefined;
@@ -912,8 +915,11 @@ export async function mutate(
           candidate.paths.directory
         )
       : { env: isolated, cwd: candidate.paths.directory };
-    if (!checkout && source?.kind === 'git' && source.subdirectory !== undefined)
-      checkout = (await fetchForInstall(online, lock, installerEnvironment.env, source, relay)).checkout;
+    if (!checkout && source?.kind === 'git' && source.subdirectory !== undefined) {
+      const fetched = await fetchForInstall(online, lock, installerEnvironment.env, source, relay);
+      checkout = fetched.checkout;
+      notes.push(...(fetched.notes ?? []));
+    }
     if (upgrade && source?.kind === 'git') refuseSharedFiles(candidate.paths.site, initial.snapshot, upgrade, platform);
     let native = prepared.native;
     if (checkout) native = ['extension', 'install', checkout.directory, '--yes'];
@@ -1054,7 +1060,7 @@ export async function mutate(
     }
     await commitCandidate(guarded, lock, base, record, finalSnapshot);
     unfinished = undefined;
-    return { generation: candidate.id, revision: revision + 1 };
+    return { generation: candidate.id, revision: revision + 1, ...(notes.length > 0 ? { notes } : {}) };
   } catch (error) {
     // Without the lock nothing is removed; the next change under a lock removes what is left.
     // A switch can fail after its rename took effect (flushing the directory, say): then the
