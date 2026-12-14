@@ -15,6 +15,7 @@ import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import d16 from '@renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import koConversation from '@renderer/services/i18n/locales/ko-KR/conversation.json';
 
 const enConversation = JSON.parse(
@@ -648,10 +649,23 @@ describe('host ACP application error display', () => {
       { kind: 'studio_extension_management_required', action: 'install' },
       'cancel it before continuing',
     ],
-    ['USER_AGENT_OPERATION_REFUSED', { kind: 'restrictions_unenforceable', methods: ['tools/write'] }, 'tools/write'],
+    [
+      'USER_AGENT_OPERATION_REFUSED',
+      { kind: 'restrictions_unenforceable', methods: ['tools/set_active'] },
+      'tools/set_active',
+    ],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'profile_unavailable', profile: 'team' }, 'Restore the profile'],
-    ['USER_AGENT_OPERATION_REFUSED', { kind: 'extension_owned_by_launch', source: '/operator/extension' }, 'extension'],
-    ['USER_AGENT_OPERATION_REFUSED', { kind: 'runtime_control_required' }, 'runtime controls'],
+    [
+      'USER_AGENT_OPERATION_REFUSED',
+      { kind: 'extension_owned_by_launch', source: '/operator/extension' },
+      '^This extension is controlled by the launch configuration\\. Change that configuration to manage it\\.$',
+    ],
+    [
+      'USER_AGENT_OPERATION_REFUSED',
+      { kind: 'extension_owned_by_launch', source: '/operator/extension', detail: 'peer' },
+      'agent refused this operation',
+    ],
+    ['USER_AGENT_OPERATION_REFUSED', { kind: 'runtime_control_required', required: 1 }, 'runtime controls'],
     ['USER_AGENT_OPERATION_REFUSED', { kind: 'client_action_required' }, 'requested action in Studio'],
     [
       'USER_AGENT_OPERATION_REFUSED',
@@ -684,7 +698,10 @@ describe('host ACP application error display', () => {
       />
     );
     expect(screen.getByText(new RegExp(expected as string))).toBeInTheDocument();
-    expect(screen.getByText(/ACP: -32004/)).toHaveTextContent('ACP original detail');
+    expect(screen.getByText(/ACP: -32004/)).toHaveTextContent(
+      code === 'USER_AGENT_OPERATION_REFUSED' ? 'ACP: -32004' : 'ACP original detail'
+    );
+    if (code === 'USER_AGENT_OPERATION_REFUSED') expect(screen.queryByText(/ACP original detail/)).toBeNull();
     expect(screen.queryByRole('button', { name: /retry|reconnect/i })).not.toBeInTheDocument();
   });
   it.each([
@@ -712,21 +729,25 @@ describe('host ACP application error display', () => {
     expect(screen.getByText(enConversation.agentError.codes.USER_AGENT_OPERATION_REFUSED.body)).toBeInTheDocument();
   });
   it.each(['/private/operator/extension.py', String.raw`C:\private\operator\extension.py`])(
-    'shows only a source basename in the body and Butler prompt: %s',
+    'keeps the launch guidance without the source in the body and Butler prompt: %s',
     async (source) => {
       talkToButlerMock.mockClear();
       const message = buildTips('error', 'failure', {
         code: 'USER_AGENT_OPERATION_REFUSED',
         message: `Launch owns ${source}`,
+        protocol_code: -32004,
         detail: JSON.stringify({ source }),
         data: { kind: 'extension_owned_by_launch', source },
       });
       const before = JSON.stringify(message);
       const { container } = render(<MessageTips message={message} />);
+      expect(
+        screen.getByText(enConversation.agentError.codes.USER_AGENT_OPERATION_REFUSED.extensionOwnedByLaunch)
+      ).toBeInTheDocument();
       expect(container.textContent).not.toContain(source);
       await userEvent.click(screen.getByRole('button', { name: 'settings.talkToButler.solveWithButler' }));
       const prompt = talkToButlerMock.mock.calls[0][0].prompt as string;
-      expect(prompt).toContain('extension.py');
+      expect(prompt).not.toContain('extension.py');
       expect(prompt).not.toContain(source);
       expect(prompt).not.toContain(JSON.stringify(source).slice(1, -1));
       expect(JSON.stringify(message)).toBe(before);
@@ -1126,6 +1147,76 @@ describe.each(['live stream', 'history row', 'serialized history row', 'HTTP sen
       if ((message as IMessageTips | undefined)?.type !== 'tips') throw new Error('Expected an error tip');
       return message as IMessageTips;
     };
+
+    const profileMissing = d16.find((row) => row.id === 'load-profile-missing')!.response!.error!.data;
+    const original = d16.find((row) => row.id === 'profile-ref')!.vectors![0].ref;
+    const peerText = 'raw peer startup details';
+    it.each([
+      [profileMissing, refusedCopy.profileUnavailable.replace('{{profile}}', 'quiet')],
+      [
+        {
+          kind: 'profile_reselection_required',
+          reason: 'unanswered',
+          recovery: { action: 'restore-original-and-reopen', original },
+        },
+        refusedCopy.profileReselectionRequired,
+      ],
+      [
+        { kind: 'restrictions_unenforceable', methods: ['agents/use'] },
+        refusedCopy.restrictionsUnenforceable.replace('{{methods}}', 'agents/use'),
+      ],
+      [{ kind: 'runtime_control_required', required: 1 }, refusedCopy.runtimeControlRequired],
+      [{ kind: 'managed_extension_conflict' }, refusedCopy.managedExtensionConflict],
+      [
+        { kind: 'managed_extension_not_applied', reason: 'unexpectedly_loaded' },
+        refusedCopy.managedExtensionNotApplied,
+      ],
+      [
+        { kind: 'profile_unavailable', profile: '리뷰 전용' },
+        refusedCopy.profileUnavailable.replace('{{profile}}', '리뷰 전용'),
+      ],
+      [{ kind: 'profile_unavailable', profile: peerText + '/private' }, refusedCopy.body],
+      [{ kind: 'profile_unavailable', profile: '가'.repeat(257) }, refusedCopy.body],
+      [{ kind: 'profile_unavailable', profile: 'quiet', detail: peerText }, refusedCopy.body],
+      [{ kind: 'extension_owned_by_launch', source: '/path/' + peerText }, refusedCopy.extensionOwnedByLaunch],
+      [{ kind: 'extension_owned_by_launch', source: '/path/x', detail: peerText }, refusedCopy.body],
+      [{ kind: 'restrictions_unenforceable', methods: [peerText] }, refusedCopy.body],
+      [
+        {
+          kind: 'profile_reselection_required',
+          reason: 'unanswered',
+          recovery: { action: 'restore-original-and-reopen', original: null },
+        },
+        refusedCopy.body,
+      ],
+      [{ kind: 'unknown', detail: peerText }, refusedCopy.body],
+    ])('renders the safe startup copy for $kind', (data, copy) => {
+      const { container } = renderGuidance(
+        tipFrom({
+          code: 'USER_AGENT_OPERATION_REFUSED',
+          protocol_code: -32004,
+          ownership: 'user_agent',
+          retryable: false,
+          message: peerText,
+          data,
+          detail: peerText,
+        })
+      );
+      expect(screen.getByText(copy as string)).toBeInTheDocument();
+      expect(container).not.toHaveTextContent(peerText);
+    });
+
+    it('rejects startup data in an envelope with a different numeric ACP code', () => {
+      renderGuidance(
+        tipFrom({
+          code: 'USER_AGENT_OPERATION_REFUSED',
+          message: peerText,
+          protocol_code: -32003,
+          data: { kind: 'profile_unavailable', profile: '리뷰 전용' },
+        })
+      );
+      expect(screen.getByText(refusedCopy.body)).toBeInTheDocument();
+    });
 
     it('shows the model selection guidance', () => {
       renderGuidance(tipFrom(modelRefusal()));

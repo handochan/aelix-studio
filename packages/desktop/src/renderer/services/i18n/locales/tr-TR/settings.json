@@ -1795,6 +1795,7 @@
       "other": "{{code}}"
     },
     "saved": {
+      "partial": "Bazı proje değişiklikleri kaydedilmiş olabilir. Seçim listesinde eksik olanlar: {{keys}}. Yeniden kaydetmeden önce mevcut değerleri inceleyin.",
       "applied": "Kaydedildi ve uygulandı. Sonraki istekten itibaren geçerli olur.",
       "deferred": "Kaydedildi. Sonraki isteğe kadar bekliyor.",
       "notApplied": "Kaydedildi, ancak çalışan konuşma henüz uygulamadı.",

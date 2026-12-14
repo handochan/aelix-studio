@@ -407,9 +407,12 @@
         "body": "O agente recusou esta operação. Confira os detalhes e a configuração.",
         "restrictionsUnenforceable": "Não é possível aplicar as restrições solicitadas: {{methods}}. Revise as restrições.",
         "profileUnavailable": "Perfil indisponível: {{profile}}. Restaure-o ou inicie uma nova sessão.",
-        "extensionOwnedByLaunch": "Esta extensão é controlada pela configuração de inicialização: {{source}}. Altere essa configuração.",
+        "extensionOwnedByLaunch": "Esta extensão é controlada pela configuração de inicialização. Altere essa configuração.",
         "runtimeControlRequired": "Esta operação exige controle de execução. Use os controles de execução da sessão.",
         "clientActionRequired": "Esta operação exige uma ação do cliente. Conclua a ação solicitada no Studio.",
+        "profileReselectionRequired": "Restaure o perfil original e reabra esta conversa.",
+        "managedExtensionConflict": "Uma extensão entra em conflito com a configuração gerenciada desta conversa. Resolva o conflito e reabra a conversa.",
+        "managedExtensionNotApplied": "Uma extensão gerenciada desativada foi carregada. Confira as configurações de inicialização e reabra esta conversa.",
         "modelSelectionRequired": {
           "title": "Escolha um modelo primeiro",
           "body": "Sua mensagem não foi enviada porque nenhum modelo está selecionado. Escolha um modelo e envie a mensagem novamente.",
@@ -887,6 +890,19 @@
     "paused": "O envio e a caixa de rascunhos ficam pausados até que uma verificação seja bem-sucedida."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "Usar o perfil alterado?",
+        "allow": "Usar este perfil uma vez",
+        "reject": "Restaurar o perfil original"
+      },
+      "project": {
+        "title": "Criar as configurações do projeto?",
+        "allow": "Criar uma vez",
+        "reject": "Recusar",
+        "description": "O arquivo .aelix/settings.json será criado neste projeto."
+      }
+    },
     "profile": {
       "label": "Perfil",
       "title": "Perfil",
@@ -920,6 +936,7 @@
       "skills": "Habilidades em uso: {{skills}}",
       "inherit": "Usar ferramentas herdadas",
       "selectNone": "Desmarcar todas",
+      "unknownTool": "Ferramenta indisponível",
       "save": "Salvar para esta conversa",
       "listChanged": "A lista de ferramentas mudou durante a edição. Revise sua seleção antes de salvar.",
       "discard": "Descartar minhas alterações",
@@ -952,6 +969,7 @@
       "readFailed": "Não foi possível ler estas configurações.",
       "busy": "Disponível quando o Aelix estiver ocioso.",
       "notIdle": "Disponível quando a conversa estiver aberta e ociosa.",
+      "rereading": "Verificando as configurações atuais…",
       "writing": "Outra alteração está em andamento.",
       "applying": "Aplicando... Se o Aelix pedir aprovação, responda na conversa.",
       "saving": "Salvando..."

@@ -9,6 +9,7 @@ import {
   profileName,
   profilePreview,
   resourceKind,
+  runtimeIdentityToken,
   selectionChanges,
   token,
 } from './parse';
@@ -39,6 +40,7 @@ import type {
 } from './types';
 
 type Command =
+  | { action: 'runtime/identity' }
   | { action: 'profiles/list'; limit?: number; cursor?: string }
   | { action: 'profiles/show'; name: string }
   | { action: 'selections/list'; scope: 'global'; kind: ResourceKind; limit?: number; cursor?: string }
@@ -216,6 +218,8 @@ export function createGlobalResources(owner: AbortSignal) {
 
   return {
     invalidate,
+    /** Read the helper's opaque runtime and store identity without launching Python. */
+    runtimeIdentity: () => request({ action: 'runtime/identity' }, runtimeIdentityToken),
     listProfiles,
     nextProfiles: (previous: GlobalProfiles) =>
       profiles.next((page) => request({ action: 'profiles/list', ...page }, globalProfiles), previous),

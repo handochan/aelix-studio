@@ -8,6 +8,8 @@
  */
 
 import React from 'react';
+import type { IResponseMessage } from '@/common/adapter/ipcBridge';
+import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -25,6 +27,14 @@ const fake = vi.hoisted(() => ({
   helper: vi.fn<(command: Command) => Promise<unknown>>(),
   relay: vi.fn<(path: string, body?: string) => Promise<unknown>>(),
   conversationGet: vi.fn(),
+  ensureRuntime: vi.fn(),
+  releaseRuntime: vi.fn(),
+  confirm: vi.fn(),
+  pendingApprovals: vi.fn(),
+  reconnect: new Set<() => void>(),
+  connected: new Set<() => void>(),
+  approvals: new Set<(event: IResponseMessage) => void>(),
+  removeApproval: new Set<(event: { conversation_id: string; id: string }) => void>(),
   userChange: new Set<() => void>(),
 }));
 
@@ -46,7 +56,42 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@/common', () => ({
-  ipcBridge: { conversation: { get: { invoke: fake.conversationGet } } },
+  ipcBridge: {
+    conversation: {
+      get: { invoke: fake.conversationGet },
+      ensureRuntime: { invoke: fake.ensureRuntime },
+      renewViewLease: { invoke: vi.fn().mockResolvedValue(undefined) },
+      releaseRuntime: { invoke: fake.releaseRuntime },
+      releaseRuntimeOnPageHide: { invoke: fake.releaseRuntime },
+      responseStream: {
+        on: (handler: (event: IResponseMessage) => void) => {
+          fake.approvals.add(handler);
+          return () => fake.approvals.delete(handler);
+        },
+      },
+      confirmation: {
+        list: { invoke: fake.pendingApprovals },
+        confirm: { invoke: fake.confirm },
+        remove: {
+          on: (handler: (event: { conversation_id: string; id: string }) => void) => {
+            fake.removeApproval.add(handler);
+            return () => fake.removeApproval.delete(handler);
+          },
+        },
+      },
+    },
+  },
+}));
+
+vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/common/adapter/httpBridge')>()),
+  wsEmitter: (name: string) => ({
+    on: (run: () => void) => {
+      const handlers = name === 'realtime.connected' ? fake.connected : fake.reconnect;
+      handlers.add(run);
+      return () => handlers.delete(run);
+    },
+  }),
 }));
 
 vi.mock('@/renderer/services/runtime/RunningInput/transport', async (importOriginal) => {
@@ -63,6 +108,7 @@ type Store = { revision: number; writable: boolean; reason: string | null; rows:
 let stores: Record<Kind, Store>;
 /** When set, the next global write commits nothing and reports no changed rows. */
 let helperNoop: boolean;
+let runtimeId: string;
 
 const globalRow = (key: string, row: Row) => ({
   key,
@@ -75,6 +121,7 @@ const globalRow = (key: string, row: Row) => ({
 });
 
 function helperReply(command: Command): unknown {
+  if (command.action === 'runtime/identity') return { ok: true, data: { runtimeId } };
   const store = stores[command.kind];
   const revision = `g.${command.kind}.${store.revision}`;
   if (command.action === 'selections/list') {
@@ -135,6 +182,9 @@ function cliWrite(kind: Kind, key: string, on: boolean) {
   stores[kind].revision++;
 }
 
+const resourceCommands = () =>
+  fake.helper.mock.calls.map(([command]) => command).filter(({ action }) => action !== 'runtime/identity');
+
 const helperWrites = () =>
   fake.helper.mock.calls.map(([command]) => command).filter((c) => c.action === 'selections/set');
 
@@ -178,7 +228,7 @@ function sessionList(kind: Kind) {
     },
     items: Object.entries(session[kind]).map(([key, row]) => ({
       key,
-      label: key,
+      label: key === 'opaque:review' ? 'Review skill' : key,
       role: 'item',
       loaded: true,
       saved: row.saved,
@@ -259,6 +309,9 @@ const relayWrites = () =>
 beforeEach(() => {
   changeUser();
   helperNoop = false;
+  runtimeId = 'a'.repeat(64);
+  fake.confirm.mockReset().mockResolvedValue(undefined);
+  fake.pendingApprovals.mockReset().mockResolvedValue([]);
   loseNextWrite = false;
   stores = {
     tool: {
@@ -283,7 +336,11 @@ beforeEach(() => {
   writeMismatches = [];
   fake.helper.mockReset().mockImplementation(async (command) => helperReply(command));
   fake.relay.mockReset().mockImplementation(async (path, body) => relayReply(path, body));
-  fake.conversationGet.mockReset().mockResolvedValue({ id: 'c-17', name: 'Demo', extra: { workspace: '/work/demo' } });
+  fake.ensureRuntime.mockReset().mockResolvedValue({ recovered: false, config_options: [], runtime: null });
+  fake.releaseRuntime.mockReset().mockResolvedValue(undefined);
+  fake.conversationGet
+    .mockReset()
+    .mockResolvedValue({ id: 'c-17', type: 'acp', name: 'Demo', extra: { backend: 'aelix', workspace: '/work/demo' } });
   window.__studioNativeResources = { request: (command) => fake.helper(command as Command) };
 });
 
@@ -345,6 +402,66 @@ describe('Aelix global defaults panel', () => {
     expect(await screen.findByTestId('aelix-save-notice')).toHaveTextContent('settings.aelixNative.saved.nextWorker');
   });
 
+  it('names a row with a blank contract label with the localized fallback', async () => {
+    fake.helper.mockImplementation(async (command) => {
+      const reply = helperReply(command) as { ok: boolean; data?: { items?: { key: string; label: string }[] } };
+      for (const item of reply.data?.items ?? []) if (item.key === 'write') item.label = ' ';
+      return reply;
+    });
+    render(<AelixDefaultsPanel kinds={['tool']} />);
+    const row = await screen.findByTestId('aelix-row-settings.aelixNative.unknownValue');
+    expect(row).toHaveTextContent('settings.aelixNative.unknownValue');
+    expect(within(row).getByRole('switch', { name: 'settings.aelixNative.unknownValue' })).toBeInTheDocument();
+  });
+
+  it('sends the staged choice again when Save is pressed after a busy refusal', async () => {
+    let refuse = true;
+    fake.helper.mockImplementation(async (command) => {
+      if (command.action === 'selections/set' && refuse) {
+        refuse = false;
+        return { ok: false, code: 'BUSY' };
+      }
+      return helperReply(command);
+    });
+    render(<AelixDefaultsPanel kinds={['tool']} />);
+    fireEvent.click(await waitFor(() => switchOf('write')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-failure');
+    expect(switchOf('write')).toBeChecked();
+
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-notice');
+    expect(helperWrites()).toHaveLength(2);
+    expect(helperWrites()[1]).toMatchObject({ changes: [{ key: 'write', on: true }] });
+  });
+
+  it('keeps earlier staged choices when another switch is toggled after a busy refusal', async () => {
+    let refuse = true;
+    fake.helper.mockImplementation(async (command) => {
+      if (command.action === 'selections/set' && refuse) {
+        refuse = false;
+        return { ok: false, code: 'BUSY' };
+      }
+      return helperReply(command);
+    });
+    render(<AelixDefaultsPanel kinds={['tool']} />);
+    fireEvent.click(await waitFor(() => switchOf('write')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-failure');
+
+    fireEvent.click(switchOf('read'));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-notice');
+    expect(helperWrites()).toHaveLength(2);
+    expect(helperWrites()[1].changes).toEqual(
+      expect.arrayContaining([
+        { key: 'write', on: true },
+        { key: 'read', on: false },
+      ])
+    );
+    expect(helperWrites()[1].changes).toHaveLength(2);
+  });
+
   it('shows the current value after a CLI conflict and writes again only when the user re-applies', async () => {
     render(<AelixDefaultsPanel kinds={['tool']} />);
     fireEvent.click(await waitFor(() => switchOf('read')));
@@ -382,7 +499,7 @@ describe('Aelix global defaults panel', () => {
     // The CLI changes the store afterwards; reload to observe it.
     cliWrite('tool', 'write', true);
     fireEvent.click(screen.getByText('settings.aelixNative.reload'));
-    await waitFor(() => expect(fake.helper).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(resourceCommands()).toHaveLength(4));
 
     fireEvent.click(await screen.findByTestId('aelix-recovery-open'));
     const modal = await screen.findByTestId('aelix-recovery-modal');
@@ -422,7 +539,7 @@ describe('Aelix global defaults panel', () => {
     expect(await screen.findByTestId('aelix-effective-review')).toHaveTextContent(
       'settings.aelixNative.state.applied · settings.aelixNative.state.inForce · settings.aelixNative.state.liveUnknown'
     );
-    expect(fake.helper).not.toHaveBeenCalled();
+    expect(fake.helper.mock.calls.map(([command]) => command.action)).not.toContain('selections/list');
 
     fireEvent.click(screen.getByText('settings.aelixNative.scope.global'));
     await screen.findByTestId('aelix-effective-unknown');
@@ -435,6 +552,31 @@ describe('Aelix global defaults panel', () => {
     const discoveries = fake.relay.mock.calls.filter(([, body]) => body === undefined);
     expect(lists).toHaveLength(2);
     expect(discoveries).toHaveLength(2);
+  });
+
+  it('attaches a settings view only for the builtin Aelix conversation and releases it on departure', async () => {
+    let attached = false;
+    fake.ensureRuntime.mockImplementation(async () => {
+      attached = true;
+      return { recovered: false, config_options: [], runtime: null };
+    });
+    fake.relay.mockImplementation(async (path, body) =>
+      attached ? relayReply(path, body) : { kind: 'failure', failure: { status: 409, code: 'EXT_NO_LIVE_TASK' } }
+    );
+    const view = render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    await screen.findByTestId('aelix-row-review');
+    const { view_id } = fake.ensureRuntime.mock.calls[0][0];
+    expect(view_id).toEqual(expect.any(String));
+    view.unmount();
+    expect(fake.releaseRuntime).toHaveBeenCalledWith({ conversation_id: 'c-17', view_id });
+  });
+
+  it('does not attach an unrelated conversation from the settings URL', async () => {
+    fake.conversationGet.mockResolvedValue({ id: 'c-17', type: 'acp', extra: { backend: 'claude' } });
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    await screen.findByTestId('aelix-project-failure');
+    expect(fake.ensureRuntime).not.toHaveBeenCalled();
+    expect(fake.relay).not.toHaveBeenCalled();
   });
 
   it('marks a project skill save as pending until the next request', async () => {
@@ -452,7 +594,195 @@ describe('Aelix global defaults panel', () => {
         payload: expect.objectContaining({ scope: 'project', kind: 'skill', changes: [{ key: 'review', on: false }] }),
       }),
     ]);
-    expect(fake.helper).not.toHaveBeenCalled();
+    expect(fake.helper.mock.calls.map(([command]) => command.action)).not.toContain('selections/list');
+  });
+
+  it('drops prior recovery when the helper reports a different runtime or root', async () => {
+    render(<AelixDefaultsPanel kinds={['skill']} />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-recovery-open');
+
+    runtimeId = 'b'.repeat(64);
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(screen.queryByTestId('aelix-recovery-open')).toBeNull());
+    await waitFor(() => expect(switchOf('review')).toBeEnabled());
+  });
+
+  it('saves a fresh project change through the relay if the global helper is unavailable', async () => {
+    fake.helper.mockResolvedValue({ ok: false, code: 'HELPER_UNAVAILABLE' });
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-save-notice');
+    expect(relayWrites()).toHaveLength(1);
+    expect(screen.queryByTestId('aelix-recovery-open')).toBeNull();
+  });
+
+  it('blocks project recovery when the runtime identity cannot be verified', async () => {
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    fireEvent.click(await screen.findByTestId('aelix-recovery-open'));
+    fireEvent.click(within(await screen.findByTestId('aelix-recovery-row-review')).getByRole('checkbox'));
+    fake.helper.mockResolvedValue({ ok: false, code: 'HELPER_UNAVAILABLE' });
+    fireEvent.click(screen.getByTestId('aelix-recovery-restore'));
+    await screen.findByTestId('aelix-save-failure');
+    expect(relayWrites()).toHaveLength(1);
+  });
+
+  it('retires project recovery when the same conversation gets a replacement binding', async () => {
+    let bindingId = 'b-21';
+    fake.relay.mockImplementation(async (path, body) =>
+      body === undefined ? { kind: 'success', data: { ...DISCOVERY, bindingId } } : relayReply(path, body)
+    );
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await screen.findByTestId('aelix-recovery-open');
+
+    fireEvent.click(screen.getByText('settings.aelixNative.scope.global'));
+    await screen.findByTestId('aelix-effective-unknown');
+    bindingId = 'replacement-binding';
+    fireEvent.click(screen.getByText('settings.aelixNative.scope.project'));
+    await screen.findByTestId('aelix-effective-review');
+    expect(screen.queryByTestId('aelix-recovery-open')).toBeNull();
+    expect(relayWrites()).toHaveLength(1);
+  });
+
+  it('discards a project draft visibly when its binding was replaced during the save', async () => {
+    let bindingId = 'b-21';
+    fake.relay.mockImplementation(async (path, body) => {
+      if (body === undefined) return { kind: 'success', data: { ...DISCOVERY, bindingId } };
+      if (body.includes('selections/set')) {
+        bindingId = 'replacement-binding';
+        return { kind: 'failure', failure: { status: 409, code: 'EXT_STALE_BINDING' } };
+      }
+      return relayReply(path, body);
+    });
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await waitFor(() => expect(relayWrites()).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId('aelix-save')).toBeNull());
+    expect(screen.queryByTestId('aelix-save-failure') ?? screen.queryByTestId('aelix-list-failure')).not.toBeNull();
+    expect(relayWrites()).toHaveLength(1);
+  });
+
+  it('shows a partial project save from the D16 missing-row refusal and reads back without replaying', async () => {
+    const base = d16.find((row) => row.id === 'relay-error-unknown-row')!.result;
+    const original = session.skill.review;
+    delete session.skill.review;
+    session.skill['opaque:review'] = original;
+    fake.relay.mockImplementation(async (path, body) => {
+      if (!body?.includes('selections/set')) return relayReply(path, body);
+      delete session.skill['opaque:review'];
+      return {
+        kind: 'success',
+        data: {
+          result: {
+            ...base,
+            written: ['.aelix/settings.json'],
+            mismatches: [{ key: 'opaque:review', reason: 'missing' }],
+          },
+        },
+      };
+    });
+
+    const { container } = render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    const row = await screen.findByRole('switch', { name: 'Review skill' });
+    expect(container.innerHTML).not.toContain('opaque:review');
+    fireEvent.click(row);
+    fireEvent.click(screen.getByTestId('aelix-save'));
+
+    expect(await screen.findByTestId('aelix-partial-save')).toHaveTextContent('Review skill');
+    expect(relayWrites().map(({ payload }) => payload.changes)).toEqual([[{ key: 'opaque:review', on: false }]]);
+    expect(screen.queryByTestId('aelix-row-opaque:review')).toBeNull();
+  });
+
+  it.each(['first socket open', 'reconnect'] as const)(
+    'reconciles cards across %s without answering them',
+    async (event) => {
+      fake.relay.mockImplementation(async (path, body) =>
+        body?.includes('selections/set') ? new Promise(() => {}) : relayReply(path, body)
+      );
+      render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+      fireEvent.click(await waitFor(() => switchOf('review')));
+      fireEvent.click(screen.getByTestId('aelix-save'));
+      await waitFor(() => expect(relayWrites()).toHaveLength(1));
+      const id = 'studio-manual-reconnected-fixture';
+      fake.pendingApprovals.mockResolvedValue([
+        {
+          id,
+          call_id: id,
+          title: 'Create project settings?',
+          command_type: 'edit',
+          options: [
+            { label: 'Create once', value: 'allow-once' },
+            { label: 'Decline', value: 'reject-once' },
+          ],
+        },
+      ]);
+      const listeners = event === 'first socket open' ? fake.connected : fake.reconnect;
+      act(() => listeners.forEach((notify) => notify()));
+      await screen.findByTestId('message-permission-option-allow-once');
+
+      fake.pendingApprovals.mockResolvedValue([]);
+      act(() => fake.reconnect.forEach((notify) => notify()));
+      await waitFor(() => expect(screen.queryByTestId('message-permission-option-allow-once')).toBeNull());
+      expect(fake.confirm).not.toHaveBeenCalled();
+    }
+  );
+
+  it('answers a first-file approval through the existing card from project settings', async () => {
+    const params = d16.find((row) => row.id === 'project-file-consent')!.acpToClient!.params!;
+    const id = 'studio-manual-project-fixture';
+    let finishWrite!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+    fake.relay.mockImplementation(async (path, body) => {
+      if (body?.includes('selections/set')) await waiting;
+      return relayReply(path, body);
+    });
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+    await waitFor(() => expect(relayWrites()).toHaveLength(1));
+
+    act(() =>
+      fake.approvals.forEach((stream) =>
+        stream({
+          type: 'permission',
+          msg_id: id,
+          turn_id: '',
+          conversation_id: 'c-17',
+          data: {
+            id,
+            call_id: id,
+            title: params.toolCall!.title,
+            description: params.toolCall!.rawInput!.description,
+            options: params.options!.map((option) => ({ label: option.name, value: option.optionId })),
+          },
+        })
+      )
+    );
+    expect(fake.confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('message-permission-option-allow-once'));
+    expect(fake.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversation_id: 'c-17',
+        call_id: id,
+        data: { value: 'allow-once' },
+        always_allow: false,
+      })
+    );
+    act(() => {
+      fake.removeApproval.forEach((remove) => remove({ conversation_id: 'c-17', id }));
+      finishWrite();
+    });
+    await screen.findByTestId('aelix-save-notice');
+    expect(screen.queryByTestId('message-permission-option-allow-once')).toBeNull();
   });
 
   it('attaches a reported mismatch to the saved row after a project save', async () => {
@@ -494,7 +824,7 @@ describe('Aelix global defaults panel', () => {
     expect(await screen.findByTestId('aelix-project-failure')).toHaveTextContent(
       'settings.aelixNative.failure.detached'
     );
-    expect(fake.helper).not.toHaveBeenCalled();
+    expect(fake.helper.mock.calls.map(([command]) => command.action)).not.toContain('selections/list');
   });
   it('drops restore records when the signed-in user changes or the runtime changes', async () => {
     const saveRead = async () => {
@@ -611,8 +941,9 @@ describe('Aelix global defaults panel', () => {
     expect(fake.conversationGet).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'c-17', signal: expect.any(AbortSignal) })
     );
+    const retry = await screen.findByTestId('aelix-project-retry');
     live = true;
-    fireEvent.click(await screen.findByTestId('aelix-project-retry'));
+    fireEvent.click(retry);
     await screen.findByTestId('aelix-row-review');
 
     fireEvent.click(screen.getByText('settings.aelixNative.scope.global'));
@@ -622,7 +953,11 @@ describe('Aelix global defaults panel', () => {
   it('switches to the new project when the conversation changes', async () => {
     const view = render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
     await screen.findByTestId('aelix-row-review');
-    fake.conversationGet.mockResolvedValue({ id: 'c-18', extra: { workspace: '/work/other' } });
+    fake.conversationGet.mockResolvedValue({
+      id: 'c-18',
+      type: 'acp',
+      extra: { backend: 'aelix', workspace: '/work/other' },
+    });
     const toC17 = () => fake.relay.mock.calls.filter(([path]) => path.includes('/c-17/')).length;
     const before = toC17();
 
@@ -649,11 +984,11 @@ describe('Aelix global defaults panel', () => {
     try {
       render(<AelixDefaultsPanel kinds={['tool', 'mcp']} deferUntilVisible />);
       await waitFor(() => expect(observers).toHaveLength(1));
-      expect(fake.helper).not.toHaveBeenCalled();
+      expect(fake.helper.mock.calls.map(([command]) => command.action)).not.toContain('selections/list');
 
       act(() => observers[0]([{ isIntersecting: true }]));
       await screen.findByTestId('aelix-row-read');
-      expect(fake.helper).toHaveBeenCalledTimes(1);
+      expect(resourceCommands()).toHaveLength(1);
     } finally {
       window.IntersectionObserver = original;
     }

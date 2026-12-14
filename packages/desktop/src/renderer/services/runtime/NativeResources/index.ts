@@ -67,9 +67,13 @@ export type NativeResources = ReturnType<typeof createNativeResources>;
 export type NativeSessionResources = ReturnType<NativeResources['session']>;
 export type NativeGlobalResources = NativeResources['global'];
 
+/** A contract label fit to show, or undefined when it is missing or blank. */
+export function shownLabel(label: string | null | undefined): string | undefined {
+  return label && label.trim() !== '' ? label : undefined;
+}
+
 /**
- * Convert a structured session/load RPC error from the existing open flow when it is
- * available. Pass the error object itself. H1 only exposes the RPC code for relay errors.
+ * Convert the numeric ACP code and structured data from a standard session-open error.
  */
 export function parseProfileLoadRecovery(error: unknown): ResourceFailure | undefined {
   return decode(loadRecovery, error);

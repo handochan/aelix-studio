@@ -401,9 +401,12 @@
         "body": "Der Agent hat diesen Vorgang abgelehnt. Prüfen Sie Details und Konfiguration.",
         "restrictionsUnenforceable": "Die angeforderten Einschränkungen sind nicht durchsetzbar: {{methods}}. Prüfen Sie die Einschränkungen.",
         "profileUnavailable": "Profil nicht verfügbar: {{profile}}. Stellen Sie es wieder her oder starten Sie eine neue Sitzung.",
-        "extensionOwnedByLaunch": "Diese Erweiterung wird durch die Startkonfiguration verwaltet: {{source}}. Ändern Sie diese Konfiguration.",
+        "extensionOwnedByLaunch": "Diese Erweiterung wird durch die Startkonfiguration verwaltet. Ändern Sie diese Konfiguration.",
         "runtimeControlRequired": "Dieser Vorgang erfordert Laufzeitsteuerung. Verwenden Sie die Laufzeitsteuerung der Sitzung.",
         "clientActionRequired": "Dieser Vorgang erfordert eine Client-Aktion. Führen Sie die angeforderte Aktion in Studio aus.",
+        "profileReselectionRequired": "Stellen Sie das ursprüngliche Profil wieder her und öffnen Sie dann diese Unterhaltung erneut.",
+        "managedExtensionConflict": "Eine Erweiterung steht im Konflikt mit der verwalteten Konfiguration dieser Unterhaltung. Beheben Sie den Konflikt und öffnen Sie die Unterhaltung erneut.",
+        "managedExtensionNotApplied": "Eine deaktivierte verwaltete Erweiterung wurde geladen. Prüfen Sie die Starteinstellungen und öffnen Sie diese Unterhaltung erneut.",
         "modelSelectionRequired": {
           "title": "Wählen Sie zuerst ein Modell",
           "body": "Ihre Nachricht wurde nicht gesendet, weil kein Modell ausgewählt ist. Wählen Sie ein Modell und senden Sie die Nachricht erneut.",
@@ -882,6 +885,19 @@
     "paused": "Senden und Entwurfsbox bleiben pausiert, bis eine Prüfung erfolgreich ist."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "Geändertes Profil verwenden?",
+        "allow": "Profil einmal verwenden",
+        "reject": "Ursprüngliches Profil wiederherstellen"
+      },
+      "project": {
+        "title": "Projekteinstellungen erstellen?",
+        "allow": "Einmal erstellen",
+        "reject": "Ablehnen",
+        "description": "In diesem Projekt wird .aelix/settings.json erstellt."
+      }
+    },
     "profile": {
       "label": "Profil",
       "title": "Profil",
@@ -915,6 +931,7 @@
       "skills": "Verwendete Skills: {{skills}}",
       "inherit": "Geerbte Werkzeuge verwenden",
       "selectNone": "Keine auswählen",
+      "unknownTool": "Nicht verfügbares Werkzeug",
       "save": "Für diese Unterhaltung speichern",
       "listChanged": "Die Werkzeugliste hat sich während der Bearbeitung geändert. Prüfe deine Auswahl vor dem Speichern.",
       "discard": "Meine Änderungen verwerfen",
@@ -947,6 +964,7 @@
       "readFailed": "Diese Einstellungen konnten nicht gelesen werden.",
       "busy": "Verfügbar, wenn Aelix untätig ist.",
       "notIdle": "Verfügbar, sobald die Unterhaltung geöffnet und untätig ist.",
+      "rereading": "Aktuelle Einstellungen werden geprüft…",
       "writing": "Eine andere Änderung läuft gerade.",
       "applying": "Wird angewendet... Wenn Aelix um Zustimmung bittet, antworte in der Unterhaltung.",
       "saving": "Wird gespeichert..."

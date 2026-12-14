@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { isBackendHttpError } from '@/common/adapter/httpBridge';
+import { buildSendFailureError } from '../../platforms/acp/buildSendFailureError';
 import type { AgentErrorOwnership, AgentStreamErrorInfo } from '@/common/chat/chatLib';
+import { parseProfileLoadRecovery } from '@/renderer/services/runtime/NativeResources';
 import type { TFunction } from 'i18next';
 
 /**
@@ -137,13 +140,45 @@ const providerCopy = (cause: ProviderCause, t: TFunction): AelixErrorCopy => {
   }
 };
 
+const REFUSAL_COPY = 'conversation.agentError.codes.USER_AGENT_OPERATION_REFUSED';
+
+function startupRefusalCopy(error: AgentStreamErrorInfo | undefined, t: TFunction): AelixErrorCopy | undefined {
+  if (error?.code !== 'USER_AGENT_OPERATION_REFUSED') return undefined;
+  const recovery = parseProfileLoadRecovery({ code: error.protocol_code, data: error.data });
+  if (!recovery) return undefined;
+  const title = t(`${REFUSAL_COPY}.title`);
+  const ownership = 'user_agent';
+  if (recovery.reason === 'profile-unavailable') {
+    return { title, ownership, body: t(`${REFUSAL_COPY}.profileUnavailable`, { profile: recovery.name }) };
+  }
+  if (recovery.action === 'restore-original-and-reopen') {
+    return { title, ownership, body: t(`${REFUSAL_COPY}.profileReselectionRequired`) };
+  }
+  switch (recovery.reason) {
+    case 'restrictions_unenforceable':
+      return {
+        title,
+        ownership,
+        body: t(`${REFUSAL_COPY}.restrictionsUnenforceable`, { methods: recovery.methods?.join(', ') }),
+      };
+    case 'runtime_control_required':
+      return { title, ownership, body: t(`${REFUSAL_COPY}.runtimeControlRequired`) };
+    case 'managed_extension_conflict':
+      return { title, ownership, body: t(`${REFUSAL_COPY}.managedExtensionConflict`) };
+    case 'managed_extension_not_applied':
+      return { title, ownership, body: t(`${REFUSAL_COPY}.managedExtensionNotApplied`) };
+    default:
+      return undefined;
+  }
+}
+
 /** Localized title, body and next action for a builtin Aelix error, or undefined for the generic card. */
 export const resolveAelixErrorCopy = (
   error: AgentStreamErrorInfo | undefined,
   t: TFunction
 ): AelixErrorCopy | undefined => {
   const guidance = parseAelixErrorGuidance(error);
-  if (!guidance) return undefined;
+  if (!guidance) return startupRefusalCopy(error, t);
   if (guidance.kind === 'provider_failure') return providerCopy(guidance.cause, t);
   // With no models to choose from, the picker cannot help: a model must be added in Settings.
   if (guidance.availableModels === 0) {
@@ -161,3 +196,9 @@ export const resolveAelixErrorCopy = (
     action: 'choose_model',
   };
 };
+
+/** Localize an HTTP refusal before it reaches a toast, send notice, or startup dialog. */
+export function getHttpAelixRefusalBody(error: unknown, t: TFunction): string | undefined {
+  if (!isBackendHttpError(error) || error.code !== 'USER_AGENT_OPERATION_REFUSED') return undefined;
+  return resolveAelixErrorCopy(buildSendFailureError(error, ''), t)?.body ?? t(`${REFUSAL_COPY}.body`);
+}

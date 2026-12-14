@@ -59,6 +59,14 @@ export function token(value: unknown): string {
   return result;
 }
 
+export function runtimeIdentityToken(value: unknown): string | null {
+  const id = record(value).runtimeId;
+  if (id === null) return null;
+  const result = text(id);
+  requireValid(/^[a-f0-9]{64}$/u.test(result));
+  return result;
+}
+
 export function code(value: unknown): string {
   const result = text(value);
   requireValid(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(result));
@@ -150,7 +158,7 @@ function profileScope(value: unknown): ProfileRef['scope'] {
 
 function profileRevision(value: unknown): string {
   const revision = text(value);
-  requireValid(/^sha256:[0-9a-f]{64}$/.test(revision));
+  requireValid(revision.length === 71 && /^sha256:[0-9a-f]{64}$/.test(revision));
   return revision;
 }
 
@@ -574,25 +582,87 @@ export function relayRefusal(value: unknown, method: SessionMethod, writing: boo
   }
 }
 
-/** Validate the safe error fragment when it is available from the existing session/load path. */
+function exactFields(row: Record<string, unknown>, ...fields: string[]) {
+  requireValid(Object.keys(row).length === fields.length && fields.every((field) => Object.hasOwn(row, field)));
+}
+
+function startupProfileName(value: unknown): string {
+  const name = profileName(value);
+  // Host #89 validates both public name fields with the same D16 grammar.
+  const credential =
+    /(?:^|[^\p{L}\p{N}_])(?:["']?(?:ap[iİı][_ -]?key|password|passwd|secret|(?:access|refresh|auth)[_ -]?token|author[iİı]zat[iİı]on)["']?[ \t]*=|bearer[ \t]+|(?:sk-(?:proj-|ant-)?|gh[pousr]_|g[iİı]thub_pat_|xox[baprs]-)[a-zİı0-9_-]{8,})/iu;
+  requireValid(name === name.trim() && !/\p{C}/u.test(name) && !credential.test(name));
+  return name;
+}
+
+function startupProfileRef(value: unknown): ProfileRef {
+  const row = record(value);
+  exactFields(row, 'name', 'scope', 'revision');
+  return {
+    name: startupProfileName(row.name),
+    scope: profileScope(row.scope),
+    revision: profileRevision(row.revision),
+  };
+}
+
+/** Validate the public ACP error fragment from a standard session open. */
 export function loadRecovery(value: unknown): ResourceFailure {
   const row = record(value);
   requireValid(row.code === -32004);
   const data = record(row.data);
-  if (data.kind === 'profile_unavailable') {
-    return {
-      status: 'recovery-required',
-      reason: 'profile-unavailable',
-      name: profileName(data.profile),
-      action: 'restore-original-and-reopen',
-      retryWrite: false,
-    };
+  const retryWrite = false;
+  switch (data.kind) {
+    case 'profile_unavailable': {
+      exactFields(data, 'kind', 'profile');
+      const name = startupProfileName(data.profile);
+      return {
+        status: 'recovery-required',
+        reason: 'profile-unavailable',
+        name,
+        action: 'restore-original-and-reopen',
+        retryWrite,
+      };
+    }
+    case 'profile_reselection_required': {
+      exactFields(data, 'kind', 'reason', 'recovery');
+      const reason = oneOf(
+        data.reason,
+        'declined',
+        'cancelled',
+        'unanswered',
+        'changed-again',
+        'invalid-record',
+        'guard-unavailable',
+        'outcome-unknown'
+      );
+      const recovery = record(data.recovery);
+      exactFields(recovery, 'action', 'original');
+      const action = oneOf(recovery.action, 'restore-original-and-reopen');
+      const original = nullable(recovery.original, startupProfileRef);
+      requireValid(original !== null || reason === 'invalid-record');
+      return { status: 'recovery-required', reason, action, original, retryWrite };
+    }
+    case 'restrictions_unenforceable': {
+      exactFields(data, 'kind', 'methods');
+      const methods = list(data.methods, (method) =>
+        oneOf(method, 'agents/use', 'tools/set_active', 'permissions/set')
+      );
+      requireValid(methods.length >= 1 && methods.length === new Set(methods).size);
+      return { status: 'refused', reason: data.kind, methods, action: 'refresh', retryWrite };
+    }
+    case 'runtime_control_required':
+      exactFields(data, 'kind', 'required');
+      requireValid(data.required === 1);
+      break;
+    case 'managed_extension_conflict':
+      exactFields(data, 'kind');
+      break;
+    case 'managed_extension_not_applied':
+      exactFields(data, 'kind', 'reason');
+      requireValid(data.reason === 'unexpectedly_loaded');
+      break;
+    default:
+      requireValid(false);
   }
-  requireValid(data.kind === 'profile_reselection_required');
-  return {
-    status: 'recovery-required',
-    reason: code(data.reason),
-    ...profileRecovery(data.recovery),
-    retryWrite: false,
-  };
+  return { status: 'refused', reason: data.kind, action: 'refresh', retryWrite };
 }

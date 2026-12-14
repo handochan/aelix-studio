@@ -401,9 +401,12 @@
         "body": "エージェントがこの操作を拒否しました。詳細と設定を確認してから続けてください。",
         "restrictionsUnenforceable": "要求された制限を適用できません：{{methods}}。続行前に制限を確認してください。",
         "profileUnavailable": "プロファイルを利用できません：{{profile}}。復元するか、新しいセッションを開始してください。",
-        "extensionOwnedByLaunch": "この拡張機能は起動設定で管理されています：{{source}}。その設定を変更してください。",
+        "extensionOwnedByLaunch": "この拡張機能は起動設定で管理されています。その設定を変更してください。",
         "runtimeControlRequired": "この操作にはランタイム制御が必要です。セッションのランタイム操作を使用してください。",
         "clientActionRequired": "この操作にはクライアント側の操作が必要です。Studio で要求された操作を完了してください。",
+        "profileReselectionRequired": "元のプロファイルを復元してから、この会話を開き直してください。",
+        "managedExtensionConflict": "拡張機能がこの会話の管理対象の構成と競合しています。競合を解消してから、会話を開き直してください。",
+        "managedExtensionNotApplied": "無効な管理対象の拡張機能が読み込まれました。起動設定を確認してから、この会話を開き直してください。",
         "modelSelectionRequired": {
           "title": "先にモデルを選択してください",
           "body": "モデルが選択されていないため、メッセージは送信されませんでした。モデルを選択してから、もう一度送信してください。",
@@ -881,6 +884,19 @@
     "paused": "確認が成功するまで、送信と下書きボックスは一時停止したままです。"
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "変更されたプロファイルを使用しますか？",
+        "allow": "今回だけ使用する",
+        "reject": "元のプロファイルを復元"
+      },
+      "project": {
+        "title": "プロジェクト設定を作成しますか？",
+        "allow": "今回だけ作成する",
+        "reject": "拒否",
+        "description": "このプロジェクトに .aelix/settings.json を作成します。"
+      }
+    },
     "profile": {
       "label": "プロファイル",
       "title": "プロファイル",
@@ -914,6 +930,7 @@
       "skills": "使用中のスキル: {{skills}}",
       "inherit": "継承したツールを使う",
       "selectNone": "すべて解除",
+      "unknownTool": "利用できないツール",
       "save": "この会話に保存",
       "listChanged": "編集中にツール一覧が変わりました。保存前に選択を確認してください。",
       "discard": "変更を破棄",
@@ -946,6 +963,7 @@
       "readFailed": "この設定を読み取れませんでした。",
       "busy": "Aelix が待機中のときに使用できます。",
       "notIdle": "会話が開いていて待機中のときに使用できます。",
+      "rereading": "現在の設定を確認しています…",
       "writing": "別の変更を処理中です。",
       "applying": "適用しています... Aelix が承認を求めたら会話内で応答してください。",
       "saving": "保存しています..."

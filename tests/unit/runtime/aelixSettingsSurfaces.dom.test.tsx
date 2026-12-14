@@ -47,7 +47,17 @@ vi.mock('@/renderer/services/runtime/RunningInput/transport', async (importOrigi
 vi.mock('@/common', () => ({
   ipcBridge: {
     conversation: {
-      get: { invoke: vi.fn().mockResolvedValue({ id: 'c-17', extra: { workspace: '/work/demo' } }) },
+      get: {
+        invoke: vi
+          .fn()
+          .mockResolvedValue({ id: 'c-17', type: 'acp', extra: { backend: 'aelix', workspace: '/work/demo' } }),
+      },
+      ensureRuntime: { invoke: vi.fn().mockResolvedValue({ recovered: false, config_options: [], runtime: null }) },
+      renewViewLease: { invoke: vi.fn().mockResolvedValue(undefined) },
+      releaseRuntime: { invoke: vi.fn().mockResolvedValue(undefined) },
+      releaseRuntimeOnPageHide: { invoke: vi.fn().mockResolvedValue(undefined) },
+      responseStream: { on: vi.fn(() => () => {}) },
+      confirmation: { remove: { on: vi.fn(() => () => {}) }, list: { invoke: vi.fn().mockResolvedValue([]) } },
     },
     fs: Object.fromEntries(Object.entries(fake.fs).map(([name, invoke]) => [name, { invoke }])),
     dialog: { showOpen: { invoke: vi.fn() } },
@@ -200,7 +210,13 @@ beforeEach(() => {
       },
     };
   });
-  fake.helper.mockReset().mockResolvedValue({ ok: false, code: 'HELPER_UNAVAILABLE' });
+  fake.helper
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === 'runtime/identity'
+        ? { ok: true, data: { runtimeId: 'a'.repeat(64) } }
+        : { ok: false, code: 'HELPER_UNAVAILABLE' }
+    );
   window.__studioNativeResources = { request: (command) => fake.helper(command as { action: string }) };
   for (const mock of Object.values(fake.fs)) mock.mockReset();
   fake.fs.listAvailableSkills.mockResolvedValue([
@@ -275,7 +291,7 @@ describe('Tools and Skills settings with native Aelix defaults', () => {
     expect(fake.saveMcpServers).not.toHaveBeenCalled();
     expect(fake.mcpToggle).not.toHaveBeenCalled();
     expect(fake.mcpUpdate).not.toHaveBeenCalled();
-    expect(fake.helper).not.toHaveBeenCalled();
+    expect(fake.helper.mock.calls.map(([command]) => command.action)).not.toContain('selections/list');
   });
 
   it('keeps the Aion skill tabs and adds native defaults as a separate tab', async () => {

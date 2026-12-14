@@ -5,7 +5,14 @@
  */
 
 import { ipcBridge } from '@/common';
-import { isErrorTipMessage, normalizeTextMessageContent, transformMessage } from '@/common/chat/chatLib';
+import { isBackendHttpError } from '@/common/adapter/httpBridge';
+import { buildSendFailureError } from './buildSendFailureError';
+import {
+  isErrorTipMessage,
+  isStudioManualCallId,
+  normalizeTextMessageContent,
+  transformMessage,
+} from '@/common/chat/chatLib';
 import type { AvailableCommand, TMessage } from '@/common/chat/chatLib';
 import { mapAcpCommandsToSlashCommands } from '@/common/chat/slash/acpMapping';
 import type { SlashCommandItem } from '@/common/chat/slash/types';
@@ -264,6 +271,9 @@ export const useAcpMessage = (
       if (message.type === 'skill_suggest' || message.type === 'cron_trigger') {
         return;
       }
+
+      // Bound cards have their own ordered stream/list reconciliation, independent of turns.
+      if (message.type === 'permission' && isStudioManualCallId(message.msg_id)) return;
 
       if (isErrorTipMessage(message)) {
         turnFinishedRef.current = true;
@@ -688,6 +698,16 @@ export const useAcpMessage = (
     if (options?.skipWarmup && !options.prepareRuntime) return;
     let cancelled = false;
     const runtimeReady = options?.prepareRuntime?.() ?? ensureConversationRuntime(conversation_id);
+    void runtimeReady.catch((error: unknown) => {
+      if (cancelled || !isBackendHttpError(error) || error.code !== 'USER_AGENT_OPERATION_REFUSED') return;
+      const tip = transformMessage({
+        type: 'error',
+        conversation_id,
+        msg_id: `aelix-open-refusal:${conversation_id}`,
+        data: buildSendFailureError(error, ''),
+      });
+      if (tip) mergeLiveMessage(tip);
+    });
     void runtimeReady
       .then(() => {
         if (cancelled) return;
@@ -728,7 +748,7 @@ export const useAcpMessage = (
     return () => {
       cancelled = true;
     };
-  }, [conversation_id, options?.prepareRuntime, options?.skipWarmup]);
+  }, [conversation_id, mergeLiveMessage, options?.prepareRuntime, options?.skipWarmup]);
 
   const resetState = useCallback(() => {
     turnFinishedRef.current = true;

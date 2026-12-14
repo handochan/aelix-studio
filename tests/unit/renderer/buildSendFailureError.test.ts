@@ -207,11 +207,11 @@ describe('ACP application HTTP failures', () => {
     expect(result).toMatchObject({
       code,
       protocol_code,
-      detail: 'original ACP detail',
       ownership: 'user_agent',
       retryable: false,
       feedback_recommended: false,
     });
+    expect(result.detail).toBe(code === 'USER_AGENT_OPERATION_REFUSED' ? undefined : 'original ACP detail');
     expect(result.data).toEqual(data);
     expect(result.resolution).toBeUndefined();
   });

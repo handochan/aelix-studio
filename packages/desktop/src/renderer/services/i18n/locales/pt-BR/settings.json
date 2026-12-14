@@ -1798,6 +1798,7 @@
       "other": "{{code}}"
     },
     "saved": {
+      "partial": "Algumas alterações do projeto podem ter sido salvas. Itens ausentes na lista de seleção: {{keys}}. Confira os valores atuais antes de salvar novamente.",
       "applied": "Salvo e aplicado. Entra em vigor a partir da próxima solicitação.",
       "deferred": "Salvo. Pendente até a próxima solicitação.",
       "notApplied": "Salvo, mas a conversa em execução ainda não o aplicou.",
