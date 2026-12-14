@@ -376,7 +376,7 @@ describe('Git dependencies of a private Git install (Studio #173)', () => {
   const probe = (answer = false) => vi.fn(async (_url: string) => answer);
   const decision = async (found: GitDependencyScan, isPublic = probe()): Promise<string | undefined> =>
     decidePrivateGitDependencies(found, isPublic).then(
-      () => undefined,
+      (): undefined => undefined,
       (error: unknown) => (error instanceof ExtensionFailure ? error.code : 'other')
     );
 

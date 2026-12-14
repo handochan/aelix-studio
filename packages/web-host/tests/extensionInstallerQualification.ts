@@ -620,13 +620,13 @@ async function qualifyUpgrades(payload: string, scratch: string, checks: string[
     const repo = path.join(scratch, 'upgrade-repo');
     const nested = path.join(repo, 'packages', 'fixture');
     await mkdir(nested, { recursive: true });
-    const git = async (...args: string[]) => {
+    const gitAt = async (cwd: string, ...args: string[]) => {
       const answer = await runToExit(
         spawnChild,
         {
           command: 'git',
           args: ['-c', 'user.name=Extension fixture', '-c', 'user.email=fixture@example.invalid', ...args],
-          cwd: repo,
+          cwd,
           env: { PATH: '/usr/bin:/bin', HOME: scratch, GIT_CONFIG_NOSYSTEM: '1' },
         },
         { timeoutMs: 15_000 }
@@ -634,6 +634,7 @@ async function qualifyUpgrades(payload: string, scratch: string, checks: string[
       assert.equal(answer.code, 0, answer.output);
       return answer.output.trim();
     };
+    const git = (...args: string[]) => gitAt(repo, ...args);
     const gitName = 'studio-upgrade-git';
     const subName = 'studio-upgrade-sub';
     const backend = [
@@ -717,7 +718,29 @@ async function qualifyUpgrades(payload: string, scratch: string, checks: string[
       /REVISION = "private-checkout"/
     );
     await change({ action: 'upgrade', name: gitName }, 'already_latest');
+    const afterPrivate = await list();
     checks.push('Private Git root upgrade: same-version code, PEP 610 URL and commit, unchanged ref');
+
+    // The bundled interpreter reads what a checked project declares for pip. A reader that cannot
+    // answer lets the install go on, so prove it reads: an SSH Git dependency refuses the install
+    // before anything is built (Studio #173).
+    const dependent = path.join(scratch, 'dependent-repo');
+    await mkdir(dependent);
+    await writeFile(
+      path.join(dependent, 'pyproject.toml'),
+      '[project]\nname = "studio-dependent"\nversion = "0.1.0"\n' +
+        'dependencies = ["helper-lib @ git+ssh://git@git.example.invalid/org/helper-lib.git"]\n'
+    );
+    await gitAt(dependent, 'init', '--quiet', '--initial-branch=main');
+    await gitAt(dependent, 'add', '-A');
+    await gitAt(dependent, 'commit', '-qm', 'declare an SSH Git dependency');
+    const refused = await change(
+      { action: 'install', source: { kind: 'git', url: 'git+' + pathToFileURL(dependent).href, indexUrl } },
+      'failed'
+    );
+    assert.equal(refused.code, 'PRIVATE_GIT_DEPENDENCY', JSON.stringify(refused));
+    assert.deepEqual(await list(), afterPrivate);
+    checks.push('Private Git dependency: the bundled reader finds an SSH Git dependency, refused before the installer');
   } finally {
     await service.dispose();
     server.closeAllConnections();

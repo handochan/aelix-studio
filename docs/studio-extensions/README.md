@@ -725,7 +725,10 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
       배열·표 없음·파일 없음·링크·TOML 아님, 판정 단위 시험, 실제 Git 확인이 공개 저장소(dumb HTTP)는 공개로, 401과
       응답 없음(시간 초과)은 공개가 아닌 것으로 보는 것, 서비스에서 SSH 의존성(런타임·빌드)이 설치 도구 실행 전에
       거절되고, 같은 호스트의 공개 의존성은 확인 한 번 뒤 설치 도구로 가고 로그인을 요구하면 거절되며, 확인이
-      사용자 helper·agent 없는 환경에서 실행되는 것, 동적 의존성과 공개 Git은 설치 도구로 가는 것]**
+      사용자 helper·agent 없는 환경에서 실행되는 것, 동적 의존성과 공개 Git은 설치 도구로 가는 것, 설치 앱
+      qualification에서 번들 Python의 reader가 SSH 의존성을 읽어 거절하는 것(reader가 읽지 못하면 설치가 계속되므로
+      조용히 꺼지지 않게 확인한다). 단위 시험은 PATH의 Python 3.11 이상 `tomllib`로 reader를 실행한다
+      (docs/contributing/development.md)]**
   - WebUI도 같은 서비스 응답을 쓴다. 터미널 CLI(#171)가 재사용할 설정 읽기·helper 변환·비공개 Git 실행 함수는
     `flow/online/credentials.ts`에 있다.
 - **Git 하위 경로.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로
