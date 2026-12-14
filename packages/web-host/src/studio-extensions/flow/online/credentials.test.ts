@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -474,5 +474,55 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
 
   it('preserves empty helper resets', () => {
     expect(gitCredentialEntries([['credential.helper', '']])).toEqual([['credential.helper', '']]);
+  });
+
+  it('lets no storing helper write the credential into the run’s HOME, TMPDIR or working directory', async () => {
+    const scratch = path.join(root, 'storing');
+    const [home, work, cwd, control] = ['home', 'work', 'cwd', 'control'].map((name) => path.join(scratch, name));
+    await Promise.all([home, work, cwd, control].map((directory) => mkdir(directory, { recursive: true })));
+    const operations = path.join(root, 'operations.log');
+    const recorder = await helper(
+      'operation-recorder',
+      `echo "$1" >> '${operations}'\ncat > /dev/null\necho username=someone\necho password=stand-in-5e3`
+    );
+    const env = managementEnvironment({ PATH: '/usr/bin:/bin' }, process.platform, {
+      agentDirectory: path.join(root, 'agent'),
+      nativeSite: '/bundle/native-site',
+      constraintsUrl: 'file:///constraints.txt',
+      online: {
+        indexUrl: 'https://index.invalid/simple/',
+        home,
+        work,
+        access: {
+          privateGit: {
+            credentials: [
+              ['credential.helper', recorder],
+              // `~/.git-credentials` of the run's HOME, a path relative to Git's working
+              // directory, and one under its TMPDIR.
+              ['credential.helper', 'store'],
+              ['credential.helper', 'store --file relative-credentials'],
+              ['credential.helper', '!git credential-store --file "$TMPDIR/credentials" "$@"'],
+            ],
+          },
+        },
+      },
+    });
+    const git = (operation: string, input: string, args: string[] = [], environment = env) =>
+      runPrivateGit(
+        spawnChild,
+        { command: 'git', args: [...args, 'credential', operation], env: environment, cwd },
+        { timeoutMs: 20_000, input }
+      );
+    const filled = await git('fill', 'protocol=https\nhost=git.example.com\n\n');
+    expect(filled.stdout).toContain('password=stand-in-5e3');
+    // What Git does after the credential worked, and after it was refused.
+    await git('approve', filled.stdout);
+    await git('reject', filled.stdout);
+    const written = await readdir(scratch, { recursive: true, withFileTypes: true });
+    expect(written.filter((entry) => !entry.isDirectory()).map((entry) => entry.name)).toEqual([]);
+    expect((await readFile(operations, 'utf8')).split('\n')).toEqual(['get', 'erase', '']);
+    // The control: Git itself, given the same storing helper directly, writes the file there.
+    await git('approve', filled.stdout, ['-c', 'credential.helper=store'], { ...env, HOME: control });
+    expect(await readFile(path.join(control, '.git-credentials'), 'utf8')).toContain('stand-in-5e3');
   });
 });

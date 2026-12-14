@@ -618,7 +618,8 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
       idle만 재는 것이 아니다. 터널이 열린 뒤에는 idle 300초다.
     - **Git credential helper.** Git은 요청이 성공하면 proxy 인증 정보를 credential helper에
       넘기므로(`credential_approve`), Git 설정에 relay 주소의 helper를 비우는 항목을 사용자 항목 뒤에 둔다. 그래서
-      비공개 Git의 `credential-store`도 token을 저장하지 않는다.
+      비공개 Git의 `credential-store`도 token을 저장하지 않는다. 비공개 Git의 helper 래퍼도 `store`를 넘기지 않으므로
+      (#173) 둘 중 하나만 있어도 저장되지 않는다.
     - **출력.** token은 주소 밖에도 찍힐 수 있다. 그 변경 동안 token 그대로, 모든 바이트를 `%XX`로 쓴 것, `run:<token>`의
       base64, 사용자 인증 정보의 Basic 값을 설치 도구 출력의 가리기에 문자열로 더한다. relay는 응답·로그·오류에
       인증 정보나 token을 넣지 않는다.
@@ -638,7 +639,8 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     token, CONNECT와 절대 형식, 사용자 proxy의 407·403과 접속 실패, 제한과 기한, TLS proxy와
     `NODE_TLS_REJECT_UNAUTHORIZED=0`), 실제 Git과 번들 pip이 relay를 거쳐 인증을 요구하는 loopback proxy에 정확한
     Basic 값으로 로그인하는 것과 407에 relay의 답만 받는 것, 실제 Git이 믿지 않는 인증서의 https proxy에 아무것도 보내지
-    않음, 비공개 Git의 `credential-store`가 token을 쓰지 않음(빈 helper 항목을 빼면 쓰는 것도 확인), 설치 앱
+    않음, 비공개 Git의 `credential-store`가 token을 쓰지 않음(빈 helper 항목만 빼도 쓰지 않고, 그 항목과 helper
+    래퍼를 모두 빼면 쓰는 것도 확인), 설치 앱
     확인(1a′)에서 실제 lock holder로 봉인 파일 저장과 삭제]**
 - **비공개 Git.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로 기본
   꺼짐이다. 꺼져 있으면 위의 격리 그대로다. 켜도 이름 설치는 PR #77의 격리 그대로다(로그인할 저장소가 없다).
@@ -665,7 +667,13 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     그 인수를 따로 본다. helper 명령은 `sh`처럼 읽는다(따옴표·이스케이프·주석, 명령 치환 안쪽, heredoc 본문만).
     다른 방식으로 계산한 값(`P=…; echo "password=$P"`, 위치 인수)은 찾지 못하지만 비공개 Git의 출력은 모두
     보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
-    Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버린다.
+    Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버린다. `get`과
+    `erase`는 Git이 보내는 그대로 전달하고 `store`는 전달하지 않는다. Git은 인증에 성공하면 설정된 모든 helper에
+    `store`를 보내고 그 출력과 종료 상태는 쓰지 않으므로 Git이 보는 것은 같다. 그래서 저장 helper(`store`,
+    `cache`, 경로를 지정한 것 포함)가 이 실행의 HOME·TMPDIR·checkout 등 Studio가 관리하는 곳에 인증 정보를
+    쓰지 않는다. Studio의 Git 실행이 성공해도 사용자의 helper에 새로 저장하지 않는다. **[실행: 실제
+    `git credential fill`·`approve`·`reject`를 임시 HOME에서 실행해 `store`·relative 경로·`$TMPDIR` 경로 helper가
+    파일을 만들지 않음, helper가 받은 동작은 `get`·`erase`뿐, 같은 helper를 Git에 직접 주면 파일이 생김]**
   - Git 작업용 HOME·임시 디렉터리는 빌드 전에 잠금 보유자가 삭제한다. 설치 도구에는 확인한 로컬 복사본과 별도의
     격리 환경을 준다. 인증 설정·helper·agent·세션 버스 주소를 설치 환경이나 설정 파일에 복사하지 않는다.
   - 설치기가 기록한 PEP 610 로컬 경로가 복사본의 설치 대상과 일치하는지 확인한 뒤 저장소 URL·커밋·요청한 ref와

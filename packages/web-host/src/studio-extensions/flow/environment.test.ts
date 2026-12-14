@@ -530,11 +530,18 @@ describe.skipIf(process.platform === 'win32')('Git behind the proxy of the exten
       await fetch(env);
       expect(answered).toBeGreaterThan(0);
       expect(await readFile(store, 'utf8').catch(() => '')).toBe('');
-      // The control: without the empty helper for the relay, the user's helper stores the token.
+      // Two layers keep it out: the empty helper for the relay, and Studio's helper wrapper,
+      // which passes no `store` on. Without the empty helper, the wrapper alone still does.
       const unscoped = { ...env };
       const index = Object.entries(unscoped).find(([, value]) => value.startsWith('credential.http://127.0.0.1:'))?.[0];
       expect(index).toBeDefined();
       unscoped[String(index)] = 'aelix.unused';
+      await fetch(unscoped);
+      expect(await readFile(store, 'utf8').catch(() => '')).toBe('');
+      // The control: the user's helper as Git itself runs it, without either, stores the token.
+      const helper = Object.entries(unscoped).find(([, value]) => value.startsWith('!f() {'))?.[0];
+      expect(helper).toBeDefined();
+      unscoped[String(helper)] = `store --file ${store}`;
       await fetch(unscoped);
       expect(await readFile(store, 'utf8')).toContain('run:');
     } finally {

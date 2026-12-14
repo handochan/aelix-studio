@@ -415,7 +415,16 @@ function refuseInlineSecrets(entries: readonly [string, string][]): void {
   }
 }
 
-/** Git appends the operation to this command. Redirect once in that shell; stdout and status belong to the helper. */
+/**
+ * Git appends the operation to this command. Redirect once in that shell; stdout and status
+ * belong to the helper.
+ *
+ * `store` is not passed on. Git sends it to every helper after a credential worked, with no
+ * stdout and its status ignored, so Git sees no difference. A storing helper would otherwise
+ * write the credential wherever its configuration points: the private HOME of this run (`store`
+ * or `cache` without a file or socket), its TMPDIR, or a relative path in the checkout. `get` and
+ * `erase` reach the helper exactly as Git sends them.
+ */
 function quietHelper(value: string): string {
   if (!value) return value;
   const command = value.startsWith('!')
@@ -425,10 +434,13 @@ function quietHelper(value: string): string {
       : `git credential-${value}`;
   // Git appends the operation, then uses the complete command as sh -c's $0, with no $@.
   const prefix = "'" + (command + ' ').replaceAll("'", "'\\''") + "'";
-  return `!f() { exec /bin/sh -c "$1$2" "$1$2" 2>/dev/null; }; f ${prefix}`;
+  return `!f() { test "$2" = store && exit 0; exec /bin/sh -c "$1$2" "$1$2" 2>/dev/null; }; f ${prefix}`;
 }
 
-/** The validated settings in Git order, with only helper stderr redirected. For Studio's network Git environment. */
+/**
+ * The validated settings in Git order, helpers wrapped: stderr discarded, `store` not passed on.
+ * For Studio's network Git environment.
+ */
 export function gitCredentialEntries(entries: readonly [string, string][]): [string, string][] {
   refuseInlineSecrets(entries);
   return entries.map(([name, value]) => [name, HELPER.test(name) ? quietHelper(value) : value]);
