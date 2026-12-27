@@ -1,3 +1,4 @@
+import { launchIsolatedElectron } from '../../../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,12 +83,16 @@ async function launch(conversation, marker = 'SYNTHETIC_UI_ASK_RECOVERY') {
   checkConfig('before-launch', mainLaunches.length + 1);
   const result = await launchWithIdentity(
     (timeout) =>
-      electron.launch({
-        ...(executablePath ? { executablePath, args: [] } : { args: ['.'] }),
-        cwd: executablePath ? sandbox : process.cwd(),
-        env: appEnv,
-        timeout,
-      }),
+      launchIsolatedElectron(
+        electron,
+        {
+          ...(executablePath ? { executablePath, args: [] } : { args: ['.'] }),
+          cwd: executablePath ? sandbox : process.cwd(),
+          env: appEnv,
+          timeout,
+        },
+        sandbox
+      ),
     {
       launchNumber: mainLaunches.length + 1,
       remainingProcesses: sandboxProcesses(sandbox),

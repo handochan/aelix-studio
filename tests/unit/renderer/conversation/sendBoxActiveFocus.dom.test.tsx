@@ -177,6 +177,27 @@ describe('SendBox active-controlled focus', () => {
     expect(onSend).toHaveBeenCalledWith('queued draft', { slashCommand: false, hasQuote: false });
   });
 
+  it('gives the action slot to Stop despite a draft when the parent asks for it', () => {
+    const onStop = vi.fn().mockResolvedValue(undefined);
+    const box = (compactActions: boolean) => (
+      <SendBox
+        value='kept draft'
+        onChange={vi.fn()}
+        onSend={vi.fn()}
+        onStop={onStop}
+        loading
+        allowSendWhileLoading
+        compactActions={compactActions}
+      />
+    );
+    const view = render(box(false));
+    expect(screen.getByTestId('sendbox-send-btn')).toBeInTheDocument();
+    view.rerender(box(true));
+    expect(screen.queryByTestId('sendbox-send-btn')).toBeNull();
+    fireEvent.click(view.container.querySelector('.sendbox-stop-button')!);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it('restores the input when the parent blocks sending', async () => {
     const onSend = vi.fn().mockResolvedValue(false);
 

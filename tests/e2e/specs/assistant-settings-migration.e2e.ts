@@ -6,6 +6,7 @@
  * 2. start the current backend against that data dir
  * 3. verify phase-1 assistant fields and overlays are materialized correctly
  */
+import { guardStudioHome, isolatedEnvironment } from '../../../scripts/local-run/isolation.mjs';
 import { test, expect } from '@playwright/test';
 import { spawn, type ChildProcess, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -172,6 +173,8 @@ test.describe('Assistant Settings Migration', () => {
   let dataDir = '';
   const baseUrl = `http://127.0.0.1:${MIGRATION_BACKEND_PORT}`;
 
+  let verifyBackendHome: (() => void) | undefined;
+
   async function stopBackend(): Promise<void> {
     if (!backend) return;
     const proc = backend;
@@ -193,13 +196,14 @@ test.describe('Assistant Settings Migration', () => {
     const binary = resolveBackendBinary();
     const logPath = path.join(dataDir, 'assistant-migration-sibling.log');
     const logFd = fs.openSync(logPath, 'a');
+    verifyBackendHome = guardStudioHome({ roots: [dataDir] });
     backend = spawn(binary, ['--local', '--port', String(MIGRATION_BACKEND_PORT), '--data-dir', dataDir], {
       stdio: ['ignore', logFd, logFd],
-      env: {
+      env: isolatedEnvironment(dataDir, {
         ...process.env,
         RUST_LOG: 'warn',
         AIONUI_EXTENSIONS_PATH: path.join(process.cwd(), 'examples'),
-      },
+      }),
     });
     try {
       await waitForHealthy(baseUrl);
@@ -217,6 +221,8 @@ test.describe('Assistant Settings Migration', () => {
 
   test.afterEach(async () => {
     await stopBackend();
+    verifyBackendHome?.();
+    verifyBackendHome = undefined;
     if (dataDir && fs.existsSync(dataDir)) {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }

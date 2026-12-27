@@ -1,11 +1,17 @@
 /** Qualify default-on updates on every actual session, without creating one early. */
+import { launchIsolatedElectron } from '../local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
-import { isolatedAppEnvironment, studioUpdatesOpen } from './startup.mjs';
+import {
+  assertProductionDefaultsPlatform,
+  isolatedAppEnvironment,
+  PRODUCTION_DEFAULTS,
+  studioUpdatesOpen,
+} from './startup.mjs';
 
 /** A documentation-only address (RFC 5737): never a Studio Releases URL, never resolved. */
 export const UPDATER_PROBE_CONTROL_URL = 'https://192.0.2.1/studio-updater-probe-control';
@@ -106,6 +112,7 @@ export function verifyStartupUpdateRequests(observed, installedVersion, approved
 }
 
 async function main() {
+  assertProductionDefaultsPlatform();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-default-updates-'));
   const output = process.argv[2];
   const report = {
@@ -128,12 +135,17 @@ async function main() {
       'AELIX_CODING_AGENT_SESSION_DIR',
     ])
       fs.mkdirSync(env[key], { recursive: true });
-    app = await electron.launch({
-      executablePath: process.env.PROVIDER_APP_EXECUTABLE,
-      env,
-      cwd: root,
-      timeout: 60000,
-    });
+    app = await launchIsolatedElectron(
+      electron,
+      {
+        executablePath: process.env.PROVIDER_APP_EXECUTABLE,
+        env,
+        cwd: root,
+        timeout: 60000,
+      },
+      root,
+      PRODUCTION_DEFAULTS
+    );
     await app.evaluate(installStartupUpdateProbe);
     const page = await app.firstWindow();
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });

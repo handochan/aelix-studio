@@ -388,6 +388,7 @@
         "runtimeControlRequired": "Bu işlem çalışma zamanı denetimi gerektiriyor. Oturumun çalışma zamanı denetimlerini kullanın.",
         "clientActionRequired": "Bu işlem istemci eylemi gerektiriyor. Studio’da istenen eylemi tamamlayın.",
         "profileReselectionRequired": "Özgün profili geri yükleyin, ardından bu konuşmayı yeniden açın.",
+        "profileUndisplayable": "Kayıtlı profil değişti ancak değişiklik onay için gösterilemedi. Özgün profili geri yükleyin, ardından bu konuşmayı yeniden açın.",
         "managedExtensionConflict": "Bir uzantı bu konuşmanın yönetilen yapılandırmasıyla çakışıyor. Çakışmayı giderip konuşmayı yeniden açın.",
         "managedExtensionNotApplied": "Devre dışı bir yönetilen uzantı yüklendi. Başlatma ayarlarını kontrol edip bu konuşmayı yeniden açın.",
         "modelSelectionRequired": {
@@ -582,7 +583,8 @@
     "midturnBlocked": "Bu aracı yanıt verirken araya girmek desteklenmiyor. Bunun yerine Taslak kutusuna ekle'yi kullanın.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Bu aracı hâlâ çalışıyor, bu yüzden mesaj doğrudan gönderilemiyor. Mesajı Taslak kutusuna ekleyin ve daha sonra gönderin.",
+    "approvalBlocked": "Bir onay isteği yanıt bekliyor. Önce onu yanıtlayın ya da bu mesajı Taslak kutusuna ekleyin.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {
@@ -1029,7 +1031,9 @@
       "toolUnavailable": "{{name}} bu sohbette yüklü değil.",
       "profileUnavailable": "{{name}} profili artık kullanılamıyor.",
       "profileRefused": "Aelix bu profili reddetti.",
+      "profileUndisplayable": "Bu profil tamamı gösterilemeyecek kadar büyük, bu yüzden uygulanmadı.",
       "writeFailed": "Değişiklik kaydedilemedi.",
+      "notSent": "Değişiklik Aelix'e gönderilmedi, bu yüzden hiçbir şey değişmedi. Sürekli oluyorsa aracıyı yeniden bağlayın ve yeniden seçin.",
       "profileFailed": "Profil uygulanamadı.",
       "toolsFailed": "Araçlar kaydedilemedi.",
       "toolsInherited": "Bu sohbet artık devralınan araçları kullanıyor.",
@@ -1054,6 +1058,7 @@
         "declined": "Profil değişikliği reddedildi",
         "cancelled": "Profil değişikliği iptal edildi",
         "unanswered": "Onay isteği yanıtlanmadı",
+        "undisplayable": "Değişen profil onay için gösterilemedi, bu yüzden uygulanmadı",
         "changedAgain": "Profil uygulanmadan önce yeniden değişti",
         "profileUnavailable": "Profil artık kullanılamıyor",
         "guardUnavailable": "Bu Aelix çalışma ortamı doğrulanmış bir profili uygulayamıyor",

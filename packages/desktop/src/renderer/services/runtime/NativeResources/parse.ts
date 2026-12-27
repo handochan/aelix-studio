@@ -110,6 +110,16 @@ export function names(value: unknown): string[] {
   return result;
 }
 
+/** One direction of a discovery reply, under the limits the relay contract sets for each list. */
+export function relayMethods(value: unknown): string[] {
+  const methods = names(value);
+  requireValid(methods.length <= 32);
+  for (const name of methods) {
+    requireValid(name.length <= 96 && /^_aelix\/session(?:\/[a-z][a-z0-9-]*)+$/.test(name));
+  }
+  return methods;
+}
+
 export function pageLimit(value: unknown): number {
   const result = natural(value);
   requireValid(result >= 1 && result <= 100);
@@ -523,6 +533,11 @@ const refusalMethods = {
   'consent-required': ['profilesUse', 'selectionsSet'],
 } satisfies Record<string, readonly SessionMethod[]>;
 
+/** The one refusal detail ACP defines for these reasons. Any other value is peer text and is dropped. */
+function noCardDetail(value: unknown): Pick<ResourceFailure, 'detail'> {
+  return value === 'undisplayable-change' ? { detail: value } : {};
+}
+
 export function relayRefusal(value: unknown, method: SessionMethod, writing: boolean): ResourceFailure {
   const row = record(value);
   requireValid(row.accepted === false);
@@ -569,13 +584,22 @@ export function relayRefusal(value: unknown, method: SessionMethod, writing: boo
       };
     case 'scope-readonly':
       return { ...refusal, scope: oneOf(row.scope, 'project'), written: list(row.written, relativeDisplay) };
+    case 'profile-refused':
+      return { ...refusal, ...noCardDetail(row.detail) };
     case 'consent-required': {
       const cause = oneOf(row.cause, 'declined', 'cancelled', 'unanswered');
+      const detail = cause === 'unanswered' ? noCardDetail(row.detail) : {};
       if (method === 'profilesUse') {
         const recovery = profileRecovery(row.recovery);
-        return { status: 'recovery-required', reason: cause, ...recovery, retryWrite: false };
+        return { status: 'recovery-required', reason: cause, ...detail, ...recovery, retryWrite: false };
       }
-      return { ...refusal, cause, scope: oneOf(row.scope, 'project'), written: list(row.written, relativeDisplay) };
+      return {
+        ...refusal,
+        cause,
+        ...detail,
+        scope: oneOf(row.scope, 'project'),
+        written: list(row.written, relativeDisplay),
+      };
     }
     default:
       return refusal;
@@ -624,7 +648,8 @@ export function loadRecovery(value: unknown): ResourceFailure {
       };
     }
     case 'profile_reselection_required': {
-      exactFields(data, 'kind', 'reason', 'recovery');
+      const detail = noCardDetail(data.detail);
+      exactFields(data, 'kind', 'reason', 'recovery', ...Object.keys(detail));
       const reason = oneOf(
         data.reason,
         'declined',
@@ -640,7 +665,8 @@ export function loadRecovery(value: unknown): ResourceFailure {
       const action = oneOf(recovery.action, 'restore-original-and-reopen');
       const original = nullable(recovery.original, startupProfileRef);
       requireValid(original !== null || reason === 'invalid-record');
-      return { status: 'recovery-required', reason, action, original, retryWrite };
+      requireValid(!detail.detail || reason === 'unanswered');
+      return { status: 'recovery-required', reason, ...detail, action, original, retryWrite };
     }
     case 'restrictions_unenforceable': {
       exactFields(data, 'kind', 'methods');

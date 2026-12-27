@@ -5,6 +5,7 @@
  */
 
 import { ipcBridge } from '@/common';
+import { isStudioManualCallId } from '@/common/chat/chatLib';
 import type { TChatConversation } from '@/common/config/storage';
 import { addEventListener } from '@/renderer/utils/emitter';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
@@ -636,6 +637,8 @@ const initializeConversationListSyncStore = () => {
         markWaitingConfirmation(conversation_id, confirmationId);
       }
     }
+    // A manual approval belongs to no turn, so no turn.completed would end a generating mark.
+    if (isStudioManualCallId(message.msg_id)) return;
 
     const decision = getSidebarStreamGuardDecision({
       type: message.type,

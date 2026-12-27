@@ -1841,6 +1841,8 @@
       "detached": "Abra esta conversa primeiro e depois volte para gerenciar as configurações do projeto.",
       "stale": "A conversa foi reconectada. Recarregue para continuar.",
       "busy": "O Aelix está ocupado. Tente novamente quando ele estiver ocioso.",
+      "notSent": "A alteração não foi enviada ao Aelix, então nada foi salvo. Se isso continuar acontecendo, reconecte o agente na conversa e salve novamente.",
+      "undisplayable": "Esta alteração é grande demais para ser mostrada para aprovação, então nada foi salvo. Salve menos itens por vez.",
       "locked": "{{key}} está bloqueado e não foi alterado.",
       "missing": "{{key}} não existe mais. Recarregue e escolha novamente.",
       "readOnly": "Este escopo é somente leitura.",
