@@ -186,13 +186,56 @@ Standalone WebUI needs a separately supplied native runtime for native sessions.
 
 PR Checks, Manual Build and the tag workflow share the installer recipe and qualification in
 `_build-reusable.yml`. Local `dist` and `build-*` commands are developer packaging commands.
-Keep the first Beta's public release on hold until its signing credentials and #9 release
-approval are in place. The tag workflow requires an existing product-version tag and the
-`PUBLISH_RELEASE` repository variable set to `true`. It stages the qualified desktop assets after
-checking their signing receipts and the WebUI build. Standalone WebUI tarballs remain Actions
-artifacts pending a public signing path for their macOS and Windows binaries. GitHub's built-in
-token stages the draft with job-scoped write access. The staging job also saves the five
-signing and qualification manifests as workflow evidence for the exact tag commit.
+
+Pushing a tag does nothing until the `PUBLISH_RELEASE` repository variable is `true`. Then the tag
+workflow stops early if the tag differs from the version in `package.json`, if
+`docs/releases/<tag>.md` or the install guide is missing, or if the notes or guides still contain
+a `PENDING` section. After the five installers and the standalone WebUI have passed, it creates a
+**draft** pre-release with those notes. Only people with write access see a draft. Publishing it is
+a separate, manual step under #9.
+
+The draft holds the five installers, their `studio-<target>-sha256.json` manifests, and the
+standalone WebUI installer with its macOS and Linux packages. The Windows WebUI package stays an
+Actions artifact, because CI packs it without installing or running it. The updater files
+(`latest*.yml` and the macOS ZIPs) stay out of the draft unless the version is approved for in-app
+updates. The staging job also saves the manifests as workflow evidence for the exact tag commit.
+
+#### First Beta: a release without code signing
+
+The owner decided on 2026-12-27 to publish `v0.1.0-beta.1` without code signing
+([#9](https://github.com/handochan/aelix-studio/issues/9)). The exception covers that version only.
+It is listed in `releaseReceipt.mjs` and in the tag workflow, and any other tag still fails without
+platform signatures. The first Beta needs none of the secrets below.
+
+| Platform | What the first Beta ships                                                                   |
+| -------- | ------------------------------------------------------------------------------------------- |
+| macOS    | Ad-hoc signature with the hardened runtime. No Developer ID, no notarization. Unsigned DMG. |
+| Windows  | No Authenticode signature on the app, the installer or the uninstaller.                     |
+| Linux    | A `.deb` without a package signature, installed from a file.                                |
+
+To rehearse the release, run **Actions → Manual Build** with `dry_run` and `rehearse_release` on.
+It builds with the same signing mode as the tag, stages the same files, and lists their SHA-256
+values in the run summary. It has read-only access and creates no tag and no release.
+
+The owner publishes in this order:
+
+1. Finish or drop the `PENDING` sections in `docs/releases/v0.1.0-beta.1.md` and
+   `docs/guides/studio/`, and merge everything that belongs in the release.
+2. Rehearse on that `main` commit and wait until the run is green.
+3. In **Settings → Releases**, select **Enable release immutability**. GitHub then locks the tag
+   and files when the release is published, and signs a record of them that
+   `gh release verify-asset` can check. It covers only releases published after you enable it.
+4. Set the repository variable `PUBLISH_RELEASE` to `true`.
+5. Create the tag on the rehearsed commit and push that single tag. Do not use `git push --tags`:
+   a clone also holds the upstream tags, and GitHub starts no workflow when more than three tags
+   arrive at once.
+6. Open the draft on the Releases page. Check that it has the file names of the rehearsal. The
+   SHA-256 values differ, because the tag builds again. Download an installer with a browser and
+   install it on a real computer.
+7. Publish the draft. Leave **Set as a pre-release** on.
+8. Set `PUBLISH_RELEASE` back to `false`, then update the homepage.
+
+#### Signed releases
 
 The signed tag build needs these secrets. Do not add them as repository secrets. They wait until
 [#178](https://github.com/handochan/aelix-studio/issues/178) moves them into a protected
@@ -217,7 +260,7 @@ Configure these repository Actions variables:
 | `WINDOWS_SIGNING_ACCOUNT`        | Microsoft Artifact Signing account name                                       |
 | `WINDOWS_SIGNING_PROFILE`        | Public-trust code-signing certificate profile name                            |
 | `WINDOWS_SIGNING_PUBLISHER`      | Publisher common name from that certificate profile                           |
-| `PUBLISH_RELEASE`                | Set to `true` when the owner authorizes the signed tag workflow               |
+| `PUBLISH_RELEASE`                | Set to `true` when the owner authorizes the tag workflow                      |
 | `STUDIO_APPROVED_UPDATE_VERSION` | Exact product version approved for in-app updates and feed promotion under #9 |
 
 The first Beta disables in-app release discovery, downloads and installation by product version.

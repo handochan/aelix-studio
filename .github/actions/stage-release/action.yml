@@ -1,0 +1,38 @@
+name: Stage release files
+description: Verify the qualified builds of this run and lay out the exact files of a release draft
+
+inputs:
+  operation:
+    description: stage for a product tag, or rehearse for a dry run that has no tag
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Download qualified installers
+      uses: actions/download-artifact@v7
+      with:
+        pattern: studio-build-*
+        path: build-artifacts
+    - name: Download standalone WebUI packages
+      uses: actions/download-artifact@v7
+      with:
+        pattern: web-cli-*
+        path: build-artifacts
+    - name: Download the standalone WebUI installer
+      uses: actions/download-artifact@v7
+      with:
+        name: install-aelix-studio-web-script
+        path: build-artifacts/install-aelix-studio-web-script
+    - name: Verify receipts and stage the exact qualified files
+      shell: bash
+      env:
+        OPERATION: ${{ inputs.operation }}
+      run: node scripts/studio-preview/packaging/releaseReceipt.mjs "$OPERATION" build-artifacts release-assets release-evidence
+    - name: Save immutable evidence
+      uses: actions/upload-artifact@v6
+      with:
+        # The S3 mirror accepts only the evidence name of a tag build.
+        name: studio-release-${{ inputs.operation == 'stage' && 'evidence' || 'rehearsal' }}-${{ github.run_attempt }}
+        path: release-evidence/*
+        if-no-files-found: error

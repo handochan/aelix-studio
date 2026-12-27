@@ -8,6 +8,10 @@ on:
         type: boolean
         required: true
         default: true
+      rehearse_release:
+        description: Build in the unsigned release mode and stage the release files, without a tag or a release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +21,8 @@ jobs:
     name: Internal installer qualification
     if: inputs.dry_run
     uses: ./.github/workflows/_build-reusable.yml
+    with:
+      signing: ${{ inputs.rehearse_release && 'unsigned' || 'internal' }}
 
   pack-web-cli:
     name: Standalone WebUI
@@ -24,3 +30,25 @@ jobs:
     uses: ./.github/workflows/pack-web-cli.yml
     with:
       skip_code_quality: true
+
+  rehearse-release:
+    name: Rehearse the release draft
+    if: inputs.dry_run && inputs.rehearse_release
+    needs: [build-pipeline, pack-web-cli]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify the release notes exist
+        run: |
+          notes="docs/releases/v$(node -p "require('./package.json').version").md"
+          test -s "$notes"
+          if grep -n PENDING "$notes"; then
+            echo '::warning::The release notes still have a PENDING section; a tag build would stop here'
+          fi
+      - name: Verify and stage the exact qualified files
+        uses: ./.github/actions/stage-release
+        with:
+          operation: rehearse
