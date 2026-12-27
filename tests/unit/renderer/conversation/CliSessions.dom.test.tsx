@@ -14,26 +14,44 @@ import type { NativeSession } from '@/common/types/platform/acpTypes';
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   open: vi.fn(),
+  update: vi.fn(),
   navigate: vi.fn(),
+  location: { key: 'first' },
   emit: vi.fn(),
   error: vi.fn(),
   collapsed: new Set<string>(),
   timeline: [] as unknown[],
+  inlineTooltips: false,
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key.split('.').at(-1), i18n: { language: 'en-US' } }),
 }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate, useParams: () => ({}) }));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mocks.navigate,
+  useLocation: () => mocks.location,
+  useParams: () => ({}),
+}));
 vi.mock('@/common', () => ({
   ipcBridge: {
-    conversation: { listNativeSessions: { invoke: mocks.list }, openNativeSession: { invoke: mocks.open } },
+    conversation: {
+      listNativeSessions: { invoke: mocks.list },
+      openNativeSession: { invoke: mocks.open },
+      update: { invoke: mocks.update },
+    },
   },
 }));
 vi.mock('@/renderer/utils/emitter', () => ({ emitter: { emit: mocks.emit } }));
 vi.mock('@arco-design/web-react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@arco-design/web-react')>()),
   Message: { error: mocks.error },
+  // jsdom does not open the popup, so a test can ask for its content in place.
+  Tooltip: ({ children, content }: { children?: React.ReactNode; content?: React.ReactNode }) => (
+    <>
+      {children}
+      {mocks.inlineTooltips && content}
+    </>
+  ),
 }));
 
 // The sidebar around the section, without its other data sources.
@@ -66,17 +84,21 @@ const session = (index: number, title = `Session ${index}`): NativeSession => ({
   updated_at: 1_797_724_800_000,
 });
 const listed = (sessions: NativeSession[], supported = true) => mocks.list.mockResolvedValue({ supported, sessions });
-const notFound = () =>
-  new BackendHttpError({ method: 'GET', path: '/api/native-sessions', status: 404, body: { error: 'Not found' } });
+const refused = (status: number) =>
+  new BackendHttpError({ method: 'GET', path: '/api/native-sessions', status, body: { error: 'Refused' } });
 
 const renderSidebar = async (props: Partial<React.ComponentProps<typeof WorkspaceGroupedHistory>> = {}) => {
-  render(
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, revalidateOnFocus: false }}>
+  const cache = new Map();
+  const sidebar = () => (
+    <SWRConfig value={{ provider: () => cache, dedupingInterval: 0, errorRetryInterval: 1, revalidateOnFocus: false }}>
       <WorkspaceGroupedHistory {...props} />
     </SWRConfig>
   );
+  const { rerender } = render(sidebar());
   await act(async () => {});
+  return () => act(async () => rerender(sidebar()));
 };
+const rows = () => screen.queryAllByText(/^Session/).map((row) => row.textContent);
 const section = () => screen.queryByTestId('cli-sessions');
 
 describe('Aelix CLI sessions in the sidebar', () => {
@@ -84,6 +106,8 @@ describe('Aelix CLI sessions in the sidebar', () => {
     vi.clearAllMocks();
     mocks.collapsed.clear();
     mocks.timeline = [];
+    mocks.location = { key: 'first' };
+    mocks.inlineTooltips = false;
   });
 
   it.each([
@@ -98,7 +122,7 @@ describe('Aelix CLI sessions in the sidebar', () => {
   });
 
   it.each([
-    ['the host cannot list them', () => mocks.list.mockRejectedValue(notFound())],
+    ['the host cannot list them', () => mocks.list.mockRejectedValue(refused(404))],
     ['the agent cannot list them', () => listed([session(1)], false)],
     ['there are none', () => listed([])],
   ])('shows no section when %s', async (_name, prepare) => {
@@ -107,6 +131,24 @@ describe('Aelix CLI sessions in the sidebar', () => {
     expect(mocks.list).toHaveBeenCalledTimes(1);
     expect(section()).toBeNull();
     expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it('says that the list could not be read, and does not retry by itself', async () => {
+    mocks.list.mockRejectedValue(refused(502));
+    await renderSidebar();
+    expect(section()).toHaveTextContent('listFailed');
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+
+    listed([session(1)]);
+    fireEvent.click(screen.getByLabelText('refresh'));
+    expect(await screen.findByText('Session 1')).toBeInTheDocument();
+    expect(screen.queryByText('listFailed')).toBeNull();
+
+    mocks.list.mockRejectedValue(refused(502));
+    fireEvent.click(screen.getByLabelText('refresh'));
+    expect(await screen.findByText('listFailed')).toBeInTheDocument();
+    expect(rows()).toEqual(['Session 1']);
   });
 
   it('does not ask for them while the sidebar is folded or selects conversations', async () => {
@@ -125,42 +167,122 @@ describe('Aelix CLI sessions in the sidebar', () => {
     expect(screen.queryByText('showMore')).toBeNull();
   });
 
-  it('says at the end of a cut-off list that older sessions are missing', async () => {
+  it('says on the first page of a cut-off list that older sessions are missing', async () => {
     const sessions = Array.from({ length: 12 }, (_, index) => session(index));
     mocks.list.mockResolvedValue({ supported: true, partial: true, sessions });
     await renderSidebar();
-    expect(screen.queryByText('partial')).toBeNull();
-    fireEvent.click(screen.getByText('showMore'));
+    expect(screen.getByText('showMore')).toBeInTheDocument();
     expect(screen.getByText('partial')).toBeInTheDocument();
   });
 
-  it('keeps only the header of a folded section', async () => {
-    mocks.collapsed.add('cli-sessions');
+  it('finds a session in a long list by its title or folder', async () => {
+    listed([
+      ...Array.from({ length: 10 }, (_, index) => session(index * 2)),
+      { ...session(99, 'Session about Login'), workspace: '/srv/Billing' },
+    ]);
+    await renderSidebar();
+    const filter = screen.getByLabelText('filter');
+    for (const words of [' login ', 'billing']) {
+      fireEvent.change(filter, { target: { value: words } });
+      expect(rows()).toEqual(['Session about Login']);
+    }
+    fireEvent.change(filter, { target: { value: 'nothing like it' } });
+    expect(section()).toHaveTextContent('noMatch');
+    fireEvent.change(filter, { target: { value: '' } });
+    expect(rows()).toHaveLength(10);
+  });
+
+  it('offers no filter for a list that fits', async () => {
     listed([session(1)]);
     await renderSidebar();
+    expect(screen.queryByLabelText('filter')).toBeNull();
+  });
+
+  it('reads nothing while the section is folded', async () => {
+    mocks.collapsed.add('cli-sessions');
+    listed([session(1)]);
+    const rerender = await renderSidebar();
     expect(section()).toHaveTextContent('title');
-    expect(screen.queryByText('Session 1')).toBeNull();
+    expect(screen.queryByLabelText('refresh')).toBeNull();
+    expect(mocks.list).not.toHaveBeenCalled();
+
+    mocks.collapsed = new Set();
+    await rerender();
+    expect(rows()).toEqual(['Session 1']);
+  });
+
+  it('shows the whole path and the time of a session on hover, but no unknown time', async () => {
+    mocks.inlineTooltips = true;
+    listed([session(1), { ...session(2), updated_at: 0 }]);
+    await renderSidebar();
+    for (const [path, details] of [
+      ['/work/한글 폴더', 3],
+      ['C:\\work\\app', 2],
+    ] as const) {
+      expect(screen.getByText(path).parentElement?.childElementCount).toBe(details);
+    }
   });
 
   it('opens a session once and moves it to the conversations', async () => {
     listed([session(1), session(2)]);
-    let finish!: (conversation: { id: string }) => void;
+    let finish!: (conversation: { id: string; name: string }) => void;
     mocks.open.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     const onSessionClick = vi.fn();
     await renderSidebar({ onSessionClick });
 
+    expect(section()?.querySelector('.arco-spin')).toBeNull();
     fireEvent.click(screen.getByText('Session 1'));
     fireEvent.click(screen.getByText('Session 1'));
     fireEvent.click(screen.getByText('Session 2'));
+    expect(section()?.querySelector('.arco-spin')).not.toBeNull();
     expect(mocks.open.mock.calls).toEqual([[{ session_id: 'native-1' }]]);
     expect(mocks.navigate).not.toHaveBeenCalled();
 
-    await act(async () => finish({ id: 'conversation-1' }));
+    await act(async () => finish({ id: 'conversation-1', name: 'Session 1' }));
+    expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.navigate).toHaveBeenCalledWith('/conversation/conversation-1');
     expect(mocks.emit).toHaveBeenCalledWith('chat.history.refresh');
     expect(onSessionClick).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Session 1')).toBeNull();
     expect(screen.getByText('Session 2')).toBeInTheDocument();
+  });
+
+  it.each(['Enter', ' '])('opens a session with the keyboard: %j', async (key) => {
+    listed([session(1)]);
+    mocks.open.mockResolvedValue({ id: 'conversation-1', name: 'Session 1' });
+    await renderSidebar();
+    const row = screen.getByRole('button', { name: /Session 1/ });
+    row.focus();
+    expect(row).toHaveFocus();
+    fireEvent.keyDown(row, { key: 'a' });
+    expect(mocks.open).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key });
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/conversation/conversation-1'));
+  });
+
+  it('does not pull back a user who went somewhere else while the session opened', async () => {
+    listed([session(1)]);
+    let finish!: (conversation: { id: string; name: string }) => void;
+    mocks.open.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const onSessionClick = vi.fn();
+    const rerender = await renderSidebar({ onSessionClick });
+    fireEvent.click(screen.getByText('Session 1'));
+    mocks.location = { key: 'second' };
+    await rerender();
+    await act(async () => finish({ id: 'conversation-1', name: 'Session 1' }));
+    expect(mocks.emit).toHaveBeenCalledWith('chat.history.refresh');
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(onSessionClick).not.toHaveBeenCalled();
+  });
+
+  it('names the conversation of a session without a title', async () => {
+    listed([session(1, '')]);
+    mocks.open.mockResolvedValue({ id: 'conversation-1', name: '' });
+    await renderSidebar();
+    fireEvent.click(screen.getByText('untitled'));
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalled());
+    const updates = { name: 'untitled', name_source: 'auto' };
+    expect(mocks.update).toHaveBeenCalledWith({ id: 'conversation-1', updates });
   });
 
   it('explains a failed open and reads the list again when the session is gone', async () => {
@@ -172,7 +294,7 @@ describe('Aelix CLI sessions in the sidebar', () => {
     expect(mocks.list).toHaveBeenCalledTimes(1);
 
     listed([]);
-    mocks.open.mockRejectedValueOnce(notFound());
+    mocks.open.mockRejectedValueOnce(refused(404));
     fireEvent.click(screen.getByText('Session 1'));
     await waitFor(() => expect(mocks.error).toHaveBeenLastCalledWith('gone'));
     await waitFor(() => expect(section()).toBeNull());

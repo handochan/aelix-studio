@@ -10,16 +10,20 @@ import SiderItem from '@/renderer/components/layout/Sider/SiderItem';
 import { formatRelativeTime } from '@/renderer/utils/chat/relativeTime';
 import { blurActiveElement } from '@/renderer/utils/ui/focus';
 import { cleanupSiderTooltips } from '@/renderer/utils/ui/siderTooltip';
-import { Button, Message, Spin, Tooltip } from '@arco-design/web-react';
+import { Button, Input, Message, Spin, Tooltip } from '@arco-design/web-react';
 import { Refresh, Terminal } from '@icon-park/react';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useCliSessions } from './hooks/useCliSessions';
 
 const PAGE_SIZE = 10;
 
 const folderName = (workspace: string) => workspace.split(/[\\/]/).findLast(Boolean) ?? workspace;
+
+const Note: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <div className='px-12px py-4px text-12px lh-18px text-t-tertiary'>{children}</div>
+);
 
 type CliSessionsProps = {
   isCollapsed: boolean;
@@ -32,17 +36,33 @@ type CliSessionsProps = {
 const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onSessionClick }) => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { sessions, isPartial, isRefreshing, refresh, openingId, open } = useCliSessions();
+  const location = useLocation();
+  const locationKeyRef = useRef(location.key);
+  useEffect(() => {
+    locationKeyRef.current = location.key;
+  }, [location.key]);
+  const { sessions, isPartial, hasFailed, isRefreshing, refresh, openingId, open } = useCliSessions(!isCollapsed);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [filter, setFilter] = useState('');
 
-  if (!sessions.length) return null;
+  // Only a section that was shown can be folded, so its header stays without a list.
+  if (!isCollapsed && !sessions.length && !hasFailed) return null;
+
+  const untitled = t('conversation.history.cliSessions.untitled');
+  const words = filter.trim().toLocaleLowerCase();
+  const found = words
+    ? sessions.filter((session) => `${session.title}\n${session.workspace}`.toLocaleLowerCase().includes(words))
+    : sessions;
 
   const handleOpen = async (session: NativeSession) => {
     if (openingId) return;
     cleanupSiderTooltips();
     blurActiveElement();
+    const openedFrom = locationKeyRef.current;
     try {
-      const conversation = await open(session.session_id);
+      const conversation = await open(session, untitled);
+      // The user went somewhere else meanwhile. The conversation is in the list.
+      if (locationKeyRef.current !== openedFrom) return;
       void navigate(`/conversation/${conversation.id}`);
       onSessionClick?.();
     } catch (error) {
@@ -54,7 +74,7 @@ const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onS
     }
   };
 
-  const refreshAction = (
+  const refreshAction = !isCollapsed && (
     <Tooltip content={t('conversation.history.cliSessions.refresh')} position='top'>
       <Button
         type='text'
@@ -73,8 +93,21 @@ const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onS
       {renderLabel(t('conversation.history.cliSessions.title'), refreshAction)}
       {!isCollapsed && (
         <div className='flex flex-col gap-2px min-w-0'>
-          {sessions.slice(0, limit).map((session) => {
-            const title = session.title || t('conversation.history.cliSessions.untitled');
+          {hasFailed && <Note>{t('conversation.history.cliSessions.listFailed')}</Note>}
+          {sessions.length > PAGE_SIZE && (
+            <div className='px-8px pb-4px'>
+              <Input
+                size='small'
+                allowClear
+                value={filter}
+                onChange={setFilter}
+                placeholder={t('conversation.history.cliSessions.filter')}
+                aria-label={t('conversation.history.cliSessions.filter')}
+              />
+            </div>
+          )}
+          {found.slice(0, limit).map((session) => {
+            const title = session.title || untitled;
             return (
               <SiderItem
                 key={session.session_id}
@@ -85,24 +118,20 @@ const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onS
                   <div className='flex flex-col gap-2px break-all'>
                     <span>{title}</span>
                     <span>{session.workspace}</span>
-                    <span>{formatRelativeTime(session.updated_at, i18n.language)}</span>
+                    {session.updated_at > 0 && <span>{formatRelativeTime(session.updated_at, i18n.language)}</span>}
                   </div>
                 }
                 onClick={() => void handleOpen(session)}
               />
             );
           })}
-          {sessions.length > limit ? (
+          {found.length > limit && (
             <Button type='text' size='small' onClick={() => setLimit((current) => current + PAGE_SIZE)}>
               {t('conversation.history.cliSessions.showMore')}
             </Button>
-          ) : (
-            isPartial && (
-              <div className='px-12px py-4px text-12px lh-18px text-t-tertiary'>
-                {t('conversation.history.cliSessions.partial')}
-              </div>
-            )
           )}
+          {words && !found.length && <Note>{t('conversation.history.cliSessions.noMatch')}</Note>}
+          {isPartial && <Note>{t('conversation.history.cliSessions.partial')}</Note>}
         </div>
       )}
     </div>

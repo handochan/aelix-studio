@@ -99,7 +99,10 @@
       "showMore": "Mostrar más",
       "openFailed": "No se pudo abrir la sesión. Inténtelo de nuevo.",
       "gone": "Esta sesión ya no está disponible.",
-      "partial": "Faltan algunas sesiones antiguas. Actualice para volver a buscar."
+      "partial": "Algunas sesiones antiguas no aparecen en la lista.",
+      "listFailed": "No se pudieron leer las sesiones. Actualice para intentarlo de nuevo.",
+      "filter": "Filtrar por título o carpeta",
+      "noMatch": "No hay sesiones que coincidan"
     }
   },
   "historySearch": {

@@ -368,7 +368,7 @@ export const conversation = {
     fromApiConversation
   ),
   /** Sessions that the agent stores outside Studio, such as those of its CLI. A host without this answers 404. */
-  listNativeSessions: httpGet<NativeSessionList>('/api/native-sessions'),
+  listNativeSessions: httpGet<NativeSessionList>('/api/native-sessions', { silentStatuses: [404] }),
   /** Give a listed session a conversation that continues it, or return the one it has. */
   openNativeSession: withResponseMap(
     httpPost<TChatConversation, { session_id: string }>('/api/native-sessions/open'),

@@ -49,6 +49,17 @@ const SiderItem: React.FC<SiderItemProps> = ({
   const isMobile = layout?.isMobile ?? false;
 
   const hasMenu = menuItems && menuItems.length > 0;
+  // A row with a menu holds another control, so it cannot be a button itself.
+  const button = onClick &&
+    !hasMenu && {
+      role: 'button',
+      tabIndex: 0,
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onClick();
+      },
+    };
 
   return (
     <Tooltip
@@ -70,6 +81,7 @@ const SiderItem: React.FC<SiderItemProps> = ({
         )}
         onClick={onClick}
         onContextMenu={onContextMenu}
+        {...button}
       >
         {/* Leading icon — pushpin overlays this slot on hover when row is pinned */}
         <span className='size-22px flex items-center justify-center shrink-0 line-height-0 text-t-primary relative'>

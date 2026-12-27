@@ -99,7 +99,10 @@
       "showMore": "Show more",
       "openFailed": "Couldn't open this session. Try again.",
       "gone": "This session is no longer available.",
-      "partial": "Some older sessions are missing. Refresh to look again."
+      "partial": "Some older sessions are not listed.",
+      "listFailed": "The sessions could not be read. Refresh to try again.",
+      "filter": "Filter by title or folder",
+      "noMatch": "No matching sessions"
     }
   },
   "historySearch": {
