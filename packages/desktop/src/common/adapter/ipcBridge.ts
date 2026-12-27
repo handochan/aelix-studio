@@ -39,6 +39,7 @@ import type {
   CustomAgentAdvancedOverrides,
   EnsureConversationRuntimeResponse,
   GetConfigOptionsResponse,
+  NativeSessionList,
   SetConfigOptionRequest,
   SetConfigOptionResponse,
 } from '../types/platform/acpTypes';
@@ -364,6 +365,13 @@ export const conversation = {
       (p) => `/api/conversations/${p.conversation_id}/fork`,
       (p) => ({ message_id: p.message_id, expected_native_head: p.expected_native_head })
     ),
+    fromApiConversation
+  ),
+  /** Sessions that the agent stores outside Studio, such as those of its CLI. A host without this answers 404. */
+  listNativeSessions: httpGet<NativeSessionList>('/api/native-sessions', { silentStatuses: [404] }),
+  /** Give a listed session a conversation that continues it, or return the one it has. */
+  openNativeSession: withResponseMap(
+    httpPost<TChatConversation, { session_id: string }>('/api/native-sessions/open'),
     fromApiConversation
   ),
   ensureRuntime: httpPost<

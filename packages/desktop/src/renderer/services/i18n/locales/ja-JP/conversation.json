@@ -91,7 +91,19 @@
     "archiveProject": "Archive project",
     "archiveProjectTitle": "Archive project",
     "archiveProjectConfirm": "Archive project \"{{name}}\"? Its {{count}} conversation(s) will be archived too. You can restore or delete them from Archived in Settings.",
-    "archiving": "Archiving..."
+    "archiving": "Archiving...",
+    "cliSessions": {
+      "title": "Aelix CLI のセッション",
+      "untitled": "無題のセッション",
+      "refresh": "更新",
+      "showMore": "さらに表示",
+      "openFailed": "セッションを開けませんでした。もう一度お試しください。",
+      "gone": "このセッションはもう存在しません。",
+      "partial": "一部のセッションを一覧に表示できませんでした。",
+      "listFailed": "セッションの一覧を読み込めませんでした。更新してもう一度お試しください。",
+      "filter": "タイトルまたはフォルダーで絞り込み",
+      "noMatch": "一致するセッションはありません"
+    }
   },
   "historySearch": {
     "tooltip": "メッセージを検索",
