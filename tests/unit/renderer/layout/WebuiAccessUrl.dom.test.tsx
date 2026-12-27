@@ -452,6 +452,27 @@ describe('Desktop WebUI network access', () => {
     await pass(2 * 60 * 1000 - 1);
     expect(mocks.generateQRToken).toHaveBeenCalledTimes(2);
   });
+
+  it('makes another QR code after some that failed, without offering an old one', async () => {
+    vi.useFakeTimers();
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
+    render(<WebuiModalContent />);
+    for (let renders = 0; renders < 3; renders++) await pass(0);
+    expect(mocks.generateQRToken).toHaveBeenCalledOnce();
+
+    const minutes = 60 * 1000;
+    mocks.generateQRToken.mockRejectedValue(new Error('unavailable'));
+    await pass(6 * minutes);
+    expect(screen.queryByText(/qr-login/)).toBeNull();
+    expect(screen.getByText('settings.webui.qrGenerateFailed')).toBeInTheDocument();
+    // The page says it; a message appears for the first failure only.
+    expect(mocks.message.error).toHaveBeenCalledOnce();
+
+    mocks.generateQRToken.mockResolvedValue({ token: 'renewed', expires_at_ms: 0 });
+    await pass(minutes);
+    expect(screen.getByText(`${network.networkUrl}/qr-login?token=renewed`)).toBeInTheDocument();
+  });
 });
 
 describe('Buttons on the home page', () => {

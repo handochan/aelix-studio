@@ -79,6 +79,9 @@ type WebuiChoice = typeof DESKTOP_WEBUI_ENABLED_KEY | typeof DESKTOP_WEBUI_ALLOW
 /** 设置中是否保持开启 / Whether the WebUI, or its network access, is set to open at every launch */
 const isSetToOpen = (choice: WebuiChoice): boolean => configService.get(choice) === true;
 
+/** 二维码；没有 url 表示生成失败 / A sign-in QR code. Without a url, it could not be made */
+type QrCode = { url?: string; expiresAt?: number };
+
 /**
  * WebUI 设置内容组件
  * WebUI settings content component
@@ -111,8 +114,8 @@ const WebuiModalContent: React.FC = () => {
   const [usernameForm] = Form.useForm();
 
   // 二维码登录相关状态 / QR code login related state
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
-  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
+  const [qrCode, setQrCode] = useState<QrCode | null>(null);
+  const { url: qrUrl, expiresAt: qrExpiresAt } = qrCode ?? {};
   const [qrLoading, setQrLoading] = useState(false);
 
   // 显示实际打开的服务 / Show the WebUI that is really open, with a generated password in plaintext
@@ -337,8 +340,7 @@ const WebuiModalContent: React.FC = () => {
         newPassword: values.newPassword,
       });
       // 更改密码后换新的二维码 / Get a new QR code after a password change
-      setQrUrl(null);
-      setQrExpiresAt(null);
+      setQrCode(null);
       await webui.passwordChanged.invoke();
       Message.success(t('settings.webui.passwordChanged'));
       setSetPasswordModalVisible(false);
@@ -393,47 +395,46 @@ const WebuiModalContent: React.FC = () => {
     }
   };
 
-  // 生成二维码 / Generate QR code
-  const generateQRCode = useCallback(async () => {
-    if (!accessUrl) return;
+  // 生成二维码 / Generate QR code. On a retry after a failure, the page already says that it failed
+  const generateQRCode = useCallback(
+    async (retry = false) => {
+      if (!accessUrl) return;
 
-    setQrLoading(true);
-    try {
-      // Backend returns only { token, expires_at_ms }; the scannable URL is
-      // composed here from the current status so it points at the right host
-      // (networkUrl for remote-enabled servers, localUrl otherwise).
-      const qrData = await webui.generateQRToken.invoke();
-
-      if (qrData) {
-        setQrUrl(`${accessUrl}/qr-login?token=${qrData.token}`);
-        setQrExpiresAt(qrData.expires_at_ms);
-      } else {
-        console.error('Generate QR code failed: no data returned');
-        Message.error(t('settings.webui.qrGenerateFailed'));
+      setQrLoading(true);
+      try {
+        // Backend returns only { token, expires_at_ms }; the scannable URL is
+        // composed here from the current status so it points at the right host
+        // (networkUrl for remote-enabled servers, localUrl otherwise).
+        const qrData = await webui.generateQRToken.invoke();
+        if (!qrData) throw new Error('no data returned');
+        setQrCode({ url: `${accessUrl}/qr-login?token=${qrData.token}`, expiresAt: qrData.expires_at_ms });
+      } catch (error) {
+        console.error('Generate QR code error:', error);
+        setQrCode({});
+        if (!retry) Message.error(t('settings.webui.qrGenerateFailed'));
+      } finally {
+        setQrLoading(false);
       }
-    } catch (error) {
-      console.error('Generate QR code error:', error);
-      Message.error(t('settings.webui.qrGenerateFailed'));
-    } finally {
-      setQrLoading(false);
-    }
-  }, [accessUrl, t]);
+    },
+    [accessUrl, t]
+  );
 
-  // 其他设备可访问时显示二维码，4 分钟后更换（token 5 分钟过期）
-  // Show a QR code while other devices can connect, and replace it after 4 minutes, as its token expires in 5
+  // 其他设备可访问时显示二维码，4 分钟后更换（token 5 分钟过期），失败后每分钟重试
+  // Show a QR code while other devices can connect, and replace it after 4 minutes, as its token expires in 5.
+  // After a failure, try again every minute
   useEffect(() => {
     if (!status?.running || !status.allowRemote) {
-      setQrUrl(null);
-      setQrExpiresAt(null);
+      setQrCode(null);
       return undefined;
     }
-    if (!qrUrl) {
+    if (!qrCode) {
       void generateQRCode();
       return undefined;
     }
-    const renewal = setTimeout(() => void generateQRCode(), 4 * 60 * 1000);
+    const retry = !qrCode.url;
+    const renewal = setTimeout(() => void generateQRCode(retry), (retry ? 1 : 4) * 60 * 1000);
     return () => clearTimeout(renewal);
-  }, [status?.allowRemote, status?.running, generateQRCode, qrUrl]);
+  }, [status?.allowRemote, status?.running, generateQRCode, qrCode]);
 
   // 格式化过期时间 / Format expiration time
   const formatExpiresAt = (timestamp: number) => {
