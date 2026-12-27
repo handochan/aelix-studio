@@ -1,8 +1,12 @@
 /**
- * A stand-in for the pinned host that applies the access rules of its Studio boundary
+ * A stand-in for the host that applies the access rules of its Studio boundary
  * (aelix-studio-host: crates/aionui-app/src/router/studio_auth.rs and crates/aionui-auth).
  * Studio's own launcher starts it, so the launch credential, the WebUI listener and the host
  * meet here as they do in the app.
+ *
+ * It differs from the pinned aelix.14 in one thing: its QR page sends `qr_token`, the field that the
+ * host's API accepts, as the next host release does. The page of aelix.14 sends another name, so a
+ * scanned code does not sign the phone in there.
  *
  * The test file must make `spawn` replaceable:
  *
@@ -52,6 +56,8 @@ export type StudioHost = {
   settings: Record<string, unknown>;
   /** Replies that replace the host's own, by path. */
   replies: Map<string, Reply>;
+  /** What the host waits for before it answers, by path. */
+  waits: Map<string, Promise<unknown>>;
   /** Whether a launched host process is still running. */
   running: () => boolean;
 };
@@ -64,6 +70,7 @@ export function replaceHost(): StudioHost {
     password: undefined,
     settings: {},
     replies: new Map(),
+    waits: new Map(),
     running: () => children.size > 0,
   };
 
@@ -228,7 +235,8 @@ function serveStudioHost(
   };
 
   server.on('request', (req: IncomingMessage, res: ServerResponse) => {
-    void answer(req, res).then(({ status, body }) => {
+    void answer(req, res).then(async ({ status, body }) => {
+      await host.waits.get((req.url ?? '').split('?', 1)[0]);
       if (!res.hasHeader('content-type')) res.setHeader('content-type', 'application/json');
       res.writeHead(status).end(typeof body === 'string' ? body : JSON.stringify(body));
     });

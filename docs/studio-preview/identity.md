@@ -51,6 +51,11 @@ standalone WebUI and `--webui` print it once in the terminal. If the host cannot
 confirm a password, the WebUI stays closed to other devices. The same rule
 applies to a reverse proxy configured through `AELIX_STUDIO_ORIGIN`.
 
+When the desktop WebUI cannot open, for example because its port is in use, the
+settings say why and keep the saved choice, so the next launch tries again.
+`--webui` prints the reason in the terminal. Turning the WebUI or network access
+off always lasts, even if the WebUI cannot reopen at that moment.
+
 Studio publishes host-only `aelix-studio-session`, `aelix-studio-refresh`, and
 `aelix-studio-csrf-token` cookies. Session and refresh cookies use `HttpOnly`.
 The session and CSRF cookies use `Path=/`, and the refresh cookie uses

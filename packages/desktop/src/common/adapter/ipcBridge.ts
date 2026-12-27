@@ -1626,8 +1626,13 @@ export const task = {
 // operations route to backend /api/webui/* under local-mode.
 // ---------------------------------------------------------------------------
 
+/** Why the WebUI did not open: its password could not be confirmed, the port is not available, or another error. */
+export type WebUIFailure = { reason: 'password' | 'port' | 'other'; port: number };
+
 export interface IWebUIStatus {
   running: boolean;
+  /** Set while the WebUI is closed because the last attempt to open it failed. */
+  failure?: WebUIFailure;
   port: number;
   allowRemote: boolean;
   localUrl: string;
@@ -1648,15 +1653,15 @@ export interface IWebUIStartResult {
 
 export const webui = {
   getStatus: bridge.buildProvider<IWebUIStatus, void>('webui.get-status'),
-  /** Opens the WebUI, or reopens it with other network access. Null when it could not open. */
+  /** Opens the WebUI, or reopens it with other network access. Null when it could not open: getStatus says why. */
   start: bridge.buildProvider<IWebUIStartResult | null, { port?: number; allowRemote?: boolean }>('webui.start'),
   stop: bridge.buildProvider<void, void>('webui.stop'),
   /** Tell the main process that changePassword replaced the generated initial password. */
   passwordChanged: bridge.buildProvider<void, void>('webui.password-changed'),
   /** Every start, stop and restore at launch, with the network access that is really open. */
-  statusChanged: bridge.buildEmitter<{ running: false } | ({ running: true } & IWebUIStartResult)>(
-    'webui.status-changed'
-  ),
+  statusChanged: bridge.buildEmitter<
+    { running: false; failure?: WebUIFailure } | ({ running: true } & IWebUIStartResult)
+  >('webui.status-changed'),
   changePassword: httpPost<void, { newPassword: string }>('/api/webui/change-password', (p) => ({
     new_password: p.newPassword,
   })),

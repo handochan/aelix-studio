@@ -55,6 +55,9 @@ type SystemUserResponse = {
   data?: { username?: string } | null;
 };
 
+/** The WebUI opens only after these requests, so none of them may wait for a silent backend forever. */
+const REQUEST_TIMEOUT_MS = 15_000;
+
 async function waitForStatus(
   deps: EnsureAdminPasswordDeps,
   url: string,
@@ -63,9 +66,9 @@ async function waitForStatus(
 ): Promise<AuthStatus> {
   const deadline = deps.now() + budgetMs;
   let lastErr: unknown = undefined;
-  while (deps.now() < deadline) {
+  for (let left = budgetMs; left > 0; left = deadline - deps.now()) {
     try {
-      const res = await deps.fetch(url);
+      const res = await deps.fetch(url, { signal: AbortSignal.timeout(left) });
       if (res.ok) {
         return (await res.json()) as AuthStatus;
       }
@@ -80,7 +83,9 @@ async function waitForStatus(
 
 async function fetchAdminUsername(deps: EnsureAdminPasswordDeps, backendPort: number): Promise<string> {
   try {
-    const res = await deps.fetch(`http://127.0.0.1:${backendPort}/api/auth/internal/users/system`);
+    const res = await deps.fetch(`http://127.0.0.1:${backendPort}/api/auth/internal/users/system`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!res.ok) return 'admin';
     const json = (await res.json()) as SystemUserResponse;
     return json.data?.username || 'admin';
@@ -126,7 +131,10 @@ export async function ensureAdminPassword(
   }
 
   try {
-    const resetRes = await deps.fetch(`${base}/api/webui/reset-password`, { method: 'POST' });
+    const resetRes = await deps.fetch(`${base}/api/webui/reset-password`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!resetRes.ok) {
       deps.warn(
         `[aelix-studio-web] /api/webui/reset-password returned ${resetRes.status} — stop WebUI, then run \`${resetCmd}\``

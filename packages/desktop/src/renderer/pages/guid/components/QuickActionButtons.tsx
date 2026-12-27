@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { webui } from '@/common/adapter/ipcBridge';
+import { webui, type WebUIFailure } from '@/common/adapter/ipcBridge';
 import { Earth } from '@icon-park/react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +19,10 @@ type QuickActionButtonsProps = {
 };
 
 type WebuiQuickStatus = 'checking' | 'running' | 'stopped' | 'error';
+
+/** `error` also when the WebUI should be open but could not: Settings says why. */
+const toQuickStatus = (webuiStatus: { running: boolean; failure?: WebUIFailure }): WebuiQuickStatus =>
+  webuiStatus.running ? 'running' : webuiStatus.failure ? 'error' : 'stopped';
 
 const WEBUI_STATUS_CACHE_TTL_MS = 3000;
 let webuiStatusCache: {
@@ -50,7 +54,7 @@ const QuickActionButtons: React.FC<QuickActionButtonsProps> = ({
         const result = await webui.getStatus.invoke();
         if (!alive) return;
         if (result) {
-          const quickStatus: WebuiQuickStatus = result.running ? 'running' : 'stopped';
+          const quickStatus = toQuickStatus(result);
           setWebuiQuickStatus(quickStatus);
           webuiStatusCache = { quickStatus, at: Date.now() };
           return;
@@ -67,7 +71,7 @@ const QuickActionButtons: React.FC<QuickActionButtonsProps> = ({
     void loadStatus();
 
     const unsubscribe = webui.statusChanged.on((payload) => {
-      const nextQuickStatus: WebuiQuickStatus = payload.running ? 'running' : 'stopped';
+      const nextQuickStatus = toQuickStatus(payload);
       setWebuiQuickStatus(nextQuickStatus);
       webuiStatusCache = { quickStatus: nextQuickStatus, at: Date.now() };
     });

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   ensureAdminPassword,
   type EnsureAdminPasswordDeps,
@@ -51,7 +51,27 @@ function makeDeps(opts: { handlers: Array<(url: string, init?: RequestInit) => R
   return { deps, calls, logs, warns, sleeps };
 }
 
+/** A backend that accepts the request and never answers: only the caller's deadline ends it. */
+const silent = (_url: string, init?: RequestInit): Promise<Response> =>
+  new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+  });
+
+afterEach(() => vi.restoreAllMocks());
+
 describe('ensureAdminPassword', () => {
+  it.each([
+    ['the status', []],
+    ['a new password', [() => mockResponse(200, { needs_setup: true })]],
+    ['the username', [() => mockResponse(200, { needs_setup: false })]],
+  ])('stops waiting for a backend that never answers about %s', async (_question, answered) => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 20)));
+    const { deps } = makeDeps({ handlers: [...answered, silent] });
+    await ensureAdminPassword({ backendPort: 25808, statusTimeoutMs: 500 }, deps);
+    for (const [ms] of deadlines.mock.calls) expect(ms).toBeLessThanOrEqual(15_000);
+  });
+
   it('seeds password on fresh install (needs_setup=true)', async () => {
     const { deps, calls, logs, warns } = makeDeps({
       handlers: [

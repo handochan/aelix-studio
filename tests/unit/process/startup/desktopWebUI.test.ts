@@ -4,12 +4,14 @@
  */
 
 import { promises as fs } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchStudioBackend, startBackend } from '@aionui/web-host';
 import { ipcBridge } from '@/common';
 import { registerDesktopBackendFetcher } from '@/common/adapter/desktopBackendFetch';
+import type { WebUIFailure } from '@/common/adapter/ipcBridge';
 import { bridge, type BridgeEventEmitter } from '@/common/platform/bridge';
 import { initWebuiBridge } from '@process/bridge/webuiBridge';
 import { resetPasswordCLI } from '@process/utils/resetPasswordCLI';
@@ -44,7 +46,7 @@ vi.mock('@process/utils/initStorage', () => ({
 }));
 vi.mock('@process/utils/utils', () => ({ getDataPath: () => directory.path }));
 
-type Status = { running: boolean; allowRemote?: boolean; initialPassword?: string };
+type Status = { running: boolean; allowRemote?: boolean; initialPassword?: string; failure?: WebUIFailure };
 
 describe('Desktop WebUI', () => {
   let host: StudioHost;
@@ -129,19 +131,74 @@ describe('Desktop WebUI', () => {
     expect(status.initialPassword).toBeUndefined();
   });
 
-  it('stays closed at launch when the operator cannot get a password', async () => {
+  it('stays closed at launch when the operator cannot get a password, and says why', async () => {
     host.settings = savedWithNetworkAccess();
     host.replies.set('/api/webui/reset-password', { status: 500 });
     await restoreDesktopWebUIFromPreferences();
     expect(listeners()).toEqual([]);
-    expect(host.settings['webui.desktop.enabled']).toBe(false);
+    const closed = { running: false, failure: { reason: 'password', port } };
+    expect(announced).toEqual([closed]);
+    expect(await ipcBridge.webui.getStatus.invoke()).toMatchObject(closed);
   });
 
-  it('tells Settings when it could not open', async () => {
-    host.replies.set('/api/webui/reset-password', { status: 500 });
-    expect(await ipcBridge.webui.start.invoke({ port, allowRemote: true })).toBeNull();
+  it('opens at the next launch after one bad host reply kept it closed', async () => {
+    host.password = 'chosen earlier';
+    host.settings = savedWithNetworkAccess();
+    host.replies.set('/api/auth/status', { status: 503 });
+    await restoreDesktopWebUIFromPreferences();
+    expect(await getDesktopWebUIStatus()).toMatchObject({ running: false, failure: { reason: 'password' } });
+    expect(host.settings).toEqual(savedWithNetworkAccess());
+
+    host.replies.clear();
+    await restoreDesktopWebUIFromPreferences();
+    const status = await getDesktopWebUIStatus();
+    expect(status).toMatchObject({ running: true, allowRemote: true });
+    expect(status).not.toHaveProperty('failure');
+  });
+
+  it('says so at launch when the host does not give the saved settings', async () => {
+    host.replies.set('/api/settings/client', { status: 503 });
+    await restoreDesktopWebUIFromPreferences();
+    expect(await ipcBridge.webui.getStatus.invoke()).toMatchObject({ running: false, failure: { reason: 'other' } });
+  });
+
+  it('tells Settings when its port is not available, until it is turned off', async () => {
+    const other = net.createServer();
+    await new Promise<void>((resolve) => other.listen(port, '127.0.0.1', resolve));
+    try {
+      expect(await ipcBridge.webui.start.invoke({ port, allowRemote: false })).toBeNull();
+      const closed = { running: false, failure: { reason: 'port', port } };
+      expect(announced).toEqual([closed]);
+      expect(await ipcBridge.webui.getStatus.invoke()).toMatchObject(closed);
+      await ipcBridge.webui.stop.invoke();
+      expect(announced.at(-1)).toEqual({ running: false });
+      expect((await ipcBridge.webui.getStatus.invoke()).failure).toBeUndefined();
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+    }
+  });
+
+  it.each([
+    ['/api/settings/client', () => restoreDesktopWebUIFromPreferences()],
+    ['/api/auth/status', () => ipcBridge.webui.start.invoke({ port, allowRemote: true })],
+  ])('stops waiting for a host that never answers %s', async (route, change) => {
+    host.waits.set(route, new Promise(() => {}));
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 50)));
+    await change();
+    expect(deadlines).toHaveBeenCalledExactlyOnceWith(60_000);
     expect(listeners()).toEqual([]);
-    expect(await ipcBridge.webui.getStatus.invoke()).toMatchObject({ running: false });
+    expect((await getDesktopWebUIStatus()).failure).toBeDefined();
+  });
+
+  it('answers Settings with the state after an announcement, not before it', async () => {
+    let name = (): void => {};
+    host.waits.set('/api/auth/internal/users/system', new Promise<void>((resolve) => (name = resolve)));
+    const asked = ipcBridge.webui.getStatus.invoke();
+    await vi.waitFor(() => expect(host.events).toContain('GET /api/auth/internal/users/system'));
+    await startDesktopWebUI({ port, allowRemote: true });
+    name();
+    expect(await asked).toMatchObject({ running: true, allowRemote: true });
   });
 
   it('ends with the access that was asked for last when it is switched quickly', async () => {
@@ -177,7 +234,7 @@ describe('Desktop WebUI', () => {
     host.replies.set('/api/auth/status', { status: 500 });
     expect(await ipcBridge.webui.start.invoke({ port, allowRemote: false })).toBeNull();
     expect(await accepts(port)).toBe(false);
-    expect(announced.at(-1)).toEqual({ running: false });
+    expect(announced.at(-1)).toMatchObject({ running: false, failure: { reason: 'password' } });
   });
 
   it('shows the generated password until the operator replaces it', async () => {
@@ -188,14 +245,17 @@ describe('Desktop WebUI', () => {
     expect((await ipcBridge.webui.getStatus.invoke()).initialPassword).toBeUndefined();
   });
 
-  describe('passwords in the terminal', () => {
+  describe('in the terminal', () => {
     let terminal: string;
     beforeEach(() => {
       terminal = '';
-      vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      const write = (chunk: unknown, ...rest: unknown[]): boolean => {
         terminal += String(chunk);
+        for (const done of rest) if (typeof done === 'function') done();
         return true;
-      });
+      };
+      vi.spyOn(process.stdout, 'write').mockImplementation(write);
+      vi.spyOn(process.stderr, 'write').mockImplementation(write);
     });
     // Console output also goes to the log files, which users share.
     const log = (): string => JSON.stringify(logged.mock.calls);
@@ -210,6 +270,26 @@ describe('Desktop WebUI', () => {
       host.password = 'chosen earlier';
       await startHeadlessWebUI({ port, allowRemote: true });
       expect(terminal).toBe('');
+    });
+
+    it('prints why --webui did not open', async () => {
+      host.replies.set('/api/auth/status', { status: 503 });
+      await expect(startHeadlessWebUI({ port, allowRemote: true })).rejects.toThrow();
+      expect(terminal).toBe(
+        'The WebUI did not open: Aelix Studio could not confirm the operator password. Start it again.\n'
+      );
+
+      host.replies.clear();
+      host.password = 'chosen earlier';
+      terminal = '';
+      const other = net.createServer();
+      await new Promise<void>((resolve) => other.listen(port, '127.0.0.1', resolve));
+      try {
+        await expect(startHeadlessWebUI({ port, allowRemote: false })).rejects.toThrow();
+      } finally {
+        await new Promise((resolve) => other.close(resolve));
+      }
+      expect(terminal).toContain(`port ${port} is not available`);
     });
 
     it('prints the password of --resetpass, without logging it', async () => {

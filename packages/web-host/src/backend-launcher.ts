@@ -39,7 +39,7 @@ export function fetchStudioBackend(url: string, options?: RequestInit): Promise<
 /** The WebUI stays off the network: its operator account has no password, or the host could not say. */
 export class OperatorPasswordRequiredError extends Error {
   constructor(reason: string, options?: ErrorOptions) {
-    super(`WebUI network access needs an operator password first: ${reason}`, options);
+    super(`The WebUI needs an operator password first: ${reason}`, options);
     this.name = 'OperatorPasswordRequiredError';
   }
 }

@@ -63,7 +63,7 @@ vi.mock('@/renderer/components/settings/SettingsModal/settingsViewContext', () =
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => {
+    t: (key: string, values?: Record<string, unknown>) => {
       const [module, ...path] = key.split('.');
       if (!mocks.strings || module !== 'settings') return key;
       const flat = mocks.strings[path.join('.')];
@@ -71,7 +71,9 @@ vi.mock('react-i18next', () => ({
         (node, part) => (typeof node === 'object' ? node[part] : undefined),
         mocks.strings
       );
-      return flat ?? nested ?? key;
+      return String(flat ?? nested ?? key).replace(/{{(\w+)}}/g, (_placeholder, name: string) =>
+        String(values?.[name])
+      );
     },
     i18n: { language: 'en-US' },
   }),
@@ -84,7 +86,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.strings = undefined;
   mocks.preferences = { 'webui.desktop.allowRemote': false };
-  mocks.savePreference.mockResolvedValue(undefined);
+  mocks.savePreference.mockImplementation(async (key: string, value: unknown) => {
+    mocks.preferences[key] = value;
+  });
   mocks.statusChanged.mockReturnValue(() => {});
   mocks.generateQRToken.mockResolvedValue({ token: 'qr', expires_at_ms: 0 });
 });
@@ -201,15 +205,114 @@ describe('Desktop WebUI network access', () => {
     expect(screen.getByText('generated-at-launch')).toBeInTheDocument();
   });
 
-  it('says so and shows the WebUI as off when it could not open', async () => {
-    mocks.getStatus.mockResolvedValue(stopped);
+  it('shows the network access that is really open rather than the saved choice', async () => {
+    mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
+    render(<WebuiModalContent />);
+    const controls = await switches();
+    await waitFor(() => expect(isOn(controls.network)).toBe(true));
+  });
+
+  const closed = (reason: string): object => ({ ...stopped, failure: { reason, port: 25982 } });
+
+  it('says why and shows the WebUI as off when it could not open', async () => {
+    mocks.getStatus.mockResolvedValueOnce(stopped).mockResolvedValue(closed('password'));
     mocks.start.mockResolvedValue(null);
     render(<WebuiModalContent />);
     const { enable } = await switches();
     fireEvent.click(enable);
-    await waitFor(() => expect(mocks.message.error).toHaveBeenCalledWith('settings.webui.startFailed'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('settings.webui.closedPassword');
+    expect(mocks.message.error).toHaveBeenCalledWith('settings.webui.startFailed');
     await waitFor(() => expect(isOn(enable)).toBe(false));
     expect(mocks.savePreference).not.toHaveBeenCalled();
+  });
+
+  describe('that could not open at launch', () => {
+    beforeEach(() => {
+      mocks.preferences = { 'webui.desktop.enabled': true, 'webui.desktop.allowRemote': true };
+      mocks.getStatus.mockResolvedValue(closed('port'));
+    });
+
+    it('stays on in Settings, which says why and opens it again', async () => {
+      mocks.start.mockResolvedValue(network);
+      render(<WebuiModalContent />);
+      const controls = await switches();
+      expect(await screen.findByRole('alert')).toHaveTextContent('settings.webui.closedPort');
+      expect([isOn(controls.enable), isOn(controls.network)]).toEqual([true, true]);
+      expect(screen.queryByText(/settings.webui.running/)).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+      expect(await screen.findByRole('button', { name: network.networkUrl })).toBeInTheDocument();
+      expect(mocks.start).toHaveBeenCalledExactlyOnceWith({ port: expect.any(Number), allowRemote: true });
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('is off for good once it is turned off', async () => {
+      render(<WebuiModalContent />);
+      const { enable } = await switches();
+      await screen.findByRole('alert');
+      fireEvent.click(enable);
+      await waitFor(() => expect(mocks.preferences['webui.desktop.enabled']).toBe(false));
+      expect(isOn(enable)).toBe(false);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(mocks.start).not.toHaveBeenCalled();
+    });
+
+    it('says so on a page that is already open', async () => {
+      mocks.getStatus.mockResolvedValue(stopped);
+      render(<WebuiModalContent />);
+      const { enable } = await switches();
+      await waitFor(() => expect(isOn(enable)).toBe(true));
+      announce({ running: false, failure: { reason: 'other', port: 25982 } });
+      expect(screen.getByRole('alert')).toHaveTextContent('settings.webui.closedOther');
+      expect(isOn(enable)).toBe(true);
+    });
+  });
+
+  describe('when the WebUI cannot reopen', () => {
+    const openWith = (access: object): void => {
+      mocks.preferences = { 'webui.desktop.enabled': true, 'webui.desktop.allowRemote': access === network };
+      mocks.getStatus
+        .mockResolvedValueOnce({ ...stopped, ...access, running: true })
+        .mockResolvedValueOnce({ ...stopped, ...access, running: true })
+        .mockResolvedValue(closed('password'));
+      mocks.start.mockResolvedValue(null);
+    };
+
+    it('keeps network access off for the next launch', async () => {
+      openWith(network);
+      render(<WebuiModalContent />);
+      const controls = await switches();
+      await waitFor(() => expect(isOn(controls.network)).toBe(true));
+      fireEvent.click(controls.network);
+      expect(await screen.findByRole('alert')).toHaveTextContent('settings.webui.closedPassword');
+      expect(mocks.message.error).toHaveBeenCalledWith('settings.webui.operationFailed');
+      expect(mocks.message.success).not.toHaveBeenCalled();
+      expect(mocks.preferences).toEqual({ 'webui.desktop.enabled': true, 'webui.desktop.allowRemote': false });
+      expect(isOn(controls.network)).toBe(false);
+    });
+
+    it('does not remember network access that never opened', async () => {
+      openWith(local);
+      render(<WebuiModalContent />);
+      const controls = await switches();
+      await waitFor(() => expect(isOn(controls.enable)).toBe(true));
+      fireEvent.click(controls.network);
+      await screen.findByRole('alert');
+      expect(mocks.preferences['webui.desktop.allowRemote']).toBe(false);
+      await waitFor(() => expect(isOn(controls.network)).toBe(false));
+    });
+  });
+
+  it('closes network access even if the choice cannot be saved', async () => {
+    mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
+    mocks.start.mockResolvedValue(local);
+    mocks.savePreference.mockRejectedValue(new Error('backend unavailable'));
+    render(<WebuiModalContent />);
+    const controls = await switches();
+    await waitFor(() => expect(isOn(controls.network)).toBe(true));
+    fireEvent.click(controls.network);
+    await waitFor(() => expect(mocks.message.error).toHaveBeenCalledWith('settings.webui.operationFailed'));
+    expect(mocks.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ allowRemote: false }));
   });
 
   it('closes the WebUI even if the switch cannot be saved', async () => {
@@ -244,10 +347,22 @@ describe('Desktop WebUI network access', () => {
   });
 });
 
-it('names the WebUI, not remote access, on the home page', async () => {
-  mocks.getStatus.mockResolvedValue({ running: true, port: 25982, allowRemote: false, localUrl: '' });
-  render(<QuickActionButtons onOpenLink={vi.fn()} onOpenBugReport={vi.fn()} inactiveBorderColor='' activeShadow='' />);
-  expect(await screen.findByText('settings.webui.name · settings.webui.running')).toBeInTheDocument();
+describe('WebUI on the home page', () => {
+  const quickActions = (
+    <QuickActionButtons onOpenLink={vi.fn()} onOpenBugReport={vi.fn()} inactiveBorderColor='' activeShadow='' />
+  );
+
+  it('is named WebUI, not remote access', async () => {
+    mocks.getStatus.mockResolvedValue({ running: true, port: 25982, allowRemote: false, localUrl: '' });
+    render(quickActions);
+    expect(await screen.findByText('settings.webui.name · settings.webui.running')).toBeInTheDocument();
+  });
+
+  it('shows that it could not open', async () => {
+    render(quickActions);
+    act(() => mocks.statusChanged.mock.calls[0][0]({ running: false, failure: { reason: 'password', port: 25982 } }));
+    expect(screen.getByText('settings.webui.name · settings.webui.operationFailed')).toBeInTheDocument();
+  });
 });
 
 describe.each(supportedLanguages)('WebUI wording in %s', (language) => {
@@ -258,12 +373,13 @@ describe.each(supportedLanguages)('WebUI wording in %s', (language) => {
   beforeEach(() => {
     const file = `packages/desktop/src/renderer/services/i18n/locales/${language}/settings.json`;
     mocks.strings = JSON.parse(fs.readFileSync(file, 'utf8')) as Strings;
-    mocks.getStatus.mockResolvedValue({ running: false, port: 25982, allowRemote: false, localUrl: '' });
+    const failure = { reason: 'port', port: 25982 };
+    mocks.getStatus.mockResolvedValue({ running: false, failure, port: 25982, allowRemote: false, localUrl: '' });
   });
 
   it('offers other devices the LAN and VPN only', async () => {
     const { container } = render(<WebuiModalContent />);
-    await waitFor(() => expect(mocks.getStatus).toHaveBeenCalled());
+    expect(await screen.findByRole('alert')).toHaveTextContent('25982');
     const strings = mocks.strings!;
     for (const key of ['webui.description', 'webui.allowRemote', 'webui.allowRemoteDesc', 'webui.featureRemoteDesc']) {
       expect(strings[key]).toContain('VPN');

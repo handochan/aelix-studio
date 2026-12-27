@@ -19,7 +19,7 @@ import ChannelTelegramLogo from '@/renderer/assets/channel-logos/telegram.svg';
 import ChannelWecomLogo from '@/renderer/assets/channel-logos/wecom.svg';
 import ChannelWeixinLogo from '@/renderer/assets/channel-logos/weixin.svg';
 import { isElectronDesktop } from '@/renderer/utils/platform';
-import { Button, Form, Input, Message, Switch, Tabs, Tooltip } from '@arco-design/web-react';
+import { Alert, Button, Form, Input, Message, Switch, Tabs, Tooltip } from '@arco-design/web-react';
 import { CheckOne, Communication, Copy, Earth, EditTwo, Refresh } from '@icon-park/react';
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -66,6 +66,16 @@ const QRCodeSVGLazy = React.lazy(async () => {
 
 const DESKTOP_WEBUI_ENABLED_KEY = 'webui.desktop.enabled';
 const DESKTOP_WEBUI_ALLOW_REMOTE_KEY = 'webui.desktop.allowRemote';
+
+/** 未打开的原因 / Why the WebUI is not open */
+const CLOSED_BECAUSE = {
+  password: 'settings.webui.closedPassword',
+  port: 'settings.webui.closedPort',
+  other: 'settings.webui.closedOther',
+} as const;
+
+/** 设置中是否保持开启 / Whether the WebUI is set to open, now and at every launch */
+const isSetToOpen = (): boolean => configService.get(DESKTOP_WEBUI_ENABLED_KEY) === true;
 
 /**
  * WebUI 设置内容组件
@@ -135,17 +145,10 @@ const WebuiModalContent: React.FC = () => {
 
       if (statusData) {
         setStatus(statusData);
-        // Switch must track the *real* server state, not the persisted
-        // preference. Reading `webui.desktop.enabled` from config and using it
-        // as the Switch's checked value used to make the Switch look "on" when
-        // the main-process auto-restore silently failed (port conflict, etc.),
-        // so users clicked the saved URL and got a white screen because the port
-        // was empty. The main process is the sole writer of this key — the
-        // start/stop IPC providers and restoreDesktopWebUIFromPreferences own
-        // reconciliation, so the renderer only reads `running` and never
-        // writes the flag back.
-        setWebuiEnabled(statusData.running);
-        // Same for network access: while it runs, show what is open rather than what was saved.
+        // The Switch is also on when the WebUI is set to open but could not: it will open at the next
+        // launch unless it is turned off here. "Running", the URL and the notice show what is really open.
+        setWebuiEnabled(statusData.running || isSetToOpen());
+        // While it runs, show the network access that is open rather than what was saved.
         if (statusData.running) setAllowRemotePreference(statusData.allowRemote);
 
         if (statusData.initialPassword) {
@@ -188,11 +191,11 @@ const WebuiModalContent: React.FC = () => {
       // Keep the Switches in lock-step with the actual server state so a
       // main-process auto-restore (or external stop) is reflected in the UI
       // without a page reload.
-      if (data.running) {
-        showRunning(data);
+      if (data.running === false) {
+        setWebuiEnabled((on) => on && isSetToOpen());
+        setStatus((prev) => (prev ? { ...prev, running: false, failure: data.failure } : null));
       } else {
-        setWebuiEnabled(false);
-        setStatus((prev) => (prev ? { ...prev, running: false } : null));
+        showRunning(data);
       }
     });
     return () => unsubscribe();
@@ -237,7 +240,7 @@ const WebuiModalContent: React.FC = () => {
       } else {
         // Close it before saving: a failed save must not leave it open.
         await webui.stop.invoke();
-        setStatus((prev) => (prev ? { ...prev, running: false } : null));
+        setStatus((prev) => (prev ? { ...prev, running: false, failure: undefined } : null));
         await configService.set(DESKTOP_WEBUI_ENABLED_KEY, false);
         Message.success(t('settings.webui.stopSuccess'));
       }
@@ -256,17 +259,31 @@ const WebuiModalContent: React.FC = () => {
   const handleAllowRemoteChange = async (checked: boolean) => {
     setStartLoading(true);
     setAllowRemotePreference(checked);
-
-    try {
+    const save = () => configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
+    const reopen = async (): Promise<boolean> => {
       // Ask what is open now: a WebUI restored at launch may have opened after this page loaded.
       const { running } = await webui.getStatus.invoke();
-      if (running) {
-        const reopened = await webui.start.invoke({ port, allowRemote: checked });
-        if (!reopened) throw new Error('The WebUI did not reopen');
-        showRunning(reopened);
+      if (!running) return false;
+      const reopened = await webui.start.invoke({ port, allowRemote: checked });
+      if (!reopened) throw new Error('The WebUI did not reopen');
+      showRunning(reopened);
+      return true;
+    };
+
+    try {
+      let reopened = false;
+      if (checked) {
+        reopened = await reopen();
+        await save();
+      } else {
+        // Turning access off has to last: save it before the WebUI reopens, and close the old access in any case.
+        try {
+          await save();
+        } finally {
+          reopened = await reopen();
+        }
       }
-      await configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
-      if (running) Message.success(t('settings.webui.restartSuccess'));
+      if (reopened) Message.success(t('settings.webui.restartSuccess'));
     } catch (error) {
       console.error('[WebuiModal] Failed to change network access:', error);
       Message.error(t('settings.webui.operationFailed'));
@@ -520,6 +537,20 @@ const WebuiModalContent: React.FC = () => {
           >
             <Switch checked={webuiEnabled} loading={startLoading} onChange={handleToggle} />
           </PreferenceRow>
+
+          {/* 未能打开的原因 / Why it is not open */}
+          {!status?.running && status?.failure && (
+            <Alert
+              type='warning'
+              className='mb-8px'
+              content={t(CLOSED_BECAUSE[status.failure.reason], { port: status.failure.port })}
+              action={
+                <Button size='mini' type='text' disabled={startLoading} onClick={() => void handleToggle(true)}>
+                  {t('common.retry')}
+                </Button>
+              }
+            />
+          )}
 
           {/* Use only the URL reported by the running WebUI. */}
           {webuiEnabled && accessUrl && (

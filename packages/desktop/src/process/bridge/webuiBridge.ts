@@ -25,9 +25,9 @@ import {
 
 export function initWebuiBridge(): void {
   ipcBridge.webui.getStatus.provider(async () => {
-    const snapshot = await getDesktopWebUIStatus();
+    // The name comes first: the snapshot must not be older than a change announced while the host was asked.
     const adminUsername = await fetchAdminUsername();
-    return { ...snapshot, adminUsername };
+    return { ...(await getDesktopWebUIStatus()), adminUsername };
   });
 
   ipcBridge.webui.start.provider(async (params) => {

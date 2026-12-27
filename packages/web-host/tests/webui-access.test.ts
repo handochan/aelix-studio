@@ -137,13 +137,23 @@ describe('WebUI network access and the operator password', () => {
   });
 
   it.each([
-    ['an error', { status: 500, body: {} }],
+    ['an error', { status: 500, body: { success: true, needs_setup: false } }],
     ['no JSON', { status: 200, body: 'starting' }],
     ['no answer about the account', { status: 200, body: { success: true } }],
   ])('stays closed to other devices when the host replies with %s', async (_reply, reply) => {
     host.password = 'chosen earlier';
     host.replies.set('/api/auth/status', reply);
     await expect(open({ allowRemote: true })).rejects.toBeInstanceOf(OperatorPasswordRequiredError);
+    expect(listeners()).toEqual([]);
+  });
+
+  it('stays closed to other devices when the host never replies', async () => {
+    host.password = 'chosen earlier';
+    host.waits.set('/api/auth/status', new Promise(() => {}));
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadlines = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 50)));
+    await expect(open({ allowRemote: true })).rejects.toBeInstanceOf(OperatorPasswordRequiredError);
+    expect(deadlines).toHaveBeenCalledExactlyOnceWith(10_000);
     expect(listeners()).toEqual([]);
   });
 
@@ -176,7 +186,7 @@ describe('WebUI network access and the operator password', () => {
       expect((await send(server.port, 'POST', '/login', headers, { password: 'typed here' })).status).toBe(502);
       expect((await send(server.port, 'GET', '/api/system/info', headers)).status).toBe(502);
       expect(await upgrade(server.port, '/ws', headers)).toBe(502);
-      // Port 0 means "the default port" to an HTTP client: nothing may be sent to port 80.
+      // These three requests themselves: the listener passes none of them on.
       const ports = request.mock.calls.map(([options]) => (options as http.RequestOptions).port);
       expect(ports).toEqual([server.port, server.port, server.port]);
     } finally {
