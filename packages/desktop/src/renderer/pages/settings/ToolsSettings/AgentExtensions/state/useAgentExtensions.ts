@@ -93,13 +93,9 @@ const LOST_ANSWERS = new Set(['CONNECTION_LOST', 'UNAVAILABLE']);
 /** How often the terminal list is read while something still runs in one of its environments. */
 export const HELD_INTERVAL_MS = 5000;
 
-/** Whether two terminal lists show the same extensions in the same environments. */
-const sameExtensions = (one: TerminalCliListing, other: TerminalCliListing): boolean => {
-  const [was, is] = [one, other].map(({ environments }) =>
-    JSON.stringify(environments.map(({ id, extensions }) => [id, extensions]))
-  );
-  return was === is;
-};
+/** The extensions a terminal list shows in the environment `id`, as one text to compare. */
+const extensionsIn = (listing: TerminalCliListing | undefined, id: string): string | undefined =>
+  JSON.stringify(listing?.environments.find((environment) => environment.id === id)?.extensions);
 
 /** A flow of the screen, and for a change, its request (0 for other flows). */
 type ScreenFlow = Flow & { request: number };
@@ -189,19 +185,41 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     [send, showSettings]
   );
 
-  /** Read the terminal list; `quiet` for a read nobody asked for, which shows no progress. The list, if it came. */
+  /**
+   * Show a terminal list. The on/off rows of an environment go when it has other extensions now
+   * than the list before said. Those of `settled` stay: the change that just ended said them.
+   */
+  const showTerminal = useCallback((listing: TerminalCliListing, settled?: string) => {
+    const before = terminalRef.current;
+    setTerminal({ data: listing, loading: false });
+    setSelections((known) =>
+      Object.fromEntries(
+        Object.entries(known).filter(([id]) => id === settled || extensionsIn(before, id) === extensionsIn(listing, id))
+      )
+    );
+  }, []);
+
+  /**
+   * Read the terminal list and show it (`showTerminal`); `quiet` for a read nobody asked for, which
+   * shows no progress. The list, if it came.
+   */
   const refreshTerminal = useCallback(
-    async (flow: Flow, quiet = false): Promise<TerminalCliListing | undefined> => {
+    async (
+      flow: Flow,
+      { quiet = false, settled }: { quiet?: boolean; settled?: string } = {}
+    ): Promise<TerminalCliListing | undefined> => {
       if (!quiet) setTerminal((current) => ({ ...current, loading: true }));
       const reply = await flow.step(send({ action: 'list_terminal' }, flow));
       if (reply === 'declined') return undefined;
-      const listing = reply.ok ? (reply.data as TerminalCliListing) : undefined;
-      setTerminal((current) =>
-        listing ? { data: listing, loading: false } : { data: current.data, failure: failureOf(reply), loading: false }
-      );
+      if (!reply.ok) {
+        setTerminal((current) => ({ data: current.data, failure: failureOf(reply), loading: false }));
+        return undefined;
+      }
+      const listing = reply.data as TerminalCliListing;
+      showTerminal(listing, settled);
       return listing;
     },
-    [send]
+    [send, showTerminal]
   );
 
   useEffect(() => {
@@ -216,14 +234,9 @@ export function useAgentExtensions(asks: Asks, owner: string) {
 
   useEffect(() => {
     // A held environment unlocks by itself once nothing runs there: the list is read until it says so.
-    const shown = terminal.data;
-    if (!shown?.environments.some(({ heldBy }) => heldBy)) return;
+    if (!terminal.data?.environments.some(({ heldBy }) => heldBy)) return;
     const timer = setTimeout(
-      () =>
-        void runFlow(async () => {
-          const now = await refreshTerminal(startFlow(), true);
-          if (now && !sameExtensions(shown, now)) setSelections({});
-        }),
+      () => void runFlow(async () => void (await refreshTerminal(startFlow(), { quiet: true }))),
       HELD_INTERVAL_MS
     );
     return () => clearTimeout(timer);
@@ -244,7 +257,7 @@ export function useAgentExtensions(asks: Asks, owner: string) {
           if (environment !== undefined) delete kept[environment];
           return environment !== undefined && rows ? { ...kept, [environment]: rows } : kept;
         });
-        void runFlow(async () => void (await refreshTerminal(startFlow())));
+        void runFlow(async () => void (await refreshTerminal(startFlow(), { settled: environment })));
         return;
       }
       void runFlow(() => refreshList(startFlow()));
@@ -485,7 +498,7 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         if (reply === 'declined') return;
         if (!reply.ok) return asksRef.current.failure(failureCode(reply) ?? 'UNKNOWN');
         const after = reply.data as TerminalCliListing;
-        setTerminal({ data: after, loading: false });
+        showTerminal(after);
         // Another lock took its place while the question was open: that one stays.
         if (after.environments.some((environment) => environment.location === location && environment.heldBy))
           asksRef.current.failure('TERMINAL_LOCK_CHANGED');
