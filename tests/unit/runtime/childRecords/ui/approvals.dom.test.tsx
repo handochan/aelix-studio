@@ -54,7 +54,10 @@ vi.mock('@/renderer/components/media/LocalImageView', () => ({
     return <img alt='tool output' />;
   },
 }));
-vi.mock('@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync', () => ({ syncOpenQuestions }));
+vi.mock('@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync', () => ({
+  syncOpenQuestions,
+  showAelixConversation: () => () => {},
+}));
 
 const APPROVAL = 'acp.subagents.approval.';
 const CHILD_2 = 'acp.subagents.child(profile=worker,index=2)';

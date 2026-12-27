@@ -34,6 +34,7 @@ const wire = vi.hoisted(() => ({
 vi.mock('@/common', () => ({
   ipcBridge: {
     application: { writeRendererLog: { invoke: async () => {} } },
+    realtime: { reconnected: { on: () => () => {} } },
     database: { getUserConversations: { invoke: () => new Promise(() => {}) } },
     conversation: {
       listChanged: { on: () => () => {} },
