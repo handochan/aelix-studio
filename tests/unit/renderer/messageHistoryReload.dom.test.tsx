@@ -129,6 +129,22 @@ describe('messages that the agent rewrites when it starts', () => {
     expect(chat.current.pagination.oldestCursor).toBe('native-1');
   });
 
+  // Studio #177: the app quit before the host stored the last reply, but native had it.
+  it('brings back a reply that the last app run could not store', async () => {
+    const question = text('5855caed', 'right', 'Second question');
+    const natives = ['Question', 'Answer', 'Second question', 'Second answer'].map((content, index) =>
+      text(`acp-transcript-${index}`, index % 2 ? 'left' : 'right', content)
+    );
+    mocks.page.mockResolvedValueOnce(page([...earlier, question])).mockResolvedValueOnce(page(natives));
+    const chat = openChat();
+    await flush();
+    expect(shown(chat)).toHaveLength(3);
+
+    await startAgent();
+    expect(shown(chat)).toEqual(['Question', 'Answer', 'Second question', 'Second answer']);
+    expect(chat.current.messages.every((message) => message.id.startsWith('acp-transcript-'))).toBe(true);
+  });
+
   it('does not load again when the agent was already running or keeps no history', async () => {
     mocks.page.mockResolvedValue(page(earlier));
     openChat();
