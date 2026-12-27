@@ -716,10 +716,10 @@ export function publicGitCheck(
 
 /**
  * What a private Git install does about the Git dependencies of the project it builds. This is
- * the one place that decides it. **Provisional (Studio #173):** the owner has not decided whether
- * the installer may get the user's Git access for such a dependency. Until then it gets none,
- * as for everything else it does (Studio fetches the repository and the installer builds a local
- * copy), and an install that needs it is refused before the installer runs.
+ * the one place that decides it. The owner's decision for the first Beta (2026-12-27, Studio
+ * #173): the installer never gets the user's Git access, and an extension that needs it for a
+ * dependency is found before the install, explained and refused. Studio fetches the repository
+ * itself and the installer builds a local copy.
  *
  * A dependency counts when fetching it needs the user's Git access:
  * - over SSH, on any host: the installer's SSH has no key, agent or user configuration, and Git
@@ -729,13 +729,12 @@ export function publicGitCheck(
  *   dependency and contacts only that host, which the install has already contacted; any failure
  *   or a timeout leaves the dependency counted. A public fork on the same host installs as in 1b.
  * HTTPS to another host, `git://`, `file:` and plain HTTP (refused by Studio's Git policy) do not
- * count and are not probed: they need no credential the installer lacks, or if a repository there
- * does, the installer fails and its output, shown as for public Git, says so.
+ * count and are not probed.
  *
- * Requirements that cannot be read without running build code (`scan.unread`) are not checked:
- * the install goes on, and such a Git dependency that needs the user's access fails in the
- * installer the same way. With online installs off (Studio's offline mode) no install gets here,
- * so nothing is probed.
+ * What cannot be read without running build code (`scan.unread`), a dependency's own dependencies
+ * and those hosts are not known here: the install goes on, and one that needs the user's access
+ * stops the installer, which `dependencyNeedingGitAccess` recognizes. With online installs off
+ * (Studio's offline mode) no install gets here, so nothing is probed.
  *
  * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, naming each such dependency, never its
  * address, in `detail`; `CANCELLED` from a probe
@@ -759,4 +758,30 @@ export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPu
         `${name} in ${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'} is a Git dependency ${transport === 'ssh' ? 'over SSH' : 'on the same host that cannot be read without credentials'}`
     )
   );
+}
+
+/**
+ * pip's closing line for a requirement whose Git command failed: the requirement's name, or the
+ * `git+…` address of the repository being installed, which has no name there; then the command.
+ * Build requirements have the line too, indented in the output of their own pip run.
+ */
+const FAILED_GIT_REQUIREMENT = /^\s*ERROR: Failed to build '([^'\n]+)' when (git [^\n]*)$/m;
+/** Git's words for a repository that asks for a sign-in, and for a submodule over SSH, which always does. */
+const SIGN_IN_NEEDED = /^\s*fatal: (?:could not read (?:Username|Password) for |transport 'ssh' not allowed)/m;
+
+/**
+ * The dependency an installer stopped at because its repository needs the user's Git access, by
+ * the name the requirement gives it: what `decidePrivateGitDependencies` cannot know before the
+ * installer runs (a name install's dependencies, a dependency's own, those the build computes,
+ * other hosts). As there, SSH counts whatever Git said, since the installer's SSH has no key.
+ *
+ * Undefined for the repository being installed itself, and for every other failure: a repository
+ * that is not there, the network, a build error. The words of pip and Git are no interface, and
+ * Git's can be translated: where they differ, the change ends as `INSTALLER_FAILED` with the same
+ * output. That no credential reaches the installer does not depend on them.
+ */
+export function dependencyNeedingGitAccess(output: string): string | undefined {
+  const [, name, command] = FAILED_GIT_REQUIREMENT.exec(output) ?? [];
+  if (name === undefined || /^git\+/i.test(name)) return undefined;
+  return /\bssh:\/\//i.test(command) || SIGN_IN_NEEDED.test(output) ? name : undefined;
 }

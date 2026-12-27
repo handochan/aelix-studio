@@ -91,6 +91,7 @@ import {
 } from './online/indexPip.js';
 import {
   decidePrivateGitDependencies,
+  dependencyNeedingGitAccess,
   privateGitAccess,
   publicGitCheck,
   scanGitDependencies,
@@ -386,6 +387,22 @@ function rejectedCredentials(
 ): ExtensionFailure | undefined {
   if (!relay?.credentialsRejected() || failed.cancelled || failed.timedOut || context.signal?.aborted) return undefined;
   return new ExtensionFailure('PROXY_CREDENTIALS_REJECTED', ['the proxy refused the credentials'], failed.output);
+}
+
+/**
+ * `PRIVATE_GIT_DEPENDENCY` for an installer that stopped at a dependency it has no Git access to
+ * (Studio #173): the same refusal as before the installer, for what only pip can find. Its output
+ * goes along, as it says which package asked for the dependency.
+ */
+function unreachableDependency(failed: RunResult): ExtensionFailure | undefined {
+  if (failed.cancelled || failed.timedOut) return undefined;
+  const name = dependencyNeedingGitAccess(failed.output);
+  if (name === undefined) return undefined;
+  return new ExtensionFailure(
+    'PRIVATE_GIT_DEPENDENCY',
+    [`${name} is a Git dependency that cannot be read without your Git access`],
+    failed.output
+  );
 }
 
 type InstallerEnvironment = { env: Record<string, string>; cwd: string };
@@ -971,7 +988,7 @@ export async function mutate(
     await relay?.close();
     // An install the user's proxy refused to sign in is reported as that, so the screen can ask again.
     if (installer.code !== 0 && installer.code !== INSTALLED_NOT_BOUND) {
-      const refused = rejectedCredentials(guarded, relay, installer);
+      const refused = rejectedCredentials(guarded, relay, installer) ?? (source && unreachableDependency(installer));
       if (refused) throw refused;
     }
     // `extension remove` hands pip's own exit code through: there 2 and 3 are pip's, not

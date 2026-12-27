@@ -12,6 +12,7 @@ import { ExtensionFailure } from '../../types';
 import { managementEnvironment } from '../environment';
 import {
   decidePrivateGitDependencies,
+  dependencyNeedingGitAccess,
   gitCredentialEntries,
   parseCredentialEntries,
   privateGitAccess,
@@ -578,6 +579,56 @@ describe('the credential-less probe of a dependency (Studio #173)', () => {
     const spawn = scriptedSpawn((_spec, child) => child.exit(0));
     expect(await publicGitCheck({ spawn }, INSTALLER)('git+http://git.example.com/lib.git')).toBe(false);
     expect(spawn.calls).toEqual([]);
+  });
+});
+
+describe('a Git dependency only pip finds (Studio #173)', () => {
+  const SSH = "'ssh://****@git.example.com/org/lib.git'";
+  const HTTPS = 'https://git.example.com/org/lib.git';
+  const UNREAD = 'fatal: could not read Username for';
+  /** What pip 26 prints when `git <step>` fails for `requirement`; `words` are Git's own. */
+  const failed = (requirement: string, step: string, words: string, indent = '') =>
+    [
+      `  ${words}`,
+      '  error: subprocess-exited-with-error',
+      `  × git ${step} did not run successfully.`,
+      '  │ exit code: 128',
+      '  ╰─> No available output.',
+      '  note: This error originates from a subprocess, and is likely not a problem with pip.',
+      `ERROR: Failed to build '${requirement}' when git ${step}`,
+    ]
+      .map((line) => indent + line)
+      .join('\n') + '\npip install failed (exit 1).\n';
+  const clone = (address: string) => `clone --filter=blob:none --quiet ${address} /state/pip-install-1/lib_2`;
+
+  it.each([
+    ['over SSH, refused', failed('lib', clone(SSH), 'git@git.example.com: Permission denied (publickey).')],
+    ['over SSH, to an unknown host', failed('lib', clone(SSH), 'Host key verification failed.')],
+    ['over HTTPS', failed('lib', clone(HTTPS), `${UNREAD} 'https://git.example.com': terminal prompts disabled`)],
+    [
+      'of a build',
+      failed('lib', clone(SSH), 'Host key verification failed.', '      ') +
+        "ERROR: Failed to build 'demo' when installing build dependencies\n",
+    ],
+    ['whose submodule is private', failed('lib', 'submodule update --init --recursive -q', `${UNREAD} '${HTTPS}'`)],
+    [
+      'whose submodule is over SSH',
+      failed('lib', 'submodule update --init --recursive -q', "fatal: transport 'ssh' not allowed"),
+    ],
+  ])('names one that needs the user’s Git access: %s', (_case, output) => {
+    expect(dependencyNeedingGitAccess(output)).toBe('lib');
+  });
+
+  it.each([
+    ['the repository being installed, over SSH', failed('git+ssh://****@h/r.git', clone(SSH), 'Permission denied')],
+    ['the repository being installed, over HTTPS', failed(`git+${HTTPS}`, clone(HTTPS), `${UNREAD} 'https://h'`)],
+    ['a repository that is not there', failed('lib', clone(HTTPS), `fatal: repository '${HTTPS}' not found`)],
+    ['a host that does not answer', failed('lib', clone(HTTPS), `fatal: unable to access '${HTTPS}': timed out`)],
+    ['a build error after a sign-in message', `  ${UNREAD} 'https://h'\nERROR: Failed to build 'lib' when building`],
+    ['a dependency conflict', 'ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/'],
+    ['no output', ''],
+  ])('leaves other failures to their own message: %s', (_case, output) => {
+    expect(dependencyNeedingGitAccess(output)).toBeUndefined();
   });
 });
 
