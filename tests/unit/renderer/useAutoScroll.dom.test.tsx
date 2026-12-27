@@ -386,4 +386,39 @@ describe('useAutoScroll', () => {
       inline: 'nearest',
     });
   });
+
+  it('keeps a jump to an older message when that message had to be loaded first', () => {
+    const scroller = createScroller({ scrollTop: 600 });
+    const { result } = renderHook(() => useAutoScroll({ messages: [createLeftMessage('hello')], itemCount: 1 }));
+    attachElements(result, scroller, createContent());
+    act(() => {
+      vi.runAllTimers();
+    });
+    vi.mocked(scroller.scrollTo).mockClear();
+
+    // The list was at its end. The loaded messages make it longer while the jump starts.
+    const target = document.createElement('div');
+    target.scrollIntoView = vi.fn(() => {
+      scroller.scrollTop = 100;
+    });
+    scroller.scrollHeight = 5000;
+    act(() => {
+      result.current.hideScrollButton();
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      result.current.scrollElementIntoView(target, { block: 'center' });
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      vi.runAllTimers();
+    });
+    expect(target.scrollIntoView).toHaveBeenCalledOnce();
+    expect(scroller.scrollTo).not.toHaveBeenCalled();
+
+    // Back at the end, the list follows new output again.
+    fireScroll(result.current.handleScroll, scroller, 4600);
+    scroller.scrollHeight = 5200;
+    act(() => {
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      vi.runAllTimers();
+    });
+    expect(scroller.scrollTo).toHaveBeenCalledWith({ top: 4800, behavior: 'auto' });
+  });
 });
