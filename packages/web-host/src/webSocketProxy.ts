@@ -1,6 +1,7 @@
 import http, { type OutgoingHttpHeaders } from 'node:http';
 import type { Socket } from 'node:net';
 import { toHostCookieHeader, toStudioSetCookie } from './studio-auth/cookies.js';
+import { hostAgent } from './studio-auth/request.js';
 import { readSourceHeaders } from './requestOrigin.js';
 
 const UPGRADE_HEADERS = new Set([
@@ -85,7 +86,7 @@ export function proxyWebSocket(
     return;
   }
   if (!backendPort) {
-    // Port 0 would become the default port 80.
+    // Without a backend there is nothing to pass this on to.
     rejectSocket(client, 502);
     return;
   }
@@ -99,7 +100,13 @@ export function proxyWebSocket(
   if (cookie) headers.cookie = cookie;
   else delete headers.cookie;
 
-  const proxy = http.request({ hostname: '127.0.0.1', port: backendPort, path: upgrade.path, headers });
+  const proxy = http.request({
+    agent: hostAgent,
+    hostname: '127.0.0.1',
+    port: backendPort,
+    path: upgrade.path,
+    headers,
+  });
   const closeProxy = () => proxy.destroy();
   client.once('close', closeProxy);
   proxy.setTimeout(5000, closeProxy);

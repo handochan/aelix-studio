@@ -27,7 +27,7 @@ import {
 } from './requestOrigin.js';
 import { toHostCookieHeader, toStudioSetCookie, usesSharedLoopbackHost } from './studio-auth/cookies.js';
 import { handleNativeAuth, NATIVE_AUTH_ROUTE } from './studio-auth/facade.js';
-import { respondStudio } from './studio-auth/request.js';
+import { hostAgent, respondStudio } from './studio-auth/request.js';
 import { handleNativeResources, NATIVE_RESOURCES_ROUTE } from './studio-auth/resources/facade.js';
 import { getNativeAuthService } from './studio-auth/service.js';
 import { handleStudioExtensions, STUDIO_EXTENSIONS_ROUTE } from './studio-extensions/host/facade.js';
@@ -148,6 +148,7 @@ function forwardToBackend(
   headers.host = '127.0.0.1:' + backendPort;
   if (req.headers.origin) headers.origin = 'http://' + headers.host;
   const options: http.RequestOptions = {
+    agent: hostAgent,
     hostname: '127.0.0.1',
     port: backendPort,
     path: req.url,
@@ -312,7 +313,7 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Stat
       const backendRoute =
         pathname.startsWith('/api/') || ['/login', '/logout', '/qr-login', '/api'].includes(pathname);
       if (backendRoute && !opts.backendPort) {
-        // Node and Bun read port 0 as the default port 80: never hand a request to what listens there.
+        // Without a backend there is nothing to pass this on to.
         respondStudio(res, 502, { error: 'BACKEND_UNREACHABLE' });
         return;
       }

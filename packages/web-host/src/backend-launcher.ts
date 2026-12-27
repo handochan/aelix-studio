@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, statSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
 import { cleanupRegisteredAgentProcesses } from './agent-process-registry.js';
+import { fetchHost } from './studio-auth/request.js';
 import { buildStudioAelixLaunch, STUDIO_AELIX_LAUNCH_ENV, studioHostBundleDirectory } from './studio-auth/runtime.js';
 import type { AppMetadata, BackendBinaryResolver } from './types.js';
 
@@ -29,11 +30,10 @@ export function studioBackendCredential(url: URL): string | undefined {
 
 /** Make a privileged main-process call without following redirects. */
 export function fetchStudioBackend(url: string, options?: RequestInit): Promise<Response> {
-  const credential = studioBackendCredential(new URL(url));
-  if (!credential) return fetch(url, options);
   const headers = new Headers(options?.headers);
-  headers.set(STUDIO_CREDENTIAL_HEADER, credential);
-  return fetch(url, { ...options, headers, redirect: 'error' });
+  const credential = studioBackendCredential(new URL(url));
+  if (credential) headers.set(STUDIO_CREDENTIAL_HEADER, credential);
+  return fetchHost(url, { ...options, headers });
 }
 
 /** The WebUI stays off the network: its operator account has no password, or the host could not say. */
@@ -1031,7 +1031,7 @@ export class BackendLifecycleManager {
       diagnostics.healthCheckAttempts += 1;
       diagnostics.healthCheckLastAttemptAfterMs = attemptStartedAt - start;
       try {
-        const response = await fetch(healthCheckUrl);
+        const response = await fetchHost(healthCheckUrl);
         if (response.ok) {
           diagnostics.healthCheckElapsedMs = Date.now() - start;
           return { ok: true, diagnostics };

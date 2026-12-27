@@ -1,5 +1,52 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import { buffer } from 'node:stream/consumers';
 import { toHostCookieHeader } from './cookies.js';
+
+/**
+ * Every connection from Studio to the host on this computer uses this agent. The default agent and `fetch`
+ * may take settings for other destinations from the environment; an agent of its own connects directly.
+ */
+export const hostAgent = new http.Agent({ keepAlive: true, timeout: 5000 });
+
+/** How long `fetch` waits for a silent server. */
+const SILENCE_LIMIT_MS = 300_000;
+
+/**
+ * `fetch` for the host on this computer: it takes the same arguments and rejects with the same errors, but
+ * always connects directly, resolves once the whole answer is here and returns a redirect instead of following it.
+ */
+export async function fetchHost(url: string, init?: RequestInit): Promise<Response> {
+  const signal = init?.signal;
+  signal?.throwIfAborted();
+  const request = new Request(url, init);
+  const body = Buffer.from(await request.arrayBuffer());
+  try {
+    const answer = await new Promise<IncomingMessage>((resolve, reject) => {
+      const outgoing = http.request(url, {
+        agent: hostAgent,
+        method: request.method,
+        headers: Object.fromEntries(request.headers),
+        signal: signal ?? undefined,
+      });
+      outgoing.setTimeout(SILENCE_LIMIT_MS, () => outgoing.destroy(new Error('the host stopped answering')));
+      outgoing.on('error', reject);
+      outgoing.once('response', resolve);
+      outgoing.end(body.length ? body : undefined);
+    });
+    const content = await buffer(answer);
+    const headers = new Headers();
+    for (let i = 0; i < answer.rawHeaders.length; i += 2)
+      headers.append(answer.rawHeaders[i], answer.rawHeaders[i + 1]);
+    return new Response(content.length ? content : null, {
+      status: answer.statusCode,
+      statusText: answer.statusMessage,
+      headers,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    throw new TypeError('fetch failed', { cause: error });
+  }
+}
 
 /**
  * The admission of a credential-bearing Studio request on the WebUI listener, shared by the
@@ -57,10 +104,9 @@ export async function admitStudioRequest(
     respondStudio(res, 403, { ok: false, code: 'FORBIDDEN', ...options.refusal });
     return undefined;
   }
-  const identity = await fetch(`http://127.0.0.1:${options.backendPort}/api/auth/user`, {
+  const identity = await fetchHost(`http://127.0.0.1:${options.backendPort}/api/auth/user`, {
     headers: { cookie: toHostCookieHeader(req.headers.host, req.headers.cookie, req.url) ?? '' },
     signal: AbortSignal.timeout(5000),
-    redirect: 'error',
   });
   if (!identity.ok) {
     respondStudio(res, 401, { ok: false, code: 'UNAUTHENTICATED', ...options.refusal });
