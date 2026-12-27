@@ -124,7 +124,11 @@ const AssistantSettings: React.FC = () => {
       setValue: editor.setEditAgent,
       availableBackends,
       profile: supportsAelixProfiles(assistants)
-        ? { value: editor.editAelixProfile, setValue: editor.chooseAelixProfile }
+        ? {
+            value: editor.editAelixProfile,
+            opened: editor.openedAelixProfile,
+            setValue: editor.chooseAelixProfile,
+          }
         : undefined,
     },
     prompts: {

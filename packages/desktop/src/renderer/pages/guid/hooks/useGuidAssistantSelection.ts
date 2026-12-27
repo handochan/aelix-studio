@@ -6,6 +6,7 @@
 
 import {
   assistantRuntimeKey,
+  BUILTIN_AELIX_AGENT_ID,
   canStartAssistantConversation,
   isAionrsAssistant,
   isBuiltinAelixAssistant,
@@ -119,16 +120,22 @@ export function pickDefaultAssistantSelectionKey(assistants: Assistant[]): strin
   return preferred?.id ?? null;
 }
 
-/** Whether this page would choose `candidate` (preselected, saved, or default) if it were available. */
-function wouldSelect(candidate: Assistant, assistants: Assistant[], preselectAssistantId?: string): boolean {
-  const available = assistants.map((assistant) =>
-    assistant.id === candidate.id ? { ...assistant, agent_status: 'online' as const } : assistant
+/** What this page chooses: the assistant the user asked for, the last used one, or the default. */
+function preferredAssistantSelectionKey(assistants: Assistant[], requestedAssistantId?: string): string | null {
+  return (
+    resolveAssistantSelectionKey(requestedAssistantId, assistants) ??
+    readPersistedGuidAssistantSelectionKey(assistants) ??
+    pickDefaultAssistantSelectionKey(assistants)
   );
-  const preferred =
-    resolveAssistantSelectionKey(preselectAssistantId, available) ??
-    readPersistedGuidAssistantSelectionKey(available) ??
-    pickDefaultAssistantSelectionKey(available);
-  return preferred === candidate.id;
+}
+
+/** Whether this page would choose an assistant that runs builtin Aelix if Aelix were available. */
+function wouldSelectBuiltinAelix(assistants: Assistant[], requestedAssistantId?: string): boolean {
+  const available = assistants.map((assistant) =>
+    assistant.agent_id === BUILTIN_AELIX_AGENT_ID ? { ...assistant, agent_status: 'online' as const } : assistant
+  );
+  const preferred = preferredAssistantSelectionKey(available, requestedAssistantId);
+  return available.some(({ id, agent_id }) => id === preferred && agent_id === BUILTIN_AELIX_AGENT_ID);
 }
 
 type UseGuidAssistantSelectionOptions = {
@@ -150,6 +157,9 @@ export const useGuidAssistantSelection = ({
   const managedAgentRuntimeCatalog = useManagedAgentRuntimeCatalog();
   const explicitModelAssistantRef = useRef<string | null>(null);
   const userPickedAssistantRef = useRef(false);
+  // The page drops the request from its navigation state right after the first render.
+  const requestedAssistantIdRef = useRef<string | undefined>(undefined);
+  if (preselectAssistantId || resetAssistant) requestedAssistantIdRef.current = preselectAssistantId;
 
   const setSelectedMode = useCallback(
     (mode: React.SetStateAction<string>, _options?: { persistPreference?: boolean }) => {
@@ -225,16 +235,16 @@ export const useGuidAssistantSelection = ({
     }
   }, [assistants, locationKey, preselectAssistantId, resetAssistant, selectedAssistantIdState]);
 
-  // One failed session (even a transient network error) leaves Aelix offline until a probe.
-  // Probe once per visit when Aelix would be the choice; the probe records a non-session
-  // verdict, so a still-broken Aelix is not probed again.
+  // One failed session (even a transient network error) leaves Aelix offline until a probe, and with it
+  // every assistant that runs on it. Probe once per visit when one of them would be the choice; the
+  // probe records a non-session verdict, so a still-broken Aelix is not probed again.
   const aelixRecheckStartedRef = useRef(false);
   const [aelixProbed, setAelixProbed] = useState(false);
   useEffect(() => {
     if (aelixRecheckStartedRef.current) return;
     const aelix = assistants.find(isBuiltinAelixAssistant);
     if (!aelix || aelix.enabled === false || aelix.agent_status !== 'offline') return;
-    if (!wouldSelect(aelix, assistants, preselectAssistantId)) return;
+    if (!wouldSelectBuiltinAelix(assistants, requestedAssistantIdRef.current)) return;
     aelixRecheckStartedRef.current = true;
     void recheckAelixAfterSessionFailure()
       .catch(() => false)
@@ -243,15 +253,16 @@ export const useGuidAssistantSelection = ({
       });
   }, [assistants, preselectAssistantId]);
 
-  // Once the refreshed list shows Aelix again, restore the saved choice, such as an assistant that
-  // runs Aelix with a profile, or else Aelix itself, unless the user picked another meanwhile.
+  // Once the refreshed list shows Aelix again, choose as if it had been available from the start,
+  // unless the user picked another assistant meanwhile. An assistant that follows a profile must
+  // never turn into plain Aelix or another agent here.
   useLayoutEffect(() => {
     if (!aelixProbed) return;
     const aelix = assistants.find(isBuiltinAelixAssistant);
     if (!aelix || !canStartAssistantConversation(aelix)) return;
     setAelixProbed(false);
     if (!userPickedAssistantRef.current) {
-      _setSelectedAssistantId(readPersistedGuidAssistantSelectionKey(assistants) ?? aelix.id);
+      _setSelectedAssistantId(preferredAssistantSelectionKey(assistants, requestedAssistantIdRef.current));
     }
   }, [aelixProbed, assistants]);
 
@@ -329,16 +340,18 @@ export const useGuidAssistantSelection = ({
   const currentAgentModeOptions = selectedAgentRuntimeModeState.options;
 
   const selectedAssistantAvailable = Boolean(selectedAssistant);
-  // Aelix refuses a prompt while native has no model. Without a pick, Send needs the
-  // runtime to report one (a fresh profile has no runtime report at all).
-  const modelSelectionRequired =
-    isBuiltinAelixAssistant(selectedAssistant) &&
-    !selectedAcpModel &&
-    !getReportedCurrentModelId(selectedManagedAgentRuntimeCatalog);
   // Once the catalogs have loaded and offer nothing (no provider yet, or the helper failed),
   // picking cannot help: the user needs to add a model first.
-  const modelSetupRequired =
-    modelSelectionRequired && !nativeCatalogLoading && !selectedAgentRuntimeModelInfo?.available_models.length;
+  const offersNoModel = !nativeCatalogLoading && !selectedAgentRuntimeModelInfo?.available_models.length;
+  // Aelix refuses a prompt while native has no model. Without a pick, Send needs the
+  // runtime to report one (a fresh profile has no runtime report at all). An Aelix profile
+  // may bring its model, so there Send waits only while there is no model at all.
+  const modelSelectionRequired =
+    !selectedAcpModel &&
+    (followsProfile
+      ? offersNoModel
+      : isBuiltinAelixAssistant(selectedAssistant) && !getReportedCurrentModelId(selectedManagedAgentRuntimeCatalog));
+  const modelSetupRequired = modelSelectionRequired && offersNoModel;
 
   const modelSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {

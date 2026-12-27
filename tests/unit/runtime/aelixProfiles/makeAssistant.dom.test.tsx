@@ -9,6 +9,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import useSWR from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 
@@ -84,6 +85,17 @@ describe('making an assistant from an Aelix profile', () => {
       agent_id: 'builtin-aelix',
       aelix_profile: REVIEWER,
     });
+  });
+
+  it('lets the lists of assistants on other screens show the new one', async () => {
+    const readAssistants = vi.fn(async () => [plainAelix]);
+    const Picker = () => <output>{useSWR('assistants.list', readAssistants).data?.length}</output>;
+    render(<Picker />);
+    await waitFor(() => expect(readAssistants).toHaveBeenCalledOnce());
+
+    await renderList([plainAelix]);
+    fireEvent.click(screen.getByTestId('aelix-profile-assistant-reviewer'));
+    await waitFor(() => expect(readAssistants).toHaveBeenCalledTimes(2));
   });
 
   it('opens the assistant that already follows the profile, even after the file changed', async () => {

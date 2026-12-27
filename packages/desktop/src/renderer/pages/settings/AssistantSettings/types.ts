@@ -79,7 +79,12 @@ export type AssistantEditorViewModel = {
     setValue: (value: string) => void;
     availableBackends: AvailableBackend[];
     /** The Aelix profile the assistant follows. Absent when the host cannot start one with a profile. */
-    profile?: { value: AelixProfileRef | null; setValue: (value: AelixProfileRef | null) => void };
+    profile?: {
+      value: AelixProfileRef | null;
+      /** The reference the editor was opened with. */
+      opened: AelixProfileRef | null;
+      setValue: (value: AelixProfileRef | null) => void;
+    };
   };
   prompts: {
     text: string;

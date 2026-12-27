@@ -6,10 +6,11 @@
 
 import type { AelixProfileRef } from '@/common/types/agent/assistantTypes';
 import {
+  aelixProfileProblem,
   aelixProfileState,
   findAelixProfile,
   useAelixProfiles,
-  type AelixProfileState,
+  useRefreshAelixProfiles,
 } from '@/renderer/hooks/assistant/useAelixProfiles';
 import { AelixProfilePreview } from '@/renderer/pages/settings/ToolsSettings/AelixNative';
 import { Alert, Button, Select, Tag } from '@arco-design/web-react';
@@ -20,6 +21,8 @@ import { ConfigRow } from './editorSectionPrimitives';
 
 type AelixProfileFieldProps = {
   value: AelixProfileRef | null;
+  /** The reference the editor was opened with. Choosing that profile again returns to it. */
+  opened: AelixProfileRef | null;
   onChange: (profile: AelixProfileRef | null) => void;
   getPopupContainer: (node: HTMLElement) => Element;
 };
@@ -28,24 +31,31 @@ const P = 'settings.aelixNative.assistantProfile';
 /** Native's own word for "no profile", which no profile can be named. */
 const NO_PROFILE = '--none';
 
-const NOTICES: Partial<Record<AelixProfileState, 'info' | 'warning'>> = {
-  unknown: 'info',
-  changed: 'warning',
-  missing: 'warning',
-};
-
 /**
  * The profile an assistant follows, where that profile stands now, and how to catch up with it. The
  * settings shown are read from the profile file; the assistant keeps only the reference.
  */
-const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, onChange, getPopupContainer }) => {
+const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, opened, onChange, getPopupContainer }) => {
   const { t } = useTranslation();
   const profiles = useAelixProfiles();
+  const refreshProfiles = useRefreshAelixProfiles();
   const [settingsShown, setSettingsShown] = useState(false);
   const [acceptedRevision, setAcceptedRevision] = useState<string>();
   const state = value ? aelixProfileState(value, profiles) : undefined;
   const found = value ? findAelixProfile(profiles, value.name) : undefined;
-  const notice = state && NOTICES[state];
+  const problem = value ? aelixProfileProblem(value, profiles, t) : undefined;
+
+  const select = (name: string) => {
+    if (name === NO_PROFILE) {
+      onChange(null);
+      return;
+    }
+    // A newer version of the profile the assistant already had is accepted only below its settings.
+    const next = name === opened?.name ? opened : findAelixProfile(profiles, name)?.ref;
+    if (!next) return;
+    setSettingsShown(true);
+    onChange(next);
+  };
 
   return (
     <div className='mt-16px' data-testid='assistant-aelix-profile'>
@@ -54,10 +64,7 @@ const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, onChange, 
           className='w-full'
           getPopupContainer={getPopupContainer}
           value={value?.name ?? NO_PROFILE}
-          onChange={(name: string) => {
-            const next = name === NO_PROFILE ? null : findAelixProfile(profiles, name)?.ref;
-            if (next !== undefined) onChange(next);
-          }}
+          onChange={select}
           loading={profiles === undefined}
           data-testid='select-assistant-aelix-profile'
         >
@@ -76,11 +83,17 @@ const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, onChange, 
             </Select.Option>
           ) : null}
         </Select>
-        {value && notice ? (
+        {problem ? <Alert type='warning' data-testid={`assistant-aelix-profile-${state}`} content={problem} /> : null}
+        {profiles === null ? (
           <Alert
-            type={notice}
-            data-testid={`assistant-aelix-profile-${state}`}
-            content={t(`${P}.${state}`, { profile: value.name })}
+            type='info'
+            data-testid='assistant-aelix-profile-unknown'
+            content={value ? t(`${P}.unknown`, { profile: value.name }) : t(`${P}.listFailed`)}
+            action={
+              <Button size='mini' onClick={refreshProfiles}>
+                {t('settings.aelixNative.reload')}
+              </Button>
+            }
           />
         ) : null}
         {state === 'current' && acceptedRevision === value?.revision ? (

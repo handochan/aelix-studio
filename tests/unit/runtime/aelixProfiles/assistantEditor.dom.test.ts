@@ -145,8 +145,56 @@ describe('an Aelix profile in the assistant editor', () => {
     const { result } = renderEditor([plainAelix, reviewer]);
     await act(() => result.current.handleEdit(reviewer));
     choose(result, null);
+    act(() => result.current.setEditName('Plain Aelix'));
     await save(result);
-    expect(bridge.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ aelix_profile: null }));
+    expect(bridge.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'Plain Aelix', aelix_profile: null })
+    );
+  });
+
+  it.each([
+    ['chooses no profile', (editor: Editor) => choose(editor, null)],
+    [
+      'moves the assistant to another agent',
+      (editor: Editor) => act(() => editor.current.setEditAgent('agent-claude')),
+    ],
+  ])('asks for a new name when the user %s, because the old one promised the profile', async (_case, change) => {
+    const { result } = renderEditor([plainAelix, reviewer]);
+    await act(() => result.current.handleEdit(reviewer));
+    change(result);
+    expect(result.current.editName).toBe('');
+    // Nothing is saved without a name.
+    await save(result);
+    expect(bridge.update).not.toHaveBeenCalled();
+  });
+
+  it('treats the name of a copy the same way, and leaves a name of the user alone', async () => {
+    const { result } = renderEditor([plainAelix, reviewer]);
+    await act(() => result.current.handleDuplicate(reviewer));
+    expect(result.current.editName).toBe('Aelix · reviewer (Copy)');
+    choose(result, null);
+    expect(result.current.editName).toBe('');
+
+    await act(() => result.current.handleEdit(reviewer));
+    act(() => result.current.setEditName('Security review'));
+    choose(result, null);
+    expect(result.current.editName).toBe('Security review');
+  });
+
+  it('does not touch the name of the next assistant that is opened', async () => {
+    const claude = aelixAssistant({ id: 'claude', name: 'Claude', agent_id: 'agent-claude', aelix_profile: null });
+    const { result } = renderEditor([plainAelix, reviewer, claude]);
+    await act(() => result.current.handleEdit(reviewer));
+    bridge.get.mockResolvedValue(detailOf(claude));
+    await act(() => result.current.handleEdit(claude));
+    expect(result.current).toMatchObject({ editName: 'Claude', editAelixProfile: null, openedAelixProfile: null });
+  });
+
+  it('remembers the version the assistant had while the form changes', async () => {
+    const { result } = renderEditor([plainAelix, reviewer]);
+    await act(() => result.current.handleEdit(reviewer));
+    choose(result, WRITER);
+    expect(result.current.openedAelixProfile).toEqual(REVIEWER);
   });
 
   it('removes the reference when the assistant moves to another agent', async () => {
@@ -155,6 +203,7 @@ describe('an Aelix profile in the assistant editor', () => {
     act(() => result.current.setEditAgent('agent-claude'));
     expect(result.current.editAelixProfile).toBeNull();
 
+    act(() => result.current.setEditName('Claude'));
     await save(result);
     expect(bridge.update).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ agent_id: 'agent-claude', aelix_profile: null })

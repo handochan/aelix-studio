@@ -553,6 +553,7 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
         {agent.profile && editAgent === BUILTIN_AELIX_AGENT_ID && !isIdentityLocked ? (
           <AelixProfileField
             value={agent.profile.value}
+            opened={agent.profile.opened}
             onChange={agent.profile.setValue}
             getPopupContainer={getEditorSelectPopupContainer}
           />

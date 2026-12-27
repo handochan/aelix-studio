@@ -34,6 +34,7 @@ const Field: React.FC<{ initial: AelixProfileRef | null }> = ({ initial }) => {
   return (
     <AelixProfileField
       value={value}
+      opened={initial}
       onChange={(next) => {
         chosen(next);
         setValue(next);
@@ -71,11 +72,12 @@ describe('the profile of an assistant in its editor', () => {
     delete window.__studioNativeResources;
   });
 
-  it('chooses the exact version Aelix finds now, and can go back to no profile', async () => {
+  it('chooses the exact version Aelix finds now, shows its settings, and can go back to no profile', async () => {
     renderField(null);
     await waitFor(() => expect(helper.listed()).toBe(1));
     await choose('reviewer');
     expect(chosen).toHaveBeenLastCalledWith(REVIEWER);
+    expect(await screen.findByTestId('aelix-profile-preview-reviewer')).toHaveTextContent('reviewer prompt');
 
     await choose(`${P}.none`);
     expect(chosen).toHaveBeenLastCalledWith(null);
@@ -135,17 +137,58 @@ describe('the profile of an assistant in its editor', () => {
     expect(chosen).toHaveBeenCalledExactlyOnceWith(newest);
   });
 
+  it.each([
+    ['its settings can be read', false],
+    ['its settings cannot be read', true],
+  ])('does not accept a new version by choosing the profile again while %s', async (_case, unreadable) => {
+    helper.state.profiles = [REVIEWER_EDITED, WRITER];
+    if (unreadable) {
+      const answer = helper.request.getMockImplementation()!;
+      helper.request.mockImplementation(async (command) =>
+        command.action === 'profiles/show' ? { ok: false, code: 'RUNTIME_UNAVAILABLE' } : answer(command)
+      );
+    }
+    renderField(REVIEWER);
+    await screen.findByTestId('assistant-aelix-profile-changed');
+
+    await choose(`${P}.none`);
+    await choose('reviewer');
+    // Back to the version the assistant had, which still waits for the check.
+    expect(chosen).toHaveBeenLastCalledWith(REVIEWER);
+    expect(await screen.findByTestId('assistant-aelix-profile-changed')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryAllByTestId('assistant-aelix-profile-use-new')).toHaveLength(unreadable ? 0 : 1)
+    );
+    expect(chosen).not.toHaveBeenCalledWith(REVIEWER_EDITED);
+  });
+
+  it('says that an update of Studio changed a profile that comes with it', async () => {
+    helper.state.profiles = [{ ...WRITER, revision: REVIEWER_EDITED.revision }];
+    renderField(WRITER);
+    const notice = await screen.findByTestId('assistant-aelix-profile-changed');
+    expect(notice).toHaveTextContent(`${P}.updated(writer)`);
+    expect(await screen.findByTestId('assistant-aelix-profile-use-new')).toBeInTheDocument();
+  });
+
   it('warns before the first chat that a profile with its own extensions cannot start one', async () => {
-    helper.state.extensions = ['reviewer.py'];
+    helper.state.changes = { policy: { extensions: ['reviewer.py'] } };
     renderField(REVIEWER);
     expect(await screen.findByTestId('aelix-profile-extensions-reviewer')).toHaveTextContent(
       `${P}.extensions(reviewer)`
     );
   });
 
+  it('warns that a profile made for Teams cannot start other chats, and still offers its new version', async () => {
+    helper.state.profiles = [REVIEWER_EDITED];
+    helper.state.changes = { profile: { tools: ['read', 'aionui-team__team_send_message'] } };
+    renderField(REVIEWER);
+    expect(await screen.findByTestId('aelix-profile-teamOnly-reviewer')).toHaveTextContent(`${P}.teamOnly(reviewer)`);
+    expect(screen.getByTestId('assistant-aelix-profile-use-new')).toBeInTheDocument();
+  });
+
   it('does not offer a new version that no chat could start with', async () => {
     helper.state.profiles = [REVIEWER_EDITED];
-    helper.state.extensions = ['reviewer.py'];
+    helper.state.changes = { policy: { extensions: ['reviewer.py'] } };
     renderField(REVIEWER);
     await screen.findByTestId('aelix-profile-extensions-reviewer');
     expect(screen.getByTestId('assistant-aelix-profile-changed')).toBeInTheDocument();
@@ -171,5 +214,18 @@ describe('the profile of an assistant in its editor', () => {
     expect(await screen.findByTestId('assistant-aelix-profile-unknown')).toHaveTextContent(`${P}.unknown(reviewer)`);
     expect(select()).toHaveTextContent('reviewer');
     expect(chosen).not.toHaveBeenCalled();
+  });
+
+  it('says why no profile can be chosen, and reads the list again on request', async () => {
+    helper.state.failing = true;
+    renderField(null);
+    const notice = await screen.findByTestId('assistant-aelix-profile-unknown');
+    expect(notice).toHaveTextContent(`${P}.listFailed`);
+
+    helper.state.failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'settings.aelixNative.reload' }));
+    await waitFor(() => expect(notice).not.toBeInTheDocument());
+    await choose('writer');
+    expect(chosen).toHaveBeenCalledExactlyOnceWith(WRITER);
   });
 });

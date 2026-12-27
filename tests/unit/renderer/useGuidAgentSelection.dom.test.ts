@@ -374,21 +374,77 @@ describe('useGuidAssistantSelection', () => {
       expect(result.current.selectedAcpModel).toBe('fixture/new');
     });
 
-    it('is selected again, not plain Aelix, once Aelix is back after a failed session', async () => {
-      const offline = { agent_status: 'offline' as const };
-      const fallback = mockAssistants[0];
+    it('asks to add a model when there is none at all, which no profile can replace', async () => {
+      let finish!: (value: unknown) => void;
+      loadCatalogMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      mockAssistants = [builtinAelix(), reviewer()];
       configGetMock.mockReturnValue('assistant-reviewer');
-      mockAssistants = [{ ...builtinAelix(), ...offline }, { ...reviewer(), ...offline }, fallback];
-      recheckAelixMock.mockResolvedValue(true);
-      const { result, rerender } = renderHook(() => useGuidAssistantSelection({ resetAssistant: true }));
-      expect(result.current.selectedAssistantId).toBe(fallback.id);
-      await waitFor(() => expect(recheckAelixMock).toHaveBeenCalledOnce());
-      await act(async () => {});
-
-      mockAssistants = [builtinAelix(), reviewer(), fallback];
-      rerender();
+      const { result } = renderHook(() => useGuidAssistantSelection({ resetAssistant: false }), {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(SWRConfig, { value: { provider: () => new Map() } }, children),
+      });
       await waitFor(() => expect(result.current.selectedAssistantId).toBe('assistant-reviewer'));
+      // Still loading, and the profile may name a model: nothing is held back yet.
+      expect(result.current.modelSelectionRequired).toBe(false);
+
+      await act(async () => finish({ providers: [] }));
+      await waitFor(() => expect(result.current.modelSetupRequired).toBe(true));
+      expect(result.current.modelSelectionRequired).toBe(true);
     });
+
+    const AELIX = 'bare:builtin-aelix';
+    const REVIEWER = 'assistant-reviewer';
+    const CLAUDE = 'assistant-claude';
+
+    it('keeps a model the user picked when the refreshed catalog no longer lists it', async () => {
+      const result = await renderReviewer();
+      act(() => result.current.setSelectedAcpModel('fixture/other', { explicit: true }));
+      mockManagedAgents = [
+        {
+          ...lastSession,
+          config_options: [
+            { id: 'model', category: 'model', type: 'select', current_value: '', options: [{ value: 'fixture/last' }] },
+          ],
+        } as ManagedAgent,
+      ];
+      act(() => result.current.setSelectedMode('plan'));
+      expect(result.current.currentAcpCachedModelInfo?.available_models.map(({ id }) => id)).toEqual(['fixture/last']);
+      // Send confirms the pick with the runtime, so it must not be replaced silently.
+      expect(result.current.selectedAcpModel).toBe('fixture/other');
+    });
+
+    it.each([
+      ['plain Aelix', AELIX, CLAUDE, AELIX],
+      ['the assistant', REVIEWER, AELIX, REVIEWER],
+      ['the assistant', REVIEWER, undefined, REVIEWER],
+      ['the assistant', REVIEWER, CLAUDE, REVIEWER],
+      ['the assistant', REVIEWER, REVIEWER, REVIEWER],
+      ['nothing', undefined, REVIEWER, REVIEWER],
+      ['nothing', undefined, undefined, AELIX],
+    ])(
+      'once Aelix is back after a failed session: clicked %s (%s), last used %s, chooses %s',
+      async (_clicked, preselectAssistantId, lastUsed, expected) => {
+        const offline = { agent_status: 'offline' as const };
+        const claude = mockAssistants[0];
+        configGetMock.mockReturnValue(lastUsed);
+        mockAssistants = [{ ...builtinAelix(), ...offline }, { ...reviewer(), ...offline }, claude];
+        recheckAelixMock.mockResolvedValue(true);
+        type Props = Parameters<typeof useGuidAssistantSelection>[0];
+        const { result, rerender } = renderHook((props: Props) => useGuidAssistantSelection(props), {
+          initialProps: { preselectAssistantId, resetAssistant: !preselectAssistantId },
+        });
+        expect(result.current.selectedAssistantId).toBe(CLAUDE);
+        // The page forgets the click as soon as it was handled.
+        const handled: Props = { preselectAssistantId: undefined, resetAssistant: false };
+        rerender(handled);
+        await waitFor(() => expect(recheckAelixMock).toHaveBeenCalledOnce());
+        await act(async () => {});
+
+        mockAssistants = [builtinAelix(), reviewer(), claude];
+        rerender(handled);
+        await waitFor(() => expect(result.current.selectedAssistantId).toBe(expected));
+      }
+    );
   });
 
   describe('after a failed session left builtin Aelix offline', () => {

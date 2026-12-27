@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useProfileProblemOf } from '@/renderer/hooks/assistant/useAelixProfiles';
+import { useRefusedProfileAdvice } from '@/renderer/hooks/assistant/useAelixProfiles';
 import { useOpenAssistant } from '@/renderer/hooks/assistant/useOpenAssistant';
 import { useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
 import { resolveAelixErrorCopy } from '@/renderer/pages/conversation/Messages/acp/aelixErrorGuidance';
@@ -24,7 +24,7 @@ export type HolderNotice = {
   body: string;
   /** Existing agent-error suggestions (e.g. log in to the agent) for a failed check. */
   hints: string[];
-  /** The assistant whose Aelix profile keeps the session from opening. */
+  /** The assistant whose settings solve the problem, when its Aelix profile keeps the session from opening. */
   assistantId?: string;
 };
 
@@ -41,10 +41,9 @@ export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFai
   const { t } = useTranslation();
   const refusal = !holder && failure?.kind === 'agent' ? failure.refusal : undefined;
   const assistantId = useConversationContextSafe()?.assistantId;
-  const profileProblem = useProfileProblemOf(refusal !== undefined)(
-    assistantId,
-    refusal && parseProfileLoadRecovery({ code: refusal.protocol_code, data: refusal.data })
-  );
+  const recovery = refusal && parseProfileLoadRecovery({ code: refusal.protocol_code, data: refusal.data });
+  // Other refusals have their own reason, even while the profile has a problem too.
+  const advice = useRefusedProfileAdvice(assistantId, recovery?.status === 'recovery-required' ? recovery : undefined);
   if (holder) {
     return {
       variant: holder.kind,
@@ -70,8 +69,8 @@ export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFai
         t(`conversation.agentError.codes.${failure.code}.body`, {
           defaultValue: failure.detail ?? t('conversation.sessionHolder.unconfirmed.body'),
         }),
-      hints: profileProblem ? [...hints, profileProblem] : hints,
-      assistantId: profileProblem && assistantId,
+      hints: advice ? [...hints, advice.text] : hints,
+      assistantId: advice?.inAssistant ? assistantId : undefined,
     };
   }
   return {

@@ -107,18 +107,18 @@ describe('Aelix profile assistants in a Team', () => {
         { wrapper }
       );
 
-    it('names the changed profile instead of the general refusal', async () => {
+    it('adds the changed profile to the reported reason, because either can be the cause', async () => {
       helper.state.profiles = [REVIEWER_EDITED];
       renderFailure();
       await waitFor(() => expect(screen.getByTestId('team-warmup-error')).toHaveTextContent(`${P}.changed(reviewer)`));
-      expect(screen.getByTestId('team-warmup-error')).not.toHaveTextContent(hostText);
+      expect(screen.getByTestId('team-warmup-error')).toHaveTextContent(hostText);
     });
 
     it('keeps the reported reason when the profile is not the cause', async () => {
       renderFailure();
       await waitFor(() => expect(helper.listed()).toBe(1));
       await act(async () => {});
-      expect(screen.getByTestId('team-warmup-error')).toHaveTextContent(hostText);
+      expect(screen.getByTestId('team-warmup-error').textContent).toBe(hostText);
     });
   });
 });

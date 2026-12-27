@@ -8,7 +8,7 @@ import { Alert } from '@arco-design/web-react';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AelixProfileRef } from '@/common/types/agent/assistantTypes';
-import { useRefreshAelixProfiles } from '@/renderer/hooks/assistant/useAelixProfiles';
+import { profileStartProblem, useRefreshAelixProfiles } from '@/renderer/hooks/assistant/useAelixProfiles';
 import { useNativeClient } from '../useNativeClient';
 import ProfilePreviewView, { type PreviewState } from './ProfilePreviewView';
 
@@ -16,7 +16,7 @@ type ProfilePreviewProps = {
   profile: AelixProfileRef;
   /** Show all settings, not only one that keeps chats from starting. */
   expanded: boolean;
-  /** Shown once this exact version is read and a chat can start with it, such as the button that accepts it. */
+  /** Shown once this exact version is read and a session can load it, such as the button that accepts it. */
   children?: React.ReactNode;
 };
 
@@ -49,19 +49,19 @@ const ProfilePreview: React.FC<ProfilePreviewProps> = ({ profile: { name, revisi
   }, [client, name, refreshProfiles, revision]);
 
   const ready = state.status === 'ready' && state.profile.ref.revision === revision ? state.profile : undefined;
-  // Native loads a profile's own extensions only at launch, so it refuses such a profile in a session.
-  const startable = ready && ready.policy.extensions.length === 0;
+  const problem = ready && profileStartProblem(ready);
   return (
     <>
-      {ready && !startable ? (
+      {problem ? (
         <Alert
           type='warning'
-          data-testid={`aelix-profile-extensions-${name}`}
-          content={t('settings.aelixNative.assistantProfile.extensions', { profile: name })}
+          data-testid={`aelix-profile-${problem}-${name}`}
+          content={t(`settings.aelixNative.assistantProfile.${problem}`, { profile: name })}
         />
       ) : null}
       {expanded ? <ProfilePreviewView state={state} /> : null}
-      {startable ? children : null}
+      {/* A profile for Teams is of use, one that no session loads is not. */}
+      {ready && problem !== 'extensions' ? children : null}
     </>
   );
 };

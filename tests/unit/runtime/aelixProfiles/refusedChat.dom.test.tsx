@@ -37,12 +37,13 @@ import { BackendHttpError } from '@/common/adapter/httpBridge';
 import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
 import SessionHolderGate from '@/renderer/pages/conversation/platforms/acp/SessionHolder';
 import type { SessionLockView } from '@/renderer/pages/conversation/platforms/acp/SessionHolder/useSessionLockView';
+import vectors from '../../../fixtures/studio-146-session-profile-v1.json';
 import { aelixAssistant, installProfileHelper, REVIEWER, REVIEWER_EDITED, WRITER } from './helper';
 
 const P = 'settings.aelixNative.assistantProfile';
 const REFUSED = 'conversation.agentError.codes.USER_AGENT_OPERATION_REFUSED';
 
-/** The refusals of aelix-acp#85, as the host passes them on. */
+/** The refusals of aelix-acp#85 from the vectors both repositories share, as the host passes them on. */
 const refusedWith = (data: unknown) =>
   new BackendHttpError({
     method: 'POST',
@@ -54,13 +55,9 @@ const refusedWith = (data: unknown) =>
       details: { protocol_code: -32004, retryable: false, data },
     },
   });
-const unavailable = (profile = 'reviewer') => refusedWith({ kind: 'profile_unavailable', profile });
-const refDiffers = () =>
-  refusedWith({
-    kind: 'profile_reselection_required',
-    reason: 'unanswered',
-    recovery: { action: 'restore-original-and-reopen', original: REVIEWER },
-  });
+const { nameGone, refDiffers: differs } = vectors.refusals;
+const unavailable = (profile = 'reviewer') => refusedWith({ ...nameGone.data, profile });
+const refDiffers = () => refusedWith({ ...differs.data, recovery: { ...differs.data.recovery, original: REVIEWER } });
 
 const view: SessionLockView = { ensure: mocks.ensure as SessionLockView['ensure'], onLeaseExpired: () => () => {} };
 
@@ -99,9 +96,8 @@ describe('a chat Aelix refuses to open because of its profile', () => {
   it.each([
     ['changed', refDiffers, [REVIEWER_EDITED], `${REFUSED}.profileReselectionRequired`],
     ['missing', unavailable, [WRITER], `${REFUSED}.profileUnavailable(reviewer)`],
-    // The file is the version the assistant refers to, so the reason lies in the chat itself.
+    // The file is the version the assistant refers to, but Aelix does not load it in a session.
     ['unusable', unavailable, [REVIEWER], `${REFUSED}.profileUnavailable(reviewer)`],
-    ['shadowed', refDiffers, [REVIEWER], `${REFUSED}.profileReselectionRequired`],
   ])('says that the profile is %s and leads to the assistant', async (state, refusal, profiles, body) => {
     helper.state.profiles = profiles;
     mocks.ensure.mockRejectedValue(refusal());
@@ -123,18 +119,46 @@ describe('a chat Aelix refuses to open because of its profile', () => {
   });
 
   it.each([
-    ['another refusal', refusedWith({ kind: 'managed_extension_conflict' }), `${REFUSED}.managedExtensionConflict`],
-    ['the profile an older chat started with', unavailable('retired'), `${REFUSED}.profileUnavailable(retired)`],
-  ])('does not blame the profile of the assistant for %s', async (_case, refusal, body) => {
+    ['it names the Team tools', { profile: { tools: ['aionui-team__team_send_message'] } }, 'teamOnly'],
+    ['it loads its own extensions', { policy: { extensions: ['reviewer.py'] } }, 'extensions'],
+  ])('says why Aelix does not load the unchanged profile when %s', async (_case, changes, cause) => {
+    helper.state.changes = changes;
+    mocks.ensure.mockRejectedValue(unavailable());
+    renderChat();
+
+    const bar = await screen.findByTestId('session-holder-bar');
+    await waitFor(() => expect(bar).toHaveTextContent(`${P}.${cause}(reviewer)`));
+    expect(bar).not.toHaveTextContent(`${P}.unusable`);
+    expect(screen.getByRole('button', { name: `${P}.open` })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the project has its own profile of that name', refDiffers(), REVIEWER, `${P}.shadowed(reviewer)`],
+    ['the assistant got the new version after the chat was made', refDiffers(), REVIEWER_EDITED, `${P}.outdated`],
+    ['the assistant follows another profile by now', unavailable('retired'), REVIEWER, `${P}.outdated`],
+  ])('explains what helps outside the assistant when %s', async (_case, refusal, profile, advice) => {
+    helper.state.profiles = [profile];
+    mocks.listAssistants.mockResolvedValue([aelixAssistant({ aelix_profile: profile })]);
     mocks.ensure.mockRejectedValue(refusal);
     renderChat();
 
     const bar = await screen.findByTestId('session-holder-bar');
-    await waitFor(() => expect(helper.listed()).toBe(1));
+    await waitFor(() => expect(bar).toHaveTextContent(advice));
+    // Its settings are right, so they are not offered as the solution.
+    expect(screen.queryByRole('button', { name: `${P}.open` })).not.toBeInTheDocument();
+  });
+
+  it('does not blame the profile for another refusal, even while the profile changed too', async () => {
+    helper.state.profiles = [REVIEWER_EDITED];
+    mocks.ensure.mockRejectedValue(refusedWith({ kind: 'managed_extension_conflict' }));
+    renderChat();
+
+    const bar = await screen.findByTestId('session-holder-bar');
     await act(async () => {});
-    expect(bar).toHaveTextContent(body);
+    expect(bar).toHaveTextContent(`${REFUSED}.managedExtensionConflict`);
     expect(bar).not.toHaveTextContent(P);
     expect(screen.queryByRole('button', { name: `${P}.open` })).not.toBeInTheDocument();
+    expect(mocks.listAssistants).not.toHaveBeenCalled();
   });
 
   it('never shows the text the agent sent with a refusal', async () => {

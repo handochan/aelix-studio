@@ -7,7 +7,11 @@
 import { ipcBridge } from '@/common';
 import type { AelixProfileRef, Assistant } from '@/common/types/agent/assistantTypes';
 import { onUserChange } from '@/renderer/hooks/context/AuthContext';
-import { createNativeResources, type ResourceFailure } from '@/renderer/services/runtime/NativeResources';
+import {
+  createNativeResources,
+  type ProfilePreview,
+  type ResourceFailure,
+} from '@/renderer/services/runtime/NativeResources';
 import type { TFunction } from 'i18next';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +29,7 @@ type AelixProfileList = readonly AelixProfileEntry[] | null | undefined;
  */
 export type AelixProfileState = 'checking' | 'unknown' | 'current' | 'changed' | 'missing';
 
+const P = 'settings.aelixNative.assistantProfile';
 const PROFILES_KEY = 'studio.aelixProfiles';
 const MAX_PAGES = 25;
 
@@ -65,7 +70,10 @@ export function aelixProfileProblem(
 ): string | undefined {
   const state = aelixProfileState(ref, profiles);
   if (state !== 'changed' && state !== 'missing') return undefined;
-  return t(`settings.aelixNative.assistantProfile.${state}`, { profile: ref.name });
+  // Aelix brings the bundled profiles, so only a new version of Studio changes one.
+  const updated =
+    state === 'changed' && ref.scope === 'bundled' && findAelixProfile(profiles, ref.name)?.ref.scope === 'bundled';
+  return t(`${P}.${updated ? 'updated' : state}`, { profile: ref.name });
 }
 
 /**
@@ -74,6 +82,37 @@ export function aelixProfileProblem(
  */
 export function useAelixProfiles(enabled = true): AelixProfileList {
   return useSWR(enabled ? PROFILES_KEY : null, loadProfiles, { revalidateOnFocus: true }).data;
+}
+
+/** The settings of exactly this version, once they are read. Undefined also when the file has another one. */
+export function useAelixProfileSettings(ref: AelixProfileRef | null | undefined): ProfilePreview | undefined {
+  return useSWR(ref ? ['studio.aelixProfile', ref.name, ref.revision] : null, async ([, name, revision]) => {
+    const client = createNativeResources();
+    try {
+      const reply = await client.global.showProfile(name);
+      return reply.status === 'success' && reply.data.ref.revision === revision ? reply.data : undefined;
+    } finally {
+      client.dispose();
+    }
+  }).data;
+}
+
+/** Whether a tool list names the Team tools, such as `aionui-team__team_send_message`. */
+const namesTeamTools = (tools: readonly string[] | null): boolean =>
+  tools !== null && tools.some((tool) => tool.startsWith('aionui-team__'));
+
+/** A tool list keeps the Team tools from an assistant unless it names them. */
+export const leavesOutTeamTools = (tools: readonly string[] | null): boolean =>
+  tools !== null && !namesTeamTools(tools);
+
+/**
+ * Why chats cannot start with a profile, as far as its settings tell. Native loads a profile's own
+ * extensions only at launch, and it refuses a tool that does not exist: the Team tools exist only for
+ * the members of a Team.
+ */
+export function profileStartProblem({ tools, policy }: ProfilePreview): 'extensions' | 'teamOnly' | undefined {
+  if (policy.extensions.length > 0) return 'extensions';
+  return namesTeamTools(tools) ? 'teamOnly' : undefined;
 }
 
 /** Read the list again, for example after a preview found a newer version than the list holds. */
@@ -92,35 +131,51 @@ export function useAssistantProfileProblem(
   return ref ? aelixProfileProblem(ref, profiles, t) : undefined;
 }
 
-/**
- * Why Aelix refused a session although the profile is the version the assistant refers to: it does not
- * load that profile in a session, or the project has its own profile of the same name.
- */
-function refusedProfileProblem(ref: AelixProfileRef, refusal: ResourceFailure, t: TFunction): string | undefined {
-  if (refusal.reason === 'profile-unavailable' && refusal.name === ref.name) {
-    return t('settings.aelixNative.assistantProfile.unusable', { profile: ref.name });
-  }
-  if (refusal.original?.revision === ref.revision) {
-    return t('settings.aelixNative.assistantProfile.shadowed', { profile: ref.name });
-  }
-  return undefined;
+/** The assistants, for screens that know only an id. Read once a session did not open, not before. */
+const useAssistantsOnce = (needed: boolean): readonly Assistant[] | undefined =>
+  useSWR(needed ? 'assistants.list' : null, () => ipcBridge.assistants.list.invoke()).data;
+
+/** Why new sessions with an assistant would be refused because of its profile, by assistant id. */
+export function useProfileProblemOf(needed: boolean): (assistantId: string | undefined) => string | undefined {
+  const { t } = useTranslation();
+  const assistants = useAssistantsOnce(needed);
+  const profiles = useAelixProfiles(Boolean(assistants?.some(({ aelix_profile }) => aelix_profile)));
+  return (assistantId) => {
+    const ref = assistants?.find(({ id }) => id === assistantId)?.aelix_profile;
+    return ref ? aelixProfileProblem(ref, profiles, t) : undefined;
+  };
 }
 
-/**
- * The same by assistant id, for screens that know only the id, and with the refusal where it is known.
- * `needed` once a session did not open, so nothing is read while everything works.
- */
-export function useProfileProblemOf(
-  needed: boolean
-): (assistantId: string | undefined, refusal?: ResourceFailure) => string | undefined {
+export type RefusedProfileAdvice = {
+  text: string;
+  /** Whether the user solves it in the settings of the assistant. */
+  inAssistant: boolean;
+};
+
+/** What helps after Aelix refused to open a chat of this assistant because of a profile. */
+export function useRefusedProfileAdvice(
+  assistantId: string | undefined,
+  refusal: ResourceFailure | undefined
+): RefusedProfileAdvice | undefined {
   const { t } = useTranslation();
-  const { data: assistants } = useSWR(needed ? 'assistants.list' : null, () => ipcBridge.assistants.list.invoke());
-  const profiles = useAelixProfiles(Boolean(assistants?.some(({ aelix_profile }) => aelix_profile)));
-  return (assistantId, refusal) => {
-    const ref = assistants?.find(({ id }) => id === assistantId)?.aelix_profile;
-    if (!ref) return undefined;
-    return refusal && aelixProfileState(ref, profiles) === 'current'
-      ? refusedProfileProblem(ref, refusal, t)
-      : aelixProfileProblem(ref, profiles, t);
-  };
+  const ref = useAssistantsOnce(refusal !== undefined)?.find(({ id }) => id === assistantId)?.aelix_profile;
+  const profiles = useAelixProfiles(Boolean(ref));
+  const notLoaded = refusal?.reason === 'profile-unavailable' && refusal.name === ref?.name;
+  const settings = useAelixProfileSettings(notLoaded ? ref : undefined);
+  if (!ref || !refusal) return undefined;
+  const problem = aelixProfileProblem(ref, profiles, t);
+  if (problem) return { text: problem, inAssistant: true };
+  if (aelixProfileState(ref, profiles) !== 'current') return undefined;
+
+  // The profile is the version the assistant refers to, so the reason lies in this chat or its folder.
+  const refused = refusal.original ?? undefined;
+  if (notLoaded) {
+    const cause = (settings && profileStartProblem(settings)) ?? 'unusable';
+    return { text: t(`${P}.${cause}`, { profile: ref.name }), inAssistant: true };
+  }
+  if (refused?.revision === ref.revision) {
+    return { text: t(`${P}.shadowed`, { profile: ref.name }), inAssistant: false };
+  }
+  // The chat keeps the reference it was created with, also after the assistant got another one.
+  return refused || refusal.name ? { text: t(`${P}.outdated`), inAssistant: false } : undefined;
 }

@@ -17,6 +17,8 @@ export const WRITER: AelixProfileRef = { name: 'writer', scope: 'bundled', revis
 
 type HelperCommand = { action: string; name?: string; cursor?: string };
 type HelperReply = Record<string, unknown>;
+/** Settings that differ from the plain profile below, in the shape of `profiles/show`. */
+export type ProfileChanges = { profile?: Record<string, unknown>; policy?: Record<string, unknown> };
 
 export const listReply = (refs: AelixProfileRef[], nextCursor: string | null = null): HelperReply => ({
   ok: true,
@@ -29,7 +31,7 @@ export const listReply = (refs: AelixProfileRef[], nextCursor: string | null = n
 
 export const failedReply = (): HelperReply => ({ ok: false, code: 'RUNTIME_UNAVAILABLE' });
 
-export const showReply = (ref: AelixProfileRef, extensions: string[] = []): HelperReply => ({
+export const showReply = (ref: AelixProfileRef, changes: ProfileChanges = {}): HelperReply => ({
   ok: true,
   data: {
     profile: {
@@ -44,11 +46,12 @@ export const showReply = (ref: AelixProfileRef, extensions: string[] = []): Help
       tools: ['read'],
       skills: null,
       approvalMode: 'inherit',
+      ...changes.profile,
       policy: {
         builtinTools: true,
         excludeTools: [],
         inheritSkills: true,
-        extensions,
+        extensions: [],
         inheritExtensions: false,
         contextFiles: true,
         thinking: null,
@@ -56,6 +59,7 @@ export const showReply = (ref: AelixProfileRef, extensions: string[] = []): Help
         outputCap: 51200,
         timeoutMs: null,
         agents: null,
+        ...changes.policy,
       },
     },
   },
@@ -63,12 +67,12 @@ export const showReply = (ref: AelixProfileRef, extensions: string[] = []): Help
 
 /** Answer the management helper with the profiles currently in `state`, as files on disk would. */
 export function installProfileHelper(initial: AelixProfileRef[] = []) {
-  const state = { profiles: initial, extensions: [] as string[], failing: false };
+  const state = { profiles: initial, changes: {} as ProfileChanges, failing: false };
   const request = vi.fn(async (command: HelperCommand): Promise<HelperReply> => {
     if (state.failing) return failedReply();
     if (command.action === 'profiles/list') return listReply(state.profiles);
     const found = state.profiles.find(({ name }) => name === command.name);
-    return found ? showReply(found, state.extensions) : { ok: false, code: 'PROFILE_UNAVAILABLE' };
+    return found ? showReply(found, state.changes) : { ok: false, code: 'PROFILE_UNAVAILABLE' };
   });
   window.__studioNativeResources = { request: (command) => request(command as HelperCommand) };
   return {

@@ -65,6 +65,8 @@ const resolveLocalizedProfileField = (
 const storedAelixProfile = (assistant: Assistant, detail?: AssistantDetail): AelixProfileRef | null =>
   (detail?.aelix_profile !== undefined ? detail.aelix_profile : assistant.aelix_profile) ?? null;
 
+const copyName = (name: string): string => `${name} (Copy)`;
+
 const isAutoInjectedBuiltinSkill = (skill: SkillInfo): boolean => skill.source === 'builtin' && skill.is_auto_inject;
 
 const deriveBuiltinAutoSkills = (skills: SkillInfo[]): BuiltinAutoSkill[] =>
@@ -98,6 +100,7 @@ export const useAssistantEditor = ({
   const [editAvatarPreview, setEditAvatarPreview] = useState<string | undefined>(undefined);
   const [editAgent, setEditAgentState] = useState<string>('');
   const [editAelixProfile, setEditAelixProfile] = useState<AelixProfileRef | null>(null);
+  const [openedAelixProfile, setOpenedAelixProfile] = useState<AelixProfileRef | null>(null);
   const [editRecommendedPromptsText, setEditRecommendedPromptsText] = useState('');
   const [defaultModelMode, setDefaultModelMode] = useState<AssistantScalarDefaultMode>('auto');
   const [defaultModelValue, setDefaultModelValue] = useState('');
@@ -233,22 +236,38 @@ export const useAssistantEditor = ({
 
       resetModelAndPermissionDefaults();
       setEditAgentState(nextAgent);
-      if (nextAgent !== BUILTIN_AELIX_AGENT_ID) setEditAelixProfile(null);
     },
     [editAgent, resetModelAndPermissionDefaults]
   );
+
+  /** Fill the form with a stored reference, which stays the version to return to while it is open. */
+  const openAelixProfile = useCallback((profile: AelixProfileRef | null) => {
+    setOpenedAelixProfile(profile);
+    setEditAelixProfile(profile);
+  }, []);
 
   const chooseAelixProfile = useCallback(
     (profile: AelixProfileRef | null) => {
       setEditAelixProfile(profile);
       const nameAfter = ({ name }: AelixProfileRef) =>
         t('settings.aelixNative.assistantProfile.assistantName', { profile: name });
-      // An unnamed assistant is named after its profile, and such a name follows a change of profile.
-      if (profile && (!editName.trim() || (editAelixProfile && editName === nameAfter(editAelixProfile)))) {
-        setEditName(nameAfter(profile));
+      const generated = editAelixProfile && nameAfter(editAelixProfile);
+      // Studio's own name follows the profile. Without a profile the user has to name the assistant:
+      // in most lists only the name tells it from one that has the restrictions of that profile.
+      if (!editName.trim() || (generated && (editName === generated || editName === copyName(generated)))) {
+        setEditName(profile ? nameAfter(profile) : '');
       }
     },
     [editAelixProfile, editName, t]
+  );
+
+  /** The user moves the assistant to another agent, and only Aelix can follow a profile. */
+  const chooseAgent = useCallback(
+    (nextAgent: string) => {
+      if (nextAgent !== BUILTIN_AELIX_AGENT_ID && editAelixProfile) chooseAelixProfile(null);
+      setEditAgent(nextAgent);
+    },
+    [chooseAelixProfile, editAelixProfile, setEditAgent]
   );
 
   const handleEdit = async (assistant: AssistantListItem) => {
@@ -261,7 +280,7 @@ export const useAssistantEditor = ({
     setEditAvatar(assistant.avatar || '');
     setEditAvatarPreview(undefined);
     setEditAgent(assistant.agent_id || '');
-    setEditAelixProfile(storedAelixProfile(assistant));
+    openAelixProfile(storedAelixProfile(assistant));
     resetDefaultConfigState();
     resetSkillEditorState();
 
@@ -281,7 +300,7 @@ export const useAssistantEditor = ({
       setEditAvatar(detail.profile.avatar || '');
       setEditAvatarPreview(undefined);
       setEditAgent(detail.engine.agent_id || assistant.agent_id || '');
-      setEditAelixProfile(storedAelixProfile(assistant, detail));
+      openAelixProfile(storedAelixProfile(assistant, detail));
       setEditContext(detail.rules.content || '');
       setEditRecommendedPromptsText(resolveLocalizedRecommendedPrompts(detail, localeKey).join('\n'));
       setDefaultModelMode(detail.defaults.model.mode === 'fixed' ? 'fixed' : 'auto');
@@ -321,7 +340,7 @@ export const useAssistantEditor = ({
     setEditAvatar('\u{1F916}');
     setEditAvatarPreview(undefined);
     setEditAgent('');
-    setEditAelixProfile(null);
+    openAelixProfile(null);
     resetDefaultConfigState();
     resetSkillEditorState();
 
@@ -346,12 +365,12 @@ export const useAssistantEditor = ({
     setActiveAssistantId(null);
     setEditVisible(true);
     setPromptViewMode('edit');
-    setEditName(`${assistant.name_i18n?.[localeKey] || assistant.name} (Copy)`);
+    setEditName(copyName(assistant.name_i18n?.[localeKey] || assistant.name));
     setEditDescription(assistant.description_i18n?.[localeKey] || assistant.description || '');
     setEditAvatar(assistant.avatar || '\u{1F916}');
     setEditAvatarPreview(undefined);
     setEditAgent(assistant.agent_id || '');
-    setEditAelixProfile(storedAelixProfile(assistant));
+    openAelixProfile(storedAelixProfile(assistant));
     resetDefaultConfigState();
     resetSkillEditorState();
 
@@ -654,8 +673,9 @@ export const useAssistantEditor = ({
     editAvatarPreview,
     setEditAvatarPreview,
     editAgent,
-    setEditAgent,
+    setEditAgent: chooseAgent,
     editAelixProfile,
+    openedAelixProfile,
     chooseAelixProfile,
     editRecommendedPromptsText,
     setEditRecommendedPromptsText,

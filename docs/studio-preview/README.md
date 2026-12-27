@@ -253,10 +253,14 @@ the only source of the prompt, tools and model.
 - Studio shows none of this until the Host returns `aelix_profile` on its assistants. With an older
   Host, an assistant named after a restricted profile would run as plain Aelix.
 - After the profile file changed, new chats and Team members wait until the user has seen the
-  settings of the new version in the assistant editor and uses it. A profile that was renamed,
-  deleted or no longer parses has to be restored, or replaced by another one. Chats that already
-  started are not affected by the assistant: they ask through the approval card described
-  in the next section.
+  settings of the new version in the assistant editor and uses it. The editor shows everything that
+  can widen what the agent may do, and the whole prompt. A profile that was renamed, deleted or no
+  longer parses has to be restored, or replaced by another one. Chats that already started are not
+  affected by the assistant: they ask through the approval card described in the next section.
+- Studio's helper and ACP each compute the revision that they compare, so both must follow the same
+  rule. `tests/fixtures/studio-146-session-profile-v1.json` is the same file in both repositories and
+  holds a vector for it. For a bundled profile the revision leaves out where the app is installed. An
+  update of Studio can still change such a profile, and its assistants then ask for the check above.
 - The profile decides the model and thinking level unless the assistant fixes them or the user picks
   a model for the chat. The last used ones do not apply. Ask or Yolo stays a choice of the chat: a
   profile's `approval_mode` is native's policy for the agents it delegates to.
@@ -264,6 +268,10 @@ the only source of the prompt, tools and model.
   profile of the same name is never used instead: the chat is refused and says so.
 - Native does not load every profile in a session. The editor warns about one that declares
   `extensions:`. Others, such as one that names an unknown tool, are explained when a chat is refused.
+- A `tools:` list leaves out the Team tools. An assistant with such a profile can join or lead a Team,
+  but it cannot message or add members. Studio says so and does not block it. A profile that names
+  these tools (`aionui-team__team_send_message` and others) does not start outside a Team, in Studio
+  or in the terminal, so a Team needs its own profile. Studio explains that refusal too.
 - Scheduled tasks and channels have no check before they start. Aelix refuses the session.
 
 ## Studio #7 resource controls

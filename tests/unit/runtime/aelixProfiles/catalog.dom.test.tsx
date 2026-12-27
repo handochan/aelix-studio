@@ -131,6 +131,19 @@ describe('what holds an assistant back', () => {
     await waitFor(() => expect(result.current).toBeUndefined());
   });
 
+  it('is not judged from a list that never ends, which is read for 25 pages at most', async () => {
+    let page = 0;
+    helper.request.mockImplementation(async () => {
+      page++;
+      return listReply([{ ...WRITER, name: `p${String(page).padStart(3, '0')}` }], `after-${page}`);
+    });
+    const { result } = renderProblem();
+    await waitFor(() => expect(helper.request).toHaveBeenCalledTimes(25));
+    await act(async () => {});
+    expect(helper.request).toHaveBeenCalledTimes(25);
+    expect(result.current).toBeUndefined();
+  });
+
   it('does not run the helper for an assistant without a profile', async () => {
     renderProblem(aelixAssistant({ aelix_profile: null }));
     await act(async () => {});

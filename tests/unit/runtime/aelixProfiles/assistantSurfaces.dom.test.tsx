@@ -51,6 +51,15 @@ vi.mock('@/renderer/hooks/agent/useManagedAgents', () => ({
       enabled: true,
       installed: true,
       status: 'online',
+      config_options: [
+        {
+          id: 'thinking',
+          category: 'thought_level',
+          type: 'select',
+          current_value: 'high',
+          options: [{ value: 'low' }, { value: 'high' }],
+        },
+      ],
     },
   ],
 }));
@@ -143,8 +152,22 @@ describe('an Aelix profile assistant on the assistants page', () => {
       const badge = screen.getByTestId('assistant-profile-assistant-reviewer');
       await waitFor(() => expect(badge.querySelector('.i-icon-attention')).not.toBeNull());
 
+      const reason = `${P}.${state}(reviewer)`;
       fireEvent.mouseEnter(badge);
-      expect(await screen.findByText(`${P}.${state}(reviewer)`)).toBeInTheDocument();
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(reason);
+    });
+
+    it('gives the reason to keyboard and screen reader users too', async () => {
+      helper.state.profiles = [REVIEWER_EDITED];
+      show(surface(aelixAssistant()));
+      const badge = screen.getByTestId('assistant-profile-assistant-reviewer');
+      expect(badge).toHaveAttribute('tabindex', '-1');
+      const reason = `${P}.changed(reviewer)`;
+      await waitFor(() => expect(badge).toHaveTextContent(reason));
+
+      expect(badge).toHaveAttribute('tabindex', '0');
+      fireEvent.focus(badge);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(reason);
     });
 
     it('shows nothing about profiles for other assistants', async () => {
@@ -185,8 +208,27 @@ describe('an Aelix profile assistant on the assistants page', () => {
       expect(screen.getByTestId('select-assistant-aelix-profile')).toHaveTextContent('reviewer');
       const model = within(defaults).getByTestId('select-assistant-default-model');
       expect(model).toHaveTextContent(`${P}.fromProfile`);
+      expect(within(defaults).getByTestId('select-assistant-default-thought-level')).toHaveTextContent(
+        `${P}.fromProfile`
+      );
       // The last used model does not apply, so the explanation moves to the permission.
       expect(rowWithRememberHint(defaults)).not.toContainElement(model);
+    });
+
+    it('returns to the version the assistant had when the same profile is chosen again', async () => {
+      helper.state.profiles = [REVIEWER_EDITED];
+      await openEditor([plainAelix, aelixAssistant()], 'assistant-reviewer');
+      const choose = async (option: string) => {
+        fireEvent.click(screen.getByTestId('select-assistant-aelix-profile'));
+        const options = await screen.findAllByRole('option');
+        fireEvent.click(options.find(({ textContent }) => textContent?.includes(option))!);
+      };
+      await screen.findByTestId('assistant-aelix-profile-changed');
+      await choose(`${P}.none`);
+      await waitFor(() => expect(screen.queryByTestId('assistant-aelix-profile-changed')).not.toBeInTheDocument());
+
+      await choose('reviewer');
+      expect(await screen.findByTestId('assistant-aelix-profile-changed')).toBeInTheDocument();
     });
 
     it('wears the same mark as in the lists', async () => {
