@@ -110,6 +110,11 @@
   11-17에 `wcwidth`도 빠져 있는 것이 드러나, 사용자가 추가 범위를 native `tui` extra(`prompt-toolkit`, `rich`, `wcwidth`)까지
   넓혔다. `wcwidth`는 바로 추가하고, `prompt-toolkit`은 번들에서 실제로 import가 실패할 때만 추가한다.
   `tui` extra 밖의 패키지가 필요하면 추가하지 않고 멈춘 뒤 보고한다.
+  - 확인 기록(12-28, 사용자 결정 아님): native v0.1.1을 넣은 실제 번들(macOS arm64)에서 import가 실패했다. Ask 모드의
+    자식이 승인을 물으려 하면 `No module named 'prompt_toolkit'` 오류로 자식 실행이 끝나고, 질문은 host에 오지 않는다.
+    그래서 `prompt-toolkit` 3.0.52(native lock과 같은 버전)를 추가했다. 다른 패키지의 버전은 바뀌지 않았다. 새 번들에서는
+    질문이 host에 오고, 허용한 뒤에 자식이 작업을 마친다. 설치본 CI는 다섯 타깃에서 번들 패키지로 이 경로를 실행한다
+    (`scripts/studio-preview/host-release/probes/childQuestion.py`).
 - **취소된 자식이 한 일의 표시(G13 S1, 11-17 사용자 결정):** native는 위임이 취소되면 자식이 한 일의 보고를
   다음 요청 때 모델에게 전달한다(메모리 전용). TUI는 같은 내용을 화면에 그리지만, ACP로는 자식별 중지 상태와 사용량만
   온다. 그래서 Studio 변경만으로는 취소 직후에 그 내용을 보여 줄 수 없다. aelix-ai에 요청하고(aelix-ai #800) 조건부로
