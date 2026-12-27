@@ -111,6 +111,7 @@ vi.mock('@arco-design/web-react', () => ({
 }));
 
 import AcpRuntimeRestartButton from '@/renderer/components/agent/AcpRuntimeRestartButton';
+import { onConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 
 describe('AcpRuntimeRestartButton', () => {
   beforeEach(() => {
@@ -156,6 +157,22 @@ describe('AcpRuntimeRestartButton', () => {
     expect(mocks.markRestartStarted).not.toHaveBeenCalled();
     expect(mocks.markRestartSucceeded).not.toHaveBeenCalled();
     expect(mocks.revalidateConfig).toHaveBeenCalledWith('conversation-2');
+  });
+
+  it.each([
+    ['a standalone runtime', undefined, true],
+    ['a team member', { team_id: 'team-1', slot_id: 'slot-1' }, true],
+    ['nobody when the restart fails', undefined, false],
+  ])('tells the open chat to read its messages again after restarting %s', async (_name, team, succeeds) => {
+    if (!succeeds) mocks.restartConversation.mockRejectedValueOnce(new Error('restart rejected'));
+    const readAgain = vi.fn();
+    const stop = onConversationRuntimeReady('conversation-1', readAgain);
+    const user = userEvent.setup();
+    render(<AcpRuntimeRestartButton conversation_id='conversation-1' team={team} />);
+    await user.click(screen.getByRole('button', { name: 'confirm restart' }));
+    await waitFor(() => expect(succeeds ? mocks.messageSuccess : mocks.messageError).toHaveBeenCalled());
+    stop();
+    expect(readAgain).toHaveBeenCalledTimes(succeeds ? 1 : 0);
   });
 
   it('recovers the standalone runtime gate from the backend summary when restart fails', async () => {
