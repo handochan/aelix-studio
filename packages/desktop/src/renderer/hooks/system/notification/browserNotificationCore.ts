@@ -132,5 +132,9 @@ export const createBrowserNotificationController = (deps: BrowserNotificationDep
     }
   };
 
-  return { onStreamMessage };
+  /** A request of a chat that is not open here has no frame (Studio #193); its source tells each one once. */
+  const onBackgroundApproval = (conversation_id: string): void =>
+    onStreamMessage({ type: 'acp_permission', conversation_id });
+
+  return { onStreamMessage, onBackgroundApproval };
 };

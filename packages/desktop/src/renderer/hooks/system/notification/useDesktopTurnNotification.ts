@@ -9,7 +9,10 @@ import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { configService } from '@/common/config/configService';
 import { isElectronDesktop } from '@/renderer/utils/platform';
-import { getSnapshotConversationName } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
+import {
+  getSnapshotConversationName,
+  onBackgroundApproval,
+} from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { createBrowserNotificationController, truncateConversationName } from './browserNotificationCore';
 
 /**
@@ -58,8 +61,10 @@ export const useDesktopTurnNotification = (): void => {
     });
 
     const disposeStream = streamEmitter.on(controller.onStreamMessage);
+    const disposeApprovals = onBackgroundApproval(controller.onBackgroundApproval);
     return () => {
       disposeStream();
+      disposeApprovals();
     };
   }, [t]);
 };

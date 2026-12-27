@@ -7,6 +7,7 @@
 import { ipcBridge } from '@/common';
 import { isStudioManualCallId } from '@/common/chat/chatLib';
 import type { TChatConversation } from '@/common/config/storage';
+import { createApprovalWatch } from '@/renderer/pages/conversation/GroupedHistory/utils/approvalWatch';
 import { addEventListener } from '@/renderer/utils/emitter';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
@@ -215,6 +216,9 @@ export const applyWaitingConfirmationTransition = (
  */
 export const shouldReconcileMarkWaiting = (pendingConfirmations: number): boolean => pendingConfirmations > 0;
 
+/** Latest Aelix chats that a new or reconnected window reads once. */
+const RECENT_CONVERSATIONS = 10;
+
 type ConversationListSyncSnapshot = {
   conversations: TChatConversation[];
   generatingConversationIds: Set<string>;
@@ -262,13 +266,16 @@ let generatingConversationIdsState = new Set<string>();
 // multiple concurrent confirmations clear correctly one at a time.
 let waitingConfirmationIdsByConversationState = new Map<string, Set<string>>();
 let waitingConfirmationConversationIdsState = new Set<string>();
-// Chats whose S3 model holds an open question (Studio #93). A turn's end does not
-// settle a background child's question, so stream frames never change this set.
+// Chats with an open scoped question: from their S3 model while they are open (Studio #93),
+// from `approvalWatch` otherwise (Studio #193). A turn's end does not settle a background
+// child's question, so stream frames never change this set.
 const openQuestionConversationIds = new Set<string>();
 let completionUnreadConversationIdsState = new Set<string>();
 let manualUnreadConversationIdsState = readStoredManualUnread();
 let completedConversationIdsState = new Set<string>();
 let conversation_idsState = new Set<string>();
+// The standalone Aelix chats among them, newest first.
+let aelixConversationIdsState = new Set<string>();
 // Full id → owning project_id map over ALL loaded conversations (incl. the team
 // member rows filtered out of `conversationsState`). Every row from
 // GET /api/conversations carries project_id, so this lets the route publish the
@@ -350,6 +357,10 @@ const refreshConversations = () => {
           return extra?.is_health_check !== true && !extra?.team_id && !extra?.teamId;
         });
         conversationsState = filteredData;
+        const isFirstList = conversation_idsState.size === 0;
+        aelixConversationIdsState = new Set(
+          filteredData.filter(({ type, extra }) => type === 'acp' && extra?.backend === 'aelix').map(({ id }) => id)
+        );
         // Use ALL conversation IDs (including team/legacy health-check rows) so the
         // responseStream listener recognises them as known and doesn't
         // trigger an infinite refreshConversations loop.
@@ -358,6 +369,7 @@ const refreshConversations = () => {
         // resolvable too — the team route looks up its leader conversation here.
         projectIdByIdState = new Map(items.map((conversation) => [conversation.id, conversation.project_id ?? null]));
         emitStoreChange();
+        if (isFirstList) watchRecentConversations();
         return;
       }
 
@@ -509,9 +521,9 @@ export const reconcileWaitingConfirmationFromRuntime = (
 };
 
 /**
- * What the S3 model of an open chat knows about its scoped questions (Studio #93). The Host
- * sends their frames, and their removal, only to windows subscribed to that chat, so the model
- * reports them instead of the stream.
+ * What this window knows about the scoped questions of an Aelix chat. The Host sends their
+ * frames, and their removal, only to windows subscribed to that chat, so its S3 model reports
+ * them instead of the stream (Studio #93), and `approvalWatch` while the chat is not open.
  * @param open - whether one waits for the user, or null when the chat has no S3 model (any more)
  */
 export const syncOpenQuestions = (conversation_id: string, open: boolean | null): void => {
@@ -520,6 +532,39 @@ export const syncOpenQuestions = (conversation_id: string, open: boolean | null)
   // The model has read the pending list itself, so the runtime summary's count adds nothing.
   if (open !== null) clearWaitingConfirmationById(conversation_id, RUNTIME_PENDING_CONFIRMATION_ID);
   publishWaiting(conversation_id);
+};
+
+const backgroundApprovalListeners = new Set<(conversation_id: string) => void>();
+
+/** Run `listener` for each new approval request of an Aelix chat that is not open in this window. */
+export const onBackgroundApproval = (listener: (conversation_id: string) => void): (() => void) => {
+  backgroundApprovalListeners.add(listener);
+  return () => {
+    backgroundApprovalListeners.delete(listener);
+  };
+};
+
+const approvalWatch = createApprovalWatch({
+  // Agents of a team ask through the team, and those of other backends ask every window.
+  concerns: (id) => aelixConversationIdsState.has(id) || (conversation_idsState.has(id) ? false : undefined),
+  heard: (id) => {
+    const ids = waitingConfirmationIdsByConversationState.get(id);
+    return ids ? ids.size - (ids.has(RUNTIME_PENDING_CONFIRMATION_ID) ? 1 : 0) : 0;
+  },
+  isWaiting: (id) => waitingConfirmationConversationIdsState.has(id),
+  setWaiting: syncOpenQuestions,
+  announce: (id) => backgroundApprovalListeners.forEach((listener) => listener(id)),
+});
+
+/** Tell the list that this window shows an Aelix chat, until the returned function is called. */
+export const showAelixConversation = approvalWatch.show;
+
+/**
+ * A chat sends nothing while it waits, and its list row does not say that it runs. So a window
+ * that may have missed the start asks for the latest chats once.
+ */
+const watchRecentConversations = () => {
+  for (const id of [...aelixConversationIdsState].slice(0, RECENT_CONVERSATIONS)) approvalWatch.add(id);
 };
 
 const markCompletionUnread = (conversation_id: string) => {
@@ -614,6 +659,7 @@ const initializeConversationListSyncStore = () => {
   ipcBridge.conversation.listChanged.on((event) => {
     if (event.action === 'deleted') {
       clearGenerating(event.conversation_id, 'deleted');
+      approvalWatch.remove(event.conversation_id);
       openQuestionConversationIds.delete(event.conversation_id);
       clearAllWaitingConfirmation(event.conversation_id);
       clearCompletionUnreadState(event.conversation_id);
@@ -682,7 +728,12 @@ const initializeConversationListSyncStore = () => {
     }
     if (decision.markGenerating) {
       markGenerating(conversation_id, 'stream');
+      approvalWatch.add(conversation_id);
     }
+  });
+  ipcBridge.realtime.reconnected.on(() => {
+    approvalWatch.resume();
+    watchRecentConversations();
   });
   ipcBridge.conversation.turnCompleted.on((event) => {
     if (isTerminalTurnState(event.state) && activeConversationIdState !== event.session_id) {
@@ -697,6 +748,10 @@ const initializeConversationListSyncStore = () => {
 export const useConversationListSync = () => {
   useEffect(() => {
     initializeConversationListSyncStore();
+    // This hook lives as long as the signed-in layout.
+    approvalWatch.start();
+    watchRecentConversations();
+    return approvalWatch.stop;
   }, []);
 
   const {
