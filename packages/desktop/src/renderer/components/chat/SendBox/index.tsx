@@ -2249,14 +2249,14 @@ const SendBox: React.FC<{
           )}
         </div>
         {!isSingleLine && (
-          <div className='flex items-center justify-between gap-2 w-full'>
+          <div className={`flex items-center justify-between gap-2 w-full ${isMobile ? '' : 'sendbox-action-row'}`}>
             <div
               className={
                 isMobileCompact
                   ? 'flex-shrink-0 sendbox-tools sendbox-tools-mobile-compact'
                   : isMobile
                     ? 'sendbox-tools sendbox-tools-scroll-mobile'
-                    : 'sendbox-tools'
+                    : 'flex-shrink-0 sendbox-tools'
               }
             >
               <span className='sendbox-left-tool-group'>
@@ -2265,7 +2265,7 @@ const SendBox: React.FC<{
               </span>
             </div>
             <div className='sendbox-actions flex items-center gap-1'>
-              {renderedRightTools}
+              {renderedRightTools && <div className='sendbox-right-tools flex min-w-0'>{renderedRightTools}</div>}
               {renderedSpeechButton}
               {sendButtonPrefix}
               {renderActionButtons()}

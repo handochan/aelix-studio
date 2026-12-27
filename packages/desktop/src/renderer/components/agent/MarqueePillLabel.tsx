@@ -11,12 +11,15 @@ import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 const MARQUEE_GAP = 32;
 /** Scroll speed in px per second */
 const MARQUEE_SPEED = 30;
+/** Between the name of a setting and its value, as in "Permission · Ask" */
+const NAME_SEPARATOR = ' · ';
 
 /**
  * A pill label that adapts to available space:
  * - When space is ample: shows full text (inline-block, sizes to content)
  * - When space is tight: shrinks via flex and clips text (no ellipsis)
  * - On hover when clipped: plays seamless marquee animation
+ * - With a `prefix`, the name of the setting gives way first, so that its value stays readable
  *
  * Active state is managed via React state so that parent re-renders
  * (e.g. Arco Dropdown hover) never reset visibility. Animation props
@@ -27,7 +30,8 @@ const MARQUEE_SPEED = 30;
  */
 const MarqueePillLabel: React.FC<{
   children: string;
-}> = ({ children }) => {
+  prefix?: string;
+}> = ({ children, prefix }) => {
   const containerRef = useRef<HTMLSpanElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
   const marqueeRef = useRef<HTMLSpanElement>(null);
@@ -57,6 +61,16 @@ const MarqueePillLabel: React.FC<{
   const handleMouseLeave = useCallback(() => {
     setActive(false);
   }, []);
+
+  const name = prefix && children.startsWith(prefix + NAME_SEPARATOR) ? prefix + NAME_SEPARATOR : '';
+  const text = name ? (
+    <>
+      <span className='pill-label-name min-w-0 overflow-hidden text-ellipsis whitespace-pre'>{name}</span>
+      <span className='shrink-0 ps-2px'>{children.slice(name.length)}</span>
+    </>
+  ) : (
+    children
+  );
 
   // Apply animation properties synchronously after React commits the
   // active state change — runs before browser paint, so no flicker.
@@ -90,20 +104,22 @@ const MarqueePillLabel: React.FC<{
         className='invisible absolute whitespace-nowrap leading-none pointer-events-none'
         aria-hidden='true'
       >
-        {children}
+        {text}
       </span>
       {/* Static text: visible by default, hidden when marquee is active.
           On mobile we clip with ellipsis since hover marquee never fires. */}
       <span
         className={
           active
-            ? 'leading-none invisible'
-            : isMobile
-              ? 'leading-none block overflow-hidden text-ellipsis'
-              : 'leading-none'
+            ? `leading-none invisible ${name ? 'flex' : ''}`
+            : name
+              ? 'leading-none flex'
+              : isMobile
+                ? 'leading-none block overflow-hidden text-ellipsis'
+                : 'leading-none'
         }
       >
-        {children}
+        {text}
       </span>
       {/* Marquee track: overlaid via absolute, visible only when active */}
       <span
@@ -114,9 +130,9 @@ const MarqueePillLabel: React.FC<{
             : 'invisible whitespace-nowrap leading-none absolute start-0 top-0'
         }
       >
-        {children}
+        {text}
         <span className='inline-block' style={{ width: MARQUEE_GAP }} />
-        {children}
+        {text}
       </span>
     </span>
   );

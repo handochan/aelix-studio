@@ -524,6 +524,86 @@ body[arco-theme='dark'] .sendbox-panel .send-button-custom--disabled svg * {
   overflow: hidden !important;
 }
 
+/* Desktop button row: the round buttons keep their size, and the pills on the right share what is left. A pill
+ * shortens the name of its setting first. Several pills in a narrow row show only their values; the icon, the
+ * tooltip and the panel still name the setting. The widths fit the English labels. */
+.sendbox-action-row {
+  container: sendbox-action-row / inline-size;
+  flex-wrap: wrap;
+}
+
+.sendbox-action-row > .sendbox-actions {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.sendbox-action-row > .sendbox-actions > :not(.sendbox-right-tools) {
+  flex-shrink: 0;
+}
+
+@container sendbox-action-row (max-width: 860px) {
+  .sendbox-right-tools:has(> * > :nth-child(4)) .pill-label-name {
+    display: none;
+  }
+
+  /* A long profile name must not squeeze the permission mode. */
+  .sendbox-right-tools > :has(> :nth-child(4)) > * {
+    max-width: 180px;
+  }
+}
+
+@container sendbox-action-row (max-width: 680px) {
+  .sendbox-right-tools:has(> * > :nth-child(3)) .pill-label-name,
+  .sendbox-right-tools:has(> * > :nth-child(4)) .i-icon-down {
+    display: none;
+  }
+
+  .sendbox-right-tools:has(> * > :nth-child(3)) .agent-mode-compact-pill {
+    padding-inline: 8px !important;
+  }
+
+  .sendbox-right-tools > :has(> :nth-child(4)) {
+    column-gap: 4px;
+  }
+
+  .sendbox-right-tools > :has(> :nth-child(3)) > * {
+    max-width: 180px;
+  }
+}
+
+/* A Team column: even a single pill has no room for the name. */
+@container sendbox-action-row (max-width: 320px) {
+  .sendbox-right-tools .pill-label-name,
+  .sendbox-right-tools .i-icon-down {
+    display: none;
+  }
+
+  .sendbox-right-tools .agent-mode-compact-pill {
+    padding-inline: 8px !important;
+  }
+}
+
+/* Too narrow for several values as well: the pills get lines of their own below the buttons. */
+@container sendbox-action-row (max-width: 560px) {
+  .sendbox-action-row > .sendbox-actions:has(> .sendbox-right-tools > * > :nth-child(3)) {
+    display: contents;
+  }
+
+  .sendbox-right-tools:has(> * > :nth-child(3)) {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .sendbox-right-tools > * {
+    flex-wrap: wrap;
+  }
+
+  .sendbox-action-row > .sendbox-tools {
+    margin-inline-end: auto;
+  }
+}
+
 /* Pill marquee animation for overflowing text */
 @keyframes pill-marquee {
   0% {
