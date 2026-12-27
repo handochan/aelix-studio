@@ -113,11 +113,12 @@ const ControlPill: React.FC<{ controls: Controls; panel: ControlsPanel }> = ({ c
         </FocusPanel>
       }
     >
-      <span className='inline-flex' ref={trigger}>
+      <span className='inline-flex min-w-0' ref={trigger}>
         <RuntimeSelectorPill
           testId={`aelix-${panel}-pill`}
           className='sendbox-model-btn agent-mode-compact-pill'
           label={`${t(`${KEY}.${panel}.label`)} · ${controlSummary(t, controls, panel)}`}
+          labelPrefix={t(`${KEY}.${panel}.label`)}
           leading={<span className='shrink-0 inline-flex items-center'>{icon}</span>}
           trailing={<Down size={12} className='text-t-tertiary shrink-0' />}
           loading={controls.writing !== null}

@@ -47,4 +47,19 @@ describe('RuntimeSelectorPill', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(ref.current).toBe(button);
   });
+
+  it('keeps the full label for screen readers and as a tooltip when its name can be left out', () => {
+    render(
+      <>
+        <RuntimeSelectorPill testId='named' className='pill' label='Tools · Inherited' labelPrefix='Tools' />
+        <RuntimeSelectorPill testId='plain' className='pill' label='Auto' />
+      </>
+    );
+
+    const named = screen.getByRole('button', { name: 'Tools · Inherited' });
+    expect(named).toBe(screen.getByTestId('named'));
+    expect(named).toHaveAttribute('title', 'Tools · Inherited');
+    expect(screen.getByTestId('plain')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('plain')).not.toHaveAttribute('aria-label');
+  });
 });
