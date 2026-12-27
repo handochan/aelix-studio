@@ -41,13 +41,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify the release notes exist
-        run: |
-          notes="docs/releases/v$(node -p "require('./package.json').version").md"
-          test -s "$notes"
-          if grep -n PENDING "$notes"; then
-            echo '::warning::The release notes still have a PENDING section; a tag build would stop here'
-          fi
+      - name: Report what would stop a tag build in the notes and guides
+        run: node scripts/studio-preview/packaging/releaseNotes.mjs --rehearse
       - name: Verify and stage the exact qualified files
         uses: ./.github/actions/stage-release
         with:

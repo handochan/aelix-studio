@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import yaml from 'js-yaml';
@@ -11,6 +20,7 @@ import {
   verifyPublishedAssets,
   writeBuildReceipt,
 } from '../../scripts/studio-preview/packaging/releaseReceipt.mjs';
+import { releaseProblems } from '../../scripts/studio-preview/packaging/releaseNotes.mjs';
 
 const projectRoot = resolve(__dirname, '../..');
 const itWithBash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0 ? it : it.skip;
@@ -94,6 +104,7 @@ describe('release packaging configuration', () => {
       writeFileSync(resolve(directory, name), payload);
       writeFileSync(resolve(directory, 'latest.yml'), JSON.stringify({ version, files: [{ url: name, sha512 }] }));
 
+      vi.stubEnv('STUDIO_APPROVED_UPDATE_VERSION', version);
       writeBuildReceipt({
         directory,
         target: 'win32-x64',
@@ -106,7 +117,12 @@ describe('release packaging configuration', () => {
       const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
       expect(receipt).toMatchObject({ installer: name, mode: 'internal', signing: { status: 'unsigned' } });
       expect(receipt.files).toContainEqual({ name, sha256, bytes: Buffer.byteLength(payload) });
+      // The first Beta never opens in-app updates, even if someone sets the approval variable to it.
+      const updatable = version !== '0.1.0-beta.1';
+      expect(receipt.updateFeedApproved).toBe(updatable);
+      expect(receipt.files.some((file: { name: string }) => file.name === 'latest.yml')).toBe(updatable);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -261,7 +277,8 @@ function writeTarget(
   const linux = target.startsWith('linux-');
   const installer = `aelix-studio-${version}-${suffix}`;
   const updaterFiles = darwin ? [updater, installer.replace(/\.dmg$/, '.zip')] : [updater];
-  const files = [installer, ...updaterFiles].map((name) => writeAsset(directory, name));
+  const built = [installer, ...updaterFiles].map((name) => writeAsset(directory, name));
+  const files = approved ? built : built.filter(({ name }) => name === installer);
   const signature = { signerThumbprint: 'a'.repeat(40), timestampThumbprint: 'b'.repeat(40) };
   const notarized = {
     status: 'developer-id-notarized-stapled',
@@ -455,7 +472,14 @@ describe('release staging', () => {
           GITHUB_STEP_SUMMARY: '',
         },
       });
-      return { status, assets: existsSync(assets) ? readdirSync(assets).sort() : [] };
+      const manifest = resolve(assets, 'studio-darwin-arm64-sha256.json');
+      return {
+        status,
+        assets: existsSync(assets) ? readdirSync(assets).sort() : [],
+        listed: existsSync(manifest)
+          ? JSON.parse(readFileSync(manifest, 'utf8')).files.map(({ name }: { name: string }) => name)
+          : [],
+      };
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
@@ -471,13 +495,15 @@ describe('release staging', () => {
     'studio-webui-sha256.json',
   ].sort();
 
+  const staged = { status: 0, assets: expectedAssets, listed: [`aelix-studio-${version}-mac-arm64.dmg`] };
+
   it('stages five installers and the tested WebUI packages, and no updater file or Windows WebUI', () => {
-    expect(stage()).toEqual({ status: 0, assets: expectedAssets });
+    expect(stage()).toEqual(staged);
   });
 
   it('rehearses the same files without a tag, and refuses to stage without one', () => {
     const ref = 'refs/heads/main';
-    expect(stage({ operation: 'rehearse', ref })).toEqual({ status: 0, assets: expectedAssets });
+    expect(stage({ operation: 'rehearse', ref })).toEqual(staged);
     expect(stage({ ref }).status).not.toBe(0);
   });
 
@@ -532,11 +558,18 @@ describe('release workflows', () => {
     const job = release.jobs.release;
     expect(job.if).toBe("vars.PUBLISH_RELEASE == 'true'");
     expect(job.needs).toEqual(['build-pipeline', 'pack-web-cli']);
-    const create = job.steps?.find(({ run }) => run?.includes('gh release create'))?.run ?? '';
-    expect(create).toContain('--draft --verify-tag');
-    expect(create).toContain('--prerelease');
-    expect(create).toContain('--notes-file "docs/releases/$GITHUB_REF_NAME.md"');
-    expect(create).not.toMatch(/--latest|--generate-notes|--draft=false/);
+    expect(job.steps?.at(-1)?.run).toBe('node scripts/studio-preview/packaging/releaseDraft.mjs release-assets');
+  });
+
+  it('builds public files with pinned tools', () => {
+    const files = ['_build-reusable', 'pack-web-cli', 'build-and-release'];
+    const text = files.map((name) => readProjectFile(`.github/workflows/${name}.yml`)).join('\n');
+    const tools = [...text.matchAll(/uses: ((?:oven-sh|astral-sh)\/[\w-]+)@(\S+)/g)];
+    expect(tools).toHaveLength(5);
+    for (const [, , revision] of tools) expect(revision).toMatch(/^[a-f0-9]{40}$/);
+    expect(text).not.toContain('bun-version: latest');
+    expect(text.match(/bun-version-file: \.bun-version/g)).toHaveLength(4);
+    expect(readProjectFile('.bun-version').trim()).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('links every installer of this version in its release notes', () => {
@@ -549,10 +582,11 @@ describe('release workflows', () => {
     expect(notes).not.toContain('/releases/latest');
   });
 
-  it('stops a tag build while the notes or guides are unfinished', () => {
-    const verify = release.jobs['code-quality'].steps?.find(({ run }) => run?.includes('docs/releases'))?.run ?? '';
-    expect(verify).toContain('grep -rn PENDING "$notes" docs/guides/studio');
-    expect(verify).toMatch(/PENDING[\s\S]*exit 1/);
+  it('checks the notes and guides the same way in a tag build and a rehearsal', () => {
+    const script = 'node scripts/studio-preview/packaging/releaseNotes.mjs';
+    const runs = (job: Job) => job.steps?.map(({ run }) => run);
+    expect(runs(release.jobs['code-quality'])).toContain(script);
+    expect(runs(manual.jobs['rehearse-release'])).toContain(`${script} --rehearse`);
   });
 
   it('rehearses with the staging steps of a real release, and cannot publish', () => {
@@ -563,5 +597,150 @@ describe('release workflows', () => {
     for (const job of Object.values(manual.jobs)) expect(job.permissions).toBeUndefined();
     expect(readProjectFile('.github/workflows/build-manual.yml')).not.toContain('gh release');
     expect(readProjectFile('.github/actions/stage-release/action.yml')).not.toContain('gh release');
+  });
+});
+
+describe('release notes and guides', () => {
+  let directory: string;
+  const blob = 'https://github.com/handochan/aelix-studio/blob/main';
+  const write = (file: string, text: string) => {
+    mkdirSync(resolve(directory, file, '..'), { recursive: true });
+    writeFileSync(resolve(directory, file), text);
+  };
+
+  beforeEach(() => {
+    directory = mkdtempSync(resolve(tmpdir(), 'studio-release-notes-'));
+    write('package.json', JSON.stringify({ version: '1.2.3-beta.4' }));
+    write(
+      'docs/releases/v1.2.3-beta.4.md',
+      `[guide](${blob}/docs/guides/studio/limits.md#one) [text](${blob}/LICENSE)`
+    );
+    for (const name of ['install.md', 'limits.md', 'limits.ko-KR.md']) write(`docs/guides/studio/${name}`, '# Guide');
+    write('LICENSE', 'text');
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  it('accepts finished notes, and any tag only when it names this version', () => {
+    expect(releaseProblems(directory, 'v1.2.3-beta.4')).toEqual([]);
+    expect(releaseProblems(directory, undefined)).toEqual([]);
+    expect(releaseProblems(directory, 'v1.2.3')).toHaveLength(1);
+  });
+
+  it('finds missing notes, a missing install guide and a missing linked page', () => {
+    for (const file of ['docs/guides/studio/install.md', 'docs/guides/studio/limits.md', 'LICENSE']) {
+      const text = readFileSync(resolve(directory, file), 'utf8');
+      rmSync(resolve(directory, file));
+      expect(releaseProblems(directory, undefined)).toEqual([`Missing or empty: ${file}`]);
+      write(file, text);
+    }
+    rmSync(resolve(directory, 'docs/releases'), { recursive: true });
+    expect(releaseProblems(directory, undefined)).toEqual(['Missing or empty: docs/releases/v1.2.3-beta.4.md']);
+  });
+
+  it('finds an unfinished section by its marker or by its visible heading alone', () => {
+    const guide = 'docs/guides/studio/limits.ko-KR.md';
+    for (const text of [
+      '<!-- PENDING:start -->',
+      '# A\n\n## Pending: not merged yet',
+      '# A\n\n## 병합 대기: 남은 제한',
+    ]) {
+      write(guide, text);
+      expect(releaseProblems(directory, undefined)).toEqual([`Unfinished pending section: ${guide}`]);
+    }
+    write(guide, '# A\n\nA pending approval is shown in the chat.');
+    expect(releaseProblems(directory, undefined)).toEqual([]);
+  });
+});
+
+// The fake `gh` is an executable script, which Windows does not run.
+describe.skipIf(process.platform === 'win32')('release draft', () => {
+  const tag = 'v1.2.3-beta.4';
+  const script = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseDraft.mjs');
+  let directory: string;
+  let clone: string;
+  const git = (cwd: string, ...args: string[]) => {
+    const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+    const result = spawnSync('git', [...identity, ...args], { cwd, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr);
+  };
+  const releases = () => JSON.parse(readFileSync(resolve(directory, 'releases.json'), 'utf8'));
+
+  beforeEach(() => {
+    directory = mkdtempSync(resolve(tmpdir(), 'studio-release-draft-'));
+    clone = resolve(directory, 'clone');
+    const origin = resolve(directory, 'origin');
+    mkdirSync(origin);
+    git(origin, 'init', '-q');
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'one');
+    git(origin, 'tag', '-a', tag, '-m', 'release');
+    git(directory, 'clone', '-q', origin, clone);
+    mkdirSync(resolve(directory, 'staged'));
+    for (const name of ['a.dmg', 'b.json']) writeFileSync(resolve(directory, 'staged', name), name);
+    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([{ id: 1, tag_name: 'v0.0.1', draft: false }]));
+    // Like GitHub: a failed upload leaves the draft behind, and nothing stops a second one.
+    writeFileSync(
+      resolve(directory, 'gh'),
+      `#!${process.execPath}
+      const fs = require('node:fs'); const path = require('node:path'); const { createHash } = require('node:crypto');
+      const store = ${JSON.stringify(resolve(directory, 'releases.json'))};
+      const all = JSON.parse(fs.readFileSync(store)); const args = process.argv.slice(2);
+      const save = (value) => fs.writeFileSync(store, JSON.stringify(value));
+      if (args[0] === 'api' && args.includes('DELETE')) save(all.filter(({ id }) => id !== Number(args.at(-1).split('/').at(-1))));
+      else if (args[0] === 'api') console.log(JSON.stringify([all]));
+      else {
+        const files = args.slice(args.lastIndexOf('--prerelease') + 1);
+        const failing = process.env.FAKE_UPLOAD;
+        const assets = (failing === 'cut' ? files.slice(0, 1) : files).map((file) => ({
+          name: path.basename(file), size: fs.statSync(file).size,
+          digest: 'sha256:' + (failing === 'corrupt' ? '0' : createHash('sha256').update(fs.readFileSync(file)).digest('hex')),
+        }));
+        save([...all, { id: all.length + 1, tag_name: args[2], draft: args.includes('--draft'), html_url: 'https://draft/' + (all.length + 1), assets }]);
+        if (failing === 'cut') process.exit(1);
+      }`
+    );
+    chmodSync(resolve(directory, 'gh'), 0o755);
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  const create = (env: Record<string, string> = {}) =>
+    spawnSync(process.execPath, [script, resolve(directory, 'staged')], {
+      cwd: clone,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${directory}${delimiter}${process.env.PATH}`,
+        GITHUB_REF_NAME: tag,
+        GITHUB_REPOSITORY: 'owner/repo',
+        ...env,
+      },
+    });
+
+  it('creates one draft, and refuses to add a second one', () => {
+    expect(create().status).toBe(0);
+    expect(releases()).toHaveLength(2);
+    expect(releases()[1]).toMatchObject({
+      tag_name: tag,
+      draft: true,
+      assets: [{ name: 'a.dmg' }, { name: 'b.json' }],
+    });
+
+    const again = create();
+    expect(again.status).toBe(1);
+    expect(again.stdout).toContain('https://draft/2');
+    expect(releases()).toHaveLength(2);
+  });
+
+  it.each(['cut', 'corrupt'])('leaves no draft behind after a %s upload, so that a rerun works', (failure) => {
+    expect(create({ FAKE_UPLOAD: failure }).status).toBe(1);
+    expect(releases()).toEqual([{ id: 1, tag_name: 'v0.0.1', draft: false }]);
+    expect(create().status).toBe(0);
+  });
+
+  it('refuses a tag that moved after the build started', () => {
+    const origin = resolve(directory, 'origin');
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'two');
+    git(origin, 'tag', '-f', '-a', tag, '-m', 'moved');
+    expect(create().status).toBe(1);
+    expect(releases()).toHaveLength(1);
   });
 });

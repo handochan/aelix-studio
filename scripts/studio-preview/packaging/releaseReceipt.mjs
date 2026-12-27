@@ -62,12 +62,23 @@ function digest(file, algorithm, encoding) {
   return hash.digest(encoding);
 }
 
-function fileReceipt(directory, name) {
+export function fileReceipt(directory, name) {
   assert.equal(name, path.basename(name), 'Expected a flat artifact filename');
   const file = path.join(directory, name);
   const info = fs.lstatSync(file);
   assert(info.isFile() && info.size > 0, `Missing or empty release asset: ${name}`);
   return { name, bytes: info.size, sha256: digest(file, 'sha256', 'hex') };
+}
+
+/** Files that only the in-app updater uses. The macOS updater installs the ZIP, not the DMG. */
+function updaterFiles({ target, installer }) {
+  const { ext, metadata } = targets[target];
+  return ext === 'dmg' ? [metadata, installer.replace(/\.dmg$/, '.zip')] : [metadata];
+}
+
+/** Updater files reach a release only when the owner approved in-app updates for its version. */
+function releaseNames(receipt) {
+  return [receipt.installer, ...(receipt.updateFeedApproved ? updaterFiles(receipt) : [])];
 }
 
 function checkReceiptIdentity(receipt, expected) {
@@ -78,9 +89,7 @@ function checkReceiptIdentity(receipt, expected) {
   const filename = path.basename(receipt.installer);
   assert.equal(filename, receipt.installer);
   assert(filename.startsWith(`aelix-studio-${expected.version}-`) && filename.endsWith(`.${platform.ext}`));
-  const names = [receipt.installer, platform.metadata];
-  if (platform.ext === 'dmg') names.push(receipt.installer.replace(/\.dmg$/, '.zip'));
-  assert.deepEqual(receipt.files.map(({ name }) => name).sort(), names.sort());
+  assert.deepEqual(receipt.files.map(({ name }) => name).sort(), releaseNames(receipt).sort());
 }
 
 function checkReceipt(receipt, directory, expected = { version, commit: commit() }) {
@@ -93,9 +102,7 @@ export function writeBuildReceipt({ directory, target, signing, mode, receiptPat
   const installers = fs.readdirSync(directory).filter((name) => name.endsWith(`.${ext}`));
   assert.equal(installers.length, 1, 'Expected exactly one installer');
   const [installer] = installers;
-  const files = [installer, metadata];
   const updaterAsset = ext === 'dmg' ? installer.replace(/\.dmg$/, '.zip') : installer;
-  if (ext === 'dmg') files.push(updaterAsset);
   if (target === 'darwin-arm64') fs.renameSync(path.join(directory, 'latest-mac.yml'), path.join(directory, metadata));
   const updateInfo = parseYaml(fs.readFileSync(path.join(directory, metadata), 'utf8'));
   const expectedFile = updateInfo.files.find(({ url }) => url === updaterAsset);
@@ -113,8 +120,8 @@ export function writeBuildReceipt({ directory, target, signing, mode, receiptPat
     signing,
     updateFeedApproved: version !== '0.1.0-beta.1' && process.env.STUDIO_APPROVED_UPDATE_VERSION === version,
     installer,
-    files: files.map((name) => fileReceipt(directory, name)),
   };
+  receipt.files = releaseNames(receipt).map((name) => fileReceipt(directory, name));
   checkReceipt(receipt, directory);
   fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
   writeJson(receiptPath, receipt);
@@ -165,11 +172,6 @@ function qualify() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }
 
-/** Updater files reach a release only when the owner approved in-app updates for its version. */
-function releaseFiles({ installer, files, updateFeedApproved }) {
-  return updateFeedApproved ? files : files.filter(({ name }) => name === installer);
-}
-
 function qualificationReceipt(directory, target, expected) {
   const manifest = `studio-${target}-sha256.json`;
   const manifestFile = fileReceipt(directory, manifest);
@@ -196,11 +198,12 @@ function qualificationReceipt(directory, target, expected) {
     extensions: 'passed',
     outbound: target.startsWith('linux-') ? 'passed' : 'not-applicable',
   });
+  const { files, updateFeedApproved } = receipt;
   return {
     manifest: manifestFile,
-    files: receipt.files,
-    published: releaseFiles(receipt),
-    updateFeedApproved: receipt.updateFeedApproved,
+    files,
+    unreleased: updateFeedApproved ? [] : updaterFiles(receipt),
+    updateFeedApproved,
   };
 }
 
@@ -246,17 +249,18 @@ function stageRelease(downloadDir, releaseDir, evidenceDir, rehearsal = false) {
   const names = new Map();
   const sources = Object.keys(targets).map((target) => {
     const directory = path.join(downloadDir, `studio-build-${target}`);
-    const { manifest, files, published } = qualificationReceipt(directory, target, expected);
+    const { manifest, files, unreleased } = qualificationReceipt(directory, target, expected);
     addFiles(names, [manifest, ...files]);
-    assert.deepEqual(fs.readdirSync(directory).sort(), [manifest.name, ...files.map(({ name }) => name)].sort());
+    const built = [manifest.name, ...files.map(({ name }) => name), ...unreleased];
+    assert.deepEqual(fs.readdirSync(directory).sort(), built.sort());
     for (const file of files) assert.deepEqual(fileReceipt(directory, file.name), file);
-    return { directory, manifest, published };
+    return { directory, manifest, files };
   });
   const webui = webuiSources(downloadDir);
   fs.mkdirSync(releaseDir);
   fs.mkdirSync(evidenceDir);
-  for (const { directory, manifest, published } of sources) {
-    for (const { name } of [manifest, ...published])
+  for (const { directory, manifest, files } of sources) {
+    for (const { name } of [manifest, ...files])
       fs.copyFileSync(path.join(directory, name), path.join(releaseDir, name));
     fs.copyFileSync(path.join(directory, manifest.name), path.join(evidenceDir, manifest.name));
   }
@@ -286,8 +290,8 @@ export function verifyPublishedAssets(evidenceDir, publishedDir, origin) {
   const manifests = [];
   const approvals = new Set();
   for (const target of Object.keys(targets)) {
-    const { manifest, published, updateFeedApproved } = qualificationReceipt(evidenceDir, target, origin);
-    addFiles(expectedFiles, [manifest, ...published]);
+    const { manifest, files, updateFeedApproved } = qualificationReceipt(evidenceDir, target, origin);
+    addFiles(expectedFiles, [manifest, ...files]);
     manifests.push(manifest.name);
     approvals.add(updateFeedApproved);
   }

@@ -21,18 +21,10 @@ jobs:
         with:
           node-version: '22'
       - name: Verify the tag, the release notes and the user guides
-        run: |
-          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-          notes="docs/releases/$GITHUB_REF_NAME.md"
-          test -s "$notes"
-          test -s docs/guides/studio/install.md
-          if grep -rn PENDING "$notes" docs/guides/studio; then
-            echo '::error::Finish or drop the PENDING sections before releasing this version'
-            exit 1
-          fi
-      - uses: oven-sh/setup-bun@v2
+        run: node scripts/studio-preview/packaging/releaseNotes.mjs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run format:check
@@ -79,13 +71,7 @@ jobs:
         uses: ./.github/actions/stage-release
         with:
           operation: stage
-      - name: Stage a new release draft for the existing product tag
+      - name: Create the one release draft for the existing product tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch --no-tags origin "refs/tags/$GITHUB_REF_NAME"
-          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
-          options=(--draft --verify-tag --title "Aelix Studio ${GITHUB_REF_NAME#v}")
-          options+=(--notes-file "docs/releases/$GITHUB_REF_NAME.md")
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${options[@]}" release-assets/*
+        run: node scripts/studio-preview/packaging/releaseDraft.mjs release-assets

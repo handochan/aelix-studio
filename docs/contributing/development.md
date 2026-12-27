@@ -194,11 +194,18 @@ a `PENDING` section. After the five installers and the standalone WebUI have pas
 **draft** pre-release with those notes. Only people with write access see a draft. Publishing it is
 a separate, manual step under #9.
 
+The artifacts of an Actions run are not private. Before a release is published, any signed-in GitHub
+user can already download the installers of a tag build or a rehearsal from its run page.
+
 The draft holds the five installers, their `studio-<target>-sha256.json` manifests, and the
 standalone WebUI installer with its macOS and Linux packages. The Windows WebUI package stays an
 Actions artifact, because CI packs it without installing or running it. The updater files
 (`latest*.yml` and the macOS ZIPs) stay out of the draft unless the version is approved for in-app
 updates. The staging job also saves the manifests as workflow evidence for the exact tag commit.
+
+The last job stops if a release or draft for the tag already exists, or if the tag has moved. It
+compares every uploaded file with the staged one, and deletes a draft whose upload failed, so that
+**Re-run failed jobs** starts clean. Delete an older draft yourself before you run it again.
 
 #### First Beta: a release without code signing
 
@@ -225,13 +232,17 @@ The owner publishes in this order:
 3. In **Settings → Releases**, select **Enable release immutability**. GitHub then locks the tag
    and files when the release is published, and signs a record of them that
    `gh release verify-asset` can check. It covers only releases published after you enable it.
+   The price: you cannot replace a file afterwards, and the tag name stays used even if you delete
+   the release. A mistake then needs a new version, and only `0.1.0-beta.1` is approved to be
+   unsigned.
 4. Set the repository variable `PUBLISH_RELEASE` to `true`.
 5. Create the tag on the rehearsed commit and push that single tag. Do not use `git push --tags`:
    a clone also holds the upstream tags, and GitHub starts no workflow when more than three tags
    arrive at once.
-6. Open the draft on the Releases page. Check that it has the file names of the rehearsal. The
-   SHA-256 values differ, because the tag builds again. Download an installer with a browser and
-   install it on a real computer.
+6. Open the Releases page and make sure that there is **exactly one draft** for the tag. Compare
+   its SHA-256 values with the table in the summary of the **tag run**. The rehearsal has other
+   values, because the tag builds again. Download an installer with a browser and install it on a
+   real computer.
 7. Publish the draft. Leave **Set as a pre-release** on.
 8. Set `PUBLISH_RELEASE` back to `false`, then update the homepage.
 

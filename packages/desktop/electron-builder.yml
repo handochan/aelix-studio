@@ -10,6 +10,7 @@ protocols:
 
 extraMetadata:
   name: aelix-studio
+  description: Desktop and web workspace for the Aelix agent
   desktopName: aelix-studio.desktop
   author:
     name: Aelix Studio
