@@ -22,12 +22,15 @@ const rowOf = (conversationId: string, { id, callId, title }: ChildQuestion): IM
   content: { session_id: '', options: [], tool_call: { tool_call_id: callId, title: title ?? undefined } },
 });
 
-/** Every question the model holds has one row, in the order they were asked, and no other row remains. */
+/**
+ * Every open question has one row, in the order they were asked, and no row remains without its question. A settled one
+ * keeps its row, but does not get it back: it goes with its turn when the agent loads its session again.
+ */
 function placeRows(list: TMessage[], conversationId: string, questions: readonly ChildQuestion[]): TMessage[] {
   const wanted = new Set(questions.map((question) => PREFIX + question.id));
   const kept = list.filter((message) => !isQuestionRow(message) || wanted.has(message.id));
   const placed = new Set(kept.filter(isQuestionRow).map((message) => message.id));
-  const missing = questions.filter((question) => !placed.has(PREFIX + question.id));
+  const missing = questions.filter(({ id, status }) => status !== 'settled' && !placed.has(PREFIX + id));
   if (missing.length === 0 && kept.length === list.length) return list;
   return [...kept, ...missing.map((question) => rowOf(conversationId, question))];
 }

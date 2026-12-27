@@ -79,7 +79,7 @@ const AcpChat: React.FC<{
   forkCapability,
   promptCapability,
 }) => {
-  useMessageLstCache(conversation_id);
+  useMessageLstCache(conversation_id, backend === 'aelix');
   const manualApprovalPending = usePendingConfirmationsRecovery(conversation_id);
   usePlanRecovery(conversation_id);
   useLateForkCapability(conversation_id, forkCapability);
