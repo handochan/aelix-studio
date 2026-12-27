@@ -36,8 +36,10 @@ The host retains `AIONCORE_LISTENING`, `AIONCORE_READY`, `.aioncore.log`, exit 3
 ### Aelix conversation fork
 
 The existing Fork action can branch a Studio-bound Aelix conversation at its
-latest message when the parent remains idle throughout the operation. Opening
-an existing conversation with the new adapter refreshes its fork capability.
+latest message or at any earlier reply of the agent, when the parent remains idle
+throughout the operation. The Host resolves an earlier reply to its native entry, and
+the child gets the session up to there. Opening an existing conversation with the
+new adapter refreshes its fork capability.
 The child has a new native session UUID and a separate ACP ID. Native owns the
 child's context and parent link. Studio keeps display messages and conversation
 metadata in the host database.
@@ -334,21 +336,20 @@ The Draft box holds its queue meanwhile, also after the user leaves the conversa
 
 - If the Host cannot confirm the cancellation, it answers 409 and refuses prompts and writes
   until the agent restarts or a late confirmation arrives. Studio reads the runtime state
-  again and shows a notice with the restart action. From aelix.15 the Host gives the reason in
+  again and shows a notice with the restart action. The Host gives the reason in
   `send_blocked_reason`: Studio offers the restart for `stop_unconfirmed` only, and any other
-  value just blocks sending. aelix.14 gives no reason and refuses for this one only.
+  value just blocks sending. A Host before aelix.15 gives no reason and refuses for this one only.
 - The Host pushes no update when a card, a refusal or a restart from another window ends.
   Studio reads such a state again after 2 seconds, then less often, up to every 30 seconds.
 - A `profiles/use`, `tools/set-active` or `selections/set` that ends in 409 `EXT_UNAVAILABLE`
-  never reached ACP. Studio says that nothing was sent and does not send it again.
+  or 429 `EXT_RATE_LIMITED` never reached ACP. Studio says that nothing was sent and does not
+  send it again.
   `EXT_STALE_BINDING` still means that the conversation reconnected.
 - When a card could not show the whole change, ACP sends none and refuses with
-  `detail:"undisplayable-change"`. Studio names that reason. For a refused session open this
-  needs Host aelix.15: aelix.14 drops the refusal data that carries the field, and Studio then
-  shows the general refusal text.
+  `detail:"undisplayable-change"`. Studio names that reason.
 
 Studio’s D16 and manual approval vectors are byte-identical to the fixtures of the pinned
-[ACP commit `2fca8d21b7b02635164274da3bb7e0aa159dc5cc`](https://github.com/handochan/aelix-acp/tree/2fca8d21b7b02635164274da3bb7e0aa159dc5cc/tests/fixtures):
+[ACP commit `b7b8a6ff311a09688739de12e58465cd680b9d08`](https://github.com/handochan/aelix-acp/tree/b7b8a6ff311a09688739de12e58465cd680b9d08/tests/fixtures):
 `studio-7-d16-v1.json` for decisions and refusals, and `acp-manual-approval-v1.json` for the
 card, reply and no-card refusals.
 
