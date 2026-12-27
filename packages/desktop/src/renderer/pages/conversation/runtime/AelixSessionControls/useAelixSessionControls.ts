@@ -26,6 +26,9 @@ import { sameRef } from './labels';
 /** Upper bound on continuation reads for one list, so a misbehaving cursor chain cannot spin. */
 const PAGE_LIMIT = 25;
 
+/** The Host refused a write with one of these before it sent anything. */
+const NOT_SENT = ['EXT_UNAVAILABLE', 'EXT_RATE_LIMITED'];
+
 export type Availability =
   | { kind: 'checking' }
   | { kind: 'detached' }
@@ -219,6 +222,7 @@ function refusalNotice(failure: ResourceFailure, target: WriteTarget, tools?: Se
     case 'profile-refused':
       return { tone: 'error', key: failure.detail ? 'profileUndisplayable' : 'profileRefused' };
     case 'EXT_UNAVAILABLE':
+    case 'EXT_RATE_LIMITED':
       return { tone: 'warning', key: 'notSent' };
     case 'write-failed':
       return { tone: 'error', key: 'writeFailed' };
@@ -780,7 +784,7 @@ export function useAelixSessionControls({
         return;
       }
       // "Nothing changed" would be wrong once the profile is restored and only its tools were not sent.
-      const toolsNotSent = profileRestored && failure?.reason === 'EXT_UNAVAILABLE';
+      const toolsNotSent = profileRestored && NOT_SENT.includes(failure?.reason ?? '');
       patch(target, (previous) =>
         failure
           ? { notice: toolsNotSent ? { tone: 'error', key: 'toolsFailed' } : refusalNotice(failure, 'restore', tools) }

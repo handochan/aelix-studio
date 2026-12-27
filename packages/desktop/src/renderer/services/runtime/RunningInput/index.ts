@@ -173,7 +173,7 @@ export function createRunningInputClient(
   async function discover(current: number): Promise<void> {
     const hostTurnId = getHostTurnId();
     const isCurrent = () => !disposed && current === generation;
-    let reply = await requestRelay(path);
+    let reply = await requestRelay(path, undefined, lifetime.signal, undefined, isCurrent);
     if (
       isCurrent() &&
       reply.kind === 'failure' &&
@@ -181,7 +181,7 @@ export function createRunningInputClient(
       (await refreshSession()) &&
       isCurrent()
     ) {
-      reply = await requestRelay(path);
+      reply = await requestRelay(path, undefined, lifetime.signal, undefined, isCurrent);
     }
     if (!isCurrent()) return;
     if (reply.kind === 'failure') {
@@ -223,7 +223,10 @@ export function createRunningInputClient(
     // H1 advertises requests only. The snapshot is read after discovery, without a socket subscription.
     const state = await requestRelay(
       path,
-      JSON.stringify({ bindingId, method: INPUT_METHODS.state, payload: {} } satisfies RelayCall)
+      JSON.stringify({ bindingId, method: INPUT_METHODS.state, payload: {} } satisfies RelayCall),
+      lifetime.signal,
+      undefined,
+      isCurrent
     );
     if (!isCurrent()) return;
     if (state.kind === 'failure' && observeMissingTask(state.failure)) return;
@@ -374,7 +377,9 @@ export function createRunningInputClient(
         method: INPUT_METHODS.imageState,
         payload: {},
       } satisfies RelayCall),
-      signal
+      signal,
+      undefined,
+      () => observation === imageObservation && !signal.aborted
     );
     const state = parseImageState(
       reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined,

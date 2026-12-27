@@ -1009,8 +1009,11 @@ describe('Aelix conversation controls: writes around a manual approval', () => {
     expect(postsOf(LOOKUP)).toHaveLength(0);
   });
 
-  it('says tools were not sent without sending them again', async () => {
-    replies.set(SET_TOOLS, () => failure(409, 'EXT_UNAVAILABLE'));
+  it.each([
+    [409, 'EXT_UNAVAILABLE'],
+    [429, 'EXT_RATE_LIMITED'],
+  ])('says tools were not sent without sending them again (%i %s)', async (status, code) => {
+    replies.set(SET_TOOLS, () => failure(status, code));
     render(<Routed />);
     await settle();
     await openPanel('tools');
