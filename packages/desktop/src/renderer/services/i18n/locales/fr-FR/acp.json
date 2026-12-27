@@ -177,6 +177,7 @@
         "allowed": "Autorisé",
         "denied": "Non autorisé",
         "withdrawn": "Demande retirée. Aucune réponse n’est parvenue à l’agent.",
+        "unconfirmed": "Votre réponse : {{choice}}. Rien ne confirme qu’elle est arrivée.",
         "closed": "Cette demande n’est plus ouverte. Une réponse a été donnée ailleurs ou elle a été retirée.",
         "replaced": "Demande fermée, car la session de l’agent a été remplacée."
       }

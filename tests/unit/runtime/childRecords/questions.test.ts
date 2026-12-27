@@ -250,11 +250,26 @@ describe('S3 approval replies', () => {
     expect(harness.answerQuestion('p-1', 'reject-once')).toBeDefined();
   });
 
-  it('settles a question that is no longer listed after a lost reply', () => {
+  it.each<[string, (harness: Harness) => void]>([
+    ['is no longer listed', (harness) => readRows(harness, [])],
+    ['is taken back', (harness) => remove(harness, 'p-1')],
+  ])('keeps its own choice, unconfirmed, when the question %s after a lost reply', (_name, end) => {
     const { harness, tag } = answering();
     harness.dispatch({ type: 'answered', tag, reply: fail(0) });
-    readRows(harness, []);
-    expect(question(harness, 'p-1')).toMatchObject({ status: 'settled', result: 'closed' });
+    end(harness);
+    expect(question(harness, 'p-1')).toMatchObject({
+      status: 'settled',
+      result: 'unconfirmed',
+      choice: 'allow-once',
+    });
+  });
+
+  it('does not claim an answer that turned out not to have arrived', () => {
+    const { harness, tag } = answering();
+    harness.dispatch({ type: 'answered', tag, reply: fail(0) });
+    readRows(harness, rowsOf('allow-once', 4));
+    remove(harness, 'p-1');
+    expect(question(harness, 'p-1')).toMatchObject({ status: 'settled', result: 'closed', choice: null });
   });
 
   it('closes the question of the window that answered second, without another answer', () => {
@@ -290,11 +305,15 @@ describe('S3 approval replies', () => {
     expect(question(harness, 'p-1')).toMatchObject({ status: 'settled', result: 'answered' });
   });
 
-  it('claims no result when the question was removed and the reply was lost', () => {
+  it.each([
+    ['unconfirmed', 'the reply was lost', fail(0)],
+    ['unconfirmed', 'the reply timed out', fail(408)],
+    ['closed', 'the answer was refused', fail(400)],
+  ])('settles a question that was removed meanwhile as "%s" when %s', (result, _name, reply) => {
     const { harness, tag } = answering();
     remove(harness, 'p-1');
-    harness.dispatch({ type: 'answered', tag, reply: fail(0) });
-    expect(question(harness, 'p-1')).toMatchObject({ status: 'settled', result: 'closed' });
+    harness.dispatch({ type: 'answered', tag, reply });
+    expect(question(harness, 'p-1')).toMatchObject({ status: 'settled', result });
   });
 
   it('ignores a second click while the first answer is on its way', () => {
@@ -617,6 +636,17 @@ describe('S3 outcome of a question settled elsewhere', () => {
     }
     expect(pages).toBe(5);
     expect(question(harness, 'p-1')).toMatchObject({ result: 'closed', outcomeSeq: null });
+  });
+
+  it('reads what became of an answer whose reply was lost', () => {
+    const harness = ready();
+    ask(harness, 'p-1');
+    harness.dispatch({ type: 'answered', tag: harness.answerQuestion('p-1', 'allow-once')!, reply: fail(0) });
+    readRows(harness, []);
+    hint(harness, 7);
+    expect(reading(harness)).toEqual(['sub-b']);
+    page(harness, [line(1), line(2), line(3), line(4), line(5), approvalStep(6, 'asked'), approvalStep(7, 'allowed')]);
+    expect(question(harness, 'p-1').result).toBe('allowed');
   });
 
   it('does not read for the parent’s own question, which has no child records', () => {

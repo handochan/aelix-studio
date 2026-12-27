@@ -4,6 +4,9 @@ import { parseSubagentProgress } from '../parser';
 
 const TASK_CHARS = 80;
 
+/** DOM ID of a question's card, for what leads to it. */
+export const questionCardId = (id: string): string => 'question-card:' + id;
+
 /** Aelix's three fixed choices, by option ID and kind; any other option keeps the label it came with. */
 const OPTION_KEYS = new Map([
   ['allow-once:allow_once', 'acp.subagents.approval.options.allowOnce' as const],
@@ -19,11 +22,16 @@ export function optionKey(option: QuestionOption, fromChild: boolean) {
 
 /**
  * Text the user decides on, with characters that would hide or reorder it made visible:
- * controls (except line breaks and tabs), zero-width spaces, and bidirectional marks.
+ * controls (except line breaks and tabs), line separators, and whatever renders as nothing,
+ * such as bidirectional marks, fillers and tags. The two joiners stay as they are: Persian
+ * words and many emoji are written with them.
  */
-const HIDDEN = /[^\P{Cc}\n\t]|[\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu;
+const HIDDEN = /[^\P{Cc}\n\t]|[\u2028\u2029]|(?![\u200c\u200d])\p{Default_Ignorable_Code_Point}/gu;
 export const visibleText = (value: string): string =>
-  value.replace(HIDDEN, (character) => '\\u' + (character.codePointAt(0) ?? 0).toString(16).padStart(4, '0'));
+  value.replace(HIDDEN, (character) => {
+    const code = (character.codePointAt(0) ?? 0).toString(16).padStart(4, '0');
+    return code.length > 4 ? `\\u{${code}}` : '\\u' + code;
+  });
 
 /** What the tool would do: its command, or its whole input as JSON. */
 export function questionDetail(input: Record<string, unknown> | null): { command: boolean; text: string } | null {

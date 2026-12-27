@@ -177,6 +177,7 @@
         "allowed": "Allowed",
         "denied": "Not allowed",
         "withdrawn": "Withdrawn. No answer reached the agent.",
+        "unconfirmed": "Your answer: {{choice}}. No confirmation that it arrived.",
         "closed": "No longer open. It was answered elsewhere or withdrawn.",
         "replaced": "Closed because the agent session was replaced."
       }

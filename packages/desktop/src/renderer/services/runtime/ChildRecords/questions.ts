@@ -174,8 +174,9 @@ export function resolveOutcomes(state: ChildRecordsState, childId: string, pageR
   const caughtUp = child.cursor >= child.knownSeq;
   let probing = false;
   const questions = state.questions.map((question) => {
-    const ended = question.result === 'closed' || question.result === 'answered';
-    if (!ours(question) || !ended || question.outcomeSeq !== null) return question;
+    const { result: known } = question;
+    const readable = known === 'closed' || known === 'unconfirmed' || known === 'answered';
+    if (!ours(question) || !readable || question.outcomeSeq !== null) return question;
     const { openSeq, callId } = question;
     const record =
       openSeq === null || unsettled.has(callId)
@@ -208,10 +209,15 @@ export function resolveOutcomes(state: ChildRecordsState, childId: string, pageR
 
 /** End a question for good. A child's question that closed without a known result has its records read. */
 function settle(state: ChildRecordsState, question: ChildQuestion, result: QuestionResult): ChildRecordsState {
-  const probes = result === 'closed' && question.openSeq !== null && childOf(state, question)?.live ? 0 : -1;
+  const open = result === 'closed' || result === 'unconfirmed';
+  const probes = open && question.openSeq !== null && childOf(state, question)?.live ? 0 : -1;
   const next = put(state, { ...question, status: 'settled', confirmed: false, problem: null, result, probes });
   return question.child && result !== 'replaced' ? resolveOutcomes(next, question.child.id) : next;
 }
+
+/** How a question that is no longer pending ended. This view's own answer may have done it if its reply was lost. */
+const endOf = ({ status, problem }: ChildQuestion): QuestionResult =>
+  status === 'checking' && problem === 'unconfirmed' ? 'unconfirmed' : 'closed';
 
 /** A question was delivered or listed as pending. `seen` orders it against confirmations reads. */
 export function onQuestion(state: ChildRecordsState, asked: Asked, seen: number): ChildRecordsState {
@@ -261,7 +267,7 @@ export function onQuestionRemoved(state: ChildRecordsState, data: unknown): Chil
   if (question.status === 'settled') return state;
   // This view's own answer may be what consumed it; its reply says so.
   if (question.status === 'answering') return put(state, { ...question, removed: true });
-  return settle(state, question, 'closed');
+  return settle(state, question, endOf(question));
 }
 
 /** The user chose an option. Only a confirmed open question of the current binding takes one. */
@@ -282,18 +288,19 @@ export function onAnswered(state: ChildRecordsState, id: string | undefined, rep
   const question = findQuestion(state, id);
   if (question?.status !== 'answering') return state;
   if (reply.kind === 'success') return settle(state, question, 'answered');
-  if (question.removed) return settle(state, question, 'closed');
+  const { status, code } = reply;
+  // A 4xx other than a timeout says that the answer was not taken; anything else says nothing.
+  const lost = status < 400 || status >= 500 || status === 408;
+  if (question.removed) return settle(state, question, lost ? 'unconfirmed' : 'closed');
   const stale = question.child !== null && state.epoch !== null && question.child.epoch !== state.epoch;
   if (question.bindingId !== state.bindingId || stale) return settle(state, question, 'replaced');
-  const { status, code } = reply;
   // Refused before the Host looked at the instance: it is still open.
   const untouched = status === 401 || status === 413 || status === 415 || status === 429;
   if (untouched || (status === 403 && code !== 'EXT_METHOD_DENIED')) {
     return put(state, { ...question, status: 'open', sent: false, choice: null, problem: 'notSent' });
   }
   // Consumed, expired or lost: only the list of pending questions can tell. The answer is not sent again.
-  const definite = status >= 400 && status < 500 && status !== 408;
-  const problem = definite ? 'notSent' : 'unconfirmed';
+  const problem = lost ? 'unconfirmed' : 'notSent';
   return requestQuestions(put(state, { ...question, status: 'checking', confirmed: false, problem }));
 }
 
@@ -316,7 +323,7 @@ export function onQuestionsRead(state: ChildRecordsState, tag: RequestTag, reply
   }
   for (const question of next.questions) {
     const judged = question.status === 'open' || question.status === 'checking';
-    if (judged && !listed.has(question.id) && question.seen <= tag.id) next = settle(next, question, 'closed');
+    if (judged && !listed.has(question.id) && question.seen <= tag.id) next = settle(next, question, endOf(question));
   }
   return next;
 }

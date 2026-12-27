@@ -17,6 +17,7 @@ import {
   CONVERSATION,
   EPOCH,
   EVENTS,
+  NEW_EPOCH,
   approvalStep,
   card,
   childRow,
@@ -141,13 +142,41 @@ describe('S3 approval card', () => {
     expect(option('later')).toHaveTextContent('Ask me later');
   });
 
-  it('makes characters that could disguise a command visible', async () => {
+  it.each([
+    ['reorder a command', 'rm notes\u202etxt.\u200b\u0007', 'rm notes\\u202etxt.\\u200b\\u0007'],
+    ['render as nothing', 'rm a\u00ad\u3164\ufe0f\u{e0041}', 'rm a\\u00ad\\u3164\\ufe0f\\u{e0041}'],
+  ])('makes characters that %s visible', async (_name, command, shown) => {
     const host = createChatHost();
     await openChat(host);
     await ask(host, 'p-1', (data) => {
-      toolCallOf(data).raw_input = { command: 'rm notes\u202etxt.\u200b\u0007' };
+      toolCallOf(data).raw_input = { command };
     });
-    expect(screen.getByText('rm notes\\u202etxt.\\u200b\\u0007')).toBeInTheDocument();
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
+
+  it('leaves the joiners that Persian words are written with', async () => {
+    const host = createChatHost();
+    await openChat(host);
+    const command = 'cat فایل\u200cها.txt';
+    await ask(host, 'p-1', (data) => {
+      toolCallOf(data).raw_input = { command };
+    });
+    expect(screen.getByText(command)).toBeInTheDocument();
+  });
+
+  it('does not serialize a whole input again for another child’s activity', async () => {
+    const host = createChatHost();
+    await openChat(host);
+    const toJSON = vi.fn(() => 'a whole file');
+    await ask(host, 'p-1', (data) => {
+      toolCallOf(data).raw_input = { path: 'notes.md', content: { toJSON } };
+    });
+    expect(screen.getByText(/a whole file/)).toBeInTheDocument();
+    toJSON.mockClear();
+    await deliver(() =>
+      host.notify('activity', { epoch: EPOCH, children: [{ id: 'sub-a', state: 'running', end: null, seq: 9 }] })
+    );
+    expect(toJSON).not.toHaveBeenCalled();
   });
 
   it('sends one answer for this instance and shows the choice', async () => {
@@ -207,6 +236,20 @@ describe('S3 approval card', () => {
     expect(option('allow-once')).toBeEnabled();
   });
 
+  it('shows the choice, unconfirmed, when the reply was lost and the question is gone', async () => {
+    const host = createChatHost();
+    host.onAnswer = () => fail(0);
+    await openChat(host);
+    // The parent's own question has no records that could say more.
+    await ask(host, 'p-parent', (data) => {
+      delete toolCallOf(data)._meta;
+    });
+    fireEvent.click(option('allow-once'));
+    await deliver();
+    expect(result()).toHaveTextContent(`${APPROVAL}result.unconfirmed(choice=${APPROVAL}options.allowOnce)`);
+    expect(host.answers).toHaveLength(1);
+  });
+
   it.each([
     ['its child has ended', { state: 'stopped', end: 'stopped' }, {}, 'ended'],
     ['the session takes no answers', {}, { childApprovals: false }, 'off'],
@@ -247,8 +290,22 @@ describe('S3 approval card', () => {
       conversation_id: CONVERSATION,
       msgId: 'p-1',
     });
+    // The card, not a button in it: Enter must not answer by accident.
+    expect(cards()[0]).toHaveFocus();
     await remove(host);
     expect(document.querySelector('[data-child-waiting]')).toBeNull();
+  });
+
+  it('marks the child that asks, not an earlier one with the same ID', async () => {
+    const host = createChatHost();
+    await openChat(host);
+    host.epoch = NEW_EPOCH;
+    await deliver(() => host.notify('activity', { epoch: NEW_EPOCH, resync: true }));
+    await ask(host, 'p-1', (data) => {
+      (toolCallOf(data)._meta as Record<string, Wire>)['aelix/child'].epoch = NEW_EPOCH;
+    });
+    const rows = screen.getAllByRole('listitem').filter((item) => item.getAttribute('data-subagent-id') === 'sub-b');
+    expect(rows.map((item) => item.querySelector('[data-child-waiting="p-1"]') !== null)).toEqual([false, true]);
   });
 });
 

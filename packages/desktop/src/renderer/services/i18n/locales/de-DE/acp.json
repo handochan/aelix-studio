@@ -177,6 +177,7 @@
         "allowed": "Erlaubt",
         "denied": "Nicht erlaubt",
         "withdrawn": "Zurückgezogen. Keine Antwort hat den Agenten erreicht.",
+        "unconfirmed": "Deine Antwort: {{choice}}. Keine Bestätigung, dass sie angekommen ist.",
         "closed": "Nicht mehr offen. Sie wurde woanders beantwortet oder zurückgezogen.",
         "replaced": "Geschlossen, weil die Agentensitzung ersetzt wurde."
       }

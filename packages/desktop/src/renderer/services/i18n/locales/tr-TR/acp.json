@@ -177,6 +177,7 @@
         "allowed": "İzin verildi",
         "denied": "İzin verilmedi",
         "withdrawn": "Geri çekildi. Aracıya hiçbir yanıt ulaşmadı.",
+        "unconfirmed": "Yanıtınız: {{choice}}. Ulaştığı doğrulanamadı.",
         "closed": "Artık açık değil. Başka bir yerde yanıtlandı veya geri çekildi.",
         "replaced": "Aracı oturumu değiştiği için kapatıldı."
       }

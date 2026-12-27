@@ -177,6 +177,7 @@
         "allowed": "Permitido",
         "denied": "No permitido",
         "withdrawn": "Retirada. Ninguna respuesta llegó al agente.",
+        "unconfirmed": "Tu respuesta: {{choice}}. No hay confirmación de que llegara.",
         "closed": "Ya no está abierta. Se respondió en otro lugar o se retiró.",
         "replaced": "Cerrada porque se reemplazó la sesión del agente."
       }

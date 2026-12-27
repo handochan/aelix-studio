@@ -1,5 +1,5 @@
 import { Button, Card, Typography } from '@arco-design/web-react';
-import { Attention, CheckOne, Forbid } from '@icon-park/react';
+import { Attention, CheckOne, Forbid, Help } from '@icon-park/react';
 import classNames from 'classnames';
 import React, { useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +15,7 @@ import { useMessageList } from '../../../hooks';
 import { normalizePermissionOperationKind } from '../../../components/MessagePermission';
 import styles from '../../../components/MessagePermission/PermissionRequestPanel.module.css';
 import { useChildRecordsActions, useChildRecordsState } from '../ChildRecordsContext';
-import { optionKey, questionDetail, questionOrigin, visibleText } from './questionText';
+import { optionKey, questionCardId, questionDetail, questionOrigin, visibleText } from './questionText';
 
 const { Text } = Typography;
 
@@ -24,6 +24,7 @@ const RESULT_KEYS = {
   allowed: 'acp.subagents.approval.result.allowed',
   denied: 'acp.subagents.approval.result.denied',
   withdrawn: 'acp.subagents.approval.result.withdrawn',
+  unconfirmed: 'acp.subagents.approval.result.unconfirmed',
   closed: 'acp.subagents.approval.result.closed',
   replaced: 'acp.subagents.approval.result.replaced',
 } as const satisfies Record<QuestionResult, string>;
@@ -43,7 +44,7 @@ const Result: React.FC<{ question: ChildQuestion; choice: string }> = ({ questio
   const result = question.result ?? 'closed';
   const kind = question.options.find((option) => option.id === question.choice)?.kind;
   const allowed = result === 'allowed' || (result === 'answered' && kind?.startsWith('allow'));
-  const Icon = allowed ? CheckOne : Forbid;
+  const Icon = allowed ? CheckOne : result === 'unconfirmed' ? Help : Forbid;
   return (
     <div
       className={classNames(styles.feedback, allowed && styles.success)}
@@ -53,7 +54,7 @@ const Result: React.FC<{ question: ChildQuestion; choice: string }> = ({ questio
       data-question-result={result}
     >
       <Icon theme='outline' size='16' aria-hidden='true' />
-      <span>{t(RESULT_KEYS[result], result === 'answered' ? { choice } : {})}</span>
+      <span>{t(RESULT_KEYS[result], result === 'answered' || result === 'unconfirmed' ? { choice } : {})}</span>
     </div>
   );
 };
@@ -71,9 +72,12 @@ const QuestionCard: React.FC<{ id: string }> = ({ id }) => {
   const legendId = useId();
   const question = state?.questions.find((candidate) => candidate.id === id);
   const origin = useMemo(() => (question?.child ? questionOrigin(list, question) : null), [list, question]);
+  // An input can hold a whole file, and the state changes with every record of every child.
+  const input = question?.input ?? null;
+  const detail = useMemo(() => questionDetail(input), [input]);
   if (!state || !question) return null;
 
-  const { child, status, problem, choice, input, paths } = question;
+  const { child, status, problem, choice, paths } = question;
   const nameOf = (option: QuestionOption): string => {
     const key = optionKey(option, child !== null);
     return key ? t(key) : option.label;
@@ -83,7 +87,6 @@ const QuestionCard: React.FC<{ id: string }> = ({ id }) => {
   const who = origin?.index ? t('acp.subagents.child', { profile, index: origin.index }) : `${profile} (${child?.id})`;
   const purpose = typeof input?.description === 'string' ? visibleText(input.description) : undefined;
   const title = visibleText(question.title ?? '') || purpose || t('messages.permissionRequest');
-  const detail = questionDetail(input);
   const answering = status === 'answering';
   const blocked = status === 'open' ? questionBlock(state, question) : null;
   const { due, request, failures } = state.questionsRead;
@@ -94,8 +97,12 @@ const QuestionCard: React.FC<{ id: string }> = ({ id }) => {
 
   return (
     <Card
+      id={questionCardId(id)}
       className={styles.card}
       bordered={false}
+      role='group'
+      aria-label={title}
+      tabIndex={-1}
       data-testid='message-acp-permission-card'
       data-question-id={id}
       data-question-status={status}

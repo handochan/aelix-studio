@@ -145,6 +145,7 @@ export type I18nKey =
   | 'acp.subagents.approval.result.closed'
   | 'acp.subagents.approval.result.denied'
   | 'acp.subagents.approval.result.replaced'
+  | 'acp.subagents.approval.result.unconfirmed'
   | 'acp.subagents.approval.result.withdrawn'
   | 'acp.subagents.approval.show'
   | 'acp.subagents.approval.target'

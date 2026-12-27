@@ -134,10 +134,11 @@ export type QuestionOption = { id: string; label: string; kind: string };
  * How a question ended.
  * - `answered`: by this view, with `choice`.
  * - `allowed`, `denied`, `withdrawn`: from the child's own records, whoever caused it.
+ * - `unconfirmed`: this view answered with `choice`, the reply was lost, and it is no longer pending.
  * - `closed`: no longer pending, and nothing here says how.
  * - `replaced`: its binding or epoch is gone.
  */
-export type QuestionResult = 'answered' | 'allowed' | 'denied' | 'withdrawn' | 'closed' | 'replaced';
+export type QuestionResult = 'answered' | 'allowed' | 'denied' | 'withdrawn' | 'unconfirmed' | 'closed' | 'replaced';
 
 /**
  * One scoped permission question: an opaque, one-use pending instance of the Host.
