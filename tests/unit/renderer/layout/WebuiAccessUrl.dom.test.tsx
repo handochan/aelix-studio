@@ -404,18 +404,25 @@ describe('Desktop WebUI network access', () => {
   });
 });
 
-describe('WebUI on the home page', () => {
+describe('Buttons on the home page', () => {
+  const openLink = vi.fn();
   const quickActions = (
-    <QuickActionButtons onOpenLink={vi.fn()} onOpenBugReport={vi.fn()} inactiveBorderColor='' activeShadow='' />
+    <QuickActionButtons onOpenLink={openLink} onOpenBugReport={vi.fn()} inactiveBorderColor='' activeShadow='' />
   );
 
-  it('is named WebUI, not remote access', async () => {
+  it('ask for a star on the Studio repository', () => {
+    render(quickActions);
+    fireEvent.click(screen.getByText('conversation.welcome.quickActionStar'));
+    expect(openLink).toHaveBeenCalledExactlyOnceWith('https://github.com/handochan/aelix-studio');
+  });
+
+  it('name the WebUI, not remote access', async () => {
     mocks.getStatus.mockResolvedValue({ running: true, port: 25982, allowRemote: false, localUrl: '' });
     render(quickActions);
     expect(await screen.findByText('settings.webui.name · settings.webui.running')).toBeInTheDocument();
   });
 
-  it('shows that it could not open', async () => {
+  it('show that the WebUI could not open', async () => {
     render(quickActions);
     act(() => mocks.statusChanged.mock.calls[0][0]({ running: false, failure: { reason: 'password', port: 25982 } }));
     expect(screen.getByText('settings.webui.name · settings.webui.operationFailed')).toBeInTheDocument();
