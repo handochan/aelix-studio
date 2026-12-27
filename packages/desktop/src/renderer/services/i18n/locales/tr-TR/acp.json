@@ -109,7 +109,89 @@
       "loading": "Kayıtlar yükleniyor…",
       "retrying": "Kayıtlar yüklenemedi. Yeniden deneniyor…",
       "failed": "Bazı kayıtlar yüklenemedi.",
-      "retry": "Yeniden dene"
+      "retry": "Yeniden dene",
+      "approvalAllowed": "Onaylandı: {{name}}",
+      "approvalDenied": "Onaylanmadı: {{name}}",
+      "approvalWithdrawn": "Onay isteği geri çekildi: {{name}}"
+    },
+    "controls": {
+      "reconnecting": "Yeniden bağlanılıyor. Oturum doğrulanınca denetimler geri gelir.",
+      "starting": "Aracı başladıktan sonra mesaj alabilir.",
+      "gone": "Bu aracı artık mesaj alamıyor.",
+      "invalid": "Bu mesaj gönderilemiyor. Metnin boş veya bozuk olmadığını kontrol edin.",
+      "tooLarge": "Mesaj 64 KiB sınırını aşıyor. Göndermek için kısaltın.",
+      "dismiss": "Kapat",
+      "steer": {
+        "open": "Mesaj",
+        "label": "{{name}} için mesaj gönder",
+        "placeholder": "Bu aracıya neyi farklı yapacağını söyleyin",
+        "sending": "Mesaj gönderiliyor…",
+        "accepted": "Mesaj sıraya alındı. Aracı bir sonraki adımında okur.",
+        "refused": "Mesaj gönderilmedi: {{reason}}.",
+        "unknown": "Mesajın ulaştığı doğrulanamadı. Yeniden gönderilmedi."
+      },
+      "stop": {
+        "open": "Durdur",
+        "label": "Durdur: {{name}}",
+        "sending": "Durdurma isteniyor…",
+        "accepted": "Durdurma istendi. Bittiğinde durumu değişir.",
+        "refused": "Durdurulmadı: {{reason}}.",
+        "unknown": "Durdurma isteği doğrulanamadı. Yeniden gönderilmedi."
+      },
+      "reasons": {
+        "ended": "aracı zaten bitmişti",
+        "stale": "oturum değişti",
+        "changing": "bir komut çalışıyor veya oturum yeniden yükleniyor, bittiğinde yeniden deneyin",
+        "unavailable": "bu işlem aracı için artık kullanılamıyor",
+        "busy": "çok fazla istek bekliyor, kısa süre sonra yeniden deneyin",
+        "notSent": "aracı almadı",
+        "failed": "istek reddedildi",
+        "interrupted": "bağlantı kesildi"
+      },
+      "lookup": {
+        "check": "Kontrol et",
+        "pending": "Hâlâ işleniyor.",
+        "failed": "Kontrol edilemedi. Yeniden deneyin.",
+        "unconfirmed": "Sonuç doğrulanamıyor. Aracının ne yaptığını kayıtlarından görün."
+      }
+    },
+    "approval": {
+      "waiting": "Onayınızı bekliyor",
+      "show": "İsteği göster",
+      "from": "“{{parent}}” ile başlatılan {{child}} alt aracısının isteği",
+      "fromConversation": "Bu konuşmadaki {{child}} alt aracısının isteği",
+      "target": "Hedef:",
+      "reconnecting": "Yeniden bağlanılıyor. Bu istek doğrulanınca yanıtlayabilirsiniz.",
+      "ended": "İsteği yapan aracı sona erdi.",
+      "off": "Bu oturum alt aracıları için onay almıyor.",
+      "notSent": "Yanıtınız kabul edilmedi. Yeniden seçin.",
+      "unconfirmed": "Yanıtınız ulaşmadı. Yeniden seçin.",
+      "checking": "Bu isteğin hâlâ açık olup olmadığı kontrol ediliyor…",
+      "checkFailed": "Bu isteğin hâlâ açık olup olmadığı kontrol edilemedi.",
+      "options": {
+        "allowOnce": "Bir kez izin ver",
+        "allowAgent": "Bu aracı için izin ver",
+        "reject": "Reddet"
+      },
+      "result": {
+        "answered": "Yanıtınız: {{choice}}",
+        "allowed": "İzin verildi",
+        "denied": "İzin verilmedi",
+        "withdrawn": "Geri çekildi. Aracıya hiçbir yanıt ulaşmadı.",
+        "unconfirmed": "Yanıtınız: {{choice}}. Ulaştığı doğrulanamadı.",
+        "closed": "Artık açık değil. Başka bir yerde yanıtlandı veya geri çekildi.",
+        "replaced": "Aracı oturumu değiştiği için kapatıldı."
+      }
+    },
+    "notice": {
+      "running": "Arka plan aracılarının sonuçları ekleniyor…",
+      "waiting": "Arka plan aracılarının sonuçları bekliyor. Bu tur bitince eklenir.",
+      "held": "Arka plan aracılarının sonuçları bekliyor.",
+      "addNow": "Şimdi ekle",
+      "kept": "Bekleyen sonuçlar eklenmedi. Bir sonraki mesajınızla eklenir.",
+      "cancelled": "Sonuçların eklenmesi durduruldu. Kalanlar bir sonraki mesajınızla eklenir.",
+      "unknown": "Bekleyen sonuçların eklendiği doğrulanamadı.",
+      "stopFailed": "Durdurulamadı. Yeniden deneyin."
     }
   },
   "runningInput": {

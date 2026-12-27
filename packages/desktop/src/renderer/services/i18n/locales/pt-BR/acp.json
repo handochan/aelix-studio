@@ -109,7 +109,89 @@
       "loading": "Carregando registros…",
       "retrying": "Não foi possível carregar os registros. Tentando novamente…",
       "failed": "Alguns registros não puderam ser carregados.",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "approvalAllowed": "Aprovado: {{name}}",
+      "approvalDenied": "Não aprovado: {{name}}",
+      "approvalWithdrawn": "Pedido de aprovação retirado: {{name}}"
+    },
+    "controls": {
+      "reconnecting": "Reconectando. Os controles voltam quando a sessão for confirmada.",
+      "starting": "O agente pode receber mensagens depois de iniciar.",
+      "gone": "Este agente não pode mais receber mensagens.",
+      "invalid": "Não é possível enviar esta mensagem. Verifique se há texto vazio ou corrompido.",
+      "tooLarge": "A mensagem passa de 64 KiB. Encurte-a para enviar.",
+      "dismiss": "Dispensar",
+      "steer": {
+        "open": "Mensagem",
+        "label": "Enviar mensagem para {{name}}",
+        "placeholder": "Diga a este agente o que fazer de outro jeito",
+        "sending": "Enviando a mensagem…",
+        "accepted": "Mensagem na fila. O agente a lê na próxima etapa.",
+        "refused": "Mensagem não enviada: {{reason}}.",
+        "unknown": "Sem confirmação de que a mensagem chegou. Ela não foi enviada de novo."
+      },
+      "stop": {
+        "open": "Parar",
+        "label": "Parar {{name}}",
+        "sending": "Pedindo para parar…",
+        "accepted": "Parada solicitada. O status muda quando o agente terminar.",
+        "refused": "Não foi parado: {{reason}}.",
+        "unknown": "Sem confirmação do pedido de parada. Ele não foi enviado de novo."
+      },
+      "reasons": {
+        "ended": "o agente já tinha terminado",
+        "stale": "a sessão mudou",
+        "changing": "há um comando em execução ou a sessão está recarregando, tente novamente quando terminar",
+        "unavailable": "isto não está mais disponível para o agente",
+        "busy": "há solicitações demais aguardando, tente novamente em instantes",
+        "notSent": "o agente não recebeu",
+        "failed": "a solicitação foi recusada",
+        "interrupted": "a conexão foi interrompida"
+      },
+      "lookup": {
+        "check": "Verificar",
+        "pending": "Ainda em processamento.",
+        "failed": "Não foi possível verificar. Tente novamente.",
+        "unconfirmed": "Não é possível confirmar o resultado. Veja nos registros do agente o que ele fez."
+      }
+    },
+    "approval": {
+      "waiting": "Aguardando sua aprovação",
+      "show": "Mostrar pedido",
+      "from": "Pedido do subagente {{child}}, iniciado por “{{parent}}”",
+      "fromConversation": "Pedido do subagente {{child}} desta conversa",
+      "target": "Alvo:",
+      "reconnecting": "Reconectando. Você poderá responder quando este pedido for confirmado.",
+      "ended": "O agente que fez o pedido já terminou.",
+      "off": "Esta sessão não aceita aprovações para seus subagentes.",
+      "notSent": "Sua resposta não foi aceita. Escolha novamente.",
+      "unconfirmed": "Sua resposta não chegou. Escolha novamente.",
+      "checking": "Verificando se este pedido ainda está aberto…",
+      "checkFailed": "Não foi possível verificar se este pedido ainda está aberto.",
+      "options": {
+        "allowOnce": "Permitir uma vez",
+        "allowAgent": "Permitir para este agente",
+        "reject": "Rejeitar"
+      },
+      "result": {
+        "answered": "Sua resposta: {{choice}}",
+        "allowed": "Permitido",
+        "denied": "Não permitido",
+        "withdrawn": "Retirado. Nenhuma resposta chegou ao agente.",
+        "unconfirmed": "Sua resposta: {{choice}}. Sem confirmação de que ela chegou.",
+        "closed": "Não está mais aberto. Foi respondido em outro lugar ou retirado.",
+        "replaced": "Fechado porque a sessão do agente foi substituída."
+      }
+    },
+    "notice": {
+      "running": "Adicionando resultados de agentes em segundo plano…",
+      "waiting": "Há resultados de agentes em segundo plano aguardando. Eles são adicionados quando este turno terminar.",
+      "held": "Há resultados de agentes em segundo plano aguardando.",
+      "addNow": "Adicionar agora",
+      "kept": "Os resultados não foram adicionados. Eles virão com sua próxima mensagem.",
+      "cancelled": "A adição de resultados foi interrompida. Os restantes virão com sua próxima mensagem.",
+      "unknown": "Sem confirmação de que os resultados foram adicionados.",
+      "stopFailed": "Não foi possível parar. Tente novamente."
     }
   },
   "runningInput": {

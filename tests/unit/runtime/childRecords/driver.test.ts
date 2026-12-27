@@ -20,12 +20,16 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 type Pending = {
   kind: 'discover' | 'call';
   body?: RelayCallBody;
-  signal: AbortSignal;
+  signal?: AbortSignal;
   resolve: (reply: HostReply) => void;
 };
+type Answer = { callId: string; body: { msg_id: string; data: string }; resolve: (reply: HostReply) => void };
 
 function fakeHost() {
   const pending: Pending[] = [];
+  /** Confirmations reads and answers use their own routes, so they never sit in `pending`. */
+  const questions: { signal: AbortSignal; resolve: (reply: HostReply) => void }[] = [];
+  const answers: Answer[] = [];
   const sent: { name: string; data: unknown }[] = [];
   const listeners = new Map<string, Set<(data: unknown, frameBytes?: number) => void>>();
   let socketOpen = true;
@@ -34,6 +38,8 @@ function fakeHost() {
       new Promise((resolve) => pending.push({ kind: 'discover', signal, resolve })),
     call: (_conversationId, body, signal) =>
       new Promise((resolve) => pending.push({ kind: 'call', body, signal, resolve })),
+    confirmations: (_conversationId, signal) => new Promise((resolve) => questions.push({ signal, resolve })),
+    confirm: (_conversationId, callId, body) => new Promise((resolve) => answers.push({ callId, body, resolve })),
     send: (name, data) => {
       sent.push({ name, data });
       return socketOpen;
@@ -48,6 +54,8 @@ function fakeHost() {
   return {
     transport,
     pending,
+    questions,
+    answers,
     sent,
     listeners,
     closeSocket: () => {
@@ -342,6 +350,140 @@ describe('S3 child records driver', () => {
     expect(driver.getState().children['sub-a'].knownSeq).toBe(7);
   });
 
+  const question = {
+    conversation_id: 'c-17',
+    bindingId: 'b-21',
+    msg_id: 'p-1',
+    turn_id: '',
+    type: 'acp_permission',
+    data: {
+      tool_call: {
+        tool_call_id: 'sub-a:t9',
+        title: 'bash',
+        kind: 'execute',
+        raw_input: { command: 'true' },
+        _meta: { parentToolCallId: 'call-1', 'aelix/child': { id: 'sub-a', epoch: EPOCH, profile: 'worker' } },
+      },
+      options: [
+        { option_id: 'allow-once', name: 'Allow once', kind: 'allow_once' },
+        { option_id: 'reject-once', name: 'Reject', kind: 'reject_once' },
+      ],
+    },
+  };
+
+  it('posts one answer for the question, however often it is clicked', async () => {
+    const { host, driver } = await ready(['sub-a']);
+    host.emit('message.stream', question);
+    driver.answer('p-1', 'allow-once');
+    driver.answer('p-1', 'reject-once');
+    expect(host.answers).toEqual([
+      expect.objectContaining({ callId: 'sub-a:t9', body: { msg_id: 'p-1', data: 'allow-once' } }),
+    ]);
+    host.answers[0].resolve({ kind: 'success', data: undefined });
+    await flush();
+    driver.answer('p-1', 'allow-once');
+    expect(host.answers).toHaveLength(1);
+    expect(driver.getState().questions[0]).toMatchObject({ result: 'answered', choice: 'allow-once' });
+  });
+
+  it('closes a question the Host takes back', async () => {
+    const { host, driver } = await ready(['sub-a']);
+    host.emit('message.stream', question);
+    host.emit('confirmation.remove', { conversation_id: 'c-17', bindingId: 'b-21', id: 'p-1' });
+    driver.answer('p-1', 'allow-once');
+    expect(host.answers).toEqual([]);
+    expect(driver.getState().questions[0].status).toBe('settled');
+  });
+
+  it('retries a failed confirmations read with backoff', async () => {
+    const { host, time } = await ready([]);
+    host.questions[0].resolve({ kind: 'failure', status: 429, retryAfterMs: 5000 });
+    await flush();
+    expect(host.questions).toHaveLength(1);
+    time.advance(4999);
+    expect(host.questions).toHaveLength(1);
+    time.advance(1);
+    expect(host.questions).toHaveLength(2);
+  });
+
+  it('posts one steer, and does not take it back when the chat is left', async () => {
+    const { host, driver } = await ready(['sub-a']);
+    const sent = driver.steer(EPOCH, 'sub-a', 'Check the table only');
+    expect(sent).toEqual({ requestId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/) });
+    const requestId = 'requestId' in sent ? sent.requestId : '';
+    expect(host.pending.map((request) => request.body)).toEqual([
+      {
+        bindingId: 'b-21',
+        method: '_aelix/session/children/steer',
+        payload: { epoch: EPOCH, childId: 'sub-a', text: 'Check the table only', mode: 'steer', requestId },
+      },
+    ]);
+    const [write] = host.pending;
+    driver.dispose();
+    expect(write.signal).toBeUndefined();
+  });
+
+  it.each([
+    ['a blank line', '  ', 'invalid'],
+    ['a NUL', 'a\0b', 'invalid'],
+    ['half a character', 'a\ud800', 'invalid'],
+    ['a line over 64 KiB once encoded', '별'.repeat(22_000), 'tooLarge'],
+  ])('sends nothing for %s', async (_name, text, problem) => {
+    const { host, driver } = await ready(['sub-a']);
+    expect(driver.steer(EPOCH, 'sub-a', text)).toEqual({ problem });
+    expect(host.pending).toEqual([]);
+  });
+
+  it('says so when the child cannot take a line', async () => {
+    const { host, driver } = await ready(['sub-a']);
+    expect(driver.steer(EPOCH, 'sub-z', 'hello')).toEqual({ problem: 'unavailable' });
+    host.emit('realtime.reconnected');
+    expect(driver.steer(EPOCH, 'sub-a', 'hello')).toEqual({ problem: 'unavailable' });
+    expect(host.pending).toEqual([]);
+  });
+
+  it('looks an uncertain stop up when asked, without stopping again', async () => {
+    const { host, driver } = await ready(['sub-a']);
+    driver.stop(EPOCH, 'sub-a');
+    const stop = await host.answer({ kind: 'failure', status: 0 });
+    // The snapshot is read again; the stop is not sent again.
+    await host.answer(list(['sub-a']));
+    expect(host.pending).toEqual([]);
+    driver.lookUp(String(stop.body?.payload.requestId));
+    expect(host.pending.map((request) => request.body)).toEqual([
+      {
+        bindingId: 'b-21',
+        method: '_aelix/session/requests/lookup',
+        payload: { requestId: stop.body?.payload.requestId },
+      },
+    ]);
+    await host.answer(ok({ status: 'completed', result: { state: 'stopped' } }));
+    expect(driver.getState().receipts).toEqual([expect.objectContaining({ kind: 'stop', status: 'accepted' })]);
+  });
+
+  it('wakes the parent once it is idle', async () => {
+    const { host, driver } = await ready([]);
+    const key = '019aa111-0000-7000-8000-000000000040';
+    host.emit('conversation.acpExtension', {
+      ...ack(1),
+      method: '_aelix/session/children/notice',
+      payload: { event: 'queued', data: {}, requestId: key },
+    });
+    expect(host.pending).toEqual([]);
+    driver.observeParent(true);
+    expect(host.pending.map((request) => request.body)).toEqual([
+      { bindingId: 'b-21', method: '_aelix/session/children/notices', payload: { requestId: key } },
+    ]);
+  });
+
+  it('discovers again once the chat’s runtime is up', async () => {
+    const { host, driver } = start();
+    await host.answer({ kind: 'failure', status: 409, code: 'EXT_NO_LIVE_TASK' });
+    expect(host.pending).toEqual([]);
+    driver.runtimeReady();
+    expect(host.pending.map((request) => request.kind)).toEqual(['discover']);
+  });
+
   it('unsubscribes on dispose, stops listening and ignores late replies', async () => {
     const { host, time, driver, changes } = await ready(['sub-a']);
     driver.expand(EPOCH, 'sub-a', true);
@@ -352,7 +494,7 @@ describe('S3 child records driver', () => {
       data: { conversationId: 'c-17', bindingId: 'b-21' },
     });
     expect([...host.listeners.values()].every((set) => set.size === 0)).toBe(true);
-    expect(read.signal.aborted).toBe(true);
+    expect(read.signal?.aborted).toBe(true);
     expect(time.timers.size).toBe(0);
     const seen = changes.length;
     await host.answer(ok({ epoch: EPOCH, events: [], nextSeq: 3, lowSeq: 1, gap: false, hasMore: false }));

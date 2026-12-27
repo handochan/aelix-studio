@@ -1,0 +1,792 @@
+{
+  "echo": {
+    "bindingId": "native-binding",
+    "requests": [
+      "_aelix/session/input/state",
+      "_aelix/session/input/steer",
+      "_aelix/session/input/follow-up",
+      "_aelix/session/requests/lookup",
+      "_aelix/session/profiles/list",
+      "_aelix/session/profiles/show",
+      "_aelix/session/profiles/use",
+      "_aelix/session/tools/set-active",
+      "_aelix/session/selections/list",
+      "_aelix/session/selections/set",
+      "_aelix/session/children/list",
+      "_aelix/session/children/events",
+      "_aelix/session/children/steer",
+      "_aelix/session/children/wrap-up",
+      "_aelix/session/children/stop",
+      "_aelix/session/children/notices"
+    ],
+    "notifications": ["_aelix/session/children/activity", "_aelix/session/children/notice"]
+  },
+  "exchanges": [
+    {
+      "request": "children/list",
+      "payload": {},
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-aefa1831e80b",
+            "parentToolCallId": "call_1_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "running",
+            "end": null,
+            "seq": 3,
+            "lowSeq": 1
+          },
+          {
+            "id": "sub-9d1693a60286",
+            "parentToolCallId": "call_2_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "running",
+            "end": null,
+            "seq": 5,
+            "lowSeq": 1
+          }
+        ],
+        "childApprovals": true,
+        "notice": null,
+        "nextPage": null
+      }
+    },
+    {
+      "request": "children/events",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-9d1693a60286"
+      },
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "events": [
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 1,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "starting",
+              "profile": "worker",
+              "sessionId": null,
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 2,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "starting",
+              "profile": "worker",
+              "sessionId": "73653e56-2f1b-42b5-bf1b-891cb5e1f15f",
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 3,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "running",
+              "profile": "worker",
+              "sessionId": "73653e56-2f1b-42b5-bf1b-891cb5e1f15f",
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "tool_start",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 4,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "callId": "call_write_3",
+              "name": "write",
+              "args": "child.txt"
+            }
+          },
+          {
+            "event": "approval",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 5,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "callId": "call_write_3",
+              "toolName": "write",
+              "step": "asked"
+            }
+          }
+        ],
+        "nextSeq": 6,
+        "lowSeq": 1,
+        "gap": false,
+        "hasMore": false
+      }
+    },
+    {
+      "permission": {
+        "sessionId": "bc626a51-f82f-4bcc-b7db-280e1a4d9fa4",
+        "toolCall": {
+          "toolCallId": "sub-9d1693a60286:call_write_3",
+          "title": "write",
+          "kind": "edit",
+          "status": "pending",
+          "rawInput": {
+            "path": "child.txt",
+            "content": "child"
+          },
+          "locations": [
+            {
+              "path": "/workspace/child.txt"
+            }
+          ],
+          "_meta": {
+            "aelix/child": {
+              "id": "sub-9d1693a60286",
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "profile": "worker",
+              "jobId": "3b50e69e2a02420f",
+              "background": true
+            },
+            "parentToolCallId": "call_2_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow-once",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow-always",
+            "name": "Allow for this agent",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject-once",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    {
+      "request": "children/list",
+      "payload": {},
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-aefa1831e80b",
+            "parentToolCallId": "call_1_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "running",
+            "end": null,
+            "seq": 3,
+            "lowSeq": 1
+          },
+          {
+            "id": "sub-9d1693a60286",
+            "parentToolCallId": "call_2_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "done",
+            "end": "completed",
+            "seq": 9,
+            "lowSeq": 1
+          }
+        ],
+        "childApprovals": true,
+        "notice": {
+          "requestId": "01a2b6f6-5e03-7c12-84f6-d034f5cad721"
+        },
+        "nextPage": null
+      }
+    },
+    {
+      "request": "children/events",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-9d1693a60286"
+      },
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "events": [
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 1,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "starting",
+              "profile": "worker",
+              "sessionId": null,
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 2,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "starting",
+              "profile": "worker",
+              "sessionId": "73653e56-2f1b-42b5-bf1b-891cb5e1f15f",
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 3,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "running",
+              "profile": "worker",
+              "sessionId": "73653e56-2f1b-42b5-bf1b-891cb5e1f15f",
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "tool_start",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 4,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "callId": "call_write_3",
+              "name": "write",
+              "args": "child.txt"
+            }
+          },
+          {
+            "event": "approval",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 5,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "callId": "call_write_3",
+              "toolName": "write",
+              "step": "asked"
+            }
+          },
+          {
+            "event": "approval",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 6,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "callId": "call_write_3",
+              "toolName": "write",
+              "step": "allowed"
+            }
+          },
+          {
+            "event": "tool_end",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 7,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "callId": "call_write_3",
+              "status": "ok"
+            }
+          },
+          {
+            "event": "text",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 8,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "text": "CHILD_DONE wrote"
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-9d1693a60286",
+              "seq": 9,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "done",
+              "profile": "worker",
+              "sessionId": "73653e56-2f1b-42b5-bf1b-891cb5e1f15f",
+              "jobId": "3b50e69e2a02420f",
+              "parentToolCallId": "h:edfcb4e853774d3fdd7b189545a9a89e",
+              "background": true,
+              "wrappingUp": false,
+              "end": "completed",
+              "outcome": "ok",
+              "reason": null,
+              "note": null
+            }
+          }
+        ],
+        "nextSeq": 10,
+        "lowSeq": 1,
+        "gap": false,
+        "hasMore": false
+      }
+    },
+    {
+      "request": "children/steer",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-aefa1831e80b",
+        "text": "Only check the table",
+        "mode": "steer",
+        "requestId": "019aa111-0000-7000-8000-000000000001"
+      },
+      "result": {
+        "outcome": "queued",
+        "phase": "streaming",
+        "verb": "steer",
+        "ended": false,
+        "reason": null
+      }
+    },
+    {
+      "request": "requests/lookup",
+      "payload": {
+        "requestId": "019aa111-0000-7000-8000-000000000001"
+      },
+      "result": {
+        "status": "completed",
+        "result": {
+          "outcome": "queued",
+          "phase": "streaming",
+          "verb": "steer",
+          "ended": false,
+          "reason": null
+        }
+      }
+    },
+    {
+      "request": "requests/lookup",
+      "payload": {
+        "requestId": "019aa111-0000-7000-8000-000000000002"
+      },
+      "result": {
+        "status": "unavailable"
+      }
+    },
+    {
+      "request": "children/stop",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-aefa1831e80b",
+        "requestId": "019aa111-0000-7000-8000-000000000003"
+      },
+      "result": {
+        "state": "running"
+      }
+    },
+    {
+      "request": "children/stop",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-aefa1831e80b",
+        "requestId": "019aa111-0000-7000-8000-000000000004"
+      },
+      "result": {
+        "accepted": false,
+        "reason": "ended"
+      }
+    },
+    {
+      "request": "children/stop",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-000000000000",
+        "requestId": "019aa111-0000-7000-8000-000000000005"
+      },
+      "error": {
+        "code": -33102,
+        "message": "Scope denied"
+      }
+    },
+    {
+      "request": "children/steer",
+      "payload": {
+        "epoch": "00000000000000000000000000000000",
+        "childId": "sub-aefa1831e80b",
+        "text": "Late",
+        "mode": "steer",
+        "requestId": "019aa111-0000-7000-8000-000000000006"
+      },
+      "result": {
+        "accepted": false,
+        "reason": "stale-epoch"
+      }
+    },
+    {
+      "request": "children/events",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "childId": "sub-aefa1831e80b"
+      },
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "events": [
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-aefa1831e80b",
+              "seq": 1,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "starting",
+              "profile": "worker",
+              "sessionId": null,
+              "jobId": "60b98e2b65364be0",
+              "parentToolCallId": "h:0e06664d9f7ee5a5357b32e2ff7e2313",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-aefa1831e80b",
+              "seq": 2,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "starting",
+              "profile": "worker",
+              "sessionId": "f0a56b2b-51c0-4c08-842c-37ce8b2d6df4",
+              "jobId": "60b98e2b65364be0",
+              "parentToolCallId": "h:0e06664d9f7ee5a5357b32e2ff7e2313",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-aefa1831e80b",
+              "seq": 3,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "running",
+              "profile": "worker",
+              "sessionId": "f0a56b2b-51c0-4c08-842c-37ce8b2d6df4",
+              "jobId": "60b98e2b65364be0",
+              "parentToolCallId": "h:0e06664d9f7ee5a5357b32e2ff7e2313",
+              "background": true,
+              "wrappingUp": false
+            }
+          },
+          {
+            "event": "state",
+            "data": {
+              "id": "sub-aefa1831e80b",
+              "seq": 4,
+              "epoch": "bf1338993b75481e98f4b1c54955def6",
+              "state": "stopped",
+              "profile": "worker",
+              "sessionId": "f0a56b2b-51c0-4c08-842c-37ce8b2d6df4",
+              "jobId": "60b98e2b65364be0",
+              "parentToolCallId": "h:0e06664d9f7ee5a5357b32e2ff7e2313",
+              "background": true,
+              "wrappingUp": false,
+              "end": "stopped",
+              "outcome": "aborted",
+              "reason": "stopped by the session (stop, /new, /resume, /fork or quit)",
+              "note": null
+            }
+          }
+        ],
+        "nextSeq": 5,
+        "lowSeq": 1,
+        "gap": false,
+        "hasMore": false
+      }
+    },
+    {
+      "request": "children/list",
+      "payload": {},
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-aefa1831e80b",
+            "parentToolCallId": "call_1_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "stopped",
+            "end": "stopped",
+            "seq": 4,
+            "lowSeq": 1
+          },
+          {
+            "id": "sub-9d1693a60286",
+            "parentToolCallId": "call_2_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "done",
+            "end": "completed",
+            "seq": 9,
+            "lowSeq": 1
+          }
+        ],
+        "childApprovals": true,
+        "notice": {
+          "requestId": "01a2b6f6-5e03-7c12-84f6-d034f5cad721"
+        },
+        "nextPage": null
+      }
+    },
+    {
+      "request": "children/notices",
+      "payload": {
+        "requestId": "01a2b6f6-5e03-7c12-84f6-d034f5cad721"
+      },
+      "result": {
+        "started": true,
+        "placed": 2,
+        "placedInTurn": 2,
+        "remaining": 0,
+        "reason": null,
+        "stopReason": "end_turn"
+      }
+    },
+    {
+      "request": "children/list",
+      "payload": {},
+      "result": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-aefa1831e80b",
+            "parentToolCallId": "call_1_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "stopped",
+            "end": "stopped",
+            "seq": 4,
+            "lowSeq": 1
+          },
+          {
+            "id": "sub-9d1693a60286",
+            "parentToolCallId": "call_2_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+            "profile": "worker",
+            "state": "done",
+            "end": "completed",
+            "seq": 9,
+            "lowSeq": 1
+          }
+        ],
+        "childApprovals": true,
+        "notice": null,
+        "nextPage": null
+      }
+    }
+  ],
+  "pushed": [
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-aefa1831e80b",
+            "state": "starting",
+            "end": null,
+            "seq": 2
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-9d1693a60286",
+            "state": "starting",
+            "end": null,
+            "seq": 2
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-9d1693a60286",
+            "state": "running",
+            "end": null,
+            "seq": 3
+          },
+          {
+            "id": "sub-aefa1831e80b",
+            "state": "running",
+            "end": null,
+            "seq": 3
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-9d1693a60286",
+            "state": "running",
+            "end": null,
+            "seq": 4
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-9d1693a60286",
+            "state": "running",
+            "end": null,
+            "seq": 5
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-9d1693a60286",
+            "state": "running",
+            "end": null,
+            "seq": 8
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/notice",
+      "payload": {
+        "event": "queued",
+        "data": {},
+        "requestId": "01a2b6f6-5e03-7c12-84f6-d034f5cad721"
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-9d1693a60286",
+            "state": "done",
+            "end": "completed",
+            "seq": 9
+          }
+        ]
+      }
+    },
+    {
+      "method": "_aelix/session/children/activity",
+      "payload": {
+        "epoch": "bf1338993b75481e98f4b1c54955def6",
+        "children": [
+          {
+            "id": "sub-aefa1831e80b",
+            "state": "stopped",
+            "end": "stopped",
+            "seq": 4
+          }
+        ]
+      }
+    }
+  ],
+  "cards": [
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_1_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+      "_meta": {
+        "aelix/subagents": {
+          "version": 1,
+          "children": [
+            {
+              "id": "sub-aefa1831e80b",
+              "profile": "worker",
+              "state": "stopped",
+              "currentTool": null,
+              "model": null,
+              "provider": null,
+              "event": null,
+              "elapsedMs": 0,
+              "tokens": 0,
+              "cost": 0.0,
+              "wrappingUp": false,
+              "end": "stopped"
+            }
+          ]
+        },
+        "aelix/child": {
+          "id": "sub-aefa1831e80b",
+          "epoch": "bf1338993b75481e98f4b1c54955def6",
+          "seq": 4,
+          "event": "state",
+          "end": "stopped"
+        }
+      }
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_2_Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+Provider/Id+",
+      "_meta": {
+        "aelix/subagents": {
+          "version": 1,
+          "children": [
+            {
+              "id": "sub-9d1693a60286",
+              "profile": "worker",
+              "state": "done",
+              "currentTool": null,
+              "model": null,
+              "provider": null,
+              "event": null,
+              "elapsedMs": 0,
+              "tokens": 0,
+              "cost": 0.0,
+              "wrappingUp": false,
+              "lastText": "CHILD_DONE wrote",
+              "end": "completed"
+            }
+          ]
+        },
+        "aelix/child": {
+          "id": "sub-9d1693a60286",
+          "epoch": "bf1338993b75481e98f4b1c54955def6",
+          "seq": 9,
+          "event": "state",
+          "end": "completed"
+        }
+      }
+    }
+  ]
+}

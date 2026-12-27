@@ -6,8 +6,9 @@ import ChildRecords from './ChildRecords';
 import { useCardChildRecords, useChildRecordsSupported } from './ChildRecordsContext';
 import type { ChildCard } from './cardChildren';
 import type { CancelReportView, SubagentProgress, SubagentState } from './types';
-export { isChildCard, readCardChild, type ChildCard } from './cardChildren';
-export { ChildRecordsProvider } from './ChildRecordsContext';
+export { isChildCard, isShownInRecords, readCardChild, type ChildCard } from './cardChildren';
+export { NoticeBar, QuestionCard, QuestionRows, isQuestionRow } from './ChildControls';
+export { ChildRecordsProvider, useChildRecordsState } from './ChildRecordsContext';
 export { presentSubagentTool } from './presentation';
 export { presentCancelReport } from './report';
 export type { CancelReportView, SubagentPresentation } from './types';
@@ -58,6 +59,11 @@ const SubagentProgressPanel: React.FC<{
   const tokens = new Intl.NumberFormat(i18n?.language, { maximumFractionDigits: 0 });
   const seconds = new Intl.NumberFormat(i18n?.language, { maximumFractionDigits: 1 });
   const unavailable = t('acp.subagents.unavailable');
+  const nameOf = (profile: string | null | undefined, index: number): string =>
+    t('acp.subagents.child', { profile: profile ?? t('acp.subagents.unknownProfile'), index });
+  // The runtime's current word on a child beats the call's last snapshot, which a background child outlives.
+  const stateOf = ({ id, state }: SubagentProgress['children'][number]): SubagentState =>
+    records.byId[id]?.live ? records.byId[id].state : state;
   return (
     <>
       {lastConfirmed && (
@@ -73,17 +79,12 @@ const SubagentProgressPanel: React.FC<{
             key={child.id}
             role='listitem'
             data-subagent-id={child.id}
-            data-subagent-state={child.state}
+            data-subagent-state={stateOf(child)}
             className='rounded border border-3 bg-1 p-10px text-12px text-t-secondary break-words'
           >
             <div className='flex flex-wrap items-center gap-8px text-t-primary'>
-              <span className='font-medium'>
-                {t('acp.subagents.child', {
-                  profile: child.profile ?? t('acp.subagents.unknownProfile'),
-                  index: index + 1,
-                })}
-              </span>
-              <Badge status={STATUS[child.state]} text={t(STATE_KEYS[child.state])} />
+              <span className='font-medium'>{nameOf(child.profile, index + 1)}</span>
+              <Badge status={STATUS[stateOf(child)]} text={t(STATE_KEYS[stateOf(child)])} />
             </div>
             <div className='flex flex-wrap gap-x-16px gap-y-4px mt-4px'>
               <span>{t('acp.subagents.tool', { value: child.currentTool ?? unavailable })}</span>
@@ -106,7 +107,9 @@ const SubagentProgressPanel: React.FC<{
                 {t('acp.subagents.cost', { value: child.cost === undefined ? unavailable : number.format(child.cost) })}
               </span>
             </div>
-            {records.byId[child.id] && <ChildRecords view={records.byId[child.id]} />}
+            {records.byId[child.id] && (
+              <ChildRecords view={records.byId[child.id]} name={nameOf(child.profile, index + 1)} />
+            )}
           </div>
         ))}
         {records.extra.map((view, index) => (
@@ -118,15 +121,10 @@ const SubagentProgressPanel: React.FC<{
             className='rounded border border-3 bg-1 p-10px text-12px text-t-secondary break-words'
           >
             <div className='flex flex-wrap items-center gap-8px text-t-primary'>
-              <span className='font-medium'>
-                {t('acp.subagents.child', {
-                  profile: view.profile ?? t('acp.subagents.unknownProfile'),
-                  index: rows.length + index + 1,
-                })}
-              </span>
+              <span className='font-medium'>{nameOf(view.profile, rows.length + index + 1)}</span>
               <Badge status={STATUS[view.state]} text={t(STATE_KEYS[view.state])} />
             </div>
-            <ChildRecords view={view} />
+            <ChildRecords view={view} name={nameOf(view.profile, rows.length + index + 1)} />
           </div>
         ))}
       </div>

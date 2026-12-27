@@ -11,6 +11,7 @@ import {
   normalizePermissionOperationKind,
   PermissionRequestPanel,
 } from '../components/MessagePermission';
+import { QuestionCard, isQuestionRow } from './SubagentProgress';
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,7 +19,7 @@ type MessageAcpPermissionProps = {
   message: IMessageAcpPermission;
 };
 
-const MessageAcpPermission: React.FC<MessageAcpPermissionProps> = React.memo(({ message }) => {
+const AgentPermission: React.FC<MessageAcpPermissionProps> = ({ message }) => {
   const content = message.content || ({} as IMessageAcpPermission['content']);
   const { tool_call } = content;
   const options = Array.isArray(content.options) ? content.options : [];
@@ -94,6 +95,11 @@ const MessageAcpPermission: React.FC<MessageAcpPermissionProps> = React.memo(({ 
       onConfirm={handleConfirm}
     />
   );
-});
+};
+
+/** A scoped question of an S3 session (Studio #93) has its own card, driven by that session's model. */
+const MessageAcpPermission: React.FC<MessageAcpPermissionProps> = React.memo(({ message }) =>
+  isQuestionRow(message) ? <QuestionCard id={message.msg_id ?? ''} /> : <AgentPermission message={message} />
+);
 
 export default MessageAcpPermission;

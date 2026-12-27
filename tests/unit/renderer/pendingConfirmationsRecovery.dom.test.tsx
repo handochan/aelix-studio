@@ -97,6 +97,8 @@ vi.mock('@renderer/pages/conversation/Messages/artifacts', () => ({
 }));
 vi.mock('@renderer/pages/conversation/Messages/acp/SubagentProgress', () => ({
   ChildRecordsProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  QuestionRows: () => null,
+  NoticeBar: () => null,
 }));
 vi.mock('@renderer/pages/conversation/PlanBar/ConversationPlanBar', () => ({ default: () => null }));
 vi.mock('@renderer/pages/conversation/PlanBar/usePlanRecovery', () => ({ usePlanRecovery: () => {} }));
