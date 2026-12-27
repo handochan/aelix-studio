@@ -466,6 +466,8 @@ describe('installing and removing', () => {
         'settings.agentExtensions.errors.INSTALLER_FAILED'
       );
       expect(within(view).queryByTestId('terminal-result-done')).toBeNull();
+      fireEvent.click(within(view).getByText('settings.agentExtensions.runtime.details'));
+      expect(await within(view).findByText('aelix extension remove ended with exit code 1')).toBeInTheDocument();
       expect(within(view).getByTestId('terminal-result-exit')).toHaveTextContent('"code":1');
       expect(within(view).getByTestId('terminal-result-changes')).toHaveTextContent('aelix-memory');
       expect(within(view).getByText(`${T}.result.noRollback`)).toBeInTheDocument();

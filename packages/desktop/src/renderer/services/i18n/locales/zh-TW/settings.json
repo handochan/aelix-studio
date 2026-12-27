@@ -761,7 +761,7 @@
     "errors": {
       "NOT_A_WHEEL": "此檔案不是 Python wheel（.whl）。",
       "INVALID_WHEEL": "無法讀取此 wheel。",
-      "DIRECT_REFERENCE": "此 wheel 相依於以 URL 直接指定的套件，Studio 不匯入此類 wheel。",
+      "DIRECT_REFERENCE": "此 wheel 相依於以 URL 直接指定的套件，Studio 不匯入此類 wheel。請重新建置，使其以名稱要求該套件，並把該套件的 wheel 放在同一資料夾中。",
       "NOT_AN_EXTENSION": "此套件不是 Aelix 代理程式擴充。",
       "STARTUP_CODE": "此套件會在 Python 啟動時執行程式碼，Studio 不允許這麼做。",
       "BUNDLE_OVERLAP": "此套件含有與 Studio 中模組同名的模組。",
@@ -790,7 +790,7 @@
       "SUBDIRECTORY_INVALID": "儲存庫中沒有該子目錄，或它不是一般資料夾。",
       "CHECKOUT_COPY_REFUSED": "Studio 無法複製用於建置的儲存庫。儲存庫可能有超過 500,000 個項目或 128 層巢狀資料夾，或包含既不是檔案、資料夾也不是連結的項目。",
       "PRIVATE_GIT_INLINE_SECRET": "Git 認證設定含有密碼或權杖。請將其儲存於認證助手或系統鑰匙圈。",
-      "PRIVATE_GIT_DEPENDENCY": "此擴充功能依賴另一個 Git 儲存庫中的套件，該儲存庫需要你的 Git 存取權（透過 SSH，或與此儲存庫位於同一主機）。Studio 不會把你的 Git 認證資訊交給安裝程式。請以名稱指定該套件，並改從內部套件索引或 wheel 檔案安裝。",
+      "PRIVATE_GIT_DEPENDENCY": "此擴充功能依賴另一個 Git 儲存庫中的套件，該儲存庫需要你的 Git 存取權。Studio 不會把你的 Git 認證資訊交給安裝程式。請以名稱指定該套件，並改從內部套件索引或 wheel 檔案安裝。",
       "BUNDLE_CHANGED": "已安裝的擴充屬於另一個 Studio 版本。請先重新設定。",
       "BUSY": "另一項變更正在進行，請在其結束後重試。",
       "CONFLICT": "期間擴充已變更，請重試。",

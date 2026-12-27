@@ -761,7 +761,7 @@
     "errors": {
       "NOT_A_WHEEL": "Este arquivo não é um wheel Python (.whl).",
       "INVALID_WHEEL": "Não foi possível ler este wheel.",
-      "DIRECT_REFERENCE": "Este wheel depende de um pacote por URL direta; o Studio não importa esse tipo de wheel.",
+      "DIRECT_REFERENCE": "Este wheel depende de um pacote por URL direta; o Studio não importa esse tipo de wheel. Gere-o de modo que exija esse pacote pelo nome e coloque o wheel do pacote na mesma pasta.",
       "NOT_AN_EXTENSION": "Este pacote não é uma extensão de agente Aelix.",
       "STARTUP_CODE": "Este pacote executa código quando o Python inicia, o que o Studio não permite.",
       "BUNDLE_OVERLAP": "Este pacote tem um módulo com o mesmo nome de um módulo do Studio.",
@@ -790,7 +790,7 @@
       "SUBDIRECTORY_INVALID": "O subdiretório não existe no repositório ou não é uma pasta comum.",
       "CHECKOUT_COPY_REFUSED": "O Studio não conseguiu copiar o repositório para a compilação. Ele pode ter mais de 500.000 entradas ou 128 pastas aninhadas, ou uma entrada que não é arquivo, pasta nem link.",
       "PRIVATE_GIT_INLINE_SECRET": "Uma configuração de credenciais do Git contém uma senha ou um token. Guarde esse valor em um auxiliar de credenciais ou no chaveiro do sistema.",
-      "PRIVATE_GIT_DEPENDENCY": "Esta extensão depende de um pacote de outro repositório Git que precisa do seu acesso ao Git (por SSH ou no mesmo host deste repositório). O Studio não passa suas credenciais do Git ao instalador. Indique esse pacote pelo nome e instale-o a partir de um índice de pacotes interno ou de um arquivo wheel.",
+      "PRIVATE_GIT_DEPENDENCY": "Esta extensão depende de um pacote de outro repositório Git que precisa do seu acesso ao Git. O Studio não passa suas credenciais do Git ao instalador. Indique esse pacote pelo nome e instale-o a partir de um índice de pacotes interno ou de um arquivo wheel.",
       "BUNDLE_CHANGED": "As extensões instaladas pertencem a outra versão do Studio. Configure-as de novo primeiro.",
       "BUSY": "Outra mudança está em andamento. Tente de novo quando terminar.",
       "CONFLICT": "As extensões mudaram nesse meio-tempo. Tente de novo.",

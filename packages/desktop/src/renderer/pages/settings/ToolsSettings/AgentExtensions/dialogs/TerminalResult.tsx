@@ -5,7 +5,7 @@
  */
 
 import type { ExtensionOperation, TerminalChangeResult } from '@aionui/web-host';
-import { Alert, Collapse } from '@arco-design/web-react';
+import { Alert } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -53,7 +53,7 @@ const Changes: React.FC<{ result: TerminalChangeResult; ended: boolean }> = ({ r
  */
 const TerminalResult: React.FC<Props> = ({ operation }) => {
   const { t } = useTranslation();
-  const { action, phase, terminal: result, detail } = operation;
+  const { action, phase, terminal: result } = operation;
   const ended = phase === 'completed';
   const doubtful = result?.cliStarts === false || (result?.unverified?.length ?? 0) > 0;
   return (
@@ -90,15 +90,6 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
         <span className='text-12px text-t-secondary' data-testid='terminal-result-exit'>
           {t('settings.agentExtensions.terminal.result.exitCode', { code: result.exitCode })}
         </span>
-      )}
-      {phase === 'failed' && detail && detail.length > 0 && (
-        <Collapse bordered={false}>
-          <Collapse.Item name='detail' header={t('settings.agentExtensions.runtime.details')}>
-            <pre className='m-0 max-h-160px overflow-auto whitespace-pre-wrap break-all text-12px text-t-secondary'>
-              {detail.join('\n')}
-            </pre>
-          </Collapse.Item>
-        </Collapse>
       )}
     </div>
   );

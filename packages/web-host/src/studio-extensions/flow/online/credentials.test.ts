@@ -12,6 +12,7 @@ import { ExtensionFailure } from '../../types';
 import { managementEnvironment } from '../environment';
 import {
   decidePrivateGitDependencies,
+  dependencyNeedingGitAccess,
   gitCredentialEntries,
   parseCredentialEntries,
   privateGitAccess,
@@ -581,6 +582,56 @@ describe('the credential-less probe of a dependency (Studio #173)', () => {
   });
 });
 
+describe('a Git dependency only pip finds (Studio #173)', () => {
+  const SSH = "'ssh://****@git.example.com/org/lib.git'";
+  const HTTPS = 'https://git.example.com/org/lib.git';
+  const UNREAD = 'fatal: could not read Username for';
+  /** What pip 26 prints when `git <step>` fails for `requirement`; `words` are Git's own. */
+  const failed = (requirement: string, step: string, words: string, indent = '') =>
+    [
+      `  ${words}`,
+      '  error: subprocess-exited-with-error',
+      `  × git ${step} did not run successfully.`,
+      '  │ exit code: 128',
+      '  ╰─> No available output.',
+      '  note: This error originates from a subprocess, and is likely not a problem with pip.',
+      `ERROR: Failed to build '${requirement}' when git ${step}`,
+    ]
+      .map((line) => indent + line)
+      .join('\n') + '\npip install failed (exit 1).\n';
+  const clone = (address: string) => `clone --filter=blob:none --quiet ${address} /state/pip-install-1/lib_2`;
+
+  it.each([
+    ['over SSH, refused', failed('lib', clone(SSH), 'git@git.example.com: Permission denied (publickey).')],
+    ['over SSH, to an unknown host', failed('lib', clone(SSH), 'Host key verification failed.')],
+    ['over HTTPS', failed('lib', clone(HTTPS), `${UNREAD} 'https://git.example.com': terminal prompts disabled`)],
+    [
+      'of a build',
+      failed('lib', clone(SSH), 'Host key verification failed.', '      ') +
+        "ERROR: Failed to build 'demo' when installing build dependencies\n",
+    ],
+    ['whose submodule is private', failed('lib', 'submodule update --init --recursive -q', `${UNREAD} '${HTTPS}'`)],
+    [
+      'whose submodule is over SSH',
+      failed('lib', 'submodule update --init --recursive -q', "fatal: transport 'ssh' not allowed"),
+    ],
+  ])('names one that needs the user’s Git access: %s', (_case, output) => {
+    expect(dependencyNeedingGitAccess(output)).toBe('lib');
+  });
+
+  it.each([
+    ['the repository being installed, over SSH', failed('git+ssh://****@h/r.git', clone(SSH), 'Permission denied')],
+    ['the repository being installed, over HTTPS', failed(`git+${HTTPS}`, clone(HTTPS), `${UNREAD} 'https://h'`)],
+    ['a repository that is not there', failed('lib', clone(HTTPS), `fatal: repository '${HTTPS}' not found`)],
+    ['a host that does not answer', failed('lib', clone(HTTPS), `fatal: unable to access '${HTTPS}': timed out`)],
+    ['a build error after a sign-in message', `  ${UNREAD} 'https://h'\nERROR: Failed to build 'lib' when building`],
+    ['a dependency conflict', 'ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/'],
+    ['no output', ''],
+  ])('leaves other failures to their own message: %s', (_case, output) => {
+    expect(dependencyNeedingGitAccess(output)).toBeUndefined();
+  });
+});
+
 describe('private Git diagnostics', () => {
   it.each([
     ["fatal: Authentication failed for 'fixture-value'", 'authentication'],
@@ -787,35 +838,66 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     expect(await readFile(file, 'utf8')).toContain('stand-in-7a1');
   });
 
-  it('keeps a credential a helper refreshed during get in a cache with its own socket', async () => {
-    const scratch = path.join(root, 'r');
-    const sockets = path.join(scratch, 's');
-    await Promise.all(['home', 'work', 'cwd'].map((name) => mkdir(path.join(scratch, name), { recursive: true })));
-    await mkdir(sockets, { mode: 0o700 });
-    const socket = path.join(sockets, 'c');
+  /** A `cache` daemon with a socket of its own, and the way to talk to it as Git does outside Studio. */
+  const cacheIn = async (name: string) => {
+    // Short: a socket's path has a length limit.
+    const scratch = path.join(root, name);
+    const socket = path.join(scratch, 's', 'c');
+    await Promise.all(['home', 'work', 'cwd'].map((entry) => mkdir(path.join(scratch, entry), { recursive: true })));
+    await mkdir(path.dirname(socket), { mode: 0o700 });
+    const cache = (operation: string, input: string) =>
+      runToExit(
+        spawnChild,
+        {
+          command: 'git',
+          args: ['credential-cache', '--socket', socket, operation],
+          env: { PATH: '/usr/bin:/bin', HOME: path.join(scratch, 'home') },
+          cwd: scratch,
+        },
+        { timeoutMs: 20_000, input }
+      );
+    return { scratch, cwd: path.join(scratch, 'cwd'), socket, cache };
+  };
+  const HOST = 'protocol=https\nhost=h.example\n';
+
+  it('passes Git’s store to a cache with its own socket, as Git does', async () => {
+    const { scratch, cwd, socket, cache } = await cacheIn('q');
+    const answer = await helper('cached-helper', 'cat > /dev/null\necho username=someone\necho password=stand-in-c4d');
+    try {
+      const env = runEnvironment(scratch, [`cache --socket ${socket}`, answer]);
+      const filled = await credential(env, cwd, 'fill', `${HOST}\n`);
+      await credential(env, cwd, 'approve', filled.stdout);
+      expect((await cache('get', `${HOST}\n`)).stdout).toContain('password=stand-in-c4d');
+    } finally {
+      await cache('exit', '');
+    }
+  });
+
+  it('keeps a credential a helper refreshed during get in a cache with its own socket', async (context) => {
+    const { scratch, cwd, socket, cache } = await cacheIn('r');
+    // Git hands on `password_expiry_utc` since 2.40 and `oauth_refresh_token` since 2.41. Before (Xcode
+    // 16 has 2.39) no helper can refresh through it. A Git that does not run at all is a failure here.
+    const echoed = await credential(
+      runEnvironment(scratch, []),
+      cwd,
+      'fill',
+      `${HOST}username=u\npassword=p\noauth_refresh_token=R\n\n`
+    );
+    expect(echoed).toMatchObject({ code: 0, stdout: expect.stringContaining('password=p') });
+    context.skip(!echoed.stdout.includes('oauth_refresh_token=R'), 'this Git knows no refresh tokens');
     // Like git-credential-oauth: given an expired token's refresh token R1, it answers a new
     // token and a new refresh token, which only Git's store then keeps.
     const refresher = await helper(
       'refreshing-helper',
       `test "$1" = get || exit 0\ninput=$(cat)\ncase "$input" in\n  *oauth_refresh_token=R1*) printf 'password=NEW\\npassword_expiry_utc=9999999999\\noauth_refresh_token=R2\\n' ;;\nesac`
     );
-    const user = { PATH: '/usr/bin:/bin', HOME: path.join(scratch, 'home') };
-    const cache = (operation: string, input: string) =>
-      runToExit(
-        spawnChild,
-        { command: 'git', args: ['credential-cache', '--socket', socket, operation], env: user, cwd: scratch },
-        { timeoutMs: 20_000, input }
-      );
     try {
-      await cache(
-        'store',
-        'protocol=https\nhost=h.example\nusername=u\npassword=OLD\npassword_expiry_utc=1\noauth_refresh_token=R1\n'
-      );
+      await cache('store', `${HOST}username=u\npassword=OLD\npassword_expiry_utc=1\noauth_refresh_token=R1\n`);
       const env = runEnvironment(scratch, [`cache --socket ${socket}`, refresher]);
-      const filled = await credential(env, path.join(scratch, 'cwd'), 'fill', 'protocol=https\nhost=h.example\n\n');
+      const filled = await credential(env, cwd, 'fill', `${HOST}\n`);
       expect(filled.stdout).toContain('password=NEW');
-      await credential(env, path.join(scratch, 'cwd'), 'approve', filled.stdout);
-      const kept = (await cache('get', 'protocol=https\nhost=h.example\n\n')).stdout;
+      await credential(env, cwd, 'approve', filled.stdout);
+      const kept = (await cache('get', `${HOST}\n`)).stdout;
       expect(kept).toContain('password=NEW');
       expect(kept).toContain('oauth_refresh_token=R2');
     } finally {
