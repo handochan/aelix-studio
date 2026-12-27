@@ -42,7 +42,9 @@ does not skip it.
 ## Platform limits
 
 - **macOS:** `CFFIXED_USER_HOME` moves Electron's `home`, profile and logs.
-  `HOME` alone does not.
+  `HOME` alone does not. A packaged app also registers itself for
+  `aelix-studio://` links at launch. LaunchServices stores that for the account,
+  so treat it as not isolated; the guard does not check it.
 - **Linux:** `HOME` and `XDG_CONFIG_HOME` move the profile and its logs. Studio
   creates no aliases there.
 - **Windows:** Electron takes `home` and `appData` from `SHGetFolderPath`, which
@@ -114,6 +116,8 @@ default log directory. The table records the pre-fix behavior at
 | `tests/integration/migrateAssistants.realFixture.test.ts`                                                                       | Account                                                                                                 | Scratch database and staged legacy config                                   | Scratch host default                                                                            | Shared scratch environment and guard.                                                                                                                                                                                  |
 | `tests/manual/configPersist.mjs`                                                                                                | Account                                                                                                 | Scratch fixture config, default Electron profile                            | Account defaults                                                                                | Scratch environment and guard around each miniature Electron run.                                                                                                                                                      |
 
-Repository workflow-only installer probes run on temporary runners. Packaging
-build steps, browser-only fixtures, and Python/ACP helper-only tests launch no
-Studio app or Studio host.
+Repository workflow-only installer probes run on temporary runners. Packaging,
+signing and release scripts, browser-only fixtures, and Python/ACP helper-only
+tests start no Studio app or host server. Packaging runs one host subcommand,
+`prepare-managed-resources`, which writes only to its own `--data-dir` and output
+directory.
