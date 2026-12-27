@@ -193,6 +193,20 @@ describe('masking credentials in output', () => {
     }
   });
 
+  it('masks overlapping secrets as one span, across chunks and the tail boundary', async () => {
+    // Two secrets that overlap ("…CDEF" and "CDEFGH…"), printed in pieces that split them.
+    const secrets = ['abcdCDEF', 'CDEFghij'];
+    const script = `for (const part of ['x abcdCD', 'EFghij y abcd', 'CDEFghij\\n']) process.stdout.write(part);`;
+    const result = await runToExit(
+      spawnChild,
+      { command: process.execPath, args: ['-e', script], env: { PATH: process.env.PATH ?? '' } },
+      { timeoutMs: 20_000, redact: true, secrets, tailLimit: 12 }
+    );
+    expect(result.output).not.toMatch(/abcd|CDEF|ghij/);
+    // The answer is read as written: a mask never changes what logic reads.
+    expect(result.stdout).toContain('CDEFghij');
+  });
+
   it('masks and caps a 1 MiB token in linear time, in one chunk, split, and in small pieces', () => {
     const text = 'start ' + 'x'.repeat(MIB) + ' end\n';
     const pieces = Array.from({ length: Math.ceil(text.length / 4096) }, (_, i) =>

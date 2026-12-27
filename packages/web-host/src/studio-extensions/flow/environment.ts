@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { PrivateGitAccess } from './online/credentials.js';
+import { gitCredentialEntries, type PrivateGitAccess } from './online/credentials.js';
 
 /**
  * The environment of every process the helper starts (D04 ADR 5.4).
@@ -204,7 +204,7 @@ export function managementEnvironment(
       ['protocol.ssh.allow', privateGit ? 'always' : 'user'],
       ['protocol.git.allow', 'user'],
       ['protocol.file.allow', 'user'],
-      ...(privateGit?.credentials ?? []),
+      ...gitCredentialEntries(privateGit?.credentials ?? [], privateGit?.helperHome),
       // Git hands a proxy's credentials to the credential helpers once a request succeeds
       // (`credential_approve`). With private Git those are the user's own, and one may store
       // the relay's token. An empty helper for the proxy, after the user's entries, clears them
@@ -229,6 +229,9 @@ export function managementEnvironment(
       GIT_COMMITTER_EMAIL: 'extensions@studio.invalid',
       GIT_TERMINAL_PROMPT: '0',
       GIT_ASKPASS: '/usr/bin/false',
+      // Studio reads what Git says, in its own runs and in pip's. On Linux Git can be translated
+      // (`Schwerwiegend:` for `fatal:`); this keeps its words English whatever the user's locale is.
+      LANGUAGE: 'en',
       GIT_CONFIG_COUNT: String(gitConfig.length),
       ...Object.fromEntries(
         gitConfig.flatMap(([name, value], index) => [

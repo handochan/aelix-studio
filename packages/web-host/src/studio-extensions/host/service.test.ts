@@ -509,17 +509,22 @@ describe.skipIf(process.platform === 'win32')('the extension helper service', ()
     expect((await listing()).current).toBeNull();
   });
 
-  it('reports a refused import with the reason for each wheel', async () => {
+  it('reports a refused direct reference as the wheel and the reference alone, which the screen shows', async () => {
+    // Without the entry point the wheel has a second problem, whose reason is an English sentence.
     const done = await settle(
       await service.request(
         'window:1',
-        await installRequest({ name: 'demo-one', requires: ['dep@git+ssh://example.invalid/dep.git'] })
+        await installRequest({
+          name: 'demo-one',
+          extension: false,
+          requires: ['dep@git+ssh://example.invalid/dep.git'],
+        })
       )
     );
     expect(done).toMatchObject({
       phase: 'failed',
       code: 'DIRECT_REFERENCE',
-      detail: ['demo_one-0.1.0-py3-none-any.whl: direct-reference dependency dep@git+ssh://example.invalid/dep.git'],
+      detail: ['demo_one-0.1.0-py3-none-any.whl: dep@git+ssh://example.invalid/dep.git'],
     });
   });
 
