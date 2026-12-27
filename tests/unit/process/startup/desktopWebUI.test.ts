@@ -212,6 +212,15 @@ describe('Desktop WebUI', () => {
     expect(await accepts(port)).toBe(false);
   });
 
+  it('closes without asking the host, and says whether it was open', async () => {
+    await startDesktopWebUI({ port, allowRemote: true });
+    const asked = host.events.length;
+    expect(await ipcBridge.webui.stop.invoke()).toBe(true);
+    expect(await accepts(port)).toBe(false);
+    expect(host.events.slice(asked)).toEqual([]);
+    expect(await ipcBridge.webui.stop.invoke()).toBe(false);
+  });
+
   it('stays closed when it is turned off while it reopens at launch', async () => {
     host.settings = savedWithNetworkAccess();
     const reopening = restoreDesktopWebUIFromPreferences();

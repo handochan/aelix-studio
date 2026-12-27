@@ -307,9 +307,9 @@ async function startListener(port: number, allowRemote: boolean): Promise<WebHos
   });
 }
 
-async function closeDesktopWebUI(): Promise<void> {
+async function closeDesktopWebUI(): Promise<boolean> {
   const handle = currentHandle;
-  if (!handle && !failure) return;
+  if (!handle && !failure) return false;
   currentHandle = null;
   failure = undefined;
   try {
@@ -318,6 +318,7 @@ async function closeDesktopWebUI(): Promise<void> {
     console.error('[WebUI] stop error:', err);
   }
   ipcBridge.webui.statusChanged.emit({ running: false });
+  return handle !== null;
 }
 
 /** Open the WebUI, or reopen it with another port or network access. */
@@ -325,8 +326,8 @@ export function startDesktopWebUI(opts: { port?: number; allowRemote?: boolean }
   return inOrder(() => openDesktopWebUI(opts));
 }
 
-/** Stop the currently running WebUI instance, if any. No-op when nothing is running. */
-export function stopDesktopWebUI(): Promise<void> {
+/** Stop the currently running WebUI instance, if any, without asking the host. Returns whether one was running. */
+export function stopDesktopWebUI(): Promise<boolean> {
   return inOrder(closeDesktopWebUI);
 }
 

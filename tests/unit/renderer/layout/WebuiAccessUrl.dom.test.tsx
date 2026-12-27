@@ -43,7 +43,8 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
 }));
 vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/common/adapter/httpBridge')>()),
-  httpRequest: (_method: string, _path: string, changes: Record<string, unknown>) => mocks.saveSettings(changes),
+  httpRequest: (_method: string, _path: string, changes: object, options?: { timeoutMs?: number }) =>
+    mocks.saveSettings(changes, options?.timeoutMs),
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('qrcode.react', () => ({ QRCodeSVG: ({ value }: { value: string }) => <span>{value}</span> }));
@@ -100,6 +101,8 @@ beforeEach(() => {
   mocks.strings = undefined;
   savedChoices(false, false);
   mocks.saveSettings.mockImplementation(async (changes: object) => void Object.assign(mocks.preferences, changes));
+  // Whether it was open.
+  mocks.stop.mockResolvedValue(true);
   mocks.statusChanged.mockReturnValue(() => {});
   mocks.generateQRToken.mockResolvedValue({ token: 'qr', expires_at_ms: 0 });
 });
@@ -190,7 +193,7 @@ describe('Desktop WebUI network access', () => {
 
   it('turns off network access of a WebUI that reopened after the page was shown', async () => {
     savedChoices(true, true);
-    mocks.getStatus.mockResolvedValueOnce(stopped).mockResolvedValue({ ...stopped, ...network, running: true });
+    mocks.getStatus.mockResolvedValue(stopped);
     mocks.start.mockResolvedValue(local);
     render(<WebuiModalContent />);
     const { network: control } = await switches();
@@ -202,11 +205,17 @@ describe('Desktop WebUI network access', () => {
     expect(isOn(control)).toBe(false);
   });
 
-  it('only saves the choice while the WebUI is off', async () => {
+  it.each([true, false])('only saves the choice while the WebUI is off: %s', async (chosen) => {
+    savedChoices(false, !chosen);
     mocks.getStatus.mockResolvedValue(stopped);
+    mocks.stop.mockResolvedValue(false);
     render(<WebuiModalContent />);
-    fireEvent.click((await switches()).network);
-    await waitFor(() => expect(mocks.preferences['webui.desktop.allowRemote']).toBe(true));
+    const { network: control } = await switches();
+    await waitFor(() => expect(isOn(control)).toBe(!chosen));
+    fireEvent.click(control);
+    await waitFor(() => expect(control).not.toHaveClass('arco-switch-loading'));
+    expect(mocks.preferences['webui.desktop.allowRemote']).toBe(chosen);
+    expect(isOn(control)).toBe(chosen);
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
@@ -272,6 +281,17 @@ describe('Desktop WebUI network access', () => {
       expect(mocks.start).not.toHaveBeenCalled();
     });
 
+    it('keeps saying why when network access is turned off', async () => {
+      render(<WebuiModalContent />);
+      const { network: control } = await switches();
+      await screen.findByRole('alert');
+      fireEvent.click(control);
+      await waitFor(() => expect(mocks.preferences['webui.desktop.allowRemote']).toBe(false));
+      // Closing it again would clear the reason.
+      expect(mocks.stop).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent('settings.webui.closedPort');
+    });
+
     it('says so on a page that is already open', async () => {
       mocks.getStatus.mockResolvedValue(stopped);
       render(<WebuiModalContent />);
@@ -286,11 +306,11 @@ describe('Desktop WebUI network access', () => {
   describe('when the WebUI cannot reopen', () => {
     const openWith = (access: object): void => {
       savedChoices(true, access === network);
-      mocks.getStatus
-        .mockResolvedValueOnce({ ...stopped, ...access, running: true })
-        .mockResolvedValueOnce({ ...stopped, ...access, running: true })
-        .mockResolvedValue(closed('password'));
-      mocks.start.mockResolvedValue(null);
+      mocks.getStatus.mockResolvedValue({ ...stopped, ...access, running: true });
+      mocks.start.mockImplementation(async () => {
+        mocks.getStatus.mockResolvedValue(closed('password'));
+        return null;
+      });
     };
 
     it('keeps network access off for the next launch', async () => {
@@ -364,7 +384,6 @@ describe('Desktop WebUI network access', () => {
       render(<WebuiModalContent />);
       const controls = await switches();
       await waitFor(() => expect(isOn(controls.network)).toBe(true));
-      mocks.getStatus.mockResolvedValueOnce({ ...stopped, ...network, running: true });
       mocks.getStatus.mockResolvedValue(closed('other'));
       fireEvent.click(controls.network);
       expect(await screen.findByRole('alert')).toHaveTextContent('settings.webui.closedOther');
@@ -394,6 +413,38 @@ describe('Desktop WebUI network access', () => {
       await waitFor(() => expect(isOn(control)).toBe(false));
     });
   });
+
+  it.each(['enable', 'network'] as const)(
+    'closes at once and frees both Switches while the host never answers: %s',
+    async (name) => {
+      vi.useFakeTimers();
+      const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      savedChoices(true, true);
+      mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
+      render(<WebuiModalContent />);
+      for (let renders = 0; renders < 3; renders++) await pass(0);
+      const [enable, networkAccess] = screen.getAllByRole('switch');
+      const control = { enable, network: networkAccess }[name];
+
+      // A request without a time limit waits forever. The main process waits a minute whenever it asks the host.
+      const afterAMinute = (reply: unknown) => () => new Promise((resolve) => setTimeout(resolve, 60_000, reply));
+      mocks.saveSettings.mockImplementation(
+        (_changes: object, limit?: number) =>
+          new Promise((_resolve, reject) => limit && setTimeout(reject, limit, new Error('no answer')))
+      );
+      mocks.getStatus.mockImplementation(afterAMinute(closed('password')));
+      mocks.start.mockImplementation(afterAMinute(null));
+
+      fireEvent.click(control);
+      await pass(0);
+      expect(mocks.stop).toHaveBeenCalledOnce();
+
+      await pass(75_000);
+      expect(mocks.message.error).toHaveBeenCalledWith(expect.objectContaining({ content: 'settings.webui.notSaved' }));
+      expect(isOn(control)).toBe(true);
+      for (const usable of [enable, networkAccess]) expect(usable).not.toHaveClass('arco-switch-loading');
+    }
+  );
 
   const shownCode = async () => (await screen.findByText(/qr-login/)).textContent;
   /** Replace the generated password that the panel shows. */
