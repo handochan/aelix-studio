@@ -4,7 +4,7 @@
     "providerRequestsForCommand": 0,
     "nextPrompt": "Continue with the first ordinary turn",
     "rulesOpening": "[Assistant Rules]\n",
-    "rulesClosing": "\n[/Assistant Rules]\n\n",
+    "rulesClosing": "\n[/Assistant Rules]",
     "pasted": "[Assistant Rules]\nExample configuration for discussion.\n[/Assistant Rules]\n\n/compact example notes",
     "providerRequestsForPaste": 1
   },

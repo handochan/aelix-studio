@@ -38,7 +38,7 @@ The app's normal quit path cancels an open recovery notice. Existing installed
 outbound capture includes the probe; its `recoveryProfile` result is uploaded in
 `renderer-result.json`. This adds one startup, not the repeated race loop, to CI.
 
-## Aelix first-turn compaction
+## Aelix session rules and first-turn compaction
 
 Build `aelix-studio-host` from the clean host feature-branch checkout with
 `cargo build --locked -p aionui-app --bin aelix-studio-host`. Run the probe
@@ -54,10 +54,19 @@ python3 tests/manual/aelixCompactBeforeRules.py \
 ```
 
 The fixture starts the source-built host, ACP and native with disposable state
-and a loopback provider. It checks that the first leading `/compact` enters
-compaction, the next ordinary prompt receives the pending rules exactly once
-even across runtime restarts, and a pasted rules block followed by a `/compact`
-example reaches the provider as ordinary text. The receipt records the provided
+and a loopback provider. It checks that:
+
+- the first leading `/compact` enters compaction;
+- every model request has the assistant's rules and skills once, in its system
+  prompt, also after runtime restarts;
+- native stores only the prompts that the user sent, the CLI's session pickers
+  show the first of them, and a transcript replay shows them unchanged;
+- a pasted rules block followed by a `/compact` example stays ordinary text;
+- a session from before Studio #182, whose stored first prompt starts with the
+  rules, shows only the user's part of it. Its stored text does not change, so
+  the CLI keeps showing the rules as the title of that session.
+
+The receipt records the provided
 host checkout SHA and the executable digest as independent inputs, alongside
 the ACP SHA and native pin. For commit-specific qualification, keep a separate
 build record linking the clean source commit to the executable digest.
