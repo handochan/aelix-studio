@@ -5,7 +5,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { Database } from 'bun:sqlite';
 import { crc32, deflateSync } from 'node:zlib';
 import { registerDesktopBackendFetcher } from '@/common/adapter/desktopBackendFetch';
 import {
@@ -17,6 +16,7 @@ import { INPUT_METHODS, createRequestId } from '@renderer/services/runtime/Runni
 import { emptyNativeImageLine } from '@renderer/services/runtime/RunningInput/imageProtocol';
 import { nativeLineBytes } from '@renderer/services/runtime/RunningInput/Images/budget';
 import { probeDerivative } from './realHostBrowser';
+import { verifyHistory } from './realHostHistory';
 
 const [hostBinary, acpSource, python, aelix] = process.argv.slice(2).map((path) => resolve(path));
 assert.ok(aelix, 'Usage: bun realHost.ts HOST ACP_SRC ACP_PYTHON AELIX');
@@ -41,6 +41,8 @@ const isolatedEnv = isolatedEnvironment(
 );
 const home = isolatedEnv.HOME;
 const wire = join(root, 'wire.jsonl');
+const launcher = join(root, 'launch.py');
+const adapterPid = join(root, 'adapter.pid');
 const auth = randomBytes(32).toString('hex');
 const calls: { key: string; kind: 'grant' | 'write' | 'lookup'; bindingId: string; digest?: string }[] = [];
 
@@ -115,8 +117,8 @@ async function api(path: string, body?: object) {
   return envelope.data;
 }
 
-async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
-  for (let attempt = 0; attempt < 250; attempt++) {
+async function until<T>(read: () => T | Promise<T>, attempts = 250): Promise<NonNullable<T>> {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const result = await read();
     if (result) return result;
     await Bun.sleep(40);
@@ -148,16 +150,21 @@ async function start() {
         stderr: output.fd,
         env: {
           ...isolatedEnv,
-          AELIX_CODING_AGENT_DIR: agent,
-          AELIX_SETTINGS_PATH: join(agent, 'settings.json'),
           AIONUI_DISABLE_AUTO_UPDATE: '1',
+          // The Host offers its relay only to the builtin Aelix that Studio describes this way.
+          AIONUI_STUDIO_AELIX_LAUNCH: JSON.stringify({
+            command: python,
+            args: ['-I', '-S', '-B', '-X', 'utf8', launcher, 'acp', '--profile', 'coding'],
+            env: { AELIX_CODING_AGENT_DIR: agent, AELIX_ACP_STUDIO_MANAGED: '1' },
+          }),
         },
       }
     );
   } finally {
     await output.close();
   }
-  await until(async () => api('/api/assistants').catch(() => false));
+  // An unoptimized Host probes every installed agent before it listens.
+  await until(async () => api('/api/assistants').catch(() => false), 1500);
 }
 
 function chunk(type: string, data: Uint8Array) {
@@ -230,11 +237,12 @@ try {
     imageTokens: 8192,
     outputTokens: 4096,
   };
-  const launcher = join(root, 'launch.py');
+  const acpArguments = ['--aelix', aelix, '--permission-mode', 'yolo', '--state-dir', join(root, 'acp')];
   await writeFile(
     launcher,
     `
 import json
+import os
 import sys
 from pathlib import Path
 sys.path.insert(0, ${JSON.stringify(acpSource)})
@@ -263,31 +271,16 @@ async def instrumented(self, command, **kwargs):
 
 session.Session.rpc = instrumented
 server.Server = FixtureServer
+Path(${JSON.stringify(adapterPid)}).write_text(str(os.getpid()), encoding="ascii")
+sys.argv[1:] = json.loads(${JSON.stringify(JSON.stringify(acpArguments))})
 server.main()
 `
   );
   await start();
-  processHost!.kill();
-  await processHost!.exited;
-  const db = new Database(join(hostData, 'aionui-backend.db'));
-  try {
-    db.run(
-      `INSERT INTO agent_metadata
-      (id,agent_id,user_id,name,backend,agent_type,agent_source,command,args,created_at,updated_at)
-      VALUES ('fixture-aelix','fixture-aelix',NULL,'Fixture ACP','aelix','acp','builtin',?,?,1,1)`,
-      [
-        python,
-        JSON.stringify([launcher, '--aelix', aelix, '--permission-mode', 'yolo', '--state-dir', join(root, 'acp')]),
-      ]
-    );
-  } finally {
-    db.close();
-  }
-  await start();
   const conversation = await api('/api/conversations', {
     type: 'acp',
     name: 'Running image fixture',
-    extra: { agent_id: 'fixture-aelix', backend: 'aelix', workspace, custom_workspace: true },
+    extra: { agent_id: 'builtin-aelix', backend: 'aelix', workspace, custom_workspace: true },
   });
   const scope = '/api/conversations/' + conversation.id;
   await api(scope + '/runtime/ensure', {});
@@ -602,6 +595,41 @@ server.main()
   assert.equal(late.receipt.bindingId, target.bindingId);
   assert.equal((await writes()).length, beforeLate + 1);
 
+  await verifyHistory({
+    conversationId: conversation.id,
+    api,
+    delivered: [
+      { digest, text: '' },
+      { digest: typedDigest, text: IMAGE_ONLY_CAPTION },
+      { digest: derivative.digest, text: derivativeMessage.trimEnd() },
+    ],
+    async restartHost() {
+      processHost!.kill();
+      await processHost!.exited;
+      await start();
+    },
+    async killAdapter() {
+      process.kill(Number(await readFile(adapterPid, 'ascii')), 'SIGKILL');
+      await until(async () => !(await api(scope)).runtime?.is_processing);
+    },
+    async holdTurn(page) {
+      client!.dispose();
+      client = page;
+      await newTurn();
+      return { ...target };
+    },
+    releaseProvider() {
+      heldResponse?.release();
+      heldResponse = undefined;
+    },
+    async queueImage() {
+      const queued = await submit('lost with its worker', [ref(path)]);
+      assert.ok(queued.status === 'sent' && queued.receipt.status === 'queued');
+      return queued.receipt.requestId;
+    },
+    imageWrites: async () => (await writes()).length,
+  });
+
   const hostLog = await readFile(join(root, 'host.log'), 'utf8');
   const logDirectory = join(hostData, 'logs');
   const logEntries = await readdir(logDirectory, { withFileTypes: true }).catch(() => []);
@@ -633,7 +661,7 @@ server.main()
     }
   }
   console.log(
-    'Real Host/ACP: default path queue, opted-in PNG and Chromium derivative bytes, both caption origins, exact line boundary, original-key recovery, late ACK after Stop and clean diagnostics'
+    'Real Host/ACP: default path queue, opted-in PNG and Chromium derivative bytes, both caption origins, exact line boundary, original-key recovery, late ACK after Stop, image outcomes and history rows across a reload, a lost adapter and a Host restart, and clean diagnostics'
   );
 } finally {
   heldResponse?.release();

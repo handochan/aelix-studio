@@ -161,11 +161,16 @@ export function hasImageCaption(message: string): boolean {
   return /^[\p{White_Space}\u001c-\u001f]*$/u.test(message);
 }
 
-/** Mirror A-1's UTF-8 json.dumps with default separators, 32 hex ID characters, and the final newline. */
+/**
+ * Mirror A-1's UTF-8 json.dumps with default separators, 32 hex ID characters, and the final newline.
+ * ACP puts its marker with the request ID in front of each image's base64.
+ */
 export function emptyNativeImageLine(mode: RunningInputMode, message: string, mimes: readonly ImageMime[]): string {
   const id = '0'.repeat(32);
   const type = mode === 'steer' ? 'steer' : 'follow_up';
-  const text = JSON.stringify(hasImageCaption(message) ? IMAGE_ONLY_CAPTION : message);
-  const images = mimes.map((mime) => `{"type": "image", "mimeType": "${mime}", "data": ""}`);
+  const captionAdded = hasImageCaption(message);
+  const text = JSON.stringify(captionAdded ? IMAGE_ONLY_CAPTION : message);
+  const marker = `aelix-acp:running-image:v2;${id};${captionAdded ? 1 : 0},`;
+  const images = mimes.map((mime) => `{"type": "image", "mimeType": "${mime}", "data": "${marker}"}`);
   return `{"id": "${id}", "type": "${type}", "message": ${text}, "images": [${images.join(', ')}]}\n`;
 }

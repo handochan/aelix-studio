@@ -84,7 +84,8 @@ export const REJECTION_KEY = {
   'provider-context-limit': `${REASON}contextFull`,
   'grant-unavailable': `${REASON}grantFailed`,
   'invalid-grant': `${REASON}grantFailed`,
-} as const satisfies Record<RunningImageRejection, string>;
+  interrupted: `${REASON}interrupted`,
+} as const satisfies Record<RunningImageRejection | 'interrupted', string>;
 
 /** Reasons whose message benefits from the actual numeric limits. */
 const LIMIT_REASONS: ReadonlySet<RunningImageBlockReason> = new Set([

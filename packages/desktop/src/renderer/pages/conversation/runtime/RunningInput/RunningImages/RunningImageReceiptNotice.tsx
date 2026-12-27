@@ -45,7 +45,7 @@ const StatusIcon: React.FC<{ status: Entry['receipt']['status'] }> = ({ status }
   const className = 'flex shrink-0 mt-2px';
   if (status === 'queued') return <CheckOne theme='outline' size='14' className={`${className} text-success`} />;
   if (status === 'pending') return <Loading theme='outline' size='14' className={`${className} animate-spin`} />;
-  if (status === 'rejected') return <Attention theme='outline' size='14' className={`${className} text-warning`} />;
+  if (status !== 'unknown') return <Attention theme='outline' size='14' className={`${className} text-warning`} />;
   return <Help theme='outline' size='14' className={`${className} text-warning`} />;
 };
 
@@ -53,6 +53,7 @@ const StatusIcon: React.FC<{ status: Entry['receipt']['status'] }> = ({ status }
  * Receipt for one pixel submission on its original binding, turn and request ID.
  * It reports native queue acceptance only and never claims consumption. The
  * thumbnails are local previews of the transmitted bytes, not history rows.
+ * A receipt read back from ACP has no draft or preview in this window, and says so.
  */
 const RunningImageReceiptNotice: React.FC<RunningImageReceiptNoticeProps> = ({
   entry,
@@ -64,6 +65,7 @@ const RunningImageReceiptNotice: React.FC<RunningImageReceiptNoticeProps> = ({
   const { t, i18n } = useTranslation();
   const { receipt, phase } = entry;
   const mode = t(`acp.runningInput.mode.${RUNNING_INPUT_MODE_KEY[receipt.mode]}`);
+  const { restored } = receipt;
 
   const describe = (): string => {
     switch (receipt.status) {
@@ -73,11 +75,17 @@ const RunningImageReceiptNotice: React.FC<RunningImageReceiptNoticeProps> = ({
         if (phase === 'active') return t('acp.runningInput.images.queued', { mode });
         return t(phase === 'ended' ? 'acp.runningInput.images.queuedEnded' : 'acp.runningInput.images.queuedStopped');
       case 'unknown':
-        return t('acp.runningInput.images.unknown', { mode });
+        return t(restored ? 'acp.runningInput.images.restoredUnknown' : 'acp.runningInput.images.unknown', { mode });
+      case 'withdrawn':
+        return t('acp.runningInput.images.withdrawn', { mode });
+      case 'undelivered':
+        return t('acp.runningInput.images.undelivered', { mode });
       case 'rejected': {
         const key = 'reason' in receipt ? REJECTION_KEY[receipt.reason] : RELAY_REASON_KEY[rejectReason(receipt)];
         const params = { max: limits.maxImages, lineLimit: formatLimitBytes(limits.maxLineBytes, i18n.language) };
-        return t('acp.runningInput.images.rejected', { mode, reason: t(key, params) });
+        const reason = t(key, params);
+        if (!restored) return t('acp.runningInput.images.rejected', { mode, reason });
+        return t('acp.runningInput.images.restoredRejected', { mode, reason, total: restored.imageCount });
       }
     }
   };
@@ -106,13 +114,13 @@ const RunningImageReceiptNotice: React.FC<RunningImageReceiptNoticeProps> = ({
               key={image.sent.sha256 + ':' + index}
               index={index + 1}
               size={image.sent}
-              url={receipt.status === 'queued' ? preview(receipt.requestId, image.sent.sha256) : undefined}
+              url={preview(receipt.requestId, image.sent.sha256)}
               description={describeImage(t, image, limits.maxFileBytes, i18n.language)}
               detail={exactImageBytes(t, image, i18n.language)}
             />
           ))}
         </div>
-        {(receipt.status === 'pending' || receipt.status === 'queued') && (
+        {!restored && (receipt.status === 'pending' || receipt.status === 'queued') && (
           <span className='text-11px text-t-tertiary'>
             {describeAgainst(
               t,

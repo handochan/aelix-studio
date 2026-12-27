@@ -5,6 +5,7 @@
  */
 
 import { preferTextMessageVersion, type TMessage } from '@/common/chat/chatLib';
+import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput/History/marker';
 
 /**
  * True for a row that the host wrote when the agent loaded its session. Each
@@ -30,11 +31,20 @@ const isStoredFirst = (message: TMessage): boolean =>
   isReplayed(message) || (message.type === 'text' && message.position === 'right' && isReplaceable(message));
 
 /** The same name for a message in the live stream and in the store, which give it different IDs. */
-export const getStoredRowKey = (message: TMessage): string => {
+const getStoredRowKey = (message: TMessage): string => {
   if (isReplayed(message)) return message.id;
   const toolCallId = message.type === 'acp_tool_call' && message.content?.update?.tool_call_id;
   if (toolCallId) return `tool:${toolCallId}`;
   return message.msg_id ? `${message.type}:${message.msg_id}` : `id:${message.id}`;
+};
+
+/**
+ * The same name for a message of a loaded page and in the list. A load gives the row of a running image a new ID, but
+ * its images still name the same submission. `findInList` must not use this: after a load, a live row is an old one.
+ */
+export const getPageRowKey = (message: TMessage): string => {
+  const imageRequestId = runningImagesRequestId(message);
+  return imageRequestId ? `running-images:${imageRequestId}` : getStoredRowKey(message);
 };
 
 /** Where each of the newest stored messages is in the list, or -1. */

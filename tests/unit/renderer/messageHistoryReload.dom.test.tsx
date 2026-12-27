@@ -461,6 +461,30 @@ describe('messages that the agent keeps', () => {
     });
   });
 
+  it('shows a turn once in which the agent read images', async () => {
+    const images = `[[AELIX_RUNNING_IMAGES]]\n${JSON.stringify({
+      v: 1,
+      requestId: '0197a000-0000-7000-8000-000000000001',
+      images: [{ mimeType: 'image/png', width: 2, height: 1, bytes: 9 }],
+    })}\n[[/AELIX_RUNNING_IMAGES]]`;
+    const chat = await openChat();
+    await send('question-2', 'Look');
+    await stream(chat, 'content', 'reply-1', 'I see.');
+    await send('images', images);
+    await stream(chat, 'content', 'reply-2', 'Now I see both.');
+    store(text('reply-1', 'I see.'), text('reply-2', 'Now I see both.'));
+    const turn = ['Look', 'I see.', images, 'Now I see both.'];
+    expect(shown(chat)).toEqual(['Question', 'Answer', ...turn]);
+
+    load([
+      ...replayedEarlier,
+      ...turn.map((content, index) => replayed(`turn-${index}`, content, index % 2 ? 'left' : 'right')),
+    ]);
+    await refresh(true);
+    expect(shown(chat)).toEqual(['Question', 'Answer', ...turn]);
+    expect(chat.current.messages.every(({ id }) => id.startsWith('acp-transcript-'))).toBe(true);
+  });
+
   it('lets an answered approval card go with its turn', async () => {
     const chat = await openChat();
     const ask = (turn: string) => stream(chat, 'acp_permission', turn, { options: [] });

@@ -25,7 +25,7 @@ import { getConversationRuntimeViewSnapshot } from '@/renderer/pages/conversatio
 import {
   countMissingMessages,
   findInList,
-  getStoredRowKey,
+  getPageRowKey,
   isOpen,
   updateFromStoredMessages,
 } from './acp/storedMessages';
@@ -67,6 +67,9 @@ const [useMessagePaginationState, MessagePaginationProvider, useUpdateMessagePag
 const MAX_REFRESH_PAGES = 6;
 
 const beforeUpdateMessageListStack: Array<(list: TMessage[]) => TMessage[]> = [];
+
+/** Live messages wait in batches for a timer. Each entry writes one batch to its list at once. */
+const waitingBatches = new Set<() => void>();
 
 // 消息索引缓存类型定义
 // Message index cache type definitions
@@ -432,7 +435,9 @@ export const useMergeLiveMessage = () => {
   const rafRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flush = useCallback(() => {
+    if (rafRef.current !== null) clearTimeout(rafRef.current);
     rafRef.current = null;
+    waitingBatches.delete(flush);
 
     const pending = pendingRef.current;
     if (!pending.length) return;
@@ -490,11 +495,12 @@ export const useMergeLiveMessage = () => {
 
   useEffect(() => {
     return () => {
+      waitingBatches.delete(flush);
       if (rafRef.current !== null) {
         clearTimeout(rafRef.current);
       }
     };
-  }, []);
+  }, [flush]);
 
   return useCallback(
     (message: TMessage | undefined, add = false) => {
@@ -502,6 +508,7 @@ export const useMergeLiveMessage = () => {
         return;
       }
       pendingRef.current.push({ message, add });
+      waitingBatches.add(flush);
       if (rafRef.current === null) {
         rafRef.current = setTimeout(flush);
       }
@@ -820,16 +827,16 @@ function mergeLoadedPageWithCurrent(
   if (!sameConversation.length) return foldSupersededTips(messages);
 
   const currentById = new Map(sameConversation.map((message) => [message.id, message]));
-  const currentByKey = new Map(sameConversation.map((message) => [getStoredRowKey(message), message]));
+  const currentByKey = new Map(sameConversation.map((message) => [getPageRowKey(message), message]));
   const loadedIds = new Set(messages.map((message) => message.id));
-  const loadedKeys = new Set(messages.map(getStoredRowKey));
+  const loadedKeys = new Set(messages.map(getPageRowKey));
 
   // What takes the place of a row in the list: its version of the page, behind the rows that only the page has.
   const replacements = new Map<TMessage, TMessage[]>();
   let lastReplaced: TMessage | undefined;
   let pageOnly: TMessage[] = [];
   const mergedMessages = messages.map((message) => {
-    const live = currentById.get(message.id) ?? currentByKey.get(getStoredRowKey(message));
+    const live = currentById.get(message.id) ?? currentByKey.get(getPageRowKey(message));
     const merged = live ? preferPersistedOrLiveMessage(message, live) : message;
     pageOnly.push(merged);
     if (live) {
@@ -839,7 +846,7 @@ function mergeLoadedPageWithCurrent(
     }
     return merged;
   });
-  const isLiveOnly = (message: TMessage) => !loadedIds.has(message.id) && !loadedKeys.has(getStoredRowKey(message));
+  const isLiveOnly = (message: TMessage) => !loadedIds.has(message.id) && !loadedKeys.has(getPageRowKey(message));
 
   if (keepsOrder && lastReplaced) {
     replacements.get(lastReplaced)?.push(...pageOnly);
@@ -860,9 +867,9 @@ export function prependHistoryMessages(currentList: TMessage[], messages: TMessa
   if (!messages.length) return currentList;
 
   const currentIds = new Set(currentList.map((message) => message.id));
-  const currentKeys = new Set(currentList.map(getStoredRowKey));
+  const currentKeys = new Set(currentList.map(getPageRowKey));
   const uniqueHistory = messages.filter(
-    (message) => !currentIds.has(message.id) && !currentKeys.has(getStoredRowKey(message))
+    (message) => !currentIds.has(message.id) && !currentKeys.has(getPageRowKey(message))
   );
   // Folding the combined list (not the page alone) also covers a retry run whose
   // attempts straddle a page boundary.
@@ -1138,6 +1145,8 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
         return;
       }
 
+      // The agent may have read this message in the middle of its answer. The words before it go first.
+      for (const flush of waitingBatches) flush();
       update((list) => {
         const index = getOrBuildIndex(list);
         return composeMessageWithIndex(

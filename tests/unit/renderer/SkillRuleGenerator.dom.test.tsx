@@ -163,4 +163,30 @@ describe('SkillRuleGenerator', () => {
       });
     });
   });
+
+  it('names the images of a message instead of quoting their marker to the model', async () => {
+    const marker = JSON.stringify({
+      v: 1,
+      requestId: '019b0000-0000-7000-8000-000000000001',
+      images: [{ mimeType: 'image/png', width: 640, height: 480, bytes: 10 }],
+    });
+    mocks.loadLatestConversationMessages.mockResolvedValue({
+      items: [
+        {
+          id: 'msg-1',
+          type: 'text',
+          position: 'right',
+          content: { content: `Compare\n\n[[AELIX_RUNNING_IMAGES]]\n${marker}\n[[/AELIX_RUNNING_IMAGES]]` },
+        },
+      ],
+    });
+    render(<SkillRuleGenerator conversation_id='conversation-1' workspace='/tmp/workspace' />);
+    fireEvent.click(screen.getByText('Generate from History'));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Excel Translator'), { target: { value: 'Comparer' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Generate'));
+    await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalled());
+    const prompt = JSON.stringify(mocks.sendMessage.mock.calls[0]);
+    expect(prompt).toContain('User: Compare\\n[image/png 640×480]');
+    expect(prompt).not.toContain('AELIX_RUNNING_IMAGES');
+  });
 });

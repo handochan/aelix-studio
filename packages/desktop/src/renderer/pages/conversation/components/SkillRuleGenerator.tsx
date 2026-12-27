@@ -20,6 +20,7 @@ import { uuid } from '@/common/utils';
 import type { TMessage } from '@/common/chat/chatLib';
 import type { IDirOrFile } from '@/common/adapter/ipcBridge';
 import { loadLatestConversationMessages } from '@/renderer/utils/chat/messagePagination';
+import { plainRunningImages } from '@/renderer/services/runtime/RunningInput/History/marker';
 
 interface SkillRuleGeneratorProps {
   conversation_id: string;
@@ -203,8 +204,8 @@ const SkillRuleGenerator: React.FC<SkillRuleGeneratorProps> = ({ conversation_id
       let historyText = messages.items
         .map((msg: TMessage) => {
           if (msg.type === 'text') {
-            const role = msg.position === 'right' ? 'User' : 'Assistant';
-            return `${role}: ${msg.content.content}`;
+            if (msg.position !== 'right') return `Assistant: ${msg.content.content}`;
+            return `User: ${plainRunningImages(msg.content.content)}`;
           }
           return null;
         })
