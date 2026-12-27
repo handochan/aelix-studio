@@ -1,8 +1,13 @@
-import { spawn as nodeSpawn } from 'node:child_process';
+import { execFile, spawn as nodeSpawn } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
 
 export type SpawnSpec = { command: string; args: string[]; env: Record<string, string>; cwd?: string };
 
 export type ChildExit = { code: number | null; signal: NodeJS.Signals | null; failedToStart: boolean };
+
+/** A running process, by its ID and its executable's name. */
+export type ProcessEntry = { pid: number; name: string };
 
 /** The part of a child process the helper uses. Tests supply their own. */
 export type Child = {
@@ -16,15 +21,66 @@ export type Child = {
   /** The end of the child itself, whatever still holds its output open. */
   ownExit?: Promise<ChildExit>;
   /**
-   * Whether the child or something it started still runs, as far as that shows without a
-   * signal that does anything: its output is still open, or (POSIX) the process group it led
-   * has a member (signal 0). While a member lives, the group's ID cannot be reused. A process
-   * that left the group and closed that output does not show.
+   * What still runs of the child once it ended, or undefined when nothing shows: the members
+   * of the process group it led (POSIX), and whether something that left that group still
+   * holds its output open (then `processes` may be empty: it has no name here). Asking signals
+   * nothing. A process that ended and was not reaped yet does not run. One that left the group
+   * and closed the output does not show.
    */
-  remains?(): boolean;
+  leftovers?(): Promise<Leftovers | undefined>;
 };
 
+export type Leftovers = { processes: ProcessEntry[] };
+
 export type Spawn = (spec: SpawnSpec) => Child;
+
+const run = promisify(execFile);
+
+/** The members of a process group from `/proc`, as Linux has it even where `ps` is not installed. */
+async function groupFromProc(group: number): Promise<ProcessEntry[]> {
+  const members = await Promise.all(
+    (await readdir('/proc'))
+      .filter((name) => /^\d+$/.test(name))
+      .map(async (name): Promise<ProcessEntry | undefined> => {
+        // `pid (name) state ppid pgrp …`: the name can hold spaces and parentheses itself.
+        const stat = await readFile(`/proc/${name}/stat`, 'utf8').catch(() => '');
+        const end = stat.lastIndexOf(')');
+        const [state, , pgrp] = stat.slice(end + 2).split(' ');
+        if (end < 0 || Number(pgrp) !== group || state === 'Z' || state === 'X') return undefined;
+        return { pid: Number(name), name: stat.slice(stat.indexOf('(') + 1, end) };
+      })
+  );
+  return members.filter((member) => member !== undefined);
+}
+
+/** The members of a process group as `ps` lists them (macOS and the BSDs always have it). */
+async function groupFromPs(group: number): Promise<ProcessEntry[]> {
+  const { stdout } = await run('/bin/ps', ['-A', '-o', 'pid=,pgid=,stat=,ucomm='], { maxBuffer: 16 * 1024 * 1024 });
+  return stdout.split('\n').flatMap((line) => {
+    const [, pid, pgid, state, name] = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*?)\s*$/.exec(line) ?? [];
+    return Number(pgid) === group && !state.startsWith('Z') ? [{ pid: Number(pid), name }] : [];
+  });
+}
+
+/**
+ * The running members of a process group this helper started. Zombies are left out: signal 0
+ * reaches them, and where nothing reaps them (a web host that is PID 1 of a container) they
+ * stay. While a member lives, the group's ID cannot be reused. Undefined when the group is
+ * there and its members cannot be listed.
+ */
+async function groupMembers(group: number): Promise<ProcessEntry[] | undefined> {
+  try {
+    process.kill(-group, 0);
+  } catch {
+    // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
+    return [];
+  }
+  try {
+    return await (process.platform === 'linux' ? groupFromProc(group) : groupFromPs(group));
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Start a process from an argument vector, never through a shell.
@@ -68,17 +124,10 @@ export const spawnChild: Spawn = (spec) => {
     },
     end: () => child.stdin.end(),
     ownExit,
-    remains: () => {
-      if (child.pid === undefined) return false;
-      if (!closed) return true;
-      if (!grouped) return false;
-      try {
-        process.kill(-child.pid, 0);
-        return true;
-      } catch {
-        // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
-        return false;
-      }
+    leftovers: async () => {
+      if (child.pid === undefined) return undefined;
+      const members = grouped ? await groupMembers(child.pid) : [];
+      return closed && members?.length === 0 ? undefined : { processes: members ?? [] };
     },
     kill: (signal) => {
       if (grouped && child.pid !== undefined) {
@@ -347,12 +396,18 @@ export type RunOptions = {
   /** How long a stopped child gets before it is killed. */
   graceMs?: number;
   /**
-   * How long a stopped child's output may stay open once the child itself ended and `graceMs`
-   * passed. A process it started outside its group can hold that output for as long as it
-   * likes; without this the run waits for it. With it the run ends, and `Child.remains` says
-   * that something still runs.
+   * How long the child's output may stay open once the child itself ended (and, when it was
+   * stopped, `graceMs` passed). A process it started can hold that output for as long as it
+   * likes; without this the run waits for it. With it the run ends, and `Child.leftovers` says
+   * what still runs.
    */
   closeMs?: number;
+  /**
+   * After a stop, end what is left of the child's own group too: a member that outlives
+   * SIGTERM gets the rest of `graceMs`, then SIGKILL, also when the child itself is gone and
+   * its output closed. Without this such a member stays. Nothing outside that group is signalled.
+   */
+  endGroup?: boolean;
   /** Longest stdout line `closeInput` waits for; a child that exceeds it is stopped. */
   lineLimit?: number;
 };
@@ -374,6 +429,24 @@ export type RunResult = {
   listenerFailed?: boolean;
 };
 
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `RunOptions.endGroup`: the group of a stopped child has until `deadline`, then SIGKILL. */
+async function endGroup(child: Child, deadline: number): Promise<void> {
+  const members = async (): Promise<number> => (await child.leftovers?.())?.processes.length ?? 0;
+  while ((await members()) > 0) {
+    if (Date.now() >= deadline) {
+      // Its members were just seen: the ID is still that of the group the child led.
+      child.kill('SIGKILL');
+      // oxlint-disable-next-line no-await-in-loop -- the system needs a moment to end them
+      for (let round = 0; round < 40 && (await members()) > 0; round += 1) await delay(50);
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- looked at again until the grace is over
+    await delay(50);
+  }
+}
+
 /**
  * Run a child to its end. A timeout or an abort stops it (SIGTERM, then SIGKILL) and
  * still waits for the exit, so nothing is left writing when the caller cleans up.
@@ -391,24 +464,31 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   let timedOut = false;
   let cancelled = false;
   let listenerFailed = false;
+  const { closeMs, graceMs = 2000 } = options;
   let killer: ReturnType<typeof setTimeout> | undefined;
-  let closing: ReturnType<typeof setTimeout> | undefined;
-  let abandon: (exit: ChildExit) => void = () => {};
-  const abandoned = new Promise<ChildExit>((resolve) => {
-    abandon = resolve;
-  });
+  /** When a stopped child's grace is over. */
+  let graceEnds: number | undefined;
   const stop = (): void => {
     child.end();
     child.kill('SIGTERM');
-    if (killer) return;
-    const graceMs = options.graceMs ?? 2000;
-    killer = setTimeout(() => child.kill('SIGKILL'), graceMs);
-    const { closeMs } = options;
+    graceEnds ??= Date.now() + graceMs;
+    killer ??= setTimeout(() => child.kill('SIGKILL'), graceMs);
+  };
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  /** The child's own end, once its output has stayed open for `closeMs` after it. */
+  const abandoned = new Promise<ChildExit>((resolve) => {
     if (closeMs === undefined) return;
     void child.ownExit?.then((exit) => {
-      closing = setTimeout(() => abandon(exit), graceMs + closeMs);
+      const ended = Date.now();
+      const giveUp = (): void => {
+        // Looked at again when the time is up: the child may have been stopped meanwhile.
+        const left = Math.max(ended, graceEnds ?? 0) + closeMs - Date.now();
+        if (left > 0) closing = setTimeout(giveUp, left);
+        else resolve(exit);
+      };
+      giveUp();
     });
-  };
+  });
   const deadline = setTimeout(() => {
     timedOut = true;
     stop();
@@ -456,6 +536,10 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   if (!options.closeInput) child.end();
   try {
     const exit = await Promise.race([child.exited, abandoned]);
+    if (options.endGroup && graceEnds !== undefined) {
+      clearTimeout(killer);
+      await endGroup(child, graceEnds);
+    }
     return {
       ...(listenerFailed ? { listenerFailed } : {}),
       code: exit.code,

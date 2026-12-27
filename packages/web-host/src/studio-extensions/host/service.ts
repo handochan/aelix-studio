@@ -31,7 +31,7 @@ import {
 import { parseOnlineSource } from '../flow/online/source.js';
 import { redactUrlCredentials, spawnChild, windowsChildSpawn, type Spawn } from '../process.js';
 import { locateLayout, resolveBundle, verifyLayout } from '../store/layout.js';
-import { listTerminalCli, type Masks, type TerminalListingOptions } from '../terminal/list.js';
+import { listTerminalCli, maskText, type Masks, type TerminalListingOptions } from '../terminal/list.js';
 import { changeTerminal, stillRunning, type TerminalHeld, type TerminalRequest } from '../terminal/manage/index.js';
 import { isManagedId } from '../launch/managedCatalog.js';
 import {
@@ -43,6 +43,7 @@ import {
   type ExtensionSettingsState,
   type ExtensionSource,
   type ProxyCredentials,
+  type TerminalCliListing,
   type TerminalCommand,
 } from '../types.js';
 
@@ -129,6 +130,7 @@ const ACTIONS = new Set([
   'poll',
   'cancel',
   'list_terminal',
+  'terminal_release',
   ...TERMINAL_ACTIONS,
 ]);
 const FINISHED = new Set(['switched', 'already_latest', 'completed', 'failed', 'cancelled']);
@@ -181,8 +183,10 @@ export class ExtensionService {
    */
   private readonly starting = new Set<StartingChange>();
   private changing = false;
-  /** Terminal environments whose last change left processes running (`TerminalHeld`), by ID. */
+  /** Terminal environments an install or removal left something running in, by ID: they take no change. */
   private readonly terminalHeld = new Map<string, TerminalHeld>();
+  /** What such changes left where the user let the environment go: only its cleanup still waits. */
+  private terminalReleased: TerminalHeld[] = [];
   constructor(private readonly options: ExtensionServiceOptions) {}
 
   private get platform(): NodeJS.Platform {
@@ -259,7 +263,8 @@ export class ExtensionService {
       if (command.action === 'poll' || command.action === 'cancel') return this.control(owner, command);
       // Read only, from files: no runtime, no lock, no generation (ADR 9).
       // One scan for the whole process, shared with the hosts' answer before a service exists.
-      if (command.action === 'list_terminal') return { ok: true, data: await listTerminalCli(this.options.terminal) };
+      if (command.action === 'list_terminal') return { ok: true, data: await this.terminalListing() };
+      if (command.action === 'terminal_release') return await this.releaseTerminal(command);
       if (TERMINAL_ACTIONS.has(command.action)) return await this.terminal(owner, command as TerminalCommand);
       if (command.action === 'list') {
         const context = await this.context();
@@ -428,17 +433,10 @@ export class ExtensionService {
       if (!spawn) return fail('RUNTIME_UNAVAILABLE', [RUNTIME_HINT]);
       const masks = this.terminalMasks();
       const base = baseEnvironment(env, this.platform);
+      await this.releaseEnded();
+      if (this.terminalHeld.has(change.environmentId)) return fail('TERMINAL_STILL_RUNNING');
       if (abort.signal.aborted) return fail('CANCELLED');
       if (this.changing) return fail('BUSY');
-      // What an earlier change of this environment started may still run: no other change
-      // there until none of it does (round 3 of #171). Then its directory and leases go.
-      const held = this.terminalHeld.get(change.environmentId);
-      if (held) {
-        if (stillRunning(held)) return fail('TERMINAL_STILL_RUNNING');
-        this.terminalHeld.delete(change.environmentId);
-        await held.release();
-        if (this.changing) return fail('BUSY');
-      }
       this.changing = true;
       const tracked: Tracked = {
         owner,
@@ -467,6 +465,54 @@ export class ExtensionService {
     } finally {
       this.starting.delete(entry);
     }
+  }
+
+  /** Take back what earlier terminal changes kept for processes that have ended by now. */
+  private async releaseEnded(): Promise<void> {
+    const kept = [...this.terminalHeld.values(), ...this.terminalReleased];
+    for (const held of kept) {
+      // oxlint-disable-next-line no-await-in-loop -- rarely more than one
+      if (await stillRunning(held)) continue;
+      for (const [id, current] of this.terminalHeld) if (current === held) this.terminalHeld.delete(id);
+      this.terminalReleased = this.terminalReleased.filter((other) => other !== held);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await held.release();
+    }
+  }
+
+  /** The terminal listing, with what still runs in an environment that takes no change for it. */
+  private async terminalListing(): Promise<TerminalCliListing> {
+    const listing = await listTerminalCli(this.options.terminal);
+    if (this.terminalHeld.size === 0) return listing;
+    const masks = this.terminalMasks();
+    const environments = await Promise.all(
+      listing.environments.map(async (environment) => {
+        const held = environment.id === undefined ? undefined : this.terminalHeld.get(environment.id);
+        const left = held && (await stillRunning(held));
+        if (!left) return environment;
+        return {
+          ...environment,
+          heldBy: left.processes.map(({ pid, name }) => ({ pid, name: maskText(name, masks) })),
+        };
+      })
+    );
+    return { ...listing, environments };
+  }
+
+  /**
+   * Let a held environment take changes again: the user was told what still runs there and
+   * confirmed. It is not signalled, and what it may still use stays until it ended.
+   */
+  private async releaseTerminal(command: { environmentId?: unknown; confirmed?: unknown }): Promise<ExtensionReply> {
+    const { environmentId, confirmed } = command;
+    if (typeof environmentId !== 'string' || !ENVIRONMENT_ID.test(environmentId)) return fail('INVALID_INPUT');
+    if (confirmed !== true) return fail('CONFIRMATION_REQUIRED');
+    const held = this.terminalHeld.get(environmentId);
+    if (held) {
+      this.terminalHeld.delete(environmentId);
+      this.terminalReleased.push(held);
+    }
+    return { ok: true, data: await this.terminalListing() };
   }
 
   /**
@@ -620,9 +666,7 @@ export class ExtensionService {
     this.operation?.abort.abort();
     this.direct?.abort.abort();
     await Promise.all([this.operation?.done, this.direct?.done]);
-    // What an earlier terminal change kept for processes that have ended by now goes too.
-    const ended = [...this.terminalHeld.values()].filter((held) => !stillRunning(held));
-    await Promise.all(ended.map((held) => held.release()));
+    await this.releaseEnded();
   }
 }
 

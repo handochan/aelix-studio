@@ -265,7 +265,11 @@ async function fingerprint(
  * @throws ExtensionFailure `TERMINAL_ENVIRONMENT_UNAVAILABLE` when it was replaced
  */
 export async function assertSameTarget(target: TerminalTarget): Promise<void> {
+  if (!(await isSameTarget(target))) throw unavailable('the environment was replaced during the change');
+}
+
+/** Whether the environment at the target's place still has the parts it had (`fingerprint`). */
+export async function isSameTarget(target: TerminalTarget): Promise<boolean> {
   const now = venvIdentity(await stat(path.join(target.root, 'pyvenv.cfg')).catch((): undefined => undefined));
-  if (now !== target.identity || (await fingerprint(target)) !== target.fingerprint)
-    throw unavailable('the environment was replaced during the change');
+  return now === target.identity && (await fingerprint(target)) === target.fingerprint;
 }

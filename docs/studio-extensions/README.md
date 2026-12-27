@@ -1381,7 +1381,7 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
 
 8.2의 A8·A9를 미룬 2단계다. 읽기 전용 목록이 찾은 `listed` 환경에 사용자가 고른 변경 하나를 그 환경의 native로
 실행한다. 요청·응답의 정본은 `types.ts`의 `TerminalCommand`·`TerminalChangeResult`이고, 구현은
-`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰 세 차례를 반영했다. 같은 OS 사용자로 도는 다른
+`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰 네 차례를 반영했다. 같은 OS 사용자로 도는 다른
 프로세스가 재확인과 실행 사이에 환경을 일부러 바꿔치기하는 경우는 막지 않는다. 그 사용자는 이미 자기 CLI가 실행할 것을
 바꿀 수 있다. 실행 직전 재확인까지가 기준이다(#165 조정 세션 기준, 2026-12-14).
 
@@ -1393,7 +1393,8 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   다른 곳으로 이어지는 launcher가 다른 환경을 고를 수 없다. Windows의 `aelix.exe`(uv trampoline·distlib launcher)도
   해석하지 않고 쓰지도 않는다. 확인은 세 번 한다.
   - **바꾸기 전.** 같은 interpreter를 `-I -S -B`로 띄워 그 interpreter의 위치에서 나온 환경, `pyvenv.cfg`가 있는지,
-    `site.getsitepackages`가 답하는 site를 묻는다. `-S`라서 그 환경의 `.pth`나 `sitecustomize`가 이 확인보다 먼저 실행되지
+    `site.getsitepackages`가 답하는 site를 묻는다. 물어보기 전에 `site.venv()`처럼 prefix를 그 환경으로 둔다. Debian과
+    Ubuntu의 `site.py`는 그때만 환경의 `site-packages`를 답한다. `-S`라서 그 환경의 `.pth`나 `sitecustomize`가 이 확인보다 먼저 실행되지
     않는다. 환경이 선택한 것이고 읽은 site가 그 답에 있어야 한다.
   - **실행 직전마다.** 고를 때의 지문과 지금을 대조한다: `pyvenv.cfg`의 실체와 내용, 환경·`bin`·interpreter·site의 실제 경로와
     실체, agent dir의 실제 경로다. 설치·제거, native가 보는 목록 읽기, health check, control-v1 대화가 모두 여기에 든다.
@@ -1420,16 +1421,21 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     지우지 않는다. 사본을 쓰는 변경은 끝날 때까지 `<sha256>.lease-<pid>-…` 파일을 둔다. 이 변경이 새로 만든 사본에서
     아무것도 설치되지 않았으면, 어떻게 끝났든 변경이 끝날 때 지운다. 다만 그 CLI의 `settings.json`이 그 이름을 가리키거나
     읽을 수 없으면 남긴다. 살아 있는 다른 변경(Desktop과 WebUI처럼 상태를 함께 쓰는 다른 Studio 프로세스 포함)의 lease가
-    있어도 남긴다. 옮기는 중의 `.staging-*`는 어떻게 끝나든 지우고, 지우지 못하면 `CLEANUP_FAILED`로 알린다. 오프라인은
+    있어도 남긴다. 확장을 제거해 native 기록에서 이름이 사라진 사본도 지운다. 옮기는 중의 `.staging-*`는 어떻게 끝나든
+    지우고, 지우지 못하면 `CLEANUP_FAILED`로 알린다. 비정상 종료가 남긴 임시 파일과 lease는 다음 반입이 지운다. 파일 이름의
+    프로세스 ID가 살아 있지 않거나, 자기 ID인데 자기가 만든 것이 아니면(컨테이너의 PID 1) 남은 것으로 본다. 오프라인은
     `PIP_NO_INDEX`·find-links·죽은 proxy로 만들고 native의 `--offline`은 주지 않는다. `--offline`을 주면
     native v0.1.1은 그 CLI에 등록된 index를 인증 정보와 함께 설치기 명령행(`--index-url`·`--extra-index-url`)에 넣는다
     (`_install_index_args`). 번들 이름·버전 검사(B1·B2의 번들 부분)는 하지 않는다. 그 환경은 번들에 묶여 있지 않다.
   - **CLI 자신.** 이름이나 wheel이 CLI 배포판(`aelix`, `aelix-coding-agent`, `aelix-ai`, `aelix-agent-core`)이면 실행 전에
-    거부한다. 반입 wheel이 CLI 배포판의 최상위 모듈을 쓰거나 `aelix` script를 만들면 `BUNDLE_OVERLAP`으로 거부한다. 이름과
+    거부한다. 반입 묶음에서 설치 도구가 닿을 수 있는 wheel(요청한 것과 그 의존성, 다시 그 의존성)이 CLI 배포판의 최상위
+    모듈을 쓰거나, `aelix`·`python`·`pip` script나 `pyvenv.cfg`를 바꾸면 `BUNDLE_OVERLAP`으로 거부한다. 시작 코드(`.pth` 등)가
+    들었으면 `STARTUP_CODE`다. 같은 폴더에 있어도 닿지 않는 wheel은 보지 않는다. CLI 자신의 wheel은 아래 제약이 막는다. 이름과
     Git은 pip이 해석하기 전에 내용을 알 수 없으므로 설치한 뒤에만 확인한다. 설치 전에 그 환경에 있는 CLI 배포판을 설치된 버전 그대로 묶는 constraints(`이름===버전`, `PIP_CONSTRAINT`, uv는
     `UV_CONSTRAINT`)를 준다. `==`와 달리 같은 공개 버전의 로컬 빌드도 맞지 않는다. 의존성 해결이 CLI를 바꿔야 하면 아무것도
     바꾸기 전에 설치가 실패한다. 설치·제거 뒤에는 CLI 배포판의 `RECORD`에 있는 파일과 사용자의 `aelix` launcher의 내용을
-    전과 대조한다. 하나라도 바뀌었으면 `REQUEST_MISMATCH`이고, Studio는 그 CLI를 다시 띄우지 않는다.
+    전과 대조하고, 그 환경의 interpreter·`pyvenv.cfg`·디렉터리가 고를 때 것인지 다시 본다. 하나라도 바뀌었으면
+    `REQUEST_MISMATCH`이고, Studio는 그 CLI를 다시 띄우지 않는다.
   - **요청 대조.** native는 pip이 성공했지만 확장을 찾지 못해도 0을 돌려준다. 그래서 0이나 3이어도 요청한 배포판(이름·
     wheel)이 확장 entry를 제공해야 한다. Git이면 1b의 `installedGitOrigin`처럼 바뀐 확장 배포판 중 PEP 610
     `direct_url.json`이 요청한 저장소와 ref인 것이 정확히 하나여야 한다. 확장을 데려온 의존성은 인정하지 않는다. 아니면
@@ -1437,7 +1443,7 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   - **시작 코드.** 변경 뒤 site 맨 위의 `.pth`·`sitecustomize`·`usercustomize`가 새로 생겼거나 같은 이름으로 내용이
     바뀌었으면(의존성이 가져온 것 포함) `STARTUP_CODE`로 끝나고, Studio는 그 CLI를 다시 띄우지 않는다. 이 파일이나 변경 뒤의
     site를 읽지 못해 대조할 수 없을 때도 띄우지 않는다(`HEALTH_NOT_CHECKED`).
-  - **Git 하위 경로와 비공개 Git.** 아직 `UNSUPPORTED`로 답하고 아무것도 실행하지 않는다. 설치 도구에는 사용자의 Git 인증을
+  - **Git 하위 경로와 비공개 Git.** 아직 `TERMINAL_GIT_SUBDIRECTORY`와 `TERMINAL_PRIVATE_GIT`으로 답하고 아무것도 실행하지 않는다. 설치 도구에는 사용자의 Git 인증을
     넘기지 않으므로(5.10), 둘 다 Studio가 먼저 확인한 checkout에서 설치해야 한다. 비공개 Git을 켜 둔 동안은 공개 저장소의
     Git 설치도 같은 답이다. #165 후속 PR이 1b의 checkout을 터미널 경로로 넓힌다(완료 조건에 남아 있다).
 - **제거.** native가 그 배포판으로만 읽는 이름으로 `aelix extension remove <이름> --yes`를 실행한다. 판단 근거는 목록이 그
@@ -1486,22 +1492,33 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   배포판을 파일로 읽어 추가·제거·버전이 바뀐 것을 결과(`changes`)에 넣는다. 실패와 취소에도 넣는다. 설치·제거 뒤 같은
   interpreter로 `aelix extension list`가 0으로 끝나는지(`cliStarts`) 본다. 확인하지 못한 것은 `unverified`에 남긴다:
   메타데이터를 다 읽지 못했거나 중복이 있음, 설치 뒤 읽기 실패, health check를 하지 않았거나 끝나지 않음(변경이나
-  check의 취소·시간 초과, 시작 코드, 바뀐 CLI 파일), 임시 디렉터리·사본 정리 실패, 변경이 시작한 프로세스가 남음, 답한 뒤의
-  오류 종료. health check는 proxy 없이 돌고, 반입이면 설치와 같이 오프라인이다. native에는 되돌리기가 없고 pip이 바꾼 의존성을 되돌릴 방법도 없으므로 Studio는 자동으로 되돌리지
+  check의 취소·시간 초과, 시작 코드, 바뀐 CLI 파일이나 interpreter), 임시 디렉터리·사본 정리 실패, 변경이 시작한 프로세스가
+  남음, 답한 뒤의 오류 종료. 설치기가 끝난 뒤 예상하지 못한 오류가 나도 바뀐 것은 결과에 남긴다(`INTERNAL`). health check는 proxy 없이 돌고, 반입이면 설치와 같이 오프라인이다. native에는 되돌리기가 없고 pip이 바꾼 의존성을 되돌릴 방법도 없으므로 Studio는 자동으로 되돌리지
   않는다. 화면은 바뀐 것과 직접 고치는 방법을 보여 준다.
 - **출력과 답의 가림.** 답의 모든 자유 텍스트를 같은 규칙으로 가린다: 선택 행의 이름·식별자·문장, 저장 답의 mismatch,
   오류 문장, 배포판 이름·버전, 설치기 출력. 순서는 URL 인증 정보·relay token을 먼저, 그다음 목록과 같은 홈 경로·사용자
   이름이다. 설치기 출력은 끝부분을 남기기 전에 둘 다 가린다(`RunOptions.mask`). native 오류 문장은 자르지 않는다.
 - **프로세스 정리.** 공용 `runToExit`의 종료 동작은 1b와 같다. POSIX에서 자식은 자기 프로세스 그룹을 이끈다. 멈출 때는
-  그룹 전체에 SIGTERM을 보내고, 직접 자식이 grace 안에 끝나지 않으면 SIGKILL을 보낸다. 직접 자식이 끝난 뒤에는 어떤
-  신호도 보내지 않는다. 그 그룹 ID는 구성원이 없으면 재사용될 수 있기 때문이다. 터미널 경로는 여기에 두 가지를 더한다.
-  - **끝없이 기다리지 않는다.** 그룹을 떠난 프로세스가 출력을 물려받아 쥐고 있으면 1b는 그것이 닫힐 때까지 기다린다. 터미널
-    경로는 멈춘 자식이 끝나고 5초가 지나면 실행을 끝낸다(`RunOptions.closeMs`).
-  - **남은 것이 있으면 그 환경을 잡아 둔다.** 변경이 시작한 모든 자식에 대해, 그 출력이 아직 열려 있거나 그룹에 구성원이
-    있는지 본다(`Child.remains`, 신호는 0만 쓴다). 남은 것이 있으면 결과에 `PROCESSES_REMAINING`을 남기고 그 CLI를 다시
-    띄우지 않는다. 변경의 작업 디렉터리와 사본 lease도 그대로 둔다. 그 환경의 다음 변경은 남은 것이 모두 끝날 때까지
-    `TERMINAL_STILL_RUNNING`으로 거절하고, 끝난 뒤의 첫 변경이 남겨 둔 것을 지운다. 예상하지 못한 오류로 끝난 변경도 같다.
-    이 기록은 Studio를 다시 시작하면 사라진다. 그룹을 떠나고 출력도 닫은 프로세스는 이 방법으로 보이지 않는다.
+  그룹 전체에 SIGTERM을 보내고, grace 안에 실행이 끝나지 않으면 그룹에 SIGKILL을 보낸다. 직접 자식이 끝났어도 남은
+  프로세스가 출력을 쥐고 있으면 아직 끝나지 않은 것이다. 자식이 끝나고 출력이 닫힌 뒤에는 어떤 신호도 보내지 않는다.
+  터미널 경로는 여기에 다음을 더한다.
+  - **멈추면 그룹 전체를 끝낸다.** 취소하거나 시간이 넘은 실행은 grace(2초) 뒤에도 그룹에 구성원이 남아 있으면 그 그룹에
+    SIGKILL을 보낸다. 직접 자식이 먼저 끝났거나 출력이 닫혔어도 같다(`RunOptions.endGroup`). 보내기 직전에 구성원이 살아 있는
+    것을 확인하므로 그 ID는 아직 이 변경이 시작한 그룹의 것이다. 그룹 밖의 프로세스에는 아무것도 보내지 않는다. 스스로 끝난
+    자식이 남긴 것도 건드리지 않는다.
+  - **끝없이 기다리지 않는다.** 자식이 끝났는데 다른 프로세스가 출력을 물려받아 쥐고 있으면 1b는 그것이 닫힐 때까지 기다린다.
+    터미널 경로는 자식이 끝나고 3초(멈춘 경우 grace 뒤 3초)가 지나면 실행을 끝낸다(`RunOptions.closeMs`).
+  - **남은 것을 이름으로 알린다.** 변경이 시작한 모든 자식에 대해, 그룹에 도는 구성원이 있는지와 출력이 아직 열려 있는지
+    본다(`Child.leftovers`). 구성원은 Linux에서는 `/proc`, 그 밖에서는 `ps`로 읽는다. 끝났지만 아무도 거두지 않은 프로세스는
+    도는 것으로 보지 않는다(web host가 컨테이너의 PID 1이면 그런 프로세스가 계속 남는다). 남은 것이 있으면 결과에
+    `PROCESSES_REMAINING`과 pid·이름(`processes`)을 남기고 health check를 하지 않는다. 그룹을 떠나 출력만 쥔 프로세스는 이름을
+    모르므로 목록이 빈다. 그룹을 떠나고 출력도 닫은 프로세스는 보이지 않는다.
+  - **설치·제거가 남긴 것만 환경을 잡아 둔다.** 그 환경의 다음 변경은 `TERMINAL_STILL_RUNNING`으로 거절하고, 변경의 작업
+    디렉터리와 사본 lease도 그대로 둔다. 목록은 그 환경의 `heldBy`에 무엇이 도는지 보여 준다. 모두 끝나면 저절로 풀린다.
+    사용자가 무엇이 도는지와 무엇이 잘못될 수 있는지 보고 확인하면 `terminal_release`로 바로 풀 수도 있다. 그때도 그
+    프로세스를 끝내지 않고, 그것이 쓸 수 있는 디렉터리와 사본은 끝난 뒤에 지운다. 이 기록은 Studio를 다시 시작하면 사라진다.
+  - **상태 확인·끄기·켜기는 잡아 두지 않는다.** 확장이 남긴 프로세스는 그 확장의 것이다. 알리고 끝낸다. 그래서 시작할 때마다
+    프로세스를 남기는 확장도 끄거나 제거할 수 있다(2026-12-27 조정 세션 결정).
 
   Windows에서는 1b와 같이 번들 launcher의 Job Object(`windows-child`) 안에서 실행해, 자식이 끝날 때 시작한 것도 끝난다. 번들이
   없으면 Windows의 터미널 변경은 `RUNTIME_UNAVAILABLE`이다. 시작 준비(레이아웃, spawn, 환경)는 변경 슬롯을 잡기 전에 끝내므로,
@@ -1526,7 +1543,8 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   실행이 종료 코드 0으로 끝나야 답으로 본다. macOS에서 uv tool 환경(pip 없음, uv로 설치)과 pipx 환경(공용 pip으로 설치)을
   공개 릴리스 aelix-ai v0.1.1로 통과했다. 준비 명령과 wheel 해시는 그 파일 머리에 있다. 표시 파일이 없는 HOME에서는 실행하지
   않는다. 실행 결속의 Python 쪽(활성 prefix, import 전 위치 확인, site 판정)은 단위 시험 `entry.test.ts`가 실제 Python의 링크
-  venv와 복사 venv(Windows는 그 기본 형태)로 따로 확인한다.
+  venv와 복사 venv(Windows는 그 기본 형태)로 따로 확인한다. Ubuntu 24.04와 Debian 12의 배포판 Python은 일회용 컨테이너에서
+  결속과 CLI 시작, 남은 프로세스 판정(web host가 PID 1인 경우 포함)을 확인했다.
 
 ## 10. 확인하지 않은 것
 
