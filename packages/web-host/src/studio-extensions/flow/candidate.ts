@@ -381,7 +381,7 @@ export async function scanGeneration(
       const requirement = parseRequirement(text);
       if (!requirement) report('INVALID_WHEEL', `${distribution.name} declares a requirement that cannot be read`);
       else if (offlineImport && requirement.url !== undefined)
-        report('DIRECT_REFERENCE', `${distribution.name} requires ${text}`);
+        report('DIRECT_REFERENCE', `${distribution.name}: ${text}`);
     }
   }
   for (const name of snapshot.topLevel)

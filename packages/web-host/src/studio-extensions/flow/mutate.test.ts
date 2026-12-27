@@ -230,7 +230,7 @@ describe('changing what is installed', () => {
       const error = await failure(install({ name: 'demo-one' }));
       expect([error.code, error.detail]).toEqual([
         'DIRECT_REFERENCE',
-        ['demo-one requires hidden @ file:///elsewhere/hidden.whl'],
+        ['demo-one: hidden @ file:///elsewhere/hidden.whl'],
       ]);
       expect(helper.nativeRuns()).toHaveLength(1);
       await expectUntouched(null, []);
