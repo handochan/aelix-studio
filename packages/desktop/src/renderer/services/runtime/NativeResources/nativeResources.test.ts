@@ -9,6 +9,7 @@ import {
   type ResourceResult,
 } from './index';
 import fixtures from './studio-7-d16-v1.json';
+import { traces } from '../../../../../../../tests/fixtures/studio-93-s3';
 
 vi.mock('@/common/adapter/httpBridge', () => ({
   getBaseUrl: () => '',
@@ -279,6 +280,68 @@ describe('capabilities and snapshot isolation', () => {
     });
     expect(await session().listSelections('tool')).toMatchObject({ status: 'unsupported' });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  type Discovery = { bindingId: string; requests: string[]; notifications: string[] };
+  // Every discovery reply that the frozen S3 examples send to Studio.
+  const s3Discoveries = [...traces.values()].flatMap(({ id, frames }) =>
+    frames.flatMap(({ to, wire }) => {
+      const data = (wire as { body?: { data?: Discovery } }).body?.data;
+      return to === 'studio' && Array.isArray(data?.notifications) ? [[id, data] as const] : [];
+    })
+  );
+  const activity = '_aelix/session/children/activity';
+  const withNotifications = (notifications: unknown) =>
+    response({ success: true, data: { ...object(fixture('relay-discovery', '/response/body/data')), notifications } });
+
+  it.each(s3Discoveries)('keeps profiles, tools and selections on with the S3 discovery of %s', async (_id, data) => {
+    enqueue(response({ success: true, data }));
+    expect(await session().discover()).toEqual({
+      status: 'success',
+      data: {
+        bindingId: data.bindingId,
+        profilesList: true,
+        profilesShow: true,
+        profilesUse: true,
+        setActiveTools: true,
+        selectionsList: true,
+        selectionsSet: true,
+        lookup: true,
+      },
+    });
+  });
+
+  it.each([
+    ['an unknown name', [activity, '_aelix/session/profiles/changed']],
+    ['a name of 96 bytes', ['_aelix/session/' + 'a'.repeat(81)]],
+    ['32 names', Array.from({ length: 32 }, (_, index) => '_aelix/session/children/n' + index)],
+  ])('ignores well-formed notifications with %s', async (_case, notifications) => {
+    enqueue(withNotifications(notifications));
+    expect(valueOf(await session().discover())).toMatchObject({ profilesUse: true, selectionsSet: true });
+  });
+
+  it.each([
+    ['no notification list', undefined],
+    ['a list that is not an array', { [activity]: true }],
+    ['a name that is not a string', [activity, 1]],
+    ['an empty name', [activity, '']],
+    ['a control character in a name', [activity + '\n']],
+    ['a name outside the session prefix', ['session/update']],
+    ['a segment outside the relay grammar', ['_aelix/session/bad_method']],
+    ['a name over 96 bytes', ['_aelix/session/' + 'a'.repeat(82)]],
+    ['a repeated name', [activity, activity]],
+    ['more than 32 names', Array.from({ length: 33 }, (_, index) => '_aelix/session/children/n' + index)],
+    ['a request name in the other direction', [activity, '_aelix/session/input/state']],
+  ] as const)('stays off and sends no write after a discovery with %s', async (_case, notifications) => {
+    enqueue(withNotifications(notifications));
+    expect(await session().discover()).toEqual(fixture('renderer-errors', '/invalidReadReply/dto'));
+    expect((await session().setActiveTools('b-21', [])).outcome).toMatchObject({ status: 'stale' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the request list to the same limits', async () => {
+    enqueue(discovery('b-21', ['_aelix/session/profiles/list', '_aelix/session/bad_method']));
+    expect(await session().discover()).toEqual(fixture('renderer-errors', '/invalidReadReply/dto'));
   });
 
   it('rejects another tab’s page and a page of another conversation, even with the same binding', async () => {
