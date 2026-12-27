@@ -64,11 +64,11 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
     data<ExtensionSettingsState>(await target.request(OWNER, { action: 'get_settings' }));
   const save = (change: unknown, target = service): Promise<ExtensionReply> =>
     target.request(OWNER, { action: 'set_settings', settings: change });
-  const settle = async (reply: ExtensionReply): Promise<ExtensionOperation> => {
+  const settle = async (reply: ExtensionReply, polls = 1000): Promise<ExtensionOperation> => {
     let state = data<ExtensionOperation>(reply);
     for (
       let round = 0;
-      round < 1000 && !['switched', 'already_latest', 'failed', 'cancelled'].includes(state.phase);
+      round < polls && !['switched', 'already_latest', 'failed', 'cancelled'].includes(state.phase);
       round += 1
     ) {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -1181,7 +1181,10 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         );
         return 0;
       };
-      const upgrade = async () => settle(await service.request(OWNER, { action: 'upgrade', name: 'demo-sub' }));
+      // Two of these changes build with a real pip. On CI's macos-15 the longest took 3 to 4 of the
+      // 5 seconds 1000 polls leave, so give them more; the 60 seconds of the test still end a hang.
+      const polls = 6000;
+      const upgrade = async () => settle(await service.request(OWNER, { action: 'upgrade', name: 'demo-sub' }), polls);
       const checkOrigin = async (state: ExtensionOperation) => {
         expect(state, JSON.stringify(state)).toMatchObject({ phase: 'switched' });
         const layout = await locateLayout(root);
@@ -1202,7 +1205,7 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         });
         expect(JSON.stringify(record)).not.toContain(sentinel);
       };
-      await checkOrigin(await settle(await service.request(OWNER, request(undefined))));
+      await checkOrigin(await settle(await service.request(OWNER, request(undefined)), polls));
       expect((await upgrade()).phase).toBe('already_latest');
       await git(repository, 'commit', '--allow-empty', '-qm', 'move main without changing the version');
       await checkOrigin(await upgrade());
