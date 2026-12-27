@@ -70,11 +70,14 @@ Reproduce on a supported native runner (Node 22+, Bun, Python, uv **0.13.5**):
 ```sh
 export AELIX_STUDIO_HOST_NODE_MIRROR=https://nodejs.org/dist/
 python -B scripts/studio-preview/prepare.py --target darwin-arm64
+.local/studio-preview/native/bin/python -B scripts/studio-preview/host-release/probes/childQuestion.py
 node scripts/studio-preview/packaging/build.mjs --runtime .local/studio-preview
 .local/studio-preview/native/bin/python -B scripts/studio-preview/packaging/acceptance.py --runtime .local/studio-preview
 ```
 
-Use `Scripts/python.exe` on Windows and `xvfb-run -a` for Linux acceptance. PR Checks runs
+`childQuestion.py` lets a delegated child ask for approval with the bundled packages and a
+loopback model. Native loads its optional `tui` packages there, so a lock without one of them
+fails here. Use `Scripts/python.exe` on Windows and `xvfb-run -a` for Linux acceptance. PR Checks runs
 this path on darwin arm64/x64, Linux arm64/x64 and Windows x64. The actual installed app
 checks first response, Ask/Yolo recovery and full process restart without a backend override.
 The Provider smoke also opens authenticated LAN HTTP WebUI in an ordinary sandboxed

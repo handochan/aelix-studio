@@ -15,6 +15,8 @@ markdown-it-py>=3.0
 rich>=13.7,<15
 # Native agent panel imports wcwidth outside the tui extra (aelix-ai #797).
 wcwidth>=0.3.0
+# Native permission gate imports prompt_toolkit outside the tui extra when a subagent asks for approval.
+prompt-toolkit>=3.0,<4
 packaging>=23
 mcp>=1.27,<2
 Pillow>=13.0.0,<14.0

@@ -1,6 +1,8 @@
 """Boundary checks for copying an owned runtime, without fetching or patching wheels."""
+import asyncio
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -73,6 +75,51 @@ class SourceWheelAuditTests(unittest.TestCase):
                 archive.writestr('../escape', 'unsafe')
             with self.assertRaisesRegex(ValueError, 'Unexpected wheel member'):
                 self.audit.compare_payload(wheel, root / 'site')
+
+
+class ChildQuestionTests(unittest.TestCase):
+    """The probe's verdict on a native process that speaks the same RPC frames."""
+
+    NATIVE = '''import json, sys
+from pathlib import Path
+def emit(**event):
+    print(json.dumps(event), flush=True)
+def finish(text):
+    emit(type='tool_execution_end', tool_name='agent', result={'content': [{'text': text}]})
+    emit(type='agent_end')
+for line in sys.stdin:
+    frame = json.loads(line)
+    if frame['type'] == 'aelix_control':
+        emit(type='response', id=frame['id'], success=True)
+    elif frame['type'] == 'prompt' and sys.argv[1] == 'broken':
+        finish("tool_call hook handler raised: No module named 'missing'\\nPartial result")
+    elif frame['type'] == 'prompt':
+        if sys.argv[1] == 'early':
+            Path('approved.txt').touch()
+        emit(type='extension_ui_request', id='ui-1', method='childApproval', tool={'name': 'write'})
+    elif frame == {'type': 'extension_ui_response', 'id': 'ui-1', 'value': 'yes'}:
+        Path('approved.txt').touch()
+        finish('done')
+'''
+
+    def probe(self, behavior):
+        source = SOURCE.parents[1] / 'host-release/probes/childQuestion.py'
+        spec = importlib.util.spec_from_file_location('child_question', source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as temporary:
+            asyncio.run(module.probe([sys.executable, '-c', self.NATIVE, behavior], Path(temporary).resolve()))
+
+    def test_accepts_a_child_that_writes_after_the_answer(self):
+        self.probe('asks')
+
+    def test_names_the_reason_when_the_child_never_asks(self):
+        with self.assertRaisesRegex(AssertionError, "No module named 'missing'$"):
+            self.probe('broken')
+
+    def test_refuses_a_child_that_writes_before_the_answer(self):
+        with self.assertRaisesRegex(AssertionError, 'before the answer'):
+            self.probe('early')
 
 
 if __name__ == '__main__':
