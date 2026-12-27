@@ -37,6 +37,20 @@ function stop(message) {
   process.exit(1);
 }
 
+/**
+ * For a moment after a change, GitHub can still answer with the state before it. Read again a few times while the
+ * answer shows that, and return the last one for the strict comparison. Any other difference does not wait.
+ */
+function readCurrent(read, isCurrent) {
+  for (const seconds of [1, 2, 4, 8]) {
+    const answer = read();
+    if (isCurrent(answer)) return answer;
+    console.log(`GitHub does not show the latest change yet. Reading again in ${seconds} s.`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+  }
+  return read();
+}
+
 /** Upload under the temporary title, compare every file, and only then give the draft its real title. */
 function createDraft(staged) {
   const options = ['--draft', '--verify-tag', '--title', uploading, '--notes-file', `docs/releases/${tag}.md`];
@@ -45,8 +59,16 @@ function createDraft(staged) {
   const files = staged.map(({ name }) => path.join(directory, name));
   run('gh', 'release', 'create', tag, '-R', repository, ...options, ...files);
 
-  const found = releases().filter(isOfTag);
-  const own = found.find(({ name }) => name === uploading);
+  const ownOf = (list) => list.find(({ name }) => name === uploading);
+  const found = readCurrent(
+    () => releases().filter(isOfTag),
+    (list) => {
+      // A file can be listed before it is complete. Then it has another state, or no digest yet.
+      const complete = ownOf(list)?.assets.filter(({ state, digest }) => state === 'uploaded' && digest);
+      return staged.every(({ name }) => complete?.some((file) => file.name === name));
+    }
+  );
+  const own = ownOf(found);
   assert(own?.draft, 'The draft of this run is gone or already published');
   ownId = own.id;
   const others = found.filter((release) => release !== own);
@@ -57,7 +79,10 @@ function createDraft(staged) {
 
   // GitHub takes the tag away from a draft when an update does not repeat it, so read back what is really there.
   run('gh', 'api', '-X', 'PATCH', `${api}/${own.id}`, '-f', `tag_name=${tag}`, '-f', `name=${title}`);
-  const finished = JSON.parse(run('gh', 'api', `${api}/${own.id}`));
+  const finished = readCurrent(
+    () => JSON.parse(run('gh', 'api', `${api}/${own.id}`)),
+    ({ name }) => name !== uploading
+  );
   const { tag_name, name, draft, html_url } = finished;
   const complete = { tag_name: tag, name: title, draft: true, prerelease };
   assert.deepEqual({ tag_name, name, draft, prerelease: finished.prerelease }, complete);
