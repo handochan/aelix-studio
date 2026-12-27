@@ -85,6 +85,7 @@ const {
     state: 'idle' as 'idle' | 'running' | 'starting' | 'waiting_confirmation',
     isProcessing: false,
     canSendMessage: true,
+    sendBlockedReason: undefined as string | undefined,
     activeTurnId: null as string | null,
     supportsMidturnDelivery: false,
     markSendStarted: vi.fn(),
@@ -214,6 +215,7 @@ vi.mock('@/renderer/components/chat/SendBox', () => ({
     loading,
     sendDisabled,
     sendDisabledTooltip,
+    compactActions,
     onAddToDraft,
     addToDraftDisabled,
     selectedSessions,
@@ -235,6 +237,7 @@ vi.mock('@/renderer/components/chat/SendBox', () => ({
     loading?: boolean;
     sendDisabled?: boolean;
     sendDisabledTooltip?: string;
+    compactActions?: boolean;
     onAddToDraft?: () => void;
     addToDraftDisabled?: boolean;
     selectedSessions?: Array<{ id: string }>;
@@ -253,6 +256,7 @@ vi.mock('@/renderer/components/chat/SendBox', () => ({
       loading,
       sendDisabled,
       sendDisabledTooltip,
+      compactActions,
       onAddToDraft,
       addToDraftDisabled,
       selectedSessions,
@@ -520,6 +524,7 @@ describe('AcpSendBox', () => {
     getMessagesInvokeMock.mockResolvedValue({ items: [] });
     getConversationOrNullMock.mockResolvedValue(null);
     runtimeViewMock.canSendMessage = true;
+    runtimeViewMock.sendBlockedReason = undefined;
     runtimeViewMock.activeTurnId = null;
     runtimeViewMock.supportsMidturnDelivery = false;
     draftContentRef.current = '';
@@ -2000,11 +2005,17 @@ describe('AcpSendBox', () => {
         loading?: boolean;
         sendDisabled?: boolean;
         sendDisabledTooltip?: string;
+        compactActions?: boolean;
         onSend: (message: string, draft: { slashCommand: boolean; hasQuote: boolean }) => Promise<void | false>;
         onStop: () => Promise<void>;
       };
-    const lastGate = () =>
-      (useConversationCommandQueueSpy.mock.calls.at(-1)![0] as { runtimeGate: Record<string, boolean> }).runtimeGate;
+    const lastQueue = () =>
+      useConversationCommandQueueSpy.mock.calls.at(-1)![0] as {
+        runtimeGate: Record<string, boolean>;
+        holdExecution?: boolean;
+      };
+    const lastGate = () => lastQueue().runtimeGate;
+    const runningInputPaused = () => (useRunningInputSpy.mock.calls.at(-1)![0] as { paused: boolean }).paused;
     const sendHello = () => lastProps().onSend('Hello', { slashCommand: false, hasQuote: false });
     const composer = (manualApprovalPending: boolean | undefined, team = {}) => (
       <AcpSendBox
@@ -2031,6 +2042,8 @@ describe('AcpSendBox', () => {
       });
     };
     const RESTART_HINT = 'conversation.agentError.resolution.reconnect_agent';
+    const ANSWER_HINT = 'conversation.commandQueue.approvalBlocked';
+    const BUSY_HINT = 'conversation.commandQueue.midturnBlocked';
 
     beforeEach(() => {
       runningInputMock.handlesSubmit = true;
@@ -2056,21 +2069,57 @@ describe('AcpSendBox', () => {
       act(() => void lastProps().onStop());
       view.rerender(composer(false));
       expect(lastProps().loading).toBe(true);
-      expect(lastGate().isProcessing).toBe(true);
-      await act(async () => settle({ runtime: idleRuntime }));
-      expect(lastProps().loading).toBe(false);
-      expect(lastGate().isProcessing).toBe(false);
-    });
-
-    it('keeps the draft and the queue while the card waits', async () => {
-      render(composer(true));
+      expect(lastQueue()).toMatchObject({ holdExecution: true, runtimeGate: { isProcessing: true } });
+      // There is no card left to answer.
       await act(async () => {
         await expect(sendHello()).resolves.toBe(false);
       });
-      expect(messageWarningMock).toHaveBeenCalledWith('conversation.commandQueue.midturnBlocked');
-      expect(lastGate().isProcessing).toBe(true);
+      expect(messageWarningMock).toHaveBeenLastCalledWith(BUSY_HINT);
+      await act(async () => settle({ runtime: idleRuntime }));
+      expect(lastProps().loading).toBe(false);
+      expect(lastQueue()).toMatchObject({ holdExecution: false, runtimeGate: { isProcessing: false } });
+    });
+
+    it('does not take over the state of a restart that another window started', async () => {
+      stopInvokeMock.mockResolvedValue({
+        runtime: { ...idleRuntime, state: 'restarting', can_send_message: false, is_processing: true },
+      });
+      render(composer(true));
+      await act(async () => lastProps().onStop());
+      expect(runningInputMock.finishStop).toHaveBeenCalledExactlyOnceWith('done');
+      expect(runtimeViewMock.markStopAcknowledged).not.toHaveBeenCalled();
+    });
+
+    it('keeps the draft and points at the card while it waits', async () => {
+      render(composer(true));
+      expect(lastProps()).toMatchObject({ sendDisabled: true, sendDisabledTooltip: ANSWER_HINT });
+      await act(async () => {
+        await expect(sendHello()).resolves.toBe(false);
+      });
+      expect(messageWarningMock).toHaveBeenCalledWith(ANSWER_HINT);
       expect(runningInputMock.submit).not.toHaveBeenCalled();
       expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+    });
+
+    it('holds the Draft box queue while the card waits', () => {
+      const view = render(composer(true));
+      expect(lastQueue()).toMatchObject({ holdExecution: true, runtimeGate: { isProcessing: true } });
+      view.rerender(composer(false));
+      expect(lastQueue().holdExecution).toBe(false);
+    });
+
+    it('keeps Stop in place of Send while the card waits, even with a draft', () => {
+      const view = render(composer(true));
+      expect(lastProps().compactActions).toBe(true);
+      view.rerender(composer(false));
+      expect(lastProps().compactActions).toBe(false);
+    });
+
+    it('pauses running input while the card waits', () => {
+      const view = render(composer(true));
+      expect(runningInputPaused()).toBe(true);
+      view.rerender(composer(false));
+      expect(runningInputPaused()).toBe(false);
     });
 
     it('stops the turn, not the card, while a turn is active', async () => {
@@ -2128,10 +2177,30 @@ describe('AcpSendBox', () => {
       render(composer(false));
       expect(screen.getByTestId('agent-restart-required')).toBeInTheDocument();
       expect(lastProps()).toMatchObject({ loading: false, sendDisabled: true, sendDisabledTooltip: RESTART_HINT });
+      expect(runningInputPaused()).toBe(true);
       await act(async () => {
         await expect(sendHello()).resolves.toBe(false);
       });
       expect(messageWarningMock).toHaveBeenCalledWith(RESTART_HINT);
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+    });
+
+    it('only blocks sending when the Host refuses prompts for a reason a restart does not solve', async () => {
+      runtimeViewMock.canSendMessage = false;
+      runtimeViewMock.sendBlockedReason = 'something_new';
+      render(composer(false));
+      expect(screen.queryByTestId('agent-restart-required')).toBeNull();
+      expect(lastProps()).toMatchObject({
+        loading: false,
+        sendDisabled: true,
+        sendDisabledTooltip: expect.stringContaining('cannot receive another message yet'),
+      });
+      expect(runningInputPaused()).toBe(true);
+      expect(lastGate().canSendMessage).toBe(false);
+      await act(async () => {
+        await expect(sendHello()).resolves.toBe(false);
+      });
+      expect(messageWarningMock).toHaveBeenCalledWith(BUSY_HINT);
       expect(sendMessageInvokeMock).not.toHaveBeenCalled();
     });
 

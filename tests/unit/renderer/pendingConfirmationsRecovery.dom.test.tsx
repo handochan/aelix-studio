@@ -2,7 +2,7 @@ import type { IConfirmation, TMessage } from '@/common/chat/chatLib';
 import type { TConversationRuntimeSummary } from '@/common/config/storage';
 import { Message } from '@arco-design/web-react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 import { BackendHttpError } from '@/common/adapter/httpBridge';
@@ -15,10 +15,7 @@ import {
 } from '@/renderer/pages/conversation/Messages/usePendingConfirmationsRecovery';
 import AcpChat from '@/renderer/pages/conversation/platforms/acp/AcpChat';
 import { RestartRequiredNotice, useManualApprovalStop } from '@/renderer/pages/conversation/runtime/ManualApproval';
-import {
-  requiresAgentRestart,
-  resetConversationRuntimeViewStoreForTest,
-} from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
+import { resetConversationRuntimeViewStoreForTest } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import { useConversationRuntimeView } from '@/renderer/pages/conversation/runtime/useConversationRuntimeView';
 import { hostManualCard } from '../_helpers/manualApprovalCard';
 
@@ -35,7 +32,11 @@ const wire = vi.hoisted(() => ({
 
 vi.mock('@/common', () => ({
   ipcBridge: {
+    application: { writeRendererLog: { invoke: async () => {} } },
+    database: { getUserConversations: { invoke: () => new Promise(() => {}) } },
     conversation: {
+      listChanged: { on: () => () => {} },
+      turnCompleted: { on: () => () => {} },
       get: { invoke: wire.get },
       stop: { invoke: wire.stop },
       restartRuntime: { invoke: wire.restart },
@@ -71,10 +72,6 @@ vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/renderer/hooks/agent/useAcpConfigOptions', () => ({ revalidateAcpConfigOptions: async () => {} }));
-vi.mock('@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync', () => ({
-  reconcileGeneratingFromRuntime: () => {},
-  reconcileWaitingConfirmationFromRuntime: () => {},
-}));
 
 // AcpChat is mounted for its wiring only: the composer is a probe and the message surface is empty.
 vi.mock('@/renderer/pages/conversation/platforms/acp/AcpSendBox', () => ({
@@ -173,6 +170,51 @@ describe('pending confirmations recovery', () => {
     }
   });
 
+  describe('when the list cannot be read', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      wire.pending.mockReset().mockRejectedValue(new Error('offline'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const watch = () => {
+      const list = vi.fn();
+      return { list, off: watchPendingConfirmations('conv-1', { list, arrive: vi.fn(), remove: vi.fn() }) };
+    };
+
+    it('reads it again, less and less often, until a read succeeds', async () => {
+      const { list, off } = watch();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(wire.pending).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(wire.pending).toHaveBeenCalledTimes(2);
+      wire.pending.mockResolvedValue([confirmation]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(list).toHaveBeenCalledExactlyOnceWith([confirmation], new Set());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(wire.pending).toHaveBeenCalledTimes(3);
+      off();
+    });
+
+    it('stops once a reconnect has read it or the watcher is gone', async () => {
+      const first = watch();
+      await vi.advanceTimersByTimeAsync(0);
+      wire.pending.mockResolvedValue([]);
+      wire.reconnected.forEach((run) => run());
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(first.list).toHaveBeenCalledOnce();
+      first.off();
+
+      wire.pending.mockReset().mockRejectedValue(new Error('offline'));
+      const second = watch();
+      await vi.advanceTimersByTimeAsync(0);
+      second.off();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(wire.pending).toHaveBeenCalledOnce();
+    });
+  });
+
   it('builds a permission message with stable msg_id from confirmation id', () => {
     const message = buildPendingConfirmationMessage('conv-1', confirmation);
 
@@ -209,7 +251,33 @@ const arrive = (id = CARD, conversation_id = 'conv-1') =>
     const event = { type: 'permission', conversation_id, turn_id: '', msg_id: id, data } as IResponseMessage;
     wire.streamed.forEach((run) => run(event));
   });
-const withdraw = (id = CARD) => act(() => wire.removed.forEach((run) => run({ conversation_id: 'conv-1', id })));
+const withdraw = (id = CARD, conversation_id = 'conv-1') =>
+  act(() => wire.removed.forEach((run) => run({ conversation_id, id })));
+
+const IDLE: TConversationRuntimeSummary = {
+  state: 'idle',
+  can_send_message: true,
+  has_task: true,
+  is_processing: false,
+  pending_confirmations: 0,
+  turn_id: null,
+};
+const WAITING: TConversationRuntimeSummary = {
+  ...IDLE,
+  state: 'waiting_confirmation',
+  can_send_message: false,
+  is_processing: true,
+  pending_confirmations: 1,
+};
+const RESTARTING: TConversationRuntimeSummary = {
+  ...IDLE,
+  state: 'restarting',
+  can_send_message: false,
+  has_task: false,
+  is_processing: true,
+};
+/** Host `runtime_summary_for` after an unconfirmed idle Stop: idle, but Send is not advertised. */
+const REFUSING: TConversationRuntimeSummary = { ...IDLE, can_send_message: false };
 
 describe('a waiting manual approval card', () => {
   beforeEach(() => {
@@ -261,23 +329,6 @@ describe('a waiting manual approval card', () => {
 });
 
 describe('Stop for a manual approval against the Host', () => {
-  const IDLE: TConversationRuntimeSummary = {
-    state: 'idle',
-    can_send_message: true,
-    has_task: true,
-    is_processing: false,
-    pending_confirmations: 0,
-    turn_id: null,
-  };
-  const WAITING: TConversationRuntimeSummary = {
-    ...IDLE,
-    state: 'waiting_confirmation',
-    can_send_message: false,
-    is_processing: true,
-    pending_confirmations: 1,
-  };
-  /** Host `runtime_summary_for` after an unconfirmed idle Stop: idle, but Send is not advertised. */
-  const REFUSING: TConversationRuntimeSummary = { ...IDLE, can_send_message: false };
   let summary: TConversationRuntimeSummary;
   let stop: () => Promise<'done' | 'failed'>;
 
@@ -285,12 +336,15 @@ describe('Stop for a manual approval against the Host', () => {
     const cardPending = usePendingConfirmationsRecovery('conv-1');
     const runtimeView = useConversationRuntimeView('conv-1');
     const approval = useManualApprovalStop({ conversation_id: 'conv-1', enabled: true, cardPending, runtimeView });
+    const input = useRef<HTMLTextAreaElement>(null);
+    const focusInput = useCallback(() => input.current?.focus(), []);
     stop = approval.stop;
     return (
       <>
         <output data-testid='busy'>{String(approval.pending || runtimeView.isProcessing)}</output>
         <output data-testid='can-send'>{String(runtimeView.canSendMessage)}</output>
-        {requiresAgentRestart(runtimeView.view) && <RestartRequiredNotice conversation_id='conv-1' />}
+        <RestartRequiredNotice conversation_id='conv-1' required={approval.restartRequired} returnFocus={focusInput} />
+        <textarea ref={input} />
       </>
     );
   };
@@ -298,6 +352,10 @@ describe('Stop for a manual approval against the Host', () => {
     render(<Composer />);
     await act(async () => {});
   };
+  const later = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const busy = () => screen.getByTestId('busy').textContent === 'true';
+  const canSend = () => screen.getByTestId('can-send').textContent === 'true';
+  const notice = () => screen.queryByTestId('agent-restart-required');
 
   beforeEach(() => {
     resetConversationRuntimeViewStoreForTest();
@@ -310,6 +368,7 @@ describe('Stop for a manual approval against the Host', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -371,5 +430,110 @@ describe('Stop for a manual approval against the Host', () => {
     summary = IDLE;
     withdraw();
     await waitFor(() => expect(screen.getByTestId('busy')).toHaveTextContent('false'));
+  });
+
+  it('is free after a Stop during a restart that another window started', async () => {
+    await mount();
+    arrive();
+    wire.stop.mockImplementation(async () => {
+      withdraw();
+      return { runtime: RESTARTING };
+    });
+    await act(async () => expect(await stop()).toBe('done'));
+    expect(busy()).toBe(false);
+    expect(canSend()).toBe(true);
+  });
+
+  it('notices the end of a restart that was already running when the conversation was opened', async () => {
+    vi.useFakeTimers();
+    summary = RESTARTING;
+    wire.pending.mockResolvedValue([hostManualCard('profile', CARD)]);
+    await mount();
+    wire.stop.mockImplementation(async () => {
+      withdraw();
+      return { runtime: RESTARTING };
+    });
+    await act(async () => expect(await stop()).toBe('done'));
+    expect(busy()).toBe(true);
+    summary = { ...IDLE, has_task: false };
+    await later(2_000);
+    expect(busy()).toBe(false);
+    const reads = wire.get.mock.calls.length;
+    await later(60_000);
+    expect(wire.get).toHaveBeenCalledTimes(reads);
+  });
+
+  it('drops a card that ended unseen although the first list read after the reconnect failed', async () => {
+    vi.useFakeTimers();
+    await mount();
+    arrive();
+    wire.pending.mockRejectedValue(new Error('offline'));
+    act(() => wire.reconnected.forEach((run) => run()));
+    wire.stop.mockResolvedValue({ runtime: IDLE });
+    await act(async () => expect(await stop()).toBe('done'));
+    expect(busy()).toBe(true);
+    wire.pending.mockResolvedValue([]);
+    await later(2_000);
+    expect(busy()).toBe(false);
+  });
+
+  it('reads the runtime again when the first answer was older than the end of the card', async () => {
+    vi.useFakeTimers();
+    summary = WAITING;
+    wire.pending.mockResolvedValue([hostManualCard('profile', CARD)]);
+    await mount();
+    // Another surface of this window mounts and reads while the card still waits.
+    let answer!: (value: unknown) => void;
+    wire.get.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    renderHook(() => useConversationRuntimeView('conv-1'));
+    summary = IDLE;
+    withdraw();
+    await act(async () => answer({ id: 'conv-1', runtime: WAITING }));
+    expect(busy()).toBe(true);
+    await later(2_000);
+    expect(busy()).toBe(false);
+  });
+
+  it('offers the restart for an unconfirmed Stop only, and otherwise waits for the Host', async () => {
+    vi.useFakeTimers();
+    summary = { ...REFUSING, send_blocked_reason: 'stop_unconfirmed' };
+    await mount();
+    expect(notice()).toBeInTheDocument();
+    summary = { ...REFUSING, send_blocked_reason: 'something_new' };
+    await later(2_000);
+    expect(notice()).toBeNull();
+    expect(canSend()).toBe(false);
+    summary = IDLE;
+    await later(4_000);
+    expect(canSend()).toBe(true);
+  });
+
+  it('shows the progress of the restart, keeps the focus and then hands it to the input', async () => {
+    summary = REFUSING;
+    await mount();
+    const button = screen.getByRole('button', { name: 'agent.runtimeRestart.tooltip' });
+    let finish!: (value: unknown) => void;
+    wire.restart.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    expect(button).toHaveClass('arco-btn-loading');
+    expect(button).toHaveFocus();
+    summary = IDLE;
+    await act(async () => finish({ runtime: IDLE }));
+    expect(notice()).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveFocus();
+  });
+
+  it('keeps the restart on offer when it fails while the Host still refuses', async () => {
+    vi.spyOn(Message, 'error').mockImplementation(() => () => {});
+    summary = REFUSING;
+    await mount();
+    const button = screen.getByRole('button', { name: 'agent.runtimeRestart.tooltip' });
+    wire.restart.mockRejectedValue(new Error('restart failed'));
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    expect(button).toBeInTheDocument();
+    expect(button).not.toHaveClass('arco-btn-loading');
+    expect(button).toHaveFocus();
   });
 });

@@ -83,10 +83,15 @@ type ConfirmationEvents = {
   arrive: (confirmation: IConfirmation<unknown>) => void;
 };
 
+const LIST_RETRY_MS = 2_000;
+const LIST_RETRY_MAX_MS = 30_000;
+
 /** Reconcile pending cards with the Host after mount and WebSocket reconnect. */
 export function watchPendingConfirmations(conversationId: string, events: ConfirmationEvents): () => void {
   let disposed = false;
   let pending: Map<string, 'arrived' | 'removed'> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = LIST_RETRY_MS;
 
   const stream = ipcBridge.conversation.responseStream.on((event) => {
     if (
@@ -108,12 +113,14 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   });
 
   const refresh = () => {
+    clearTimeout(retry);
     const changes = new Map<string, 'arrived' | 'removed'>();
     pending = changes;
     void ipcBridge.conversation.confirmation.list
       .invoke({ conversation_id: conversationId })
       .then((rows) => {
         if (disposed || pending !== changes) return;
+        retryDelay = LIST_RETRY_MS;
         const stillPending = (rows ?? []).filter(
           ({ id, call_id }) => changes.get(id) !== 'removed' && changes.get(call_id) !== 'removed'
         );
@@ -123,7 +130,12 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
         }
         events.list(stillPending, arrived);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (disposed || pending !== changes) return;
+        // Only this list tells that a card ended while the socket was down.
+        retry = setTimeout(refresh, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, LIST_RETRY_MAX_MS);
+      })
       .finally(() => {
         if (pending === changes) pending = undefined;
       });
@@ -133,6 +145,7 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   refresh();
   return () => {
     disposed = true;
+    clearTimeout(retry);
     reconnect();
     connected();
     stream();

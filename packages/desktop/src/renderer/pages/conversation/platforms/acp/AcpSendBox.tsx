@@ -55,7 +55,6 @@ import {
 } from '@/renderer/pages/conversation/runtime/RunningInput';
 import {
   getConversationRuntimeViewSnapshot,
-  requiresAgentRestart,
   type ConversationRuntimeView,
 } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import type { HostTurnState } from '@/renderer/services/runtime/RunningInput/decideSend';
@@ -339,7 +338,13 @@ const AcpSendBox: React.FC<{
     cardPending: manualApprovalPending,
     runtimeView,
   });
-  const restartRequired = standalone && requiresAgentRestart(getConversationRuntimeViewSnapshot(conversation_id));
+  const { sendRefused, restartRequired } = manualApproval;
+  // What to do instead of sending, for the disabled Send and for Enter.
+  const sendRefusalHint = restartRequired
+    ? t('conversation.agentError.resolution.reconnect_agent')
+    : manualApproval.cardWaits
+      ? t('conversation.commandQueue.approvalBlocked')
+      : undefined;
   const {
     beginSubmission: beginCompactionSubmission,
     blocked: compactionStopBlocked,
@@ -389,8 +394,7 @@ const AcpSendBox: React.FC<{
     stopping: isCancelling,
     draftVersion: runningInputDraftVersion,
     modelVersion: runtimeConfig.model?.currentValue ?? model_info?.current_model_id,
-    paused:
-      sendBlocked || manualCompactionRunning || compactionStopBlocked || manualApproval.pending || restartRequired,
+    paused: sendBlocked || manualCompactionRunning || compactionStopBlocked || manualApproval.pending || sendRefused,
   });
   const runningInputSendable = runningInput.available && !supportsMidturnDelivery;
   // Builtin Aelix profile and per-conversation tools (#7). Discovery only reads; writes need idle.
@@ -634,8 +638,9 @@ Please check your local CLI tool authentication status`,
     isBusy,
     runtimeGate: commandQueueRuntimeGate,
     // While sending is blocked, the Draft Box keeps its items, including after this
-    // send box unmounts, instead of auto-sending them.
-    holdExecution: sendBlocked,
+    // send box unmounts, instead of auto-sending them. The runtime store does not know
+    // that a manual approval waits, and a prompt sent then fails and ends the agent.
+    holdExecution: sendBlocked || manualApproval.pending,
     onExecute: executeCommand,
   });
 
@@ -666,12 +671,8 @@ Please check your local CLI tool authentication status`,
   };
 
   const onSendHandler = async (message: string, draft: ComposerDraft): Promise<void | false> => {
-    if (restartRequired || manualApproval.pending) {
-      Message.warning(
-        restartRequired
-          ? t('conversation.agentError.resolution.reconnect_agent')
-          : t('conversation.commandQueue.midturnBlocked')
-      );
+    if (sendRefused || manualApproval.pending) {
+      Message.warning(sendRefusalHint ?? t('conversation.commandQueue.midturnBlocked'));
       return false;
     }
     const files = collectChatFileRefs(uploadFile, atPath);
@@ -1065,9 +1066,11 @@ Please check your local CLI tool authentication status`,
     ]
   );
   const sendBoxWidthClass = getChatSurfaceWidthClass();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusInput = useCallback(() => rootRef.current?.querySelector('textarea')?.focus(), []);
 
   return (
-    <div className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
+    <div ref={rootRef} className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
       <CommandQueuePanel
         items={queuedCommands}
         mode={queueMode}
@@ -1083,7 +1086,9 @@ Please check your local CLI tool authentication status`,
         onRemove={remove}
         onClear={clear}
       />
-      {restartRequired && <RestartRequiredNotice conversation_id={conversation_id} />}
+      {standalone && (
+        <RestartRequiredNotice conversation_id={conversation_id} required={restartRequired} returnFocus={focusInput} />
+      )}
       <RunningInputStack
         notices={
           <RunningInputNotices
@@ -1118,20 +1123,19 @@ Please check your local CLI tool authentication status`,
         onSelectedSessionsChange={setSelectedSessions}
         crossSessionEnabled={crossSessionEnabled}
         isTeamConversation={Boolean(teamRuntime)}
-        loading={teamRuntime?.loading ?? (isBusy && !restartRequired)}
+        loading={teamRuntime?.loading ?? (isBusy && !sendRefused)}
         active={teamRuntime?.isActive}
         onFocused={teamRuntime?.onFocus}
         disabled={sendBlocked}
         sendDisabled={(!supportsMidturnDelivery && isBusy && !runningInputSendable) || modelSelectionRequired}
         sendDisabledTooltip={
-          restartRequired
-            ? t('conversation.agentError.resolution.reconnect_agent')
-            : !supportsMidturnDelivery && isBusy && !runningInputSendable
-              ? t('conversation.commandQueue.midturnBlockedSendHint', {
-                  defaultValue:
-                    'The current agent is still working and cannot receive another message yet. Add it to Draft box instead.',
-                })
-              : modelSelectionHint
+          sendRefusalHint ??
+          (!supportsMidturnDelivery && isBusy && !runningInputSendable
+            ? t('conversation.commandQueue.midturnBlockedSendHint', {
+                defaultValue:
+                  'The current agent is still working and cannot receive another message yet. Add it to Draft box instead.',
+              })
+            : modelSelectionHint)
         }
         placeholder={
           sendBlocked
@@ -1225,7 +1229,8 @@ Please check your local CLI tool authentication status`,
         slash_commands={slashCommands}
         onSlashBuiltinCommand={onSlashBuiltinCommand}
         allowSendWhileLoading
-        compactActions={false}
+        // Nothing can be sent while a manual approval waits, so a draft must not take the place of its Stop.
+        compactActions={manualApproval.canStop}
         sendButtonPrefix={
           // Agents reporting a window size (UsageUpdate.size) get a progress
           // ring; agents reporting only a token count get a hollow ring whose

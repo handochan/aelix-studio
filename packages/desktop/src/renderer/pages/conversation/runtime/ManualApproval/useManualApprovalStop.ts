@@ -9,13 +9,20 @@ import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { Message } from '@arco-design/web-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { requiresAgentRestart } from '../conversationRuntimeViewStore';
+import {
+  getConversationRuntimeViewSnapshot,
+  refusesPrompts,
+  requiresAgentRestart,
+} from '../conversationRuntimeViewStore';
 import type { UseConversationRuntimeViewReturn } from '../useConversationRuntimeView';
 
 type RuntimeView = Pick<
   UseConversationRuntimeViewReturn,
   'state' | 'activeTurnId' | 'refreshRuntime' | 'markStopAcknowledged' | 'resetLocalGate'
 >;
+
+const REREAD_MS = 2_000;
+const REREAD_MAX_MS = 30_000;
 
 /**
  * Stop for a manual approval (#7) that no turn owns; a turn keeps its own Stop. The Host counts a waiting
@@ -37,22 +44,43 @@ export function useManualApprovalStop({
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
   const { state, activeTurnId, refreshRuntime, markStopAcknowledged, resetLocalGate } = runtimeView;
+  const hostView = getConversationRuntimeViewSnapshot(conversation_id);
   const withoutTurn = enabled && !activeTurnId;
-  const pending = withoutTurn && (cardPending === true || stopping);
+  const cardWaits = withoutTurn && cardPending === true;
+  const pending = cardWaits || (withoutTurn && stopping);
   const hostWaits = withoutTurn && state === 'waiting_confirmation';
+  const sendRefused = enabled && refusesPrompts(hostView);
 
-  // A summary read while a card waited still says so after the card ends, and nothing else updates it.
-  const outdated = hostWaits && cardPending === false && !stopping;
+  // A summary read while a card waited still says so after the card ends.
+  const cardGone = hostWaits && cardPending === false && !stopping;
   useEffect(() => {
-    if (outdated) void refreshRuntime();
-  }, [outdated, refreshRuntime]);
+    if (cardGone) void refreshRuntime();
+  }, [cardGone, refreshRuntime]);
+
+  // The Host pushes a summary only when a turn completes. Whatever else keeps the composer from sending is read
+  // again until it is over: a card that is gone (one read can fail, or be older than its end), a restart that
+  // another window started, or a refused prompt.
+  const unpushed = cardGone || sendRefused || (enabled && state === 'restarting');
+  useEffect(() => {
+    if (!unpushed) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const rereadIn = (delay: number) => {
+      timer = setTimeout(() => {
+        void refreshRuntime();
+        rereadIn(Math.min(delay * 2, REREAD_MAX_MS));
+      }, delay);
+    };
+    rereadIn(REREAD_MS);
+    return () => clearTimeout(timer);
+  }, [unpushed, refreshRuntime]);
 
   /** Withdraw the card and cancel the write behind it. The Host answers once ACP has settled both. */
   const stop = useCallback(async (): Promise<'done' | 'failed'> => {
     setStopping(true);
     try {
       const { runtime } = await ipcBridge.conversation.stop.invoke({ conversation_id, turn_id: '' });
-      markStopAcknowledged('', runtime);
+      // While another window restarts the agent, the Host answers at once with a state it never says is over.
+      if (runtime.state !== 'restarting') markStopAcknowledged('', runtime);
       return 'done';
     } catch (error) {
       console.warn('[ManualApproval] stop request failed');
@@ -72,10 +100,16 @@ export function useManualApprovalStop({
   }, [conversation_id, markStopAcknowledged, refreshRuntime, resetLocalGate, t]);
 
   return {
+    /** A card waits for the user's answer. */
+    cardWaits,
     /** Keep the composer busy: a card, or its Stop, is waiting. */
     pending,
     /** The Host has something to stop, even if its card is not shown yet. */
     canStop: pending || hostWaits,
     stop,
+    /** The Host is idle but takes no prompt, so there is nothing to stop either. */
+    sendRefused,
+    /** It refuses because of a Stop it could not confirm, which a restart solves. */
+    restartRequired: sendRefused && requiresAgentRestart(hostView),
   };
 }
