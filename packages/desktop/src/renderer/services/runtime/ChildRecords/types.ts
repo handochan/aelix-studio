@@ -14,7 +14,6 @@ export type ChildIdentity = {
   state: ChildState;
   end: ChildEnd;
   profile: string | null;
-  parentToolCallId: string | null;
   sessionId: string | null;
   jobId: string | null;
   background: boolean;

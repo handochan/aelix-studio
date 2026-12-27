@@ -38,6 +38,7 @@ const ENDS: ReadonlySet<string> = new Set(['completed', 'wrapped_up', 'stopped',
 const NAME_CHARS = 120;
 const TEXT_CHARS = 512;
 const STUCK_CHARS = 32;
+const OPAQUE_CHARS = 4096;
 const MAX_ROWS = 1024;
 const MAX_EVENTS = 1024;
 const WAKE_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -48,6 +49,10 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** An opaque worker-issued token (binding, epoch, child, call or page). */
 export const token = (value: unknown): string | undefined =>
   typeof value === 'string' && /^[\x21-\x7e]{1,256}$/.test(value) ? value : undefined;
+
+/** An ID that is only compared and sent back, such as a tool call's. The provider chose it, so it can be long. */
+export const opaque = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 && value.length <= OPAQUE_CHARS ? value : undefined;
 
 const seqOf = (value: unknown, min: number): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min ? value : undefined;
@@ -67,7 +72,7 @@ export function text(value: unknown, limit: number): string | undefined {
 
 const nullableToken = (value: unknown): string | null | undefined => (value === null ? null : token(value));
 const nullableText = (value: unknown, limit: number): string | null | undefined =>
-  value === null ? null : text(value, limit) || undefined;
+  value === null ? null : typeof value === 'string' ? text(value, limit) || null : undefined;
 
 export const childState = (value: unknown): ChildState | undefined =>
   typeof value === 'string' && STATES.has(value) ? (value as ChildState) : undefined;
@@ -130,7 +135,8 @@ export function parseRefusal(data: unknown): ChildRefusal | undefined {
 function listRow(value: unknown): ChildListRow | undefined {
   if (!isRecord(value)) return undefined;
   const id = token(value.id);
-  const parentToolCallId = nullableToken(value.parentToolCallId);
+  // The card's own ID, as ACP sent it.
+  const parentToolCallId = value.parentToolCallId === null ? null : opaque(value.parentToolCallId);
   const profile = value.profile === undefined ? null : nullableText(value.profile, NAME_CHARS);
   const state = childState(value.state);
   const end = childEnd(value.end);
@@ -169,16 +175,19 @@ export function parseListPage(data: unknown): ChildListPage | undefined {
   };
 }
 
+/**
+ * What a `state` record published. It also names the parent call, but as native does, which can
+ * be a hash: only the list row says which card a child belongs to.
+ */
 function identity(data: Record<string, unknown>): ChildIdentity | undefined {
   const state = childState(data.state);
   const end = childEnd(data.end);
   const profile = data.profile === undefined ? null : nullableText(data.profile, NAME_CHARS);
-  const parentToolCallId = data.parentToolCallId === undefined ? null : nullableToken(data.parentToolCallId);
   const sessionId = data.sessionId === undefined ? null : nullableToken(data.sessionId);
   const jobId = data.jobId === undefined ? null : nullableToken(data.jobId);
-  if (!state || end === undefined || profile === undefined || parentToolCallId === undefined) return undefined;
+  if (!state || end === undefined || profile === undefined) return undefined;
   if (sessionId === undefined || jobId === undefined || typeof data.background !== 'boolean') return undefined;
-  return { state, end, profile, parentToolCallId, sessionId, jobId, background: data.background };
+  return { state, end, profile, sessionId, jobId, background: data.background };
 }
 
 /** One `{event, data}` record of child `childId` in `epoch`; `undefined` rejects the page. */
@@ -199,7 +208,7 @@ export function parseEvent(value: unknown, epoch: string, childId: string): Chil
       return body === undefined ? undefined : { kind: 'text', seq, text: body };
     }
     case 'tool_start': {
-      const callId = token(data.callId);
+      const callId = opaque(data.callId);
       const name = text(data.name, NAME_CHARS);
       const args = data.args === undefined ? '' : text(data.args, NAME_CHARS);
       return callId && name !== undefined && args !== undefined
@@ -207,14 +216,14 @@ export function parseEvent(value: unknown, epoch: string, childId: string): Chil
         : undefined;
     }
     case 'tool_end': {
-      const callId = token(data.callId);
+      const callId = opaque(data.callId);
       const status = text(data.status, NAME_CHARS);
       return callId && status !== undefined ? { kind: 'toolEnd', seq, callId, status } : undefined;
     }
     case 'wrap_up':
       return typeof data.requested === 'boolean' ? { kind: 'wrapUp', seq, requested: data.requested } : undefined;
     case 'approval': {
-      const callId = token(data.callId);
+      const callId = opaque(data.callId);
       const toolName = text(data.toolName, NAME_CHARS);
       const step = text(data.step, NAME_CHARS);
       return callId && toolName !== undefined && step ? { kind: 'approval', seq, callId, toolName, step } : undefined;
@@ -299,7 +308,6 @@ const EVENT_KINDS: Readonly<Record<string, ChildEvent['kind']>> = {
 export type Projection = {
   conversationId: string;
   bindingId?: string;
-  cardId: string;
   id: string;
   epoch: string;
   seq: number;
@@ -311,21 +319,17 @@ export type Projection = {
 export function parseProjection(value: unknown): Projection | undefined {
   if (!isRecord(value) || value.type !== 'acp_tool_call' || typeof value.conversation_id !== 'string') return undefined;
   const content = value.data;
-  if (!isRecord(content) || !isRecord(content.update) || !isRecord(content._meta)) return undefined;
-  const meta = content._meta;
-  const child = meta['aelix/child'];
+  const child = isRecord(content) && isRecord(content._meta) ? content._meta['aelix/child'] : undefined;
   if (!isRecord(child)) return undefined;
   const id = token(child.id);
   const epoch = token(child.epoch);
   const seq = seqOf(child.seq, 1);
   const event = typeof child.event === 'string' ? child.event : undefined;
-  const cardId = token(meta.parentToolCallId) ?? token(content.update.tool_call_id);
-  if (!id || !epoch || seq === undefined || !event || !cardId) return undefined;
+  if (!id || !epoch || seq === undefined || !event) return undefined;
   const bindingId = token(value.bindingId);
   return {
     conversationId: value.conversation_id,
     bindingId,
-    cardId,
     id,
     epoch,
     seq,

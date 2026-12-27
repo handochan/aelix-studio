@@ -8,7 +8,7 @@ import type {
   QuestionsRead,
   RequestTag,
 } from './types';
-import { isRecord, text, token } from './wire';
+import { isRecord, opaque, text, token } from './wire';
 
 /** Questions kept in memory; the oldest settled ones go first. */
 const MAX_QUESTIONS = 64;
@@ -16,7 +16,6 @@ const MAX_REMOVED = 64;
 const MAX_OPTIONS = 8;
 const LABEL_CHARS = 120;
 const TITLE_CHARS = 512;
-const OPAQUE_CHARS = 4096;
 /** Record pages read for one closed question before its outcome is left unknown. */
 const MAX_PROBES = 5;
 /** Transient failures of the confirmations read retried before it waits for the user. */
@@ -45,10 +44,6 @@ const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
   ['allow-always', 'allow_always'],
   ['reject-once', 'reject_once'],
 ]);
-
-/** An ID that is only compared and sent back. A provider's parent call ID can be long. */
-const opaque = (value: unknown): string | undefined =>
-  typeof value === 'string' && value.length > 0 && value.length <= OPAQUE_CHARS ? value : undefined;
 
 function parseOptions(
   value: unknown,

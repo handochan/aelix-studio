@@ -26,3 +26,14 @@ sent, and a request it does not send is listed in `unsolicited`.
 `host.ts` is a fake Host for the DOM tests (`tests/unit/runtime/childRecords/ui/`). It
 answers at once with rows and events taken from the same examples, and a test changes
 what it lists, replies and delivers.
+
+`acp-native.json` holds what the real ACP and a released worker answered, for
+`acpReplies.test.ts`. The examples above are written by hand from the contract. These
+replies show what they do not: a card ID longer than native keeps, the hash native's
+own records carry instead of it, and running records without an `end`.
+
+- ACP: `bf565a8` (head of aelix-acp PR #94, not merged when captured)
+- Worker: aelix 0.1.1, `b7859fbc435aab71405cb98ac46942fa57cf469b`
+- `captureAcp.py` regenerates it with ACP's own native test setup, which uses a scripted
+  local model and a temporary HOME. Its header has the command. Run `bun run format`
+  afterwards, and update the versions here. The IDs differ on every run.
