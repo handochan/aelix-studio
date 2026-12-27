@@ -128,6 +128,8 @@ jobs:
         run: python -B -m unittest discover -s tests/studio-preview
       - name: Prepare exact native and ACP source wheels with the released host
         run: python -B scripts/studio-preview/prepare.py --target ${{ matrix.target }}
+      - name: Check that a subagent can ask for approval with the bundled packages
+        run: python -B scripts/studio-preview/host-release/probes/childQuestion.py --runtime .local/studio-preview
       - name: Check helper regressions before installer assembly
         run: |
           node --import tsx --input-type=module <<'JS'
