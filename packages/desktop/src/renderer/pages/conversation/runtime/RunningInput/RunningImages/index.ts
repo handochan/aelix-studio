@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export { default as RunningImageHistory } from './RunningImageHistory';
 export { default as RunningImageReceiptNotice } from './RunningImageReceiptNotice';
 export { default as RunningImageSubmissionNotice } from './RunningImageSubmissionNotice';
 export { default as RunningImageWindowNotice } from './RunningImageWindowNotice';

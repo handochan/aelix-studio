@@ -1,16 +1,21 @@
+import { createRequestId } from '../RunningInput/transport';
 import { selectChildRecordsNeeds } from './needs';
 import { createChildRecordsState, reduceChildRecords } from './reducer';
-import type { ChildRecordsAction, ChildRecordsNeed, ChildRecordsState, HostReply } from './types';
+import type { ChildRecordsAction, ChildRecordsNeed, ChildRecordsState, HostReply, RequestTag } from './types';
 import { S3_EVENTS, S3_METHODS } from './wire';
 
 export type RelayCallBody = { bindingId: string; method: string; payload: Record<string, unknown> };
 
-/** Everything the driver needs from the host; reads only (slice 1). */
+/** Everything the driver needs from the host. */
 export type ChildRecordsTransport = {
   /** Protected discovery GET; never rejects. */
   discover: (conversationId: string, signal: AbortSignal) => Promise<HostReply>;
-  /** One relay POST; never rejects. */
-  call: (conversationId: string, body: RelayCallBody, signal: AbortSignal) => Promise<HostReply>;
+  /** One relay POST; never rejects. A write passes no signal: leaving the chat does not take it back. */
+  call: (conversationId: string, body: RelayCallBody, signal?: AbortSignal) => Promise<HostReply>;
+  /** The conversation's pending confirmations; never rejects. */
+  confirmations: (conversationId: string, signal: AbortSignal) => Promise<HostReply>;
+  /** Answer one pending instance; never rejects. */
+  confirm: (conversationId: string, callId: string, body: { msg_id: string; data: string }) => Promise<HostReply>;
   /** Send one realtime frame; `false` when the socket is not open. */
   send: (name: string, data: unknown) => boolean;
   /**
@@ -27,8 +32,14 @@ export type ChildRecordsClock = {
 };
 
 /** Realtime events outside the S3 subscription that the model also consumes. */
-export const STREAM_EVENTS = { reconnected: 'realtime.reconnected', message: 'message.stream' } as const;
+export const STREAM_EVENTS = {
+  reconnected: 'realtime.reconnected',
+  message: 'message.stream',
+  questionRemoved: 'confirmation.remove',
+} as const;
 export const ACK_TIMEOUT_MS = 10_000;
+/** The Host's limit for one uncompressed HTTP body. */
+const MAX_BODY_BYTES = 64 * 1024;
 /** A complete snapshot this long without recovery resets the backoff. */
 export const STABLE_MS = 30_000;
 
@@ -40,6 +51,17 @@ export const backoffDelay = (failures: number, random: () => number): number => 
   const ceiling = Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
   return ceiling / 2 + random() * (ceiling / 2);
 };
+
+/** The action each kind of request reports its reply with. */
+const REPLIES = {
+  discover: 'discovered',
+  list: 'listed',
+  events: 'eventsRead',
+  write: 'written',
+  lookup: 'lookedUp',
+  questions: 'questionsRead',
+  answer: 'answered',
+} as const satisfies Record<RequestTag['kind'], ChildRecordsAction['type']>;
 
 const defaultClock: ChildRecordsClock = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
@@ -58,27 +80,55 @@ const utf8Bytes = (value: unknown): number => {
 
 const failed: HostReply = { kind: 'failure', status: 0 };
 
-export type ChildRecordsDriver = {
-  getState: () => ChildRecordsState;
+/** A line that never left, and why; or the ID of its receipt. */
+export type SteerResult = { requestId: string } | { problem: 'unavailable' | 'invalid' | 'tooLarge' };
+
+/** What the chat may ask of the model. Nothing here waits: the answer is the next state. */
+export type ChildRecordsCommands = {
   /** Open or close one child's records; only open children are read. */
   expand: (epoch: string, childId: string, open: boolean) => void;
   /** Read a failed or incomplete child again. */
   retryRead: (epoch: string, childId: string) => void;
+  /** Send one line to a running child. It is sent at most once. */
+  steer: (epoch: string, childId: string, text: string) => SteerResult;
+  /** Ask one child to stop. It is sent at most once. */
+  stop: (epoch: string, childId: string) => void;
+  /** Ask what became of an uncertain write. */
+  lookUp: (requestId: string) => void;
+  dismiss: (requestId: string) => void;
+  /** Answer an open question with one of its options. */
+  answer: (questionId: string, optionId: string) => void;
+  /** Read which questions are still open. */
+  checkQuestions: () => void;
+  /** Add the waiting results now instead of at the next turn end. */
+  wakeNow: () => void;
+};
+
+export type ChildRecordsDriver = ChildRecordsCommands & {
+  getState: () => ChildRecordsState;
+  /** The parent conversation went idle or started a turn; only an idle one is woken. */
+  observeParent: (idle: boolean) => void;
+  /** The conversation's runtime is up, maybe another one than before: what the last discovery said may be out of date. */
+  runtimeReady: () => void;
   dispose: () => void;
 };
 
 /**
- * Run the read side of one conversation's S3 children: discovery, subscription,
- * snapshot and per-child reads, recovering as the reducer decides.
+ * Run one conversation's S3 children: discovery, subscription, snapshot and per-child
+ * reads, the user's answers and writes, and the parent's wake. The reducer decides what
+ * is sent; a write or an answer leaves once.
  */
 export function startChildRecords(options: {
   conversationId: string;
   transport: ChildRecordsTransport;
   onChange: (state: ChildRecordsState) => void;
   clock?: ChildRecordsClock;
+  /** UUIDv7 for a new write. */
+  createId?: () => string;
 }): ChildRecordsDriver {
   const { conversationId, transport, onChange } = options;
   const clock = options.clock ?? defaultClock;
+  const createId = options.createId ?? createRequestId;
   const lifetime = new AbortController();
   const timers = new Set<unknown>();
   let state = createChildRecordsState(conversationId);
@@ -114,24 +164,33 @@ export function startChildRecords(options: {
     pump();
   }
 
-  function request(need: Extract<ChildRecordsNeed, { kind: 'discover' | 'list' | 'events' }>): void {
-    const { tag } = need;
-    dispatch({ type: 'requestStarted', tag });
-    if (need.kind === 'discover') {
-      void transport
-        .discover(conversationId, lifetime.signal)
-        .catch(() => failed)
-        .then((reply) => dispatch({ type: 'discovered', tag, reply }));
-      return;
+  /** Send one request and feed its reply back under the tag it was issued with. */
+  function send(need: Extract<ChildRecordsNeed, { tag: RequestTag }>): Promise<HostReply> {
+    const { signal } = lifetime;
+    const bindingId = need.tag.bindingId ?? '';
+    switch (need.kind) {
+      case 'discover':
+        return transport.discover(conversationId, signal);
+      case 'questions':
+        return transport.confirmations(conversationId, signal);
+      case 'answer':
+        return transport.confirm(conversationId, need.callId, need.body);
+      case 'write':
+        return transport.call(conversationId, { bindingId, method: S3_METHODS[need.write], payload: need.payload });
+      default: {
+        const { kind, payload } = need;
+        return transport.call(conversationId, { bindingId, method: S3_METHODS[kind], payload }, signal);
+      }
     }
-    const method = need.kind === 'list' ? S3_METHODS.list : S3_METHODS.events;
-    const body = { bindingId: tag.bindingId ?? '', method, payload: need.payload };
-    void transport
-      .call(conversationId, body, lifetime.signal)
+  }
+
+  function request(need: Extract<ChildRecordsNeed, { tag: RequestTag }>): void {
+    const { tag } = need;
+    // Marked as sent first: whatever happens to the reply, this request is not issued again.
+    dispatch({ type: 'requestStarted', tag });
+    void send(need)
       .catch(() => failed)
-      .then((reply) =>
-        dispatch(need.kind === 'list' ? { type: 'listed', tag, reply } : { type: 'eventsRead', tag, reply })
-      );
+      .then((reply) => dispatch({ type: REPLIES[need.kind], tag, reply }));
   }
 
   function run(need: ChildRecordsNeed): void {
@@ -161,6 +220,12 @@ export function startChildRecords(options: {
         later(delay, () => dispatch({ type: 'readRetry', epoch, childId, failures }));
         return;
       }
+      case 'questionsBackoff': {
+        dispatch({ type: 'questionsBackoffScheduled' });
+        const delay = Math.max(backoffDelay(need.failures, clock.random), need.retryAfterMs ?? 0);
+        later(delay, () => dispatch({ type: 'questionsRetry' }));
+        return;
+      }
       default:
         request(need);
     }
@@ -188,14 +253,36 @@ export function startChildRecords(options: {
     ),
     transport.listen(S3_EVENTS.error, (data) => dispatch({ type: 'relayError', data })),
     transport.listen(STREAM_EVENTS.reconnected, () => dispatch({ type: 'transportLost' })),
-    transport.listen(STREAM_EVENTS.message, (data) => dispatch({ type: 'projection', data })),
+    transport.listen(STREAM_EVENTS.message, (data) => dispatch({ type: 'stream', data })),
+    transport.listen(STREAM_EVENTS.questionRemoved, (data) => dispatch({ type: 'questionRemoved', data })),
   ];
   pump();
+
+  function steer(epoch: string, childId: string, text: string): SteerResult {
+    // Native refuses a blank line, a NUL and half a character; the Host a body over its limit.
+    if (!text.trim() || text.includes('\0') || /\p{Surrogate}/u.test(text)) return { problem: 'invalid' };
+    const requestId = createId();
+    const payload = { epoch, childId, text, mode: 'steer', requestId };
+    const body = { bindingId: state.bindingId ?? '', method: S3_METHODS.steer, payload };
+    if (utf8Bytes(body) > MAX_BODY_BYTES) return { problem: 'tooLarge' };
+    dispatch({ type: 'write', kind: 'steer', requestId, epoch, childId, text });
+    const taken = state.receipts.some((receipt) => receipt.requestId === requestId);
+    return taken ? { requestId } : { problem: 'unavailable' };
+  }
 
   return {
     getState: () => state,
     expand: (epoch, childId, open) => dispatch({ type: 'expand', epoch, childId, open }),
     retryRead: (epoch, childId) => dispatch({ type: 'retryRead', epoch, childId }),
+    steer,
+    stop: (epoch, childId) => dispatch({ type: 'write', kind: 'stop', requestId: createId(), epoch, childId }),
+    lookUp: (requestId) => dispatch({ type: 'lookup', requestId }),
+    dismiss: (requestId) => dispatch({ type: 'dismissReceipt', requestId }),
+    answer: (questionId, optionId) => dispatch({ type: 'answer', questionId, optionId }),
+    checkQuestions: () => dispatch({ type: 'checkQuestions' }),
+    wakeNow: () => dispatch({ type: 'wakeNow' }),
+    observeParent: (idle) => dispatch({ type: 'parent', idle }),
+    runtimeReady: () => dispatch({ type: 'runtimeReady' }),
     dispose: () => {
       if (disposed) return;
       // Navigation releases this socket's subscription.

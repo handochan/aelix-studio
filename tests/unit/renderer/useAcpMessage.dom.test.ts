@@ -163,6 +163,33 @@ describe('useAcpMessage', () => {
     expect(result.current.running).toBe(false);
   });
 
+  it('leaves a scoped question to the S3 model: no card, no running turn, no finished thinking', async () => {
+    vi.mocked(getConversationOrNull).mockResolvedValue(null);
+    const { result } = renderHook(() => useAcpMessage('conv-1'));
+    await waitFor(() => expect(result.current.hasHydratedRunningState).toBe(true));
+    const question = {
+      type: 'acp_permission',
+      conversation_id: 'conv-1',
+      msg_id: 'p-1',
+      turn_id: '',
+      data: { options: [], tool_call: { tool_call_id: 'sub-b:t9' } },
+    };
+    addOrUpdateMessageMock.mockClear();
+    act(() => responseStreamHandlerRef.current?.({ ...question, bindingId: 'b-21' }));
+    expect(addOrUpdateMessageMock).not.toHaveBeenCalled();
+    expect(result.current.running).toBe(false);
+    act(() => {
+      const thinking = { type: 'thinking', conversation_id: 'conv-1', msg_id: 'think-1', data: { content: 'Hm' } };
+      responseStreamHandlerRef.current?.(thinking);
+    });
+    addOrUpdateMessageMock.mockClear();
+    act(() => responseStreamHandlerRef.current?.({ ...question, bindingId: 'b-21' }));
+    expect(addOrUpdateMessageMock).not.toHaveBeenCalled();
+    // Without a binding it is the ordinary card.
+    act(() => responseStreamHandlerRef.current?.(question));
+    expect(addOrUpdateMessageMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'acp_permission' }));
+  });
+
   it('completes hydration when the conversation lookup fails', async () => {
     vi.mocked(getConversationOrNull).mockRejectedValue(new TypeError('Failed to fetch'));
 

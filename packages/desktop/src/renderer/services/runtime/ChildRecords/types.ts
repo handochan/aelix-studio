@@ -14,7 +14,6 @@ export type ChildIdentity = {
   state: ChildState;
   end: ChildEnd;
   profile: string | null;
-  parentToolCallId: string | null;
   sessionId: string | null;
   jobId: string | null;
   background: boolean;
@@ -28,7 +27,8 @@ export type ChildEvent =
   | { kind: 'toolEnd'; seq: number; callId: string; status: string }
   | { kind: 'wrapUp'; seq: number; requested: boolean }
   | { kind: 'approval'; seq: number; callId: string; toolName: string; step: string }
-  | { kind: 'stuck'; seq: number; stuck: string }
+  /** Null once native has cleared the mark. */
+  | { kind: 'stuck'; seq: number; stuck: string | null }
   | { kind: 'other'; seq: number };
 
 /** A `children/list` row: the child's identity as of `seq`. */
@@ -70,6 +70,134 @@ export type ChildRefusal = { refused: string };
 export type HostReply =
   | { kind: 'success'; data: unknown }
   | { kind: 'failure'; status: number; code?: string; rpcCode?: number; retryAfterMs?: number };
+
+/** The S3 operations discovery advertised for the current binding. A binding's set only shrinks. */
+export type ChildMethods = { steer: boolean; stop: boolean; notices: boolean; lookup: boolean };
+
+/** The writes this view can send: a line or a stop to one child, or the parent's notice turn. */
+export type ChildWriteKind = 'steer' | 'stop' | 'wake';
+
+/** Why a write is known to have had no effect. */
+export type ChildRefusalReason =
+  /** The child had already ended. */
+  | 'ended'
+  /** Its epoch, binding or session was replaced. */
+  | 'stale'
+  /** A command that may reload the session runs. ACP takes nothing for a child until it is over, not even a stop. */
+  | 'changing'
+  /** The connection was lost before the write left this window. */
+  | 'interrupted'
+  /** The operation or the child is not offered here any more. */
+  | 'unavailable'
+  /** Too many requests were waiting. */
+  | 'busy'
+  /** Native reports that the child's inbox did not take the line. */
+  | 'notSent'
+  | 'failed'
+  /** Wake: native kept the results for the next prompt. */
+  | 'kept'
+  /** Wake: the notice turn was stopped. */
+  | 'cancelled';
+
+/**
+ * - `due`: the user asked; the lookup is not sent yet.
+ * - `checking`: waiting for the lookup's reply.
+ * - `pending`: the original write is still being processed.
+ * - `unconfirmed`: the runtime cannot say what became of it.
+ * - `failed`: the lookup itself failed; it can be asked again.
+ */
+export type ChildLookup = 'idle' | 'due' | 'checking' | 'pending' | 'unconfirmed' | 'failed';
+
+/** One write of this view, by request ID. It is sent at most once, whatever becomes of its reply. */
+export type ChildReceipt = {
+  /** Client UUIDv7, or the wake key. */
+  requestId: string;
+  kind: ChildWriteKind;
+  bindingId: string;
+  /** The child it names, of one epoch; null for the parent's wake. */
+  child: { id: string; epoch: string } | null;
+  /** The line to deliver; dropped once it is sent. */
+  text: string | null;
+  /**
+   * - `waiting`: accepted here, not sent yet (no free call slot).
+   * - `sent`: posted, no reply yet.
+   * - `accepted`: queued in the child's inbox, or the stop was taken.
+   * - `refused`: known to have had no effect.
+   * - `unknown`: the reply was lost or uncertain. Only a lookup may follow.
+   */
+  status: 'waiting' | 'sent' | 'accepted' | 'refused' | 'unknown';
+  reason: ChildRefusalReason | null;
+  lookup: ChildLookup;
+};
+
+export type QuestionOption = { id: string; label: string; kind: string };
+
+/**
+ * How a question ended.
+ * - `answered`: by this view, with `choice`.
+ * - `allowed`, `denied`, `withdrawn`: from the child's own records, whoever caused it.
+ * - `unconfirmed`: this view answered with `choice`, the reply was lost, and it is no longer pending.
+ * - `closed`: no longer pending, and nothing here says how.
+ * - `replaced`: its binding or epoch is gone.
+ */
+export type QuestionResult = 'answered' | 'allowed' | 'denied' | 'withdrawn' | 'unconfirmed' | 'closed' | 'replaced';
+
+/**
+ * One scoped permission question: an opaque, one-use pending instance of the Host.
+ * A child's question names it; the parent's own has no `child`.
+ */
+export type ChildQuestion = {
+  /** `msg_id` of the live frame, `id` of the confirmations row. Never reused. */
+  id: string;
+  bindingId: string;
+  /** ACP tool call; `<child id>:<call id>` for a child. A call ID can recur in another instance. */
+  callId: string;
+  child: { id: string; epoch: string; profile: string | null } | null;
+  /** The card the asking child belongs to. */
+  parentCardId: string | null;
+  title: string | null;
+  toolKind: string | null;
+  input: Record<string, unknown> | null;
+  /** Files it touches, resolved against the child's own directory. */
+  paths: string[];
+  options: QuestionOption[];
+  /**
+   * - `open`: pending; `confirmed` says whether it can be answered now.
+   * - `answering`: this view's answer is on its way.
+   * - `checking`: the answer did not settle it; the open questions are read again.
+   * - `settled`: over. It never opens again.
+   */
+  status: 'open' | 'answering' | 'checking' | 'settled';
+  /** Delivered or listed since the last discontinuity. */
+  confirmed: boolean;
+  /** The answer was handed to the transport. */
+  sent: boolean;
+  /** The Host already removed the instance while the answer was on its way. */
+  removed: boolean;
+  /** The option this view chose. */
+  choice: string | null;
+  /** Why the last answer left it open. */
+  problem: 'notSent' | 'unconfirmed' | null;
+  result: QuestionResult | null;
+  /** Request counter when it was last delivered or listed. */
+  seen: number;
+  /** The child's newest known seq when the question was first seen open. */
+  openSeq: number | null;
+  /** Seq of the approval record that closed it. */
+  outcomeSeq: number | null;
+  /** Pages read while looking for that record; -1 once the search is over. */
+  probes: number;
+};
+
+/** The confirmations read that says which questions are pending. */
+export type QuestionsRead = {
+  due: boolean;
+  /** Request ID of the read in flight. */
+  request: number | null;
+  failures: number;
+  retryScheduled: boolean;
+  retryAfterMs: number | null;
+};
 
 /** A missing interval of a child's records, shown once. */
 export type ChildGap = { from: number; through: number };
@@ -113,6 +241,8 @@ export type ChildRecord = {
   live: boolean;
   /** The user opened its records; only open children are read. */
   expanded: boolean;
+  /** A question of it closed without a known result; its records are read for the outcome. */
+  probing: boolean;
   /** Consecutive transient read failures (backoff exponent). */
   readFailures: number;
   /** The retry of a `retrying` read is scheduled. */
@@ -133,7 +263,7 @@ export type ChildRecordsPhase = 'discovering' | 'subscribing' | 'snapshot' | 're
 
 export type RelayFrame = { relaySeq: number; method: string; payload: unknown };
 
-export type RequestKind = 'discover' | 'list' | 'events';
+export type RequestKind = 'discover' | 'list' | 'events' | 'write' | 'lookup' | 'questions' | 'answer';
 
 /** Identifies one issued request; results of another attempt or binding are dropped. */
 export type RequestTag = {
@@ -147,6 +277,10 @@ export type RequestTag = {
   childId?: string;
   afterSeq?: number;
   page?: string;
+  /** The write a `write` or `lookup` request belongs to. */
+  requestId?: string;
+  /** The question an `answer` belongs to. */
+  questionId?: string;
 };
 
 export type ChildRecordsState = {
@@ -171,12 +305,37 @@ export type ChildRecordsState = {
   buffer: RelayFrame[];
   bufferBytes: number;
   /** Paging state while `phase` is `snapshot`. */
-  snapshot: { rows: ChildListRow[]; page: string | null; side: Omit<ChildListPage, 'children' | 'nextPage'> | null };
+  snapshot: {
+    rows: ChildListRow[];
+    page: string | null;
+    side: Omit<ChildListPage, 'children' | 'nextPage'> | null;
+    /** Request ID of the first page, which fixes the whole snapshot. */
+    first: number;
+  };
   refreshQueued: boolean;
   epoch: string | null;
   childApprovals: boolean;
-  /** Current wake key for the parent's queued notices (sent by slice 2). */
+  /** Operations offered for the current binding. */
+  methods: ChildMethods;
+  /** Current wake key for the parent's queued notices. */
   wake: string | null;
+  /** The key ACP did not admit (its turn lock was taken); it waits for the parent's next turn end. */
+  heldWake: string | null;
+  /** Wake keys that must not be sent again, newest last. */
+  usedWakes: string[];
+  /** Host turn of the notice turn this view opened, from its first output until its end. */
+  noticeTurn: string | null;
+  /** The latest turn this view saw start or end. Its late output is not a notice turn's. */
+  seenTurn: string | null;
+  /** The parent has no turn running, as this view last observed it. */
+  parentIdle: boolean;
+  /** This view's writes, oldest first. */
+  receipts: ChildReceipt[];
+  /** Scoped questions, oldest first; settled ones stay as the record of their result. */
+  questions: ChildQuestion[];
+  /** Instances removed before this view ever saw them; a read in flight must not show them. */
+  removedQuestions: string[];
+  questionsRead: QuestionsRead;
   children: Record<string, ChildRecord>;
   /** Children of an earlier epoch or binding, kept as last confirmed display. */
   retired: ChildRecord[];
@@ -191,6 +350,8 @@ export type ChildRecordsState = {
   conflicts: number;
   /** Binding of the live frame that last triggered discovery, probed once. */
   probedBinding: string | null;
+  /** The runtime came up after the last discovery was sent, so what that one says may be out of date. */
+  recheck: boolean;
 };
 
 export type ChildRecordsAction =
@@ -212,8 +373,34 @@ export type ChildRecordsAction =
   | { type: 'relayError'; data: unknown }
   /** The realtime socket was replaced; its subscriptions are gone. */
   | { type: 'transportLost' }
-  /** A live `message.stream` frame; only `acp_tool_call` frames with `_meta["aelix/child"]` matter. */
-  | { type: 'projection'; data: unknown }
+  /**
+   * A live `message.stream` frame: a child's projection on a tool card, a scoped
+   * question, or the end of the parent's turn. Anything else is ignored.
+   */
+  | { type: 'stream'; data: unknown }
+  /** `confirmation.remove` data. */
+  | { type: 'questionRemoved'; data: unknown }
+  | { type: 'questionsRead'; tag: RequestTag; reply: HostReply }
+  | { type: 'questionsBackoffScheduled' }
+  | { type: 'questionsRetry' }
+  /** The user asked whether a question is still open. */
+  | { type: 'checkQuestions' }
+  /** The user chose one option of an open question. */
+  | { type: 'answer'; questionId: string; optionId: string }
+  | { type: 'answered'; tag: RequestTag; reply: HostReply }
+  /** The user sent a line to one child, or asked it to stop. */
+  | { type: 'write'; kind: 'steer' | 'stop'; requestId: string; epoch: string; childId: string; text?: string }
+  | { type: 'written'; tag: RequestTag; reply: HostReply }
+  /** The user asked what became of an uncertain write. */
+  | { type: 'lookup'; requestId: string }
+  | { type: 'lookedUp'; tag: RequestTag; reply: HostReply }
+  | { type: 'dismissReceipt'; requestId: string }
+  /** The parent conversation went idle or started a turn. */
+  | { type: 'parent'; idle: boolean }
+  /** The conversation's runtime is up: started, restarted, or still the same one. */
+  | { type: 'runtimeReady' }
+  /** The user asked to add the waiting results now. */
+  | { type: 'wakeNow' }
   /** The user opened or closed one child's records. */
   | { type: 'expand'; epoch: string; childId: string; open: boolean }
   /** The user asked to read a failed or incomplete child again. */
@@ -227,5 +414,10 @@ export type ChildRecordsNeed =
   | { kind: 'subscribe'; bindingId: string; attempt: number }
   | { kind: 'list'; tag: RequestTag; payload: { epoch?: string; page?: string } }
   | { kind: 'events'; tag: RequestTag; payload: { epoch: string; childId: string; afterSeq?: number } }
+  | { kind: 'write'; tag: RequestTag; write: ChildWriteKind; payload: Record<string, string> }
+  | { kind: 'lookup'; tag: RequestTag; payload: { requestId: string } }
+  | { kind: 'questions'; tag: RequestTag }
+  | { kind: 'questionsBackoff'; failures: number; retryAfterMs: number | null }
+  | { kind: 'answer'; tag: RequestTag; callId: string; body: { msg_id: string; data: string } }
   | { kind: 'backoff'; attempt: number; failures: number; retryAfterMs: number | null }
   | { kind: 'readBackoff'; epoch: string; childId: string; failures: number; retryAfterMs: number | null };

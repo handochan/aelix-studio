@@ -36,13 +36,22 @@ export type WebHostOptions = {
   app: AppMetadata;
   staticDir: string;
   port?: number;
+  /** Let devices on the same LAN or VPN connect. Refused while the operator account has no password. */
   allowRemote?: boolean;
+  /**
+   * Runs once the backend answers and before any listener opens: a fresh data directory registers
+   * its operator here, so nobody can connect to an instance without one.
+   */
+  beforeListen?: (backendPort: number) => Promise<void>;
   /** Read the owning desktop's current policy at request time. */
   readOfflineMode?: () => boolean;
   dataDir?: string;
   logDir?: string;
   dirs?: BackendSystemDirs;
-  backend: { kind: 'ownBackend'; resolveBackend: BackendBinaryResolver } | { kind: 'useExistingBackend'; port: number };
+  backend:
+    | { kind: 'ownBackend'; resolveBackend: BackendBinaryResolver }
+    /** `fetch` asks a backend that another process launched, and whose launch credential only that process holds. */
+    | { kind: 'useExistingBackend'; port: number; fetch?: (url: string, options?: RequestInit) => Promise<Response> };
 };
 
 /**

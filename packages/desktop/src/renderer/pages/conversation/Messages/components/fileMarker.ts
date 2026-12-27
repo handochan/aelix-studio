@@ -21,6 +21,11 @@ export type ParsedFileMarker = {
 
 const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
 const MARKDOWN_ATTACHMENT_LINE_PATTERN = /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|\|)/;
+/**
+ * A replayed Aelix message puts this text for each attached image right behind the last path.
+ * The path already shows the image.
+ */
+const REPLAYED_IMAGE_SUFFIX = /(?:\[Image omitted from recovered history\.\])+$/;
 /** Any other `[[…]]` marker line — the end of this block's path list. */
 const MARKER_LINE_PATTERN = /^\[\[/;
 
@@ -94,7 +99,7 @@ export const parseFileMarker = (content: string, canParseFileMarker: boolean): P
 
   const files = lines
     .slice(markerLineIndex + 1, blockEndIndex)
-    .map((line) => line.trim())
+    .map((line) => line.replace(REPLAYED_IMAGE_SUFFIX, '').trim())
     .filter(Boolean);
 
   if (!files.length || files.some((file_path) => !isLocalMessageFilePath(file_path))) {

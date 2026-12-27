@@ -9,9 +9,9 @@
  * persist a random password via POST /api/webui/reset-password and print it to
  * stdout so the user can log in.
  *
- * Mirrors Electron's maybeSeedInitialPassword in
- * packages/desktop/src/process/bridge/webuiBridge.ts:52-77 and the Bun dev
- * helper in scripts/webui.ts — when either changes, keep this in sync.
+ * Runs before the WebUI listener opens (see beforeListen in @aionui/web-host).
+ * scripts/webui.ts uses it too. Mirrors Electron's ensureOperatorPassword in
+ * packages/desktop/src/process/utils/webuiConfig.ts — when it changes, keep this in sync.
  *
  * The printed format is load-bearing: scripts/smoke-test-web-cli.sh greps for
  * "Generated initial admin password: <pw>". Do not change it without updating
@@ -36,7 +36,7 @@ export type EnsureAdminPasswordOptions = {
   /**
    * Command to show in fallback hints ("Forgot the password? Stop WebUI, then run ..."). Varies
    * by launch context — packaged tarball = `aelix-studio-web resetpass`, in-repo dev
-   * = `bun run resetpass`. Defaults to the packaged form.
+   * = `bun run resetpass --data-dir <directory>`. Defaults to the packaged form.
    */
   resetCommand?: string;
 };
@@ -55,6 +55,9 @@ type SystemUserResponse = {
   data?: { username?: string } | null;
 };
 
+/** The WebUI opens only after these requests, so none of them may wait for a silent backend forever. */
+const REQUEST_TIMEOUT_MS = 15_000;
+
 async function waitForStatus(
   deps: EnsureAdminPasswordDeps,
   url: string,
@@ -63,9 +66,9 @@ async function waitForStatus(
 ): Promise<AuthStatus> {
   const deadline = deps.now() + budgetMs;
   let lastErr: unknown = undefined;
-  while (deps.now() < deadline) {
+  for (let left = budgetMs; left > 0; left = deadline - deps.now()) {
     try {
-      const res = await deps.fetch(url);
+      const res = await deps.fetch(url, { signal: AbortSignal.timeout(left) });
       if (res.ok) {
         return (await res.json()) as AuthStatus;
       }
@@ -80,7 +83,9 @@ async function waitForStatus(
 
 async function fetchAdminUsername(deps: EnsureAdminPasswordDeps, backendPort: number): Promise<string> {
   try {
-    const res = await deps.fetch(`http://127.0.0.1:${backendPort}/api/auth/internal/users/system`);
+    const res = await deps.fetch(`http://127.0.0.1:${backendPort}/api/auth/internal/users/system`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!res.ok) return 'admin';
     const json = (await res.json()) as SystemUserResponse;
     return json.data?.username || 'admin';
@@ -92,8 +97,9 @@ async function fetchAdminUsername(deps: EnsureAdminPasswordDeps, backendPort: nu
 /**
  * Probe backend auth state. On fresh install, POST reset-password and print the
  * generated credentials. Never throws — any failure is warned and the caller
- * continues starting the server (user can still see the login page, they just
- * need to run resetpass manually).
+ * continues. On this computer the server still starts (user can still see the
+ * login page, they just need to run resetpass manually); network access stays
+ * refused until the account has a password.
  */
 export async function ensureAdminPassword(
   opts: EnsureAdminPasswordOptions,
@@ -125,7 +131,10 @@ export async function ensureAdminPassword(
   }
 
   try {
-    const resetRes = await deps.fetch(`${base}/api/webui/reset-password`, { method: 'POST' });
+    const resetRes = await deps.fetch(`${base}/api/webui/reset-password`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!resetRes.ok) {
       deps.warn(
         `[aelix-studio-web] /api/webui/reset-password returned ${resetRes.status} — stop WebUI, then run \`${resetCmd}\``

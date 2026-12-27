@@ -75,7 +75,8 @@ runtime. The Bun probe runs Studio's renderer client and dedicated worker
 against the protected Host listener, real ACP and a loopback model endpoint.
 Install Playwright Chromium for the successful resize and multipart upload
 case. Set `PLAYWRIGHT_BROWSERS_PATH` to its cache if running with an isolated
-HOME.
+HOME. The probe describes its own launcher in `AIONUI_STUDIO_AELIX_LAUNCH`, so the
+Host starts it as `builtin-aelix`. Since Host aelix.11 no other agent gets the relay.
 
 ```sh
 bun tests/fixtures/running-input-images/realHost.ts \
@@ -91,6 +92,14 @@ sizes and exercises lost responses, lookup, turn change and late ACK after
 Stop. It records sizes and counts at the native edge and checks that the
 Host and Chromium diagnostic output omit raw and escaped private image fixture
 markers.
+
+`realHostHistory.ts` then checks [Studio #105](https://github.com/handochan/aelix-studio/issues/105)
+on the same chain. Each image that the model read has one row at its place, with the
+user's own words and the exact stored pixels, during the session and after a Host
+restart replays the transcript. A queued image is a notice again after a page reload.
+It becomes `undelivered` when its adapter is killed, and images that Stop took back stay
+`withdrawn`. Dismissed notices stay away, and no image is written to native twice.
+This part needs an ACP that lists `receipts` in `input/image-state`.
 
 At the 6 MiB raw boundary, base64 alone fills at least 8 MiB. The JSON
 envelope puts all three raw boundary cases in `realHost.ts` over the JSONL

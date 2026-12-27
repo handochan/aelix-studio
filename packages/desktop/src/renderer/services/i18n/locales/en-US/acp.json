@@ -109,7 +109,89 @@
       "loading": "Loading records…",
       "retrying": "Couldn't load records. Trying again…",
       "failed": "Some records couldn't be loaded.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "approvalAllowed": "Approved: {{name}}",
+      "approvalDenied": "Not approved: {{name}}",
+      "approvalWithdrawn": "Approval request withdrawn: {{name}}"
+    },
+    "controls": {
+      "reconnecting": "Reconnecting. Controls return once the session is confirmed.",
+      "starting": "It can take messages once it has started.",
+      "gone": "This agent can't take messages any more.",
+      "invalid": "This message can't be sent. Check for empty or broken text.",
+      "tooLarge": "This message is over 64 KiB. Shorten it to send it.",
+      "dismiss": "Dismiss",
+      "steer": {
+        "open": "Message",
+        "label": "Message {{name}}",
+        "placeholder": "Tell this agent what to do differently",
+        "sending": "Sending the message…",
+        "accepted": "Message queued. The agent reads it at its next step.",
+        "refused": "Message not sent: {{reason}}.",
+        "unknown": "No confirmation that the message arrived. It was not sent again."
+      },
+      "stop": {
+        "open": "Stop",
+        "label": "Stop {{name}}",
+        "sending": "Asking it to stop…",
+        "accepted": "Stop requested. Its status changes when it ends.",
+        "refused": "Not stopped: {{reason}}.",
+        "unknown": "No confirmation of the stop request. It was not sent again."
+      },
+      "reasons": {
+        "ended": "the agent had already ended",
+        "stale": "the session changed",
+        "changing": "a command is running or the session is reloading, try again when that has finished",
+        "unavailable": "this isn't available for the agent any more",
+        "busy": "too many requests are waiting, try again shortly",
+        "notSent": "the agent didn't take it",
+        "failed": "the request was refused",
+        "interrupted": "the connection was interrupted"
+      },
+      "lookup": {
+        "check": "Check",
+        "pending": "It is still being processed.",
+        "failed": "The check failed. Try again.",
+        "unconfirmed": "The result can't be confirmed. See the agent's records for what it did."
+      }
+    },
+    "approval": {
+      "waiting": "Waiting for your approval",
+      "show": "Show request",
+      "from": "Asked by subagent {{child}}, started by “{{parent}}”",
+      "fromConversation": "Asked by subagent {{child}} of this conversation",
+      "target": "Target:",
+      "reconnecting": "Reconnecting. You can answer once this request is confirmed.",
+      "ended": "The agent that asked has ended.",
+      "off": "This session doesn't take approvals for its subagents.",
+      "notSent": "Your answer was not accepted. Choose again.",
+      "unconfirmed": "Your answer didn't arrive. Choose again.",
+      "checking": "Checking whether this request is still open…",
+      "checkFailed": "Couldn't check whether this request is still open.",
+      "options": {
+        "allowOnce": "Allow once",
+        "allowAgent": "Allow for this agent",
+        "reject": "Reject"
+      },
+      "result": {
+        "answered": "Your answer: {{choice}}",
+        "allowed": "Allowed",
+        "denied": "Not allowed",
+        "withdrawn": "Withdrawn. No answer reached the agent.",
+        "unconfirmed": "Your answer: {{choice}}. No confirmation that it arrived.",
+        "closed": "No longer open. It was answered elsewhere or withdrawn.",
+        "replaced": "Closed because the agent session was replaced."
+      }
+    },
+    "notice": {
+      "running": "Adding results from background agents…",
+      "waiting": "Results from background agents are waiting. They are added when this turn ends.",
+      "held": "Results from background agents are waiting.",
+      "addNow": "Add now",
+      "kept": "The waiting results weren't added. They come with your next message.",
+      "cancelled": "Adding results was stopped. Any that remain come with your next message.",
+      "unknown": "No confirmation that the waiting results were added.",
+      "stopFailed": "Couldn't stop it. Try again."
     }
   },
   "runningInput": {
@@ -167,12 +249,18 @@
       "orientation": "Orientation normalized only (original {{from}} → sent {{to}})",
       "bytesChange": "{{from}} → {{to}}",
       "thumbnail": "Image {{index}}",
+      "loadStored": "Show this image from the session",
+      "storedOnly": "The image is kept in the session. It can be shown while the session is open.",
       "pending": "Sending images to {{mode}}…",
       "queued": "Image pixels queued for {{mode}}",
       "queuedEnded": "Image pixels queued · Input not confirmed as consumed may be handled in the next prompt",
       "queuedStopped": "Image pixels queued · Not confirmed whether they were handled after Stop",
       "unknown": "{{mode}} images: result unknown. Your draft was kept; check the result before sending again.",
       "rejected": "{{mode}} images not queued: {{reason}}. Your draft was kept.",
+      "withdrawn": "{{mode}} images: Stop took them back before the agent finished answering. They are not part of the conversation.",
+      "undelivered": "{{mode}} images: the session ended before the agent read them. They were not delivered.",
+      "restoredUnknown": "{{mode}} images: the result could not be confirmed. Studio does not send them again. Check the conversation first.",
+      "restoredRejected": "{{mode}} images ({{total}}) were not sent: {{reason}}.",
       "checkResult": "Check result",
       "caption": "Studio added a fixed English description to the model input:",
       "window": "This model request replaced {{omitted}} earlier images with placeholders and kept {{kept}} ({{bytes}}). Your conversation history is unchanged.",
@@ -186,6 +274,7 @@
       "listSeparator": ", ",
       "reason": {
         "cancelled": "preparation was cancelled",
+        "interrupted": "they did not reach the session before the window was reloaded or closed",
         "invalidImage": "an image could not be read as PNG or JPEG",
         "unsupportedFormat": "this format can only be sent as a path",
         "textOnlyModel": "the current model accepts text only. Switch to a model with image input, or send paths only",

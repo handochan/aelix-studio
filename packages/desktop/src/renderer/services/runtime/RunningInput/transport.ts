@@ -9,6 +9,8 @@ export const INPUT_METHODS = {
   imageState: '_aelix/session/input/image-state',
   steerImages: '_aelix/session/input/steer-images',
   followUpImages: '_aelix/session/input/follow-up-images',
+  imageRead: '_aelix/session/input/image-read',
+  imageDismiss: '_aelix/session/input/image-dismiss',
 } as const;
 
 const RELAY_CODES = [
@@ -44,7 +46,7 @@ type RelayReply = { kind: 'success'; data: unknown } | { kind: 'failure'; failur
 export type RelayCall = {
   bindingId: string;
   method: (typeof INPUT_METHODS)[keyof typeof INPUT_METHODS];
-  payload: Record<string, string | readonly string[]>;
+  payload: Record<string, string | number | readonly string[]>;
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

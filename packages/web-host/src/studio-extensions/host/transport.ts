@@ -9,8 +9,10 @@ export function isLoopbackAddress(address: string | undefined): boolean {
   return v4 === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(v4);
 }
 
-/** The host names of a page served on this machine (as `URL` writes them): localhost, 127/8, [::1]. */
-const LOOPBACK_HOST = /^(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])$/;
+/** Whether a page's host name (as `URL` writes it) is this machine: localhost, 127/8, [::1]. */
+export function isLoopbackHostname(hostname: string): boolean {
+  return /^(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])$/.test(hostname);
+}
 
 /**
  * Whether a connection can carry a secret without it crossing a network in the clear: TLS,
@@ -40,7 +42,7 @@ export function originKeepsSecure(origin: string | undefined): boolean {
     return false;
   }
   if (parsed.protocol === 'https:') return true;
-  return parsed.protocol === 'http:' && LOOPBACK_HOST.test(parsed.hostname);
+  return parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname);
 }
 
 /**

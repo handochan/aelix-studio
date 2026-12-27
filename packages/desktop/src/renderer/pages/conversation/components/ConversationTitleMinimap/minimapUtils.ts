@@ -7,6 +7,7 @@
 // Pure utility functions for the conversation minimap panel.
 
 import type { IMessageText, TMessage } from '@/common/chat/chatLib';
+import { plainRunningImages } from '@/renderer/services/runtime/RunningInput/History/marker';
 import React from 'react';
 import {
   defaultVisualStyle,
@@ -87,7 +88,7 @@ export const isTextMessage = (message: TMessage): message is IMessageText => {
   return message.type === 'text' && typeof message.content?.content === 'string';
 };
 
-export const normalizeText = (value: string) => value.replace(/\s+/g, ' ').trim();
+export const normalizeText = (value: string) => plainRunningImages(value).replace(/\s+/g, ' ').trim();
 
 export const truncate = (value: string, maxLen = MAX_LINE_LEN) => {
   if (value.length <= maxLen) return value;

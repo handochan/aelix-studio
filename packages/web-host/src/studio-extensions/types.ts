@@ -127,7 +127,59 @@ export type ExtensionCommand =
    * The extensions of the user's terminal `aelix`, read only (2026-11-22 user decision 4);
    * see `TerminalCliListing`. Needs neither the Studio runtime nor the change lock.
    */
-  | { action: 'list_terminal' };
+  | { action: 'list_terminal' }
+  | TerminalCommand
+  /**
+   * Let a terminal environment take changes again although something an installer left there
+   * still runs. `lock` is the one the user was shown (`TerminalCliEnvironment.heldBy`), with what
+   * runs, and `confirmed` the user's: no other lock is released, not one that took its place
+   * meanwhile either. Nothing is signalled, and what it may still use is removed only once it
+   * ended. Answered with the listing as it is then, which says whether the environment is held.
+   */
+  | { action: 'terminal_release'; lock: string; confirmed: true };
+
+/**
+ * A change to the user's terminal `aelix` (D04 stage 2, Studio #165). Each runs that
+ * environment's own `aelix`: `extension install|remove … --yes` for installs and removals, and
+ * control-v1 `selections/list|set` (aelix-ai #624) of `aelix --mode rpc` for the state and for
+ * turning an extension off or on, which native saves in the `extensions` list of its global
+ * `settings.json`. Studio owns neither the environment nor that file: it cannot check or undo a
+ * change there, and says what changed instead (`TerminalChangeResult`).
+ *
+ * `environmentId` is a listed environment's `id`. `confirmed` is the user's confirmation of
+ * this one change; without it nothing runs (`CONFIRMATION_REQUIRED`). `terminal_state` needs it
+ * too: reading the state starts that CLI with its extensions, whose code runs.
+ *
+ * A removal takes a whole package and cannot be undone. It names what the user was shown and
+ * confirmed: the package (`distribution`, as listed) and every extension the list showed of it
+ * (`extensions`, their names as listed). When that environment has something else now, nothing
+ * runs (`NOT_INSTALLED`, `TERMINAL_PACKAGE_CHANGED`).
+ *
+ * Installs take the sources and settings of Studio installs: online ones the proxy and its
+ * credentials (`proxyCredentials`, as for `install`); a file import runs offline, and writes only
+ * wheels the installer named beforehand in a dry run and Studio checked. A Git
+ * subdirectory (`TERMINAL_GIT_SUBDIRECTORY`), and any Git source while private Git is on
+ * (`TERMINAL_PRIVATE_GIT`), are not offered here yet.
+ */
+export type TerminalCommand =
+  | {
+      action: 'terminal_install';
+      environmentId: string;
+      source: ExtensionSource;
+      proxyCredentials?: ProxyCredentials;
+      confirmed: true;
+    }
+  | {
+      action: 'terminal_remove';
+      environmentId: string;
+      distribution: string;
+      extensions: string[];
+      confirmed: true;
+    }
+  | { action: 'terminal_set_enabled'; environmentId: string; key: string; enabled: boolean; confirmed: true }
+  | { action: 'terminal_state'; environmentId: string; confirmed: true };
+
+export type TerminalAction = TerminalCommand['action'];
 
 /** Where an installed distribution came from. Only file imports retain wheel bytes. */
 export type FileExtensionOrigin = { kind: 'file'; artifact: string; wheel: string; sha256: string };
@@ -184,6 +236,8 @@ export type ExtensionListing = {
 };
 
 export type ExtensionPhase =
+  /** A terminal change that ran to its end; its `terminal` result says what it did. */
+  | 'completed'
   | 'checking'
   | 'preparing'
   | 'installing'
@@ -205,9 +259,15 @@ export type ImportRefusalCode =
 
 export type ExtensionFailureCode =
   | ImportRefusalCode
-  /** The installer ran and failed (native exit 1). The pip text is in `output`. */
+  /**
+   * The installer ran and failed (native exit 1). The pip text is in `output`. Without `terminal`,
+   * a terminal import failed when the installer was asked what it would write: nothing changed.
+   */
   | 'INSTALLER_FAILED'
-  /** The installer never ran (native exit 2). */
+  /**
+   * The installer never ran (native exit 2). For a terminal import also: there is none that can say
+   * beforehand what it would write (pip before 22.2). The reason is in `detail`.
+   */
   | 'INSTALLER_NOT_RUN'
   /** Something Studio wrote into the generation was replaced. */
   | 'GENERATION_MODIFIED'
@@ -293,6 +353,37 @@ export type ExtensionFailureCode =
   | 'INVALID_INPUT'
   | 'UNSUPPORTED'
   | 'NOT_FOUND'
+  /** A terminal change came without the user's confirmation; nothing ran. */
+  | 'CONFIRMATION_REQUIRED'
+  /**
+   * The terminal environment is not one the listing finds now as a readable CLI environment,
+   * or it lies inside Studio's own runtime or extension state, which this path never touches.
+   */
+  | 'TERMINAL_ENVIRONMENT_UNAVAILABLE'
+  /**
+   * Something the installer of an earlier change left in that environment still runs
+   * (`TerminalCliEnvironment.heldBy`): it takes no other change from this Studio process until
+   * that ended, or until the user lets it (`terminal_release`).
+   */
+  | 'TERMINAL_STILL_RUNNING'
+  /**
+   * The package to remove provides other extensions than the user was shown: it changed since the
+   * list was read. Nothing ran. The screen reads the list again, and asks again.
+   */
+  | 'TERMINAL_PACKAGE_CHANGED'
+  /** A Git subdirectory cannot be installed into the terminal CLI yet. Nothing ran. */
+  | 'TERMINAL_GIT_SUBDIRECTORY'
+  /** Nothing can be installed from Git into the terminal CLI yet while private Git is on. Nothing ran. */
+  | 'TERMINAL_PRIVATE_GIT'
+  /** That CLI has no extension selection (an `aelix` before control-v1 `selections`, aelix-ai #624). */
+  | 'SELECTIONS_UNSUPPORTED'
+  /** Native refused to change the selection; its reason is in `detail`. */
+  | 'SELECTION_REFUSED'
+  /**
+   * The change of the selection was sent, but its answer, or the list after it, did not come
+   * or does not show it: the setting may or may not be saved. Read the state again.
+   */
+  | 'SELECTION_NOT_CONFIRMED'
   | 'INTERNAL';
 
 export type PrivateGitDiagnostic =
@@ -310,7 +401,7 @@ export type PrivateGitStep = 'clone' | 'fetch' | 'checkout' | 'submodule';
 
 export type ExtensionOperation = {
   operationId: string;
-  action: 'install' | 'update' | 'upgrade' | 'remove';
+  action: 'install' | 'update' | 'upgrade' | 'remove' | TerminalAction;
   phase: ExtensionPhase;
   code?: ExtensionFailureCode;
   /**
@@ -328,7 +419,100 @@ export type ExtensionOperation = {
   gitStep?: PrivateGitStep;
   /** The generation that became current. */
   generation?: string;
+  /** A terminal change: what native answered and what changed in that environment. */
+  terminal?: TerminalChangeResult;
 };
+
+/** One row of native's extension selection (`selections/list`, kind `extension`). */
+export type TerminalSelection = {
+  /** Native's opaque key; `terminal_set_enabled` takes it. */
+  key: string;
+  label: string;
+  /** The names native matches it by (plugin id, entry point, distribution, file stem). */
+  identities: string[];
+  /** On in the saved settings. */
+  on: boolean;
+  /** What a run would do now, `inForce` in native's words. */
+  inForce: boolean;
+  /**
+   * Why native refuses to change it (a built-in that stays on, a status row), in native's
+   * words; null when it can change.
+   */
+  refusal: string | null;
+  /** A problem native reports for it (a broken manifest, an import error), in its words. */
+  problem: string | null;
+};
+
+/** A distribution added, removed or changed by a terminal change, read from the files before and after. */
+export type TerminalDistributionChange = { name: string; before: string | null; after: string | null };
+
+/** What native answered to turning an extension off or on, and whether the list after it shows it. */
+export type TerminalSelectionSave = {
+  /** Native answered the change; false when it was sent and no answer came. */
+  answered: boolean;
+  /** How many settings files native wrote, and how many rows it changed. */
+  written: number;
+  changed: number;
+  /** What native says did not come out as asked, in its words. */
+  mismatches: string[];
+  /** The list read after the change shows the row as asked. */
+  confirmed: boolean;
+};
+
+/**
+ * What a terminal result could not establish. `METADATA_PROBLEMS`: the environment's package
+ * metadata was not all readable or not unique, so `changes` may be incomplete.
+ * `AFTER_UNREADABLE`: the environment could not be read after the installer; `changes` is
+ * empty for that reason, not because nothing changed. `HEALTH_NOT_CHECKED`: whether the CLI
+ * still starts was not checked (the change or the check was stopped or timed out, or the change
+ * brought startup code or replaced files of the CLI). `CLEANUP_FAILED`: a temporary directory of
+ * the change, or a kept wheel set nothing installed from, was left behind.
+ * `PROCESSES_REMAINING`: something the change started still ran when it ended (`processes`).
+ * With `held`, an installer left it: what it left may still change, and the environment takes no
+ * other change until that ended or the user lets it (`TERMINAL_STILL_RUNNING`). Anything else
+ * (an extension's own process, left when the CLI was only asked something) holds nothing. `ABNORMAL_EXIT`: the CLI answered, then ended with an error
+ * or a signal.
+ */
+export type TerminalUnverified =
+  | 'METADATA_PROBLEMS'
+  | 'AFTER_UNREADABLE'
+  | 'HEALTH_NOT_CHECKED'
+  | 'CLEANUP_FAILED'
+  | 'PROCESSES_REMAINING'
+  | 'ABNORMAL_EXIT';
+
+export type TerminalChangeResult = {
+  environmentId: string;
+  /**
+   * Native's exit code for an install or removal: 0 done, 3 installed but native did not bind
+   * its manifest, or refused to load it (it may load by code only, or not at all).
+   */
+  exitCode?: number;
+  /** Distributions whose version changed, appeared or went, sorted by name. */
+  changes: TerminalDistributionChange[];
+  /**
+   * After an install or removal: the CLI still starts (`aelix extension list` exits 0). False
+   * says the change may have broken it; the screen shows how to repair it by hand. Absent
+   * when it was not checked (see `unverified`).
+   */
+  cliStarts?: boolean;
+  /** The extension selection after the change, or as read (`terminal_state`). */
+  selections?: TerminalSelection[];
+  /** For `terminal_set_enabled`: native's answer to the change and whether it shows. */
+  selectionSave?: TerminalSelectionSave;
+  /** What this result could not establish; absent when everything was. */
+  unverified?: TerminalUnverified[];
+  /**
+   * With `PROCESSES_REMAINING`: the processes that still ran. Empty when all that shows of them
+   * is that they hold the output open (they left the process group they were started in).
+   */
+  processes?: TerminalProcess[];
+  /** With `processes`: the environment takes no change until they ended (`TerminalCliEnvironment.heldBy`). */
+  held?: true;
+};
+
+/** A running process of a terminal change, by its ID and its executable's name. */
+export type TerminalProcess = { pid: number; name: string };
 
 export type ExtensionRollback = { current: string; previous: string | null; revision: number };
 
@@ -372,6 +556,17 @@ export type TerminalCliIssue =
  */
 export type TerminalCliEnvironment = {
   status: 'listed' | 'not_a_venv' | 'unresolved_launcher' | 'no_cli' | 'unreadable';
+  /**
+   * `listed` only: what a terminal change names this environment by (`TerminalCommand`). It
+   * stands for the real path without telling it, and holds for this Studio process only.
+   */
+  id?: string;
+  /**
+   * What the installer of an earlier change of this Studio process left running there: the
+   * environment takes no change until it ended or the user releases this very lock
+   * (`terminal_release`).
+   */
+  heldBy?: { lock: string; processes: TerminalProcess[] };
   location: string;
   /** Every way it was found, in this order: uv tool, pipx, launcher. */
   foundBy: TerminalCliFoundBy[];
@@ -404,7 +599,7 @@ export type TerminalGlobalExtension = { name: string; kind: TerminalGlobalExtens
  * The extensions of the user's terminal `aelix`, read from files only (ADR 9): nothing is
  * executed and no network is used. Studio does not know which `aelix` a terminal runs (that
  * depends on the shell's PATH), so every environment found is listed; none found is an empty
- * list with `searched`. Studio cannot install, remove or check these; that is ADR 9 phase 2.
+ * list with `searched`. Changes to a `listed` environment go through `TerminalCommand`.
  */
 export type TerminalCliListing = {
   environments: TerminalCliEnvironment[];

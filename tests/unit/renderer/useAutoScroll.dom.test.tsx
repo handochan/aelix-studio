@@ -54,6 +54,21 @@ function createRightMessage(content: string): TMessage {
   } as TMessage;
 }
 
+/** The row that appears when the model reads an image that the user sent during the turn. */
+function createRunningImageMessage(id: string): TMessage {
+  const block = {
+    v: 1,
+    requestId: '019b0000-0000-7000-8000-000000000001',
+    captionAdded: true,
+    images: [{ mimeType: 'image/png', width: 320, height: 240, bytes: 700 }],
+  };
+  return {
+    ...createRightMessage(`[[AELIX_RUNNING_IMAGES]]\n${JSON.stringify(block)}\n[[/AELIX_RUNNING_IMAGES]]`),
+    id,
+    msg_id: id,
+  } as TMessage;
+}
+
 function createScroller({
   scrollTop = 520,
   scrollHeight = 1000,
@@ -359,6 +374,41 @@ describe('useAutoScroll', () => {
 
     expect(scroller.scrollTo).toHaveBeenCalledWith({
       top: 600,
+      behavior: 'auto',
+    });
+  });
+
+  it('follows an image that the agent reads only while the user is at the bottom', () => {
+    const scroller = createScroller({ scrollTop: 600 });
+    const content = createContent();
+    const messages: TMessage[] = [createLeftMessage('hello')];
+    const { result, rerender } = renderHook((props) => useAutoScroll({ ...props, itemCount: props.messages.length }), {
+      initialProps: { messages },
+    });
+
+    attachElements(result, scroller, content);
+    act(() => {
+      vi.runAllTimers();
+    });
+    vi.setSystemTime(new Date('2026-05-26T12:00:01.000Z'));
+    fireScroll(result.current.handleScroll, scroller, 240);
+    vi.mocked(scroller.scrollTo).mockClear();
+
+    const withImage = [...messages, createRunningImageMessage('image-1')];
+    rerender({ messages: withImage });
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(scroller.scrollTo).not.toHaveBeenCalled();
+
+    fireScroll(result.current.handleScroll, scroller, 600);
+    scroller.scrollHeight = 1080;
+    rerender({ messages: [...withImage, createRunningImageMessage('image-2')] });
+    act(() => {
+      vi.runAllTimers();
+    });
+    expect(scroller.scrollTo).toHaveBeenCalledWith({
+      top: 680,
       behavior: 'auto',
     });
   });
