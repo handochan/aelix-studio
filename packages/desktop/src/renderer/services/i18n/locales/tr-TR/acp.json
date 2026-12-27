@@ -141,6 +141,7 @@
       "reasons": {
         "ended": "aracı zaten bitmişti",
         "stale": "oturum değişti",
+        "changing": "bir komut çalışıyor veya oturum yeniden yükleniyor, bittiğinde yeniden deneyin",
         "unavailable": "bu işlem aracı için artık kullanılamıyor",
         "busy": "çok fazla istek bekliyor, kısa süre sonra yeniden deneyin",
         "notSent": "aracı almadı",

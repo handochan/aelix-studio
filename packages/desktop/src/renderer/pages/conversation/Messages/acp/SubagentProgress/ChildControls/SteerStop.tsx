@@ -1,5 +1,5 @@
 import { Button, Input } from '@arco-design/web-react';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   canLookUp,
@@ -16,6 +16,7 @@ import StatusLine from './StatusLine';
 const REASON_KEYS = {
   ended: 'acp.subagents.controls.reasons.ended',
   stale: 'acp.subagents.controls.reasons.stale',
+  changing: 'acp.subagents.controls.reasons.changing',
   interrupted: 'acp.subagents.controls.reasons.interrupted',
   unavailable: 'acp.subagents.controls.reasons.unavailable',
   busy: 'acp.subagents.controls.reasons.busy',
@@ -88,7 +89,7 @@ const ReceiptLine: React.FC<{ receipt: ChildReceipt; possible: boolean }> = ({ r
 /**
  * Steer and stop for one child, next to its records. A control appears only while the
  * runtime offers it for this running child. The draft stays in the editor until the
- * child's inbox has taken the line, and nothing is sent twice.
+ * child's inbox has taken that very line, and nothing is sent twice.
  */
 const SteerStop: React.FC<{ view: ChildRecordView; name: string }> = ({ view, name }) => {
   const { t } = useTranslation();
@@ -96,29 +97,41 @@ const SteerStop: React.FC<{ view: ChildRecordView; name: string }> = ({ view, na
   const actions = useChildRecordsActions();
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<keyof typeof PROBLEM_KEYS | null>(null);
-  const [sentId, setSentId] = useState<string | null>(null);
+  const [line, setLine] = useState<{ requestId: string; text: string } | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
+  const [refocus, setRefocus] = useState(false);
   const { id: childId, epoch } = view;
   const steer = state ? writeBlock(state, { epoch, childId }, 'steer') : 'unavailable';
   const stop = state ? writeBlock(state, { epoch, childId }, 'stop') : 'unavailable';
   const receipts = state?.receipts.filter(({ child }) => child?.id === childId && child.epoch === epoch) ?? [];
-  const sent = receipts.find((receipt) => receipt.requestId === sentId);
+  const sent = receipts.find((receipt) => receipt.requestId === line?.requestId);
   const sending = sent?.status === 'waiting' || sent?.status === 'sent';
   const taken = sent?.status === 'accepted';
-  useEffect(() => {
-    if (!taken) return;
+
+  /** The button that opens the editor takes over the focus the editor had. */
+  const close = useCallback((): void => {
+    setRefocus(editor.current?.contains(document.activeElement) ?? false);
     setDraft(null);
-    setSentId(null);
-  }, [taken]);
+    setProblem(null);
+  }, []);
+  useEffect(() => {
+    if (!refocus) return;
+    opener.current?.focus();
+    setRefocus(false);
+  }, [refocus]);
+  useEffect(() => {
+    if (!taken || line === null) return;
+    // An uncertain line can be edited until its lookup says it was taken. What it became is a new message.
+    if (draft === line.text) close();
+    setLine(null);
+  }, [close, draft, line, taken]);
 
   const send = (): void => {
     if (!actions || draft === null || !draft.trim() || steer !== null || sending) return;
     const result = actions.steer(epoch, childId, draft);
     setProblem('problem' in result ? result.problem : null);
-    setSentId('requestId' in result ? result.requestId : null);
-  };
-  const close = (): void => {
-    setDraft(null);
-    setProblem(null);
+    setLine('requestId' in result ? { requestId: result.requestId, text: draft } : null);
   };
 
   const running = view.live && view.end === null;
@@ -135,6 +148,7 @@ const SteerStop: React.FC<{ view: ChildRecordView; name: string }> = ({ view, na
     <>
       {steer !== 'unavailable' && draft === null && (
         <Button
+          ref={opener}
           size='mini'
           type='text'
           className='!px-0'
@@ -160,12 +174,13 @@ const SteerStop: React.FC<{ view: ChildRecordView; name: string }> = ({ view, na
       )}
       {reason && <span data-child-control-reason='true'>{reason}</span>}
       {draft !== null && (
-        <div className='basis-full min-w-0 flex flex-col gap-6px' data-child-steer-editor={childId}>
+        <div ref={editor} className='basis-full min-w-0 flex flex-col gap-6px' data-child-steer-editor={childId}>
           <Input.TextArea
             autoFocus
             autoSize={{ minRows: 1, maxRows: 6 }}
             value={draft}
-            disabled={sending}
+            // Not disabled, which would drop the focus.
+            readOnly={sending}
             placeholder={t('acp.subagents.controls.steer.placeholder')}
             aria-label={t('acp.subagents.controls.steer.label', { name })}
             onChange={(value) => {

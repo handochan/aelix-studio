@@ -131,6 +131,17 @@ describe('S3 parent notice', () => {
     expect(stop).toHaveBeenLastCalledWith({ conversation_id: CONVERSATION, turn_id: 'turn-notice-139' });
   });
 
+  it('leaves the stopping to the composer while a message of the user waits behind the notice turn', async () => {
+    const host = createChatHost();
+    host.onWrite = () => held().reply;
+    await parentTurn(null);
+    await openChat(host);
+    expect(button(STOP)).toBeInTheDocument();
+    await parentTurn('turn-1');
+    expect(bar()).toHaveTextContent(NOTICE + 'running');
+    expect(button(STOP)).toBeNull();
+  });
+
   it('can still stop a notice turn whose HTTP reply timed out, and says nothing once it ended', async () => {
     const host = createChatHost();
     host.onWrite = () => {

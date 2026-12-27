@@ -141,6 +141,7 @@
       "reasons": {
         "ended": "o agente já tinha terminado",
         "stale": "a sessão mudou",
+        "changing": "há um comando em execução ou a sessão está recarregando, tente novamente quando terminar",
         "unavailable": "isto não está mais disponível para o agente",
         "busy": "há solicitações demais aguardando, tente novamente em instantes",
         "notSent": "o agente não recebeu",

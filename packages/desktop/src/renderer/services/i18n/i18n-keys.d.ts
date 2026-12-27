@@ -160,6 +160,7 @@ export type I18nKey =
   | 'acp.subagents.controls.lookup.pending'
   | 'acp.subagents.controls.lookup.unconfirmed'
   | 'acp.subagents.controls.reasons.busy'
+  | 'acp.subagents.controls.reasons.changing'
   | 'acp.subagents.controls.reasons.ended'
   | 'acp.subagents.controls.reasons.failed'
   | 'acp.subagents.controls.reasons.interrupted'

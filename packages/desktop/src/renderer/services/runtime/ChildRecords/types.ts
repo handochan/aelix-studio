@@ -83,6 +83,8 @@ export type ChildRefusalReason =
   | 'ended'
   /** Its epoch, binding or session was replaced. */
   | 'stale'
+  /** A command that may reload the session runs. ACP takes nothing for a child until it is over, not even a stop. */
+  | 'changing'
   /** The connection was lost before the write left this window. */
   | 'interrupted'
   /** The operation or the child is not offered here any more. */

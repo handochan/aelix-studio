@@ -141,6 +141,7 @@
       "reasons": {
         "ended": "der Agent war bereits beendet",
         "stale": "die Sitzung hat sich geändert",
+        "changing": "ein Befehl läuft oder die Sitzung wird neu geladen, versuche es danach noch einmal",
         "unavailable": "das ist für diesen Agenten nicht mehr verfügbar",
         "busy": "zu viele Anfragen warten, versuche es gleich noch einmal",
         "notSent": "der Agent hat sie nicht angenommen",

@@ -118,7 +118,7 @@ describe('S3 child controls', () => {
     expect(host.sent('steer')).toEqual([
       { epoch: EPOCH, childId: 'sub-a', text: 'Check the table only', mode: 'steer', requestId: expect.any(String) },
     ]);
-    expect(editor('sub-a')).toBeDisabled();
+    expect(editor('sub-a')).toHaveAttribute('readonly');
     expect(row('sub-a').getByText(CONTROLS + 'steer.sending')).toBeInTheDocument();
     await reply.send(ok({ outcome: 'queued' }));
     expect(editor('sub-a')).toBeNull();
@@ -172,6 +172,72 @@ describe('S3 child controls', () => {
     // The answer is final: checking again could not say more.
     expect(row('sub-a').getByText(new RegExp(CONTROLS + 'lookup.unconfirmed'))).toBeInTheDocument();
     expect(row('sub-a').queryByRole('button', { name: CONTROLS + 'lookup.check' })).toBeNull();
+  });
+
+  it.each([
+    ['closes the editor', 'Check the table only', null],
+    ['keeps what was typed since then', 'Check the list as well', 'Check the list as well'],
+  ])('%s when a lookup says that an uncertain message was queued', async (_name, typed, kept) => {
+    const host = createHost({ rows: BOTH });
+    host.onWrite = (body) =>
+      body.method.endsWith('/lookup') ? ok({ status: 'completed', result: { outcome: 'queued' } }) : fail(0);
+    await openChat(host);
+    type('sub-a', 'Check the table only');
+    pressEnter('sub-a');
+    await deliver();
+    type('sub-a', typed);
+    fireEvent.click(row('sub-a').getByRole('button', { name: CONTROLS + 'lookup.check' }));
+    await deliver();
+    expect(row('sub-a').getByText(CONTROLS + 'steer.accepted')).toBeInTheDocument();
+    expect(editor('sub-a')?.value ?? null).toBe(kept);
+    expect(host.sent('steer')).toHaveLength(1);
+  });
+
+  it('explains a refusal while a command runs in the session, and takes both requests once it is over', async () => {
+    const host = createHost({ rows: BOTH });
+    host.onWrite = () => ok({ accepted: false, reason: 'session-changing' });
+    await openChat(host);
+    type('sub-a', 'Check the table only');
+    pressEnter('sub-a');
+    fireEvent.click(stopButton('sub-b')!);
+    await deliver();
+    const because = `(reason=${CONTROLS}reasons.changing)`;
+    expect(row('sub-a').getByText(`${CONTROLS}steer.refused${because}`)).toBeInTheDocument();
+    expect(row('sub-b').getByText(`${CONTROLS}stop.refused${because}`)).toBeInTheDocument();
+    host.onWrite = () => undefined;
+    // ACP asks for another list once the command is over.
+    await deliver(() => host.notify('activity', { epoch: EPOCH, resync: true }));
+    expect(editor('sub-a')).toHaveValue('Check the table only');
+    pressEnter('sub-a');
+    fireEvent.click(stopButton('sub-b')!);
+    await deliver();
+    expect(row('sub-a').getByText(CONTROLS + 'steer.accepted')).toBeInTheDocument();
+    expect(row('sub-b').getByText(CONTROLS + 'stop.accepted')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['cancelled', () => fireEvent.click(row('sub-a').getByRole('button', { name: 'common.cancel' }))],
+    ['sent', () => pressEnter('sub-a')],
+  ])('hands the focus back to the button that opened the editor when it is %s', async (_name, finish) => {
+    await openChat(createHost({ rows: BOTH }));
+    type('sub-a', 'Check the table only');
+    expect(editor('sub-a')).toHaveFocus();
+    finish();
+    await deliver();
+    expect(steerButton('sub-a')).toHaveFocus();
+  });
+
+  it('does not take the focus from where the user went while the message was on its way', async () => {
+    const host = createHost({ rows: BOTH });
+    const reply = held();
+    host.onWrite = () => reply.reply;
+    await openChat(host);
+    type('sub-a', 'Check the table only');
+    pressEnter('sub-a');
+    act(() => stopButton('sub-b')!.focus());
+    await reply.send(ok({ outcome: 'queued' }));
+    expect(editor('sub-a')).toBeNull();
+    expect(stopButton('sub-b')).toHaveFocus();
   });
 
   it('settles an uncertain stop from its lookup', async () => {
@@ -236,6 +302,18 @@ describe('S3 child controls', () => {
     expect(within(drafted).getByRole('textbox')).toHaveValue('Check the table only');
     fireEvent.keyDown(within(drafted).getByRole('textbox'), { key: 'Enter' });
     expect(host.sent('steer')).toEqual([]);
+  });
+
+  it('leaves a receipt on the child it is for when another one takes over the ID', async () => {
+    const host = createHost({ rows: BOTH });
+    host.onWrite = () => fail(0);
+    await openChat(host);
+    fireEvent.click(stopButton('sub-b')!);
+    await deliver();
+    host.epoch = NEW_EPOCH;
+    await deliver(() => host.notify('activity', { epoch: NEW_EPOCH, resync: true }));
+    const rows = screen.getAllByRole('listitem').filter((item) => item.getAttribute('data-subagent-id') === 'sub-b');
+    expect(rows.map((item) => within(item).queryByText(/controls\.stop\.unknown/) !== null)).toEqual([true, false]);
   });
 
   it('explains a message it cannot send', async () => {

@@ -177,7 +177,7 @@ describe('S3 write refusals and uncertain outcomes', () => {
     ['method-outside-runtime', 1, 'unavailable'],
     ['method-withdrawn-at-dispatch', 3, 'unavailable'],
     ['ended', 3, 'ended'],
-    ['session-changing', 3, 'stale'],
+    ['session-changing', 3, 'changing'],
     ['dedup-capacity', 3, 'busy'],
     ['request-id-conflict', 3, 'failed'],
   ])('%s is a definite refusal: nothing was written', (id, index, reason) => {
@@ -255,6 +255,24 @@ describe('S3 write refusals and uncertain outcomes', () => {
       expect.objectContaining({ child: { id: 'sub-a', epoch: EPOCH }, status: 'refused', reason: 'stale' }),
     ]);
     expect(writeBlock(harness.state, { epoch: NEW_EPOCH, childId: 'sub-a' }, 'stop')).toBeNull();
+  });
+
+  it('can be asked again after a refusal while a command ran, once the list is in', () => {
+    const harness = ready();
+    settle(harness, stop(harness), ok({ accepted: false, reason: 'session-changing' }));
+    // ACP serves the list also while the command runs, and asks for another one when it is over.
+    relist(harness, listOf([row('sub-a'), row('sub-b')]));
+    expect(block(harness, 'stop')).toBeNull();
+    const again = '019aa111-0000-7000-8000-0000000000a2';
+    settle(harness, stop(harness, 'sub-b', again), ok({ state: 'running' }));
+    expect(harness.state.receipts).toEqual([expect.objectContaining({ requestId: again, status: 'accepted' })]);
+  });
+
+  it('keeps the reason of such a refusal when only the connection is lost afterwards', () => {
+    const harness = ready();
+    settle(harness, stop(harness), ok({ accepted: false, reason: 'session-changing' }));
+    harness.dispatch({ type: 'transportLost' });
+    expect(receipt(harness, ID)).toMatchObject({ status: 'refused', reason: 'changing' });
   });
 
   it('rediscovers when the write says its binding is gone', () => {

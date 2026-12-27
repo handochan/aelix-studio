@@ -141,6 +141,7 @@
       "reasons": {
         "ended": "the agent had already ended",
         "stale": "the session changed",
+        "changing": "a command is running or the session is reloading, try again when that has finished",
         "unavailable": "this isn't available for the agent any more",
         "busy": "too many requests are waiting, try again shortly",
         "notSent": "the agent didn't take it",

@@ -8,7 +8,10 @@ import { useChildRecordsActions, useChildRecordsState } from '../ChildRecordsCon
 import StatusLine from './StatusLine';
 import { lookupKey } from './SteerStop';
 
-/** Stop the notice turn. The Host knows it as the current one until a frame has named it. */
+/**
+ * Stop the notice turn. The Host knows it as the current one until a frame has named it.
+ * Once the user has sent a message, only the composer's Stop has an effect, and it ends both.
+ */
 const StopTurn: React.FC<{ state: ChildRecordsState }> = ({ state }) => {
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
@@ -26,7 +29,11 @@ const StopTurn: React.FC<{ state: ChildRecordsState }> = ({ state }) => {
   return (
     <StatusLine
       tone='progress'
-      action={{ label: t('acp.subagents.controls.stop.open'), loading: stopping, onClick: () => void stop() }}
+      action={
+        state.parentIdle
+          ? { label: t('acp.subagents.controls.stop.open'), loading: stopping, onClick: () => void stop() }
+          : undefined
+      }
     >
       {t('acp.subagents.notice.running')}
     </StatusLine>

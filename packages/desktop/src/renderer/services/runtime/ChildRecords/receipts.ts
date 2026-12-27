@@ -41,7 +41,7 @@ const refused = (reason: ChildRefusalReason): WriteOutcome => ({ kind: 'refused'
 const REFUSALS: ReadonlyMap<string, ChildRefusalReason> = new Map([
   ['ended', 'ended'],
   ['stale-epoch', 'stale'],
-  ['session-changing', 'stale'],
+  ['session-changing', 'changing'],
   ['dedup-capacity', 'busy'],
 ]);
 
@@ -380,14 +380,19 @@ export function onDismiss(state: ChildRecordsState, requestId: string): ChildRec
   return receipt && receipt.status !== 'waiting' && receipt.status !== 'sent' ? drop(state, requestId) : state;
 }
 
-/** Refuse the writes that were never sent and that `refusal` gives a reason for. */
+/**
+ * Refuse the writes that were never sent and that `refusal` gives a reason for. ACP says
+ * `changing` before it is known what the change does to the child, so that reason can still
+ * be replaced.
+ */
 function refuseUnsent(
   state: ChildRecordsState,
   refusal: (receipt: ChildReceipt) => ChildRefusalReason | null
 ): ChildRecordsState {
   let changed = false;
   const receipts = state.receipts.map((receipt): ChildReceipt => {
-    const reason = receipt.status === 'waiting' ? refusal(receipt) : null;
+    const undecided = receipt.status === 'waiting' || receipt.reason === 'changing';
+    const reason = undecided ? refusal(receipt) : null;
     if (reason === null) return receipt;
     changed = true;
     return { ...receipt, status: 'refused', reason, text: null };
@@ -396,9 +401,10 @@ function refuseUnsent(
 }
 
 /** The connection or binding is lost: a write that was never sent must not reach whatever comes next. */
-export const refuseWaiting = (state: ChildRecordsState): ChildRecordsState => refuseUnsent(state, () => 'interrupted');
+export const refuseWaiting = (state: ChildRecordsState): ChildRecordsState =>
+  refuseUnsent(state, ({ status }) => (status === 'waiting' ? 'interrupted' : null));
 
-/** A fresh snapshot: a write waits on only for the same running child of the same epoch. */
+/** A fresh snapshot: a write waits on, or can be tried again, only for the same running child of the same epoch. */
 export const fenceWaiting = (state: ChildRecordsState): ChildRecordsState =>
   refuseUnsent(state, ({ child: named }) => {
     const child = named ? state.children[named.id] : undefined;
