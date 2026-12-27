@@ -44,6 +44,7 @@ vi.mock('@/common/config/configService', () => ({
   configService: { get: (key: string) => mocks.preferences[key], set: mocks.savePreference },
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('qrcode.react', () => ({ QRCodeSVG: ({ value }: { value: string }) => <span>{value}</span> }));
 vi.mock('@/renderer/utils/platform', () => ({ isElectronDesktop: () => true }));
 vi.mock('@/renderer/hooks/assistant/useTalkToButler', () => ({ useTalkToButler: () => mocks.talkToButler }));
 vi.mock('@/renderer/components/base/AionModal', () => ({
@@ -61,8 +62,9 @@ vi.mock('@/renderer/components/base/AionScrollArea', () => ({
 vi.mock('@/renderer/components/settings/SettingsModal/settingsViewContext', () => ({
   useSettingsViewMode: () => 'page',
 }));
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
+vi.mock('react-i18next', () => {
+  // The same object for every render, as react-i18next returns.
+  const translation = {
     t: (key: string, values?: Record<string, unknown>) => {
       const [module, ...path] = key.split('.');
       if (!mocks.strings || module !== 'settings') return key;
@@ -76,8 +78,9 @@ vi.mock('react-i18next', () => ({
       );
     },
     i18n: { language: 'en-US' },
-  }),
-}));
+  };
+  return { useTranslation: () => translation };
+});
 
 import WebuiModalContent from '@/renderer/components/settings/SettingsModal/contents/WebuiModalContent';
 import QuickActionButtons from '@/renderer/pages/guid/components/QuickActionButtons';
@@ -150,7 +153,10 @@ describe('Desktop WebUI access link', () => {
 const isOn = (control: HTMLElement): boolean => control.getAttribute('aria-checked') === 'true';
 
 describe('Desktop WebUI network access', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   const stopped = { running: false, port: 25982, allowRemote: false, localUrl: '', adminUsername: 'admin' };
   const local = { port: 25982, allowRemote: false, localUrl: 'http://[::1]:25982' };
@@ -327,11 +333,11 @@ describe('Desktop WebUI network access', () => {
     expect(mocks.stop).toHaveBeenCalledOnce();
   });
 
-  it('stops showing the generated password everywhere once it is replaced', async () => {
+  const shownCode = async () => (await screen.findByText(/qr-login/)).textContent;
+  /** Replace the generated password that the panel shows. */
+  const choosePassword = async () => {
     // jsdom has no media queries; the form's grid subscribes to them.
     vi.stubGlobal('matchMedia', () => ({ matches: false, addListener: vi.fn(), removeListener: vi.fn() }));
-    mocks.getStatus.mockResolvedValue({ ...stopped, ...local, running: true, initialPassword: 'generated-password' });
-    render(<WebuiModalContent />);
     const shown = await screen.findByText('generated-password');
     fireEvent.click(shown.parentElement!.querySelector('button')!);
     fireEvent.change(await screen.findByPlaceholderText('settings.webui.newPasswordPlaceholder'), {
@@ -342,8 +348,59 @@ describe('Desktop WebUI network access', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'modal ok' }));
     await waitFor(() => expect(mocks.passwordChanged).toHaveBeenCalledOnce());
+  };
+
+  it('stops showing the generated password everywhere once it is replaced', async () => {
+    mocks.getStatus.mockResolvedValue({ ...stopped, ...local, running: true, initialPassword: 'generated-password' });
+    render(<WebuiModalContent />);
+    await choosePassword();
     expect(mocks.changePassword).toHaveBeenCalledExactlyOnceWith({ newPassword: 'chosen-by-operator' });
     expect(screen.queryByText('generated-password')).toBeNull();
+  });
+
+  it('replaces the QR code together with the password', async () => {
+    mocks.getStatus.mockResolvedValue({
+      ...stopped,
+      ...network,
+      running: true,
+      initialPassword: 'generated-password',
+    });
+    mocks.generateQRToken.mockResolvedValueOnce({ token: 'before', expires_at_ms: 0 });
+    render(<WebuiModalContent />);
+    expect(await shownCode()).toBe(`${network.networkUrl}/qr-login?token=before`);
+    mocks.generateQRToken.mockResolvedValueOnce({ token: 'after', expires_at_ms: 0 });
+    await choosePassword();
+    await waitFor(async () => expect(await shownCode()).toBe(`${network.networkUrl}/qr-login?token=after`));
+  });
+
+  it('does not offer the earlier QR code when a new one cannot be made', async () => {
+    mocks.getStatus.mockResolvedValue({
+      ...stopped,
+      ...network,
+      running: true,
+      initialPassword: 'generated-password',
+    });
+    render(<WebuiModalContent />);
+    await shownCode();
+    mocks.generateQRToken.mockRejectedValue(new Error('unavailable'));
+    await choosePassword();
+    expect(await screen.findByText('settings.webui.qrGenerateFailed')).toBeInTheDocument();
+    expect(screen.queryByText(/qr-login/)).toBeNull();
+  });
+
+  it('replaces the QR code before it expires', async () => {
+    vi.useFakeTimers();
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
+    render(<WebuiModalContent />);
+    // The status, the code and its timer each take a render.
+    for (let renders = 0; renders < 3; renders++) await pass(0);
+    expect(mocks.generateQRToken).toHaveBeenCalledOnce();
+    // A code is good for 5 minutes.
+    await pass(3 * 60 * 1000);
+    expect(mocks.generateQRToken).toHaveBeenCalledOnce();
+    await pass(2 * 60 * 1000 - 1);
+    expect(mocks.generateQRToken).toHaveBeenCalledTimes(2);
   });
 });
 

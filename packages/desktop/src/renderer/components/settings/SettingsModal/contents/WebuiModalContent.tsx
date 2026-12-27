@@ -21,7 +21,7 @@ import ChannelWeixinLogo from '@/renderer/assets/channel-logos/weixin.svg';
 import { isElectronDesktop } from '@/renderer/utils/platform';
 import { Alert, Button, Form, Input, Message, Switch, Tabs, Tooltip } from '@arco-design/web-react';
 import { CheckOne, Communication, Copy, Earth, EditTwo, Refresh } from '@icon-park/react';
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '@/renderer/services/i18n/format';
 import { useSettingsViewMode } from '../settingsViewContext';
@@ -112,7 +112,6 @@ const WebuiModalContent: React.FC = () => {
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
-  const qrRefreshTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // 显示实际打开的服务 / Show the WebUI that is really open, with a generated password in plaintext
   const showRunning = useCallback((opened: IWebUIStartResult) => {
@@ -323,6 +322,9 @@ const WebuiModalContent: React.FC = () => {
       await webui.changePassword.invoke({
         newPassword: values.newPassword,
       });
+      // 更改密码后换新的二维码 / Get a new QR code after a password change
+      setQrUrl(null);
+      setQrExpiresAt(null);
       await webui.passwordChanged.invoke();
       Message.success(t('settings.webui.passwordChanged'));
       setSetPasswordModalVisible(false);
@@ -391,18 +393,6 @@ const WebuiModalContent: React.FC = () => {
       if (qrData) {
         setQrUrl(`${accessUrl}/qr-login?token=${qrData.token}`);
         setQrExpiresAt(qrData.expires_at_ms);
-
-        // 设置自动刷新定时器（4分钟后自动刷新，因为 token 5分钟过期）
-        // Set auto-refresh timer (refresh after 4 minutes, as token expires in 5 minutes)
-        if (qrRefreshTimerRef.current) {
-          clearTimeout(qrRefreshTimerRef.current);
-        }
-        qrRefreshTimerRef.current = setTimeout(
-          () => {
-            void generateQRCode();
-          },
-          4 * 60 * 1000
-        );
       } else {
         console.error('Generate QR code failed: no data returned');
         Message.error(t('settings.webui.qrGenerateFailed'));
@@ -415,30 +405,21 @@ const WebuiModalContent: React.FC = () => {
     }
   }, [accessUrl, t]);
 
-  // 当服务器启动且允许远程访问时自动生成二维码 / Auto-generate QR code when server starts and remote access is allowed
-  useEffect(() => {
-    if (status?.running && status.allowRemote && !qrUrl) {
-      void generateQRCode();
-    }
-    // 清理定时器 / Cleanup timer
-    return () => {
-      if (qrRefreshTimerRef.current) {
-        clearTimeout(qrRefreshTimerRef.current);
-      }
-    };
-  }, [status?.allowRemote, status?.running, generateQRCode, qrUrl]);
-
-  // 服务器停止或关闭远程访问时清除二维码 / Clear QR code when server stops or remote access is disabled
+  // 其他设备可访问时显示二维码，4 分钟后更换（token 5 分钟过期）
+  // Show a QR code while other devices can connect, and replace it after 4 minutes, as its token expires in 5
   useEffect(() => {
     if (!status?.running || !status.allowRemote) {
       setQrUrl(null);
       setQrExpiresAt(null);
-      if (qrRefreshTimerRef.current) {
-        clearTimeout(qrRefreshTimerRef.current);
-        qrRefreshTimerRef.current = null;
-      }
+      return undefined;
     }
-  }, [status?.allowRemote, status?.running]);
+    if (!qrUrl) {
+      void generateQRCode();
+      return undefined;
+    }
+    const renewal = setTimeout(() => void generateQRCode(), 4 * 60 * 1000);
+    return () => clearTimeout(renewal);
+  }, [status?.allowRemote, status?.running, generateQRCode, qrUrl]);
 
   // 格式化过期时间 / Format expiration time
   const formatExpiresAt = (timestamp: number) => {
