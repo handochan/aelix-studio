@@ -1,5 +1,7 @@
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { readdir, readFile, readlink } from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
 
 export type SpawnSpec = { command: string; args: string[]; env: Record<string, string>; cwd?: string };
@@ -22,10 +24,10 @@ export type Child = {
   ownExit?: Promise<ChildExit>;
   /**
    * What still runs of the child once it ended, or undefined when nothing shows: the members
-   * of the process group it led (POSIX), and whether something that left that group still
-   * holds its output open (then `processes` may be empty: it has no name here). Asking signals
-   * nothing. A process that ended and was not reaped yet does not run. One that left the group
-   * and closed the output does not show.
+   * of the process group it led (POSIX; `childGroup`), and whether something that left that
+   * group still holds its output open (then `processes` may be empty: it has no name here).
+   * Asking signals nothing. A process that ended and was not reaped yet does not run. One that
+   * left the group and closed the output does not show.
    */
   leftovers?(): Promise<Leftovers | undefined>;
 };
@@ -36,50 +38,119 @@ export type Spawn = (spec: SpawnSpec) => Child;
 
 const run = promisify(execFile);
 
+/** A running member of a process group, and when it started, in seconds on `startClock`. */
+type GroupMember = ProcessEntry & { started: number };
+
+/** The clock start times are told in: seconds since boot on Linux, since 1970 elsewhere. */
+function startClock(): number {
+  if (process.platform !== 'linux') return Date.now() / 1000;
+  try {
+    return Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+  } catch {
+    return Number.NaN; // Nothing compares with it: no group counts as the child's then.
+  }
+}
+
+/** The unit of times in `/proc/<pid>/stat` (USER_HZ), the same on every Linux Node runs on. */
+const TICKS_PER_SECOND = 100;
+
 /** The members of a process group from `/proc`, as Linux has it even where `ps` is not installed. */
-async function groupFromProc(group: number): Promise<ProcessEntry[]> {
+async function groupFromProc(group: number): Promise<GroupMember[]> {
   const members = await Promise.all(
     (await readdir('/proc'))
       .filter((name) => /^\d+$/.test(name))
-      .map(async (name): Promise<ProcessEntry | undefined> => {
+      .map(async (pid): Promise<GroupMember | undefined> => {
         // `pid (name) state ppid pgrp …`: the name can hold spaces and parentheses itself.
-        const stat = await readFile(`/proc/${name}/stat`, 'utf8').catch(() => '');
+        const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
         const end = stat.lastIndexOf(')');
-        const [state, , pgrp] = stat.slice(end + 2).split(' ');
+        const fields = stat.slice(end + 2).split(' ');
+        const [state, , pgrp] = fields;
         if (end < 0 || Number(pgrp) !== group || state === 'Z' || state === 'X') return undefined;
-        return { pid: Number(name), name: stat.slice(stat.indexOf('(') + 1, end) };
+        // The name in `stat` is that of the main thread, which a program may set (`MainThread`).
+        const program = await readlink(`/proc/${pid}/exe`).catch(() => '');
+        const name = path.basename(program.replace(/ \(deleted\)$/, '')) || stat.slice(stat.indexOf('(') + 1, end);
+        return { pid: Number(pid), name, started: Number(fields[19]) / TICKS_PER_SECOND };
       })
   );
   return members.filter((member) => member !== undefined);
 }
 
 /** The members of a process group as `ps` lists them (macOS and the BSDs always have it). */
-async function groupFromPs(group: number): Promise<ProcessEntry[]> {
-  const { stdout } = await run('/bin/ps', ['-A', '-o', 'pid=,pgid=,stat=,ucomm='], { maxBuffer: 16 * 1024 * 1024 });
+async function groupFromPs(group: number): Promise<GroupMember[]> {
+  const { stdout } = await run('/bin/ps', ['-A', '-o', 'pid=,pgid=,stat=,lstart=,ucomm='], {
+    env: { LC_ALL: 'C', TZ: 'UTC0' },
+    maxBuffer: 16 * 1024 * 1024,
+  });
   return stdout.split('\n').flatMap((line) => {
-    const [, pid, pgid, state, name] = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*?)\s*$/.exec(line) ?? [];
-    return Number(pgid) === group && !state.startsWith('Z') ? [{ pid: Number(pid), name }] : [];
+    // The start is written as `Sat Dec 27 10:39:12 2026`.
+    const [, pid, pgid, state, start, name] =
+      /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(.*?)\s*$/.exec(line) ?? [];
+    if (Number(pgid) !== group || state.startsWith('Z')) return [];
+    return [{ pid: Number(pid), name, started: Date.parse(`${start} UTC`) / 1000 }];
   });
 }
 
 /**
- * The running members of a process group this helper started. Zombies are left out: signal 0
- * reaches them, and where nothing reaps them (a web host that is PID 1 of a container) they
- * stay. While a member lives, the group's ID cannot be reused. Undefined when the group is
- * there and its members cannot be listed.
+ * The process group a child of this helper leads, by its ID.
+ *
+ * Once the child ended and was reaped, the system may give its ID to another process, whose
+ * group has nothing to do with the child. It cannot while any member of the child's group lives.
+ * So after the end the group counts as the child's only while a member shows that: one that
+ * started no later than the child ended, or one seen there while it still counted. A process
+ * that joined after the end, and whose parent left again before anyone looked, is not
+ * recognized: a group that cannot be told to be the child's is never named and never signalled.
+ *
+ * Zombies are no members: signal 0 reaches them, and where nothing reaps them (a web host that
+ * is PID 1 of a container) they stay.
  */
-async function groupMembers(group: number): Promise<ProcessEntry[] | undefined> {
-  try {
-    process.kill(-group, 0);
-  } catch {
-    // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
-    return [];
-  }
-  try {
-    return await (process.platform === 'linux' ? groupFromProc(group) : groupFromPs(group));
-  } catch {
-    return undefined;
-  }
+function childGroup(id: number) {
+  let ended: number | undefined;
+  let seen = new Set<string>();
+  let signals: Promise<void> = Promise.resolve();
+  const key = ({ pid, started }: GroupMember): string => `${String(pid)}@${String(started)}`;
+  /** Its running members, none once it is not the child's; undefined when they cannot be listed. */
+  const members = async (): Promise<ProcessEntry[] | undefined> => {
+    let listed: GroupMember[];
+    try {
+      process.kill(-id, 0);
+    } catch {
+      // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
+      return [];
+    }
+    try {
+      listed = await (process.platform === 'linux' ? groupFromProc(id) : groupFromPs(id));
+    } catch {
+      return undefined;
+    }
+    const end = ended;
+    if (end !== undefined && !listed.some((member) => member.started <= end || seen.has(key(member)))) return [];
+    seen = new Set(listed.map(key));
+    return listed.map(({ pid, name }) => ({ pid, name }));
+  };
+  return {
+    members,
+    /** The child ended and was reaped. */
+    end: (): void => {
+      ended ??= startClock();
+    },
+    /** Signal the group. Throws when it is gone while the child was not reaped yet. */
+    signal: (signal: NodeJS.Signals): void => {
+      if (ended === undefined) {
+        process.kill(-id, signal);
+        return;
+      }
+      // In the order they were asked for; each right after a look that says whose group it is.
+      signals = signals.then(async () => {
+        const left = await members();
+        if (!left || left.length === 0) return;
+        try {
+          process.kill(-id, signal);
+        } catch {
+          // Its last member ended just now.
+        }
+      });
+    },
+  };
 }
 
 /**
@@ -101,6 +172,7 @@ export const spawnChild: Spawn = (spec) => {
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdin.on('error', () => {});
+  const group = grouped && child.pid !== undefined ? childGroup(child.pid) : undefined;
   let failedToStart = false;
   let closed = false;
   const exited = new Promise<ChildExit>((resolve) => {
@@ -114,7 +186,10 @@ export const spawnChild: Spawn = (spec) => {
     });
   });
   const ownExit = new Promise<ChildExit>((resolve) => {
-    child.once('exit', (code, signal) => resolve({ code, signal, failedToStart }));
+    child.once('exit', (code, signal) => {
+      group?.end();
+      resolve({ code, signal, failedToStart });
+    });
   });
   return {
     onStdout: (listener) => child.stdout.on('data', listener),
@@ -126,13 +201,13 @@ export const spawnChild: Spawn = (spec) => {
     ownExit,
     leftovers: async () => {
       if (child.pid === undefined) return undefined;
-      const members = grouped ? await groupMembers(child.pid) : [];
+      const members = group ? await group.members() : [];
       return closed && members?.length === 0 ? undefined : { processes: members ?? [] };
     },
     kill: (signal) => {
-      if (grouped && child.pid !== undefined) {
+      if (group) {
         try {
-          process.kill(-child.pid, signal);
+          group.signal(signal);
           return;
         } catch {
           // The group is already gone; fall through to the direct child.
@@ -436,7 +511,6 @@ async function endGroup(child: Child, deadline: number): Promise<void> {
   const members = async (): Promise<number> => (await child.leftovers?.())?.processes.length ?? 0;
   while ((await members()) > 0) {
     if (Date.now() >= deadline) {
-      // Its members were just seen: the ID is still that of the group the child led.
       child.kill('SIGKILL');
       // oxlint-disable-next-line no-await-in-loop -- the system needs a moment to end them
       for (let round = 0; round < 40 && (await members()) > 0; round += 1) await delay(50);

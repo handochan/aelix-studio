@@ -740,6 +740,7 @@
     "gitDiagnostic": {
       "authentication": "Falló la autenticación de Git. Compruebe la cuenta, la clave SSH o el asistente de credenciales de este repositorio.",
       "helper": "Falló el asistente de credenciales de Git. Revise su configuración para este repositorio.",
+      "helperTimeout": "El asistente de credenciales de Git no terminó en un minuto y se detuvo. Puede que espere un llavero bloqueado o un cuadro de diálogo abierto.",
       "network": "Git no pudo conectarse al repositorio remoto. Compruebe la red y el proxy.",
       "repository": "Git no pudo encontrar el repositorio.",
       "revision": "Git no pudo encontrar la revisión solicitada.",

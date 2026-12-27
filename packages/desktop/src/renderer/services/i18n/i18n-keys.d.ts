@@ -2106,6 +2106,7 @@ export type I18nKey =
   | 'settings.agentExtensions.errors.VERIFICATION_FAILED'
   | 'settings.agentExtensions.gitDiagnostic.authentication'
   | 'settings.agentExtensions.gitDiagnostic.helper'
+  | 'settings.agentExtensions.gitDiagnostic.helperTimeout'
   | 'settings.agentExtensions.gitDiagnostic.network'
   | 'settings.agentExtensions.gitDiagnostic.repository'
   | 'settings.agentExtensions.gitDiagnostic.revision'

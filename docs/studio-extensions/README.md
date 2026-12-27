@@ -647,10 +647,10 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
   `UpdateHostKeys=no`는 명령행에 남긴다. 명령행이 설정보다 우선한다), 사용자 Git 설정 중 `credential.*` 항목
   (`/usr/bin:/bin`의 `git`으로 사용자 `HOME`에서 저장소 밖 디렉터리를 기준으로 읽어 하나씩 넘긴다. 다른 Git 설정은
   넘기지 않는다), `GCM_INTERACTIVE=never`, Linux에서는 secret-service helper가 쓰는 `DBUS_SESSION_BUS_ADDRESS`.
-  설치 도구의 `HOME`은 계속 후보 전용이라 `~/.netrc`·`~/.gitconfig` 전체·pip 설정은 그대로 제외된다. pip 설정은
-  어느 쪽이든 무시한다. OS별로는 macOS가 기본 대상이다(Xcode Git의 `osxkeychain`은 시스템 범위가 아닌
-  "unknown" 범위로 보이므로 범위를 지정하지 않고 읽는다). Linux는 `HOME`으로 저장소를 찾는 helper(`store`,
-  `cache`를 파일·socket 지정 없이 쓴 경우)가 사용자의 저장소를 찾지 못한다. Windows는 git 설치 자체를 아직
+  Git과 설치 도구의 `HOME`은 계속 전용이라 `~/.netrc`·`~/.gitconfig` 전체·pip 설정은 그대로 제외된다. pip 설정은
+  어느 쪽이든 무시한다. 사용자의 `HOME`과 `XDG_CONFIG_HOME`은 인증 helper 프로세스에만 준다. helper는 `HOME`으로
+  저장소를 찾는다(macOS의 로그인 키체인, `gh`·GCM·`pass`, Git 내장 `store`·`cache`). OS별로는 macOS가 기본
+  대상이다(Xcode Git의 `osxkeychain`은 시스템 범위가 아닌 "unknown" 범위로 보이므로 범위를 지정하지 않고 읽는다). Windows는 git 설치 자체를 아직
   내지 않으므로 비공개 Git도 적용하지 않는다. 처음 접속하는 SSH host는 터미널에서 한 번 접속해 known-hosts에
   넣어야 한다. **[실행: 단위 시험과 실제 Git 설정 읽기. 실제 SSH agent와 HTTPS credential helper로 비공개 저장소
   설치는 실행하지 않았다]**
@@ -665,30 +665,40 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     말하지 않는 `CHECKOUT_COPY_REFUSED`로 끝난다. 하위 경로 설치의 복사 거절은 1b대로 `SUBDIRECTORY_INVALID`다.
   - Git 인증 helper와 설치 도구를 실행하기 전에 설정에 직접 적은 암호·토큰을 `PRIVATE_GIT_INLINE_SECRET`으로
     거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값과
-    `--pat`·`--auth`·`--key` 뒤의 경로가 아닌 값(조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값
+    `--pat` 뒤의 경로가 아닌 값(조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값
     (`${TOKEN:-…}`), 인증 필드에 대응하는 printf 인수(`command printf`·`/usr/bin/printf` 포함), heredoc 본문의 인증
     필드(따옴표 구분자면 `$`도 리터럴)다. printf 형식 지정자(`password=%s`)는 값이 아니라 그 인수를 따로 본다.
     helper 명령은 `sh`처럼 단어로 읽고(따옴표·이스케이프·`$'…'`, 명령 치환 안쪽, heredoc 본문) 그 단어로 판정한다.
     그래서 `"pass""word=…"`·`p\assword=…`·`password=$'…'`도 같은 리터럴이고, 주석 안의 글은 판정하지 않는다.
-    계산한 값(`P=…; echo "password=$P"`, `$(echo …)`, base64, `printf -v`, 변수에 담은 형식), 위치 인수와 `-p` 같은
-    짧은 옵션은 찾지 못하지만 비공개 Git의 출력은 모두 보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
-    Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버리고, `get`·`store`·
-    `erase`를 Git이 보내는 그대로 받는다. 그래서 `get` 중에 갱신한 token·refresh token(git-credential-oauth, GCM 등)도
-    Git의 `store`로 사용자 저장소에 남는다. 예외는 Git 내장 `store`·`cache` helper가 파일·socket을 리터럴 절대 경로로
-    지정하지 않은 경우(기본 위치, 상대 경로, `~`·변수)다. 그 위치가 이 실행의 HOME(`~/.git-credentials`,
-    `~/.cache/git/credential/socket`)이나 작업 디렉터리, 곧 Studio의 staging이므로 이때만 `store`를 넘기지
-    않는다. Git은 `store`의 출력과 종료 상태를 쓰지 않으므로 Git이 보는 것은 같다. 남는 위험: 사용자가 지정한 다른
-    helper(`!` 명령 등)가 `$HOME`·`$TMPDIR`·상대 경로에 쓰면 그 파일은 staging에 생긴다. 잠금 보유자가 빌드 전에
-    staging을 지우고, 중단되면 다음 변경의 복구가 지운다. **[실행: 실제 `git credential fill`·`approve`·`reject`를
-    임시 HOME에서 실행해 기본 위치·상대 경로·경로로 지정한 내장 `store`와 기본 socket의 `cache`가 아무 파일도 만들지
-    않고, 사용자 helper는 `get`·`store`·`erase`를 모두 받음, 절대 경로의 `store --file`에는 저장됨, `cache --socket`과
-    refresh하는 helper에서 새 token·refresh token이 남음]**
+    출력이 다른 명령으로 들어가는 명령(치환 안쪽, 파이프 앞)의 `--이름 값`은 조회할 항목의 이름일 때가 많아 판정하지
+    않는다(`$(lpass show --password github.com)`). `--key`·`--auth`도 이름이나 방식을 가리키는 일이 많아 판정하지
+    않는다. 다른 호스트용 항목(`credential.<url>.…`)에 비밀이 있으면 그 항목만 빼고 설치를 계속한다. 그 자리에는 아무것도
+    답하지 않고 Git이 물었다는 것만 전용 `HOME`에 적는 helper를 둔다. 그 호스트의 submodule에서 로그인이 실패했고 이
+    helper가 불렸으면 `PRIVATE_GIT_INLINE_SECRET`으로 답한다.
+    계산한 값(`P=…; echo "password=$P"`, `$(echo …)`, base64, `printf -v`, 변수에 담은 형식), 위의 조회 옵션에 적은
+    리터럴, 위치 인수와 `-p` 같은 짧은 옵션은 찾지 못하지만 비공개 Git의 출력은 모두 보류되므로 밖으로 나가지 않는다.
+    나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로 Studio의 네트워크 Git에 전달한다.
+    helper는 Git과 같은 명령·인수로, 사용자의 `HOME`에서 실행하며 stderr만 버리고, `get`·`store`·`erase`를 Git이 보내는
+    그대로 받는다. 그래서 `get` 중에 갱신한 token·refresh token(git-credential-oauth, GCM 등)도 Git의 `store`로 사용자
+    저장소에 남는다. 예외는 Git 내장 `store`·`cache` helper의 파일·socket이 상대 경로이거나 `$HOME`이 아닌 변수인
+    경우다. 그 위치가 이 실행의 작업 디렉터리, 곧 Studio의 staging이므로 이때만 `store`를 넘기지 않는다. Git은
+    `store`의 출력과 종료 상태를 쓰지 않으므로 Git이 보는 것은 같다. 남는 위험: 사용자가 지정한 다른 helper(`!` 명령
+    등)가 `$TMPDIR`이나 상대 경로에 쓰면 그 파일은 staging에 생긴다. 잠금 보유자가 빌드 전에 staging을 지우고,
+    중단되면 다음 변경의 복구가 지운다.
+  - helper 호출 하나는 60초까지 기다린다. 키체인이 묻는 말에 답할 시간이다. Git은 `store`까지 제한 없이 기다리므로,
+    helper가 실행 중인 동안 전용 `HOME`에 파일(`.studio-helper-<pid>`)을 두고 Studio가 이를 본다. 넘기면 그 Git을 helper와
+    함께 멈추고 `helperTimeout`으로 분류한다. 화면은 키체인이 잠겼거나 대화 상자가 열려 있는지 확인하라고 안내한다.
+    **[실행: 실제 `git credential fill`·`approve`(macOS의 Git 2.54, Linux `dash`의 Git 2.39.5)로 helper만 사용자의 `HOME`을
+    받고 Git은 전용 `HOME`을 유지함, 내장 `store`가 사용자의 파일에서 찾고 그 파일에 저장하며 staging에는 아무것도 남지
+    않음, `get`과 `store`에서 멈춘 helper를 함께 끝냄. 상대 경로의 `store`는 파일을 만들지 않음, `cache --socket`과
+    refresh하는 helper에서 새 token·refresh token이 남음. 모두 시험용 helper로 확인했다. 실제 로그인 키체인으로는
+    실행하지 않았다]**
   - Git 작업용 HOME·임시 디렉터리는 빌드 전에 잠금 보유자가 삭제한다. 설치 도구에는 확인한 로컬 복사본과 별도의
     격리 환경을 준다. 인증 설정·helper·agent·세션 버스 주소를 설치 환경이나 설정 파일에 복사하지 않는다.
   - 설치기가 기록한 PEP 610 로컬 경로가 복사본의 설치 대상과 일치하는지 확인한 뒤 저장소 URL·커밋·요청한 ref와
     선택적 하위 경로를 기록한다. 업그레이드는 이 기록과 활성 세대의 출처를 먼저 대조한다.
   - Studio 자신의 비공개 Git 실행(`clone`·`fetch`·`checkout`·`submodule`)이 실패하면 Git 원문 없이
-    인증·helper·네트워크·저장소·revision 오류 분류만 전달하고 화면에서 번역한다. 분류할 수 없으면 터미널에서
+    인증·helper·helper 시간 초과·네트워크·저장소·revision 오류 분류만 전달하고 화면에서 번역한다. 분류할 수 없으면 터미널에서
     같은 Git 명령을 실행하도록 안내한다. 분류와 함께 실패한 단계(`gitStep`: 위 네 명령 이름뿐, 인수 없음)를
     전달하고 화면이 어느 명령인지 현지화해 보여 준다. helper를 찾지 못하거나 시작하지 못하면 stderr가 사라지고
     Git은 인증 정보 없이 진행하므로 인증 실패로 분류된다. 그래서 인증 실패 문구는 계정·SSH 키와 함께 인증 도우미도
@@ -723,22 +733,28 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
       HTTP는 세지도 확인하지도 않는다. 환경 marker는 평가하지 않으므로 다른 플랫폼용 참조도 센다.
     - pip이 가져오려고 할 때: `[project].dynamic`에 `dependencies`가 있거나 `[project]` 표가 없거나(`setup.py`
       프로젝트) `pyproject.toml`을 읽을 수 없을 때의 런타임 의존성, 빌드 backend가 `get_requires_for_build_wheel`로
-      더하는 요구, extras(`optional-dependencies`), 의존성의 의존성, 이름 설치의 의존성은 설치 도구를 실행해야 알 수
-      있다. 설치 도구가 실패하고, pip의 마지막 오류 줄(`ERROR: Failed to build '<이름>' when git …`)이 이름 있는
-      의존성을 가리키고, 그 주소가 SSH이거나 Git이 로그인을 요구했으면(`dependencyNeedingGitAccess`) 같은
-      `PRIVATE_GIT_DEPENDENCY`로 끝낸다. 설치하는 저장소 자체가 로그인을 요구한 경우(pip은 이름 대신 `git+` 주소를
-      적는다)와 저장소 없음·네트워크·빌드 오류는 `INSTALLER_FAILED` 그대로다. pip의 문구가 바뀌거나 Git의 문구가 번역되어
-      있으면 `INSTALLER_FAILED`와 같은 출력으로 끝나며, 인증 정보가 넘어가지 않는 것은 이 문구와 무관하다.
+      더하는 요구, extras(`optional-dependencies`), 의존성의 의존성, 이름 설치와 이름 업그레이드의 의존성은 설치 도구를
+      실행해야 알 수 있다. 설치 도구가 실패하면 실행을 끝낸 오류 줄을 본다(`dependencyNeedingGitAccess`). 출력을 끝에서부터
+      읽어, pip이 따로 실행한 pip의 단계(`installing build dependencies`·`installing backend dependencies`)를 건너뛴 첫
+      오류 줄이 `ERROR: Failed to build '<이름>' when git …`이고, 이름 있는 의존성을 가리키며, 그 주소가 SSH이거나
+      Git이 로그인을 요구했으면 같은 `PRIVATE_GIT_DEPENDENCY`로 끝낸다. 업그레이드의 새 버전이 소스 묶음이면 index를
+      확인하는 단계에서 이미 빌드하므로 거기서도 같은 판정을 한다. 설치하는 저장소 자체가 로그인을 요구한 경우(pip은
+      이름 대신 `git+` 주소를 적는다), 저장소 없음·네트워크·빌드 오류, 빌드가 pip과 같은 줄을 출력하고 다른 이유로
+      실패한 경우는 `INSTALLER_FAILED` 그대로다. Git의 문구가 번역되면(Linux) 알아볼 수 없으므로 온라인 실행의 환경에
+      `LANGUAGE=en`을 준다. 설치 도구 출력에 나오는 Git 문구도 영어가 된다. pip의 문구가 바뀌면 `INSTALLER_FAILED`와 같은
+      출력으로 끝나며, 인증 정보가 넘어가지 않는 것은 이 문구와 무관하다. 번들의 pip으로 이 문구를 확인하는 시험은 번들
+      사본이 있어야 돌므로 CI에서는 건너뛴다. 번들의 pip을 올릴 때 로컬에서 실행한다.
     - 화면은 그 패키지를 이름으로 지정해 내부 패키지 index나 wheel 파일로 설치하라고 안내하고, 접힌 "자세히"에
-      `detail`을 보여 준다. 빌드 전 거절의 `detail`에는 의존성 이름과 선언 위치만 있고 주소는 없다. wheel의
-      `DIRECT_REFERENCE`도 같은 방식으로 어느 패키지인지 보여 준다.
+      `detail`을 보여 준다. 두 코드의 `detail`에는 문장이 없고 값만 있어 번역할 것이 없다. 빌드 전 거절은 의존성
+      이름과 선언 위치(주소는 없음), pip이 찾은 것은 의존성 이름, wheel의 `DIRECT_REFERENCE`는 파일과 직접 참조다.
     - **[실행: 실제 `tomllib`로 정적·동적·여러 줄 배열·표 없음·파일 없음·링크·TOML 아님, 판정 단위 시험, 실제 Git
       확인이 공개 저장소(dumb HTTP)는 공개로, 401과 응답 없음(시간 초과)은 공개가 아닌 것으로 보는 것, 서비스에서 SSH
       의존성(런타임·빌드)이 설치 도구 실행 전에 거절되고, 같은 호스트의 공개 의존성은 확인 한 번 뒤 설치 도구로
       가고 로그인을 요구하면 거절되며, 확인이 사용자 helper·agent 없는 환경에서 실행되는 것, 설치 앱
       qualification에서 번들 Python의 reader가 SSH 의존성을 읽어 거절하는 것(reader가 읽지 못하면 설치가 계속되므로
       조용히 꺼지지 않게 확인한다). 번들의 native·pip 26.2.2로 이름 설치, 이름 설치 의존성의 의존성, Git 설치의 빌드
-      요구가 `PRIVATE_GIT_DEPENDENCY`로 끝나는 것(`tests/integration/studioExtensions.test.ts`). 단위 시험은 PATH의
+      요구가 `PRIVATE_GIT_DEPENDENCY`로 끝나는 것(`tests/integration/studioExtensions.test.ts`). 독일어·한국어 locale의
+      Git 2.47이 `LANGUAGE=en`에서 영어로 답하는 것. 단위 시험은 PATH의
       Python 3.11 이상 `tomllib`로 reader를 실행한다(docs/contributing/development.md)]**
 
   - WebUI도 같은 서비스 응답을 쓴다. 터미널 CLI(#171)가 재사용할 설정 읽기·helper 변환·비공개 Git 실행 함수는
@@ -1381,7 +1397,7 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
 
 8.2의 A8·A9를 미룬 2단계다. 읽기 전용 목록이 찾은 `listed` 환경에 사용자가 고른 변경 하나를 그 환경의 native로
 실행한다. 요청·응답의 정본은 `types.ts`의 `TerminalCommand`·`TerminalChangeResult`이고, 구현은
-`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰 네 차례를 반영했다. 같은 OS 사용자로 도는 다른
+`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰 다섯 차례를 반영했다. 같은 OS 사용자로 도는 다른
 프로세스가 재확인과 실행 사이에 환경을 일부러 바꿔치기하는 경우는 막지 않는다. 그 사용자는 이미 자기 CLI가 실행할 것을
 바꿀 수 있다. 실행 직전 재확인까지가 기준이다(#165 조정 세션 기준, 2026-12-14).
 
@@ -1421,16 +1437,19 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     지우지 않는다. 사본을 쓰는 변경은 끝날 때까지 `<sha256>.lease-<pid>-…` 파일을 둔다. 이 변경이 새로 만든 사본에서
     아무것도 설치되지 않았으면, 어떻게 끝났든 변경이 끝날 때 지운다. 다만 그 CLI의 `settings.json`이 그 이름을 가리키거나
     읽을 수 없으면 남긴다. 살아 있는 다른 변경(Desktop과 WebUI처럼 상태를 함께 쓰는 다른 Studio 프로세스 포함)의 lease가
-    있어도 남긴다. 확장을 제거해 native 기록에서 이름이 사라진 사본도 지운다. 옮기는 중의 `.staging-*`는 어떻게 끝나든
+    있어도 남긴다. 확장을 제거하거나 다른 wheel로 바꿔 native 기록에서 이름이 사라진 사본도 지운다. 옮기는 중의 `.staging-*`는 어떻게 끝나든
     지우고, 지우지 못하면 `CLEANUP_FAILED`로 알린다. 비정상 종료가 남긴 임시 파일과 lease는 다음 반입이 지운다. 파일 이름의
     프로세스 ID가 살아 있지 않거나, 자기 ID인데 자기가 만든 것이 아니면(컨테이너의 PID 1) 남은 것으로 본다. 오프라인은
     `PIP_NO_INDEX`·find-links·죽은 proxy로 만들고 native의 `--offline`은 주지 않는다. `--offline`을 주면
     native v0.1.1은 그 CLI에 등록된 index를 인증 정보와 함께 설치기 명령행(`--index-url`·`--extra-index-url`)에 넣는다
     (`_install_index_args`). 번들 이름·버전 검사(B1·B2의 번들 부분)는 하지 않는다. 그 환경은 번들에 묶여 있지 않다.
   - **CLI 자신.** 이름이나 wheel이 CLI 배포판(`aelix`, `aelix-coding-agent`, `aelix-ai`, `aelix-agent-core`)이면 실행 전에
-    거부한다. 반입 묶음에서 설치 도구가 닿을 수 있는 wheel(요청한 것과 그 의존성, 다시 그 의존성)이 CLI 배포판의 최상위
-    모듈을 쓰거나, `aelix`·`python`·`pip` script나 `pyvenv.cfg`를 바꾸면 `BUNDLE_OVERLAP`으로 거부한다. 시작 코드(`.pth` 등)가
-    들었으면 `STARTUP_CODE`다. 같은 폴더에 있어도 닿지 않는 wheel은 보지 않는다. CLI 자신의 wheel은 아래 제약이 막는다. 이름과
+    거부한다. 반입 묶음에서 설치 도구가 새로 쓸 wheel(요청한 것과 그 의존성, 다시 그 의존성)이 CLI 배포판의 최상위
+    모듈을 쓰거나, `aelix`·`python`·`pip` script나 `pyvenv.cfg`(interpreter 옆의 것 포함, `site`가 먼저 읽는다)를 바꾸면
+    `BUNDLE_OVERLAP`으로 거부한다. 시작 코드(`.pth` 등)가 들었으면 `STARTUP_CODE`다. 설치 도구가 쓰지 않는 것은 거절하지
+    않는다(`wheelsToWrite`): 이미 맞는 버전으로 설치된 배포판, CLI 자신의 배포판과 그것만 필요로 하는 것(아래 제약이 묶는다),
+    요구한 곳이 없는 wheel, marker가 이 OS나 요청하지 않은 extra 때문에 빼는 것이다. 그래서 `pip download`로 만든 폴더도 받는다.
+    다른 marker는 판단하지 않고 쓰는 것으로 본다. 이름과
     Git은 pip이 해석하기 전에 내용을 알 수 없으므로 설치한 뒤에만 확인한다. 설치 전에 그 환경에 있는 CLI 배포판을 설치된 버전 그대로 묶는 constraints(`이름===버전`, `PIP_CONSTRAINT`, uv는
     `UV_CONSTRAINT`)를 준다. `==`와 달리 같은 공개 버전의 로컬 빌드도 맞지 않는다. 의존성 해결이 CLI를 바꿔야 하면 아무것도
     바꾸기 전에 설치가 실패한다. 설치·제거 뒤에는 CLI 배포판의 `RECORD`에 있는 파일과 사용자의 `aelix` launcher의 내용을
@@ -1440,6 +1459,11 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     wheel)이 확장 entry를 제공해야 한다. Git이면 1b의 `installedGitOrigin`처럼 바뀐 확장 배포판 중 PEP 610
     `direct_url.json`이 요청한 저장소와 ref인 것이 정확히 하나여야 한다. 확장을 데려온 의존성은 인정하지 않는다. 아니면
     `REQUEST_MISMATCH`이고, 바뀐 것은 결과에 남는다.
+  - **같은 버전의 다른 wheel.** pip은 같은 버전이 이미 있으면 내용이 다른 wheel을 받아도 설치된 것을 그대로 두고 0으로
+    끝난다(uv는 바꾼다). 그래서 wheel 설치는 그 배포판의 `RECORD`가 바뀌었거나 pip이 남긴 `direct_url.json`의 SHA-256이 그
+    wheel의 것인지 본다. 아니면 native를 한 번 더 실행한다. 이때 pip에는 `PIP_FORCE_REINSTALL`과 `PIP_NO_DEPS`를 주고 index
+    없이 실행하므로 그 배포판 하나만 바뀌고 의존성은 그대로다. 두 번째 실행도 CLI를 띄우므로 health check와 같은 조건에서만
+    한다(시작 코드, 바뀐 CLI 파일, 남은 프로세스가 없을 때). 그래도 예전 것이 남아 있으면 `REQUEST_MISMATCH`다.
   - **시작 코드.** 변경 뒤 site 맨 위의 `.pth`·`sitecustomize`·`usercustomize`가 새로 생겼거나 같은 이름으로 내용이
     바뀌었으면(의존성이 가져온 것 포함) `STARTUP_CODE`로 끝나고, Studio는 그 CLI를 다시 띄우지 않는다. 이 파일이나 변경 뒤의
     site를 읽지 못해 대조할 수 없을 때도 띄우지 않는다(`HEALTH_NOT_CHECKED`).
@@ -1503,22 +1527,29 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   프로세스가 출력을 쥐고 있으면 아직 끝나지 않은 것이다. 자식이 끝나고 출력이 닫힌 뒤에는 어떤 신호도 보내지 않는다.
   터미널 경로는 여기에 다음을 더한다.
   - **멈추면 그룹 전체를 끝낸다.** 취소하거나 시간이 넘은 실행은 grace(2초) 뒤에도 그룹에 구성원이 남아 있으면 그 그룹에
-    SIGKILL을 보낸다. 직접 자식이 먼저 끝났거나 출력이 닫혔어도 같다(`RunOptions.endGroup`). 보내기 직전에 구성원이 살아 있는
-    것을 확인하므로 그 ID는 아직 이 변경이 시작한 그룹의 것이다. 그룹 밖의 프로세스에는 아무것도 보내지 않는다. 스스로 끝난
-    자식이 남긴 것도 건드리지 않는다.
+    SIGKILL을 보낸다. 직접 자식이 먼저 끝났거나 출력이 닫혔어도 같다(`RunOptions.endGroup`). 스스로 끝난 자식이 남긴 것은
+    건드리지 않는다.
+  - **남의 그룹을 건드리지 않는다.** 직접 자식이 끝나고 거둬지면 시스템은 그 ID를 다른 프로세스에 줄 수 있다. 그룹에 우리
+    구성원이 하나라도 살아 있는 동안에는 주지 않는다. 그래서 자식이 끝난 뒤에는, 자식이 끝나기 전에 시작했거나 우리 그룹일 때
+    이미 본 구성원이 있어야 그 그룹을 우리 것으로 본다(`childGroup`, 시작 시각은 Linux `/proc`, 그 밖은 `ps`). 아니면 이름을
+    대지도 신호를 보내지도 않는다. 자식이 끝난 뒤의 신호는 모두, 1b의 것도, 이 확인을 바로 앞에서 거친다. 자식이 끝난 뒤에
+    생겼고 아무도 보기 전에 부모가 사라진 프로세스는 우리 것이어도 알아보지 못한다.
   - **끝없이 기다리지 않는다.** 자식이 끝났는데 다른 프로세스가 출력을 물려받아 쥐고 있으면 1b는 그것이 닫힐 때까지 기다린다.
     터미널 경로는 자식이 끝나고 3초(멈춘 경우 grace 뒤 3초)가 지나면 실행을 끝낸다(`RunOptions.closeMs`).
   - **남은 것을 이름으로 알린다.** 변경이 시작한 모든 자식에 대해, 그룹에 도는 구성원이 있는지와 출력이 아직 열려 있는지
-    본다(`Child.leftovers`). 구성원은 Linux에서는 `/proc`, 그 밖에서는 `ps`로 읽는다. 끝났지만 아무도 거두지 않은 프로세스는
-    도는 것으로 보지 않는다(web host가 컨테이너의 PID 1이면 그런 프로세스가 계속 남는다). 남은 것이 있으면 결과에
-    `PROCESSES_REMAINING`과 pid·이름(`processes`)을 남기고 health check를 하지 않는다. 그룹을 떠나 출력만 쥔 프로세스는 이름을
-    모르므로 목록이 빈다. 그룹을 떠나고 출력도 닫은 프로세스는 보이지 않는다.
-  - **설치·제거가 남긴 것만 환경을 잡아 둔다.** 그 환경의 다음 변경은 `TERMINAL_STILL_RUNNING`으로 거절하고, 변경의 작업
-    디렉터리와 사본 lease도 그대로 둔다. 목록은 그 환경의 `heldBy`에 무엇이 도는지 보여 준다. 모두 끝나면 저절로 풀린다.
-    사용자가 무엇이 도는지와 무엇이 잘못될 수 있는지 보고 확인하면 `terminal_release`로 바로 풀 수도 있다. 그때도 그
-    프로세스를 끝내지 않고, 그것이 쓸 수 있는 디렉터리와 사본은 끝난 뒤에 지운다. 이 기록은 Studio를 다시 시작하면 사라진다.
-  - **상태 확인·끄기·켜기는 잡아 두지 않는다.** 확장이 남긴 프로세스는 그 확장의 것이다. 알리고 끝낸다. 그래서 시작할 때마다
-    프로세스를 남기는 확장도 끄거나 제거할 수 있다(2026-12-27 조정 세션 결정).
+    본다(`Child.leftovers`). 이름은 실행 파일의 이름이다(Linux의 `comm`은 프로그램이 바꾸는 주 스레드 이름이라 쓰지 않는다).
+    끝났지만 아무도 거두지 않은 프로세스는 도는 것으로 보지 않는다(web host가 컨테이너의 PID 1이면 그런 프로세스가 계속
+    남는다). 남은 것이 있으면 결과에 `PROCESSES_REMAINING`과 pid·이름(`processes`)을 남긴다. 그룹을 떠나 출력만 쥔 프로세스는
+    이름을 모르므로 목록이 빈다. 그룹을 떠나고 출력도 닫은 프로세스는 보이지 않는다.
+  - **설치 도구가 남긴 것만 환경을 잡아 둔다.** 결과에 `held`가 있고, health check를 하지 않으며, 그 환경의 다음 변경은
+    `TERMINAL_STILL_RUNNING`으로 끝난다. 변경의 작업 디렉터리와 사본 lease도 그대로 둔다. 잠금은 환경의 실제 경로에 걸리므로
+    설치 도구가 `pyvenv.cfg`를 바꿔 환경 ID가 달라져도 그대로다. 목록은 그 환경의 `heldBy`에 잠금마다 다른 `lock`과 무엇이
+    도는지를 보여 준다. 모두 끝나면 저절로 풀린다. 사용자가 무엇이 도는지와 무엇이 잘못될 수 있는지 보고 확인하면
+    `terminal_release`로 바로 풀 수도 있다. 요청은 사용자가 본 `lock`을 댄다. 그사이 다른 변경이 새로 건 잠금은 풀리지 않고,
+    답하는 목록이 지금 상태를 보여 준다. 풀어도 그 프로세스를 끝내지 않고, 그것이 쓸 수 있는 디렉터리와 사본은 끝난 뒤에
+    지운다. 이 기록은 Studio를 다시 시작하면 사라진다.
+  - **그 밖의 것은 잡아 두지 않는다.** 상태 확인·끄기·켜기와 health check에서 CLI나 확장이 남긴 프로세스는 알리고 끝낸다.
+    그래서 시작할 때마다 프로세스를 남기는 확장도 끄거나 제거할 수 있다(2026-12-27 조정 세션 결정).
 
   Windows에서는 1b와 같이 번들 launcher의 Job Object(`windows-child`) 안에서 실행해, 자식이 끝날 때 시작한 것도 끝난다. 번들이
   없으면 Windows의 터미널 변경은 `RUNTIME_UNAVAILABLE`이다. 시작 준비(레이아웃, spawn, 환경)는 변경 슬롯을 잡기 전에 끝내므로,
@@ -1546,7 +1577,8 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   공개 릴리스 aelix-ai v0.1.1로 통과했다. 준비 명령과 wheel 해시는 그 파일 머리에 있다. 표시 파일이 없는 HOME에서는 실행하지
   않는다. 실행 결속의 Python 쪽(활성 prefix, import 전 위치 확인, site 판정)은 단위 시험 `entry.test.ts`가 실제 Python의 링크
   venv와 복사 venv(Windows는 그 기본 형태)로 따로 확인한다. Ubuntu 24.04와 Debian 12의 배포판 Python은 일회용 컨테이너에서
-  결속과 CLI 시작, 남은 프로세스 판정(web host가 PID 1인 경우 포함)을 확인했다.
+  결속과 CLI 시작, 남은 프로세스 판정(web host가 PID 1인 경우 포함)을 확인했다. 이 시험들은 Debian 12(Python 3.11, Node 24)
+  컨테이너에서도 실행했다.
 
 ## 10. 확인하지 않은 것
 

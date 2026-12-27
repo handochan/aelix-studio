@@ -516,7 +516,8 @@ export async function fetchGitSource(
       const step = args[0];
       if (!isNetworkCommand(step)) return runPrivateGit(context.spawn, spec, options);
       // Only the step is said, never an argument: the screen names the command to run again.
-      return { ...(await runPrivateGit(context.spawn, { ...spec, env: privateGitEnv }, options)), gitStep: step };
+      const run = runPrivateGit(context.spawn, { ...spec, env: privateGitEnv }, options, { home: privateGitEnv.HOME });
+      return { ...(await run), gitStep: step };
     }
     const result = await runToExit(context.spawn, spec, { ...options, redact: true, secrets: context.secrets });
     transcript.push(result.output + '\n');

@@ -787,7 +787,7 @@ describe.skipIf(!BUNDLE || process.platform === 'win32')('Studio extension helpe
         expect(result, JSON.stringify(result)).toMatchObject({
           phase: 'failed',
           code: 'PRIVATE_GIT_DEPENDENCY',
-          detail: [expect.stringMatching(/^private-lib /)],
+          detail: ['private-lib'],
         });
         // oxlint-disable-next-line no-await-in-loop
         await expectUntouched(before, directories);

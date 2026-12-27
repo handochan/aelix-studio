@@ -31,7 +31,13 @@ import {
 import { parseOnlineSource } from '../flow/online/source.js';
 import { redactUrlCredentials, spawnChild, windowsChildSpawn, type Spawn } from '../process.js';
 import { locateLayout, resolveBundle, verifyLayout } from '../store/layout.js';
-import { listTerminalCli, maskText, type Masks, type TerminalListingOptions } from '../terminal/list.js';
+import {
+  knownEnvironment,
+  listTerminalCli,
+  maskText,
+  type Masks,
+  type TerminalListingOptions,
+} from '../terminal/list.js';
 import { changeTerminal, stillRunning, type TerminalHeld, type TerminalRequest } from '../terminal/manage/index.js';
 import { isManagedId } from '../launch/managedCatalog.js';
 import {
@@ -183,8 +189,8 @@ export class ExtensionService {
    */
   private readonly starting = new Set<StartingChange>();
   private changing = false;
-  /** Terminal environments an install or removal left something running in, by ID: they take no change. */
-  private readonly terminalHeld = new Map<string, TerminalHeld>();
+  /** Terminal environments an installer left something running in, by their real place: they take no change. */
+  private readonly terminalHeld = new Map<string, TerminalHeld & { lock: string }>();
   /** What such changes left where the user let the environment go: only its cleanup still waits. */
   private terminalReleased: TerminalHeld[] = [];
   constructor(private readonly options: ExtensionServiceOptions) {}
@@ -434,7 +440,6 @@ export class ExtensionService {
       const masks = this.terminalMasks();
       const base = baseEnvironment(env, this.platform);
       await this.releaseEnded();
-      if (this.terminalHeld.has(change.environmentId)) return fail('TERMINAL_STILL_RUNNING');
       if (abort.signal.aborted) return fail('CANCELLED');
       if (this.changing) return fail('BUSY');
       this.changing = true;
@@ -456,6 +461,7 @@ export class ExtensionService {
         vault: this.vault,
         settings: stored,
         target: { listing: this.options.terminal, owned: [this.options.runtime, this.options.root] },
+        isHeld: (root) => this.terminalHeld.has(root),
         masks,
         progress: (phase) => {
           tracked.state = { ...tracked.state, phase };
@@ -473,11 +479,17 @@ export class ExtensionService {
     for (const held of kept) {
       // oxlint-disable-next-line no-await-in-loop -- rarely more than one
       if (await stillRunning(held)) continue;
-      for (const [id, current] of this.terminalHeld) if (current === held) this.terminalHeld.delete(id);
+      for (const [root, current] of this.terminalHeld) if (current === held) this.terminalHeld.delete(root);
       this.terminalReleased = this.terminalReleased.filter((other) => other !== held);
       // oxlint-disable-next-line no-await-in-loop -- as above
       await held.release();
     }
+  }
+
+  /** What holds the environment a listing gave that ID, if anything. */
+  private heldAt(id: string | undefined): (TerminalHeld & { lock: string }) | undefined {
+    const place = id === undefined ? undefined : knownEnvironment(id)?.location;
+    return place === undefined ? undefined : this.terminalHeld.get(place);
   }
 
   /** The terminal listing, with what still runs in an environment that takes no change for it. */
@@ -487,13 +499,11 @@ export class ExtensionService {
     const masks = this.terminalMasks();
     const environments = await Promise.all(
       listing.environments.map(async (environment) => {
-        const held = environment.id === undefined ? undefined : this.terminalHeld.get(environment.id);
+        const held = this.heldAt(environment.id);
         const left = held && (await stillRunning(held));
         if (!left) return environment;
-        return {
-          ...environment,
-          heldBy: left.processes.map(({ pid, name }) => ({ pid, name: maskText(name, masks) })),
-        };
+        const processes = left.processes.map(({ pid, name }) => ({ pid, name: maskText(name, masks) }));
+        return { ...environment, heldBy: { lock: held.lock, processes } };
       })
     );
     return { ...listing, environments };
@@ -501,17 +511,18 @@ export class ExtensionService {
 
   /**
    * Let a held environment take changes again: the user was told what still runs there and
-   * confirmed. It is not signalled, and what it may still use stays until it ended.
+   * confirmed. Only the lock they were shown goes. Nothing is signalled, and what may still be
+   * used stays until it ended.
    */
-  private async releaseTerminal(command: { environmentId?: unknown; confirmed?: unknown }): Promise<ExtensionReply> {
-    const { environmentId, confirmed } = command;
-    if (typeof environmentId !== 'string' || !ENVIRONMENT_ID.test(environmentId)) return fail('INVALID_INPUT');
+  private async releaseTerminal(command: { lock?: unknown; confirmed?: unknown }): Promise<ExtensionReply> {
+    const { lock, confirmed } = command;
+    if (typeof lock !== 'string' || lock.length > 64) return fail('INVALID_INPUT');
     if (confirmed !== true) return fail('CONFIRMATION_REQUIRED');
-    const held = this.terminalHeld.get(environmentId);
-    if (held) {
-      this.terminalHeld.delete(environmentId);
-      this.terminalReleased.push(held);
-    }
+    for (const [root, held] of this.terminalHeld)
+      if (held.lock === lock) {
+        this.terminalHeld.delete(root);
+        this.terminalReleased.push(held);
+      }
     return { ok: true, data: await this.terminalListing() };
   }
 
@@ -553,7 +564,7 @@ export class ExtensionService {
   ): Promise<void> {
     try {
       const { result, failure, held, error } = await changeTerminal(context, change);
-      if (held) this.terminalHeld.set(change.environmentId, held);
+      if (held) this.terminalHeld.set(held.root, { ...held, lock: randomUUID() });
       if (error !== undefined) this.unexpected(error);
       tracked.state = failure
         ? {

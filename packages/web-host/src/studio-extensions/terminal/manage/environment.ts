@@ -4,6 +4,11 @@ import { managementEnvironment, type OnlineAccess } from '../../flow/environment
 import type { TerminalTarget } from './target.js';
 
 export type TerminalEnvironmentOptions = {
+  /**
+   * Have pip replace the one distribution it is given, by another wheel of the same version
+   * too, and touch no other. uv replaces it by itself.
+   */
+  replace?: boolean;
   /** The change's own directory: the uv cache and, for online installs, temporary files. */
   work: string;
   /** For a file import: the directory of the checked wheel set, the only place an installer may look. */
@@ -51,6 +56,7 @@ export function terminalEnvironment(
     ...(options.online === undefined ? {} : { online: { ...options.online, work: options.work } }),
     ...(options.constraints === undefined ? {} : { constraintsUrl: listSafeFileUrl(options.constraints) }),
   });
+  if (options.replace) Object.assign(environment, { PIP_FORCE_REINSTALL: '1', PIP_NO_DEPS: '1' });
   if (target.hasPip || !target.uv) return environment;
   const separator = platform === 'win32' ? ';' : ':';
   const pathName = Object.keys(environment).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';

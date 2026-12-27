@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { scriptedSpawn } from '../../tests/fixtures/extensionRuntime';
 import { masker, OutputTail, redactUrlCredentials, runToExit, spawnChild, type Child, type Spawn } from './process';
 
@@ -496,10 +498,11 @@ describe('starting a real process', () => {
     for (const end = Date.now() + ms; !(await done()) && Date.now() < end; )
       await new Promise((resolve) => setTimeout(resolve, 25));
   };
+  /** Whether a process runs. One that ended and was not reaped yet does not, though signal 0 reaches it. */
   const alive = (pid: number): boolean => {
     try {
       process.kill(pid, 0);
-      return true;
+      return process.platform !== 'linux' || !/\) [ZX] /.test(readFileSync(`/proc/${String(pid)}/stat`, 'utf8'));
     } catch {
       return false;
     }
@@ -560,6 +563,8 @@ describe('starting a real process', () => {
         expect(grandchild).toBeGreaterThan(0);
         // It had its grace before the SIGKILL.
         expect(Date.now() - stopped).toBeGreaterThanOrEqual(400);
+        // macOS says nothing of a process that waits to be reaped: it is gone a moment later.
+        await until(async () => !alive(grandchild), 5000);
         expect(alive(grandchild)).toBe(false);
         expect(await child().leftovers?.()).toBeUndefined();
       } finally {
@@ -632,6 +637,75 @@ describe('starting a real process', () => {
       controller.abort();
       expect((await run).cancelled).toBe(true);
       expect(await child().leftovers?.()).toBeUndefined();
+    });
+
+    describe('once its ID may be another’s', () => {
+      let scratch = '';
+      beforeEach(async () => {
+        scratch = await mkdtemp(path.join(os.tmpdir(), 'studio-group-'));
+      });
+      afterEach(async () => {
+        await rm(scratch, { recursive: true, force: true });
+      });
+      const file = (name: string): string => path.join(scratch, name);
+      const there = async (name: string): Promise<string> =>
+        (await readFile(file(name), 'utf8').catch(() => '')).trim();
+      /**
+       * A child that starts `first` in its group and ends. `first` starts `second` there when it
+       * finds the file `go`, a while after the child's end, and ends itself when it finds `leave`.
+       */
+      const relay = async () => {
+        const wait = (name: string) => `\nwhile not os.path.exists(${JSON.stringify(file(name))}): time.sleep(0.02)\n`;
+        const say = (name: string, value: string) =>
+          `open(${JSON.stringify(file(`${name}.part`))}, 'w').write(str(${value})); os.rename(${JSON.stringify(file(`${name}.part`))}, ${JSON.stringify(file(name))})\n`;
+        const quiet = 'stdin=-3, stdout=-3, stderr=-3';
+        const first =
+          'import os, subprocess, sys, time' +
+          wait('go') +
+          `second = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], ${quiet})\n` +
+          say('second', 'second.pid') +
+          wait('leave');
+        const script =
+          'import subprocess, sys\n' +
+          `print('grandchild', subprocess.Popen([sys.executable, '-c', ${JSON.stringify(first)}], ${quiet}).pid, flush=True)\n`;
+        const { spawn, child } = keeping();
+        const spec = { command: 'python3', args: ['-c', script], env: { ...SYSTEM, PATH: process.env.PATH ?? '' } };
+        const result = await runToExit(spawn, spec, { timeoutMs: 20_000 });
+        expect(result.code).toBe(0);
+        // Start times are told in whole seconds on macOS.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await writeFile(file('go'), '');
+        await until(async () => (await there('second')) !== '');
+        return { child: child(), first: grandchildOf(result.output), second: Number(await there('second')) };
+      };
+
+      it('neither names nor signals a group that nothing shows to be the child’s', async () => {
+        const { child, first, second } = await relay();
+        await writeFile(file('leave'), '');
+        await until(async () => !alive(first));
+        try {
+          expect(alive(second)).toBe(true);
+          expect(await child.leftovers?.()).toBeUndefined();
+          child.kill('SIGKILL');
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          expect(alive(second)).toBe(true);
+        } finally {
+          process.kill(second, 'SIGKILL');
+        }
+      }, 30_000);
+
+      it('keeps to a process it saw there while the group was the child’s', async () => {
+        const { child, first, second } = await relay();
+        expect((await child.leftovers?.())?.processes.map(({ pid }) => pid).toSorted()).toEqual(
+          [first, second].toSorted()
+        );
+        await writeFile(file('leave'), '');
+        await until(async () => !alive(first));
+        expect((await child.leftovers?.())?.processes.map(({ pid }) => pid)).toEqual([second]);
+        child.kill('SIGKILL');
+        await until(async () => !alive(second));
+        expect(alive(second)).toBe(false);
+      }, 30_000);
     });
 
     it('takes a process nobody reaped for ended, as a web host that is PID 1 of a container sees them', async () => {

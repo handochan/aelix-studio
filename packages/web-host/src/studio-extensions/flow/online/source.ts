@@ -196,8 +196,11 @@ type DirectUrl = {
   vcs_info?: { vcs?: unknown; commit_id?: unknown; requested_revision?: unknown };
   subdirectory?: unknown;
   dir_info?: unknown;
+  archive_info?: unknown;
 };
-async function directUrl(site: string, info: string): Promise<DirectUrl | undefined> {
+
+/** The PEP 610 record of an installed distribution (`info`: its `.dist-info`), if it has one. */
+export async function directUrl(site: string, info: string): Promise<DirectUrl | undefined> {
   const value = await installedMetadata(site, info, 'direct_url.json');
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as DirectUrl) : undefined;
 }

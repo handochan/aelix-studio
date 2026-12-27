@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeWheel } from '../../../../tests/fixtures/extensionWheels';
 import { cliVenv, distribution, write } from '../../../../tests/fixtures/terminalCli';
 import { ExtensionService } from '../../host/service';
-import type { Child, ChildExit, Spawn, SpawnSpec } from '../../process';
+import { spawnChild, type Child, type ChildExit, type Spawn, type SpawnSpec } from '../../process';
 import type { ExtensionOperation, ExtensionReply, TerminalCliListing } from '../../types';
 import { terminalScanEnded } from '../list';
 import { VIEW_LIMIT } from './run';
@@ -84,6 +84,10 @@ type FakeCli = {
   removeNothing?: boolean;
   /** Run once `extension remove` removed the distribution (what native does to its records). */
   removed?: () => Promise<void>;
+  /** pip keeps an installed distribution of the same version even when told to replace it. */
+  pipKeeps?: boolean;
+  /** Native's settings file, to record an install in as native does. */
+  records?: string;
   /** Extra rows native's own view sees (from outside the site, say). */
   viewExtra?: { name: string; distribution: string; location: string }[];
   /** Lines the RPC CLI prints before each answer (an extension's own output). */
@@ -152,6 +156,21 @@ async function viewOf(site: string): Promise<{ name: string; distribution: strin
   return rows;
 }
 
+/**
+ * What pip leaves of a wheel: its hash is recorded, in RECORD too. An installed distribution of
+ * the same version is kept, whatever the wheel holds, unless pip is told to replace it.
+ */
+async function installedWheel(site: string, name: string, wheel: string, replace: boolean): Promise<void> {
+  const info = path.join(site, `${name}-1.0.0.dist-info`);
+  if (!replace && (await readdir(site)).includes(path.basename(info))) return;
+  await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
+  const digest = createHash('sha256').update(await readFile(wheel));
+  const hash = `sha256=${digest.digest('hex')}`;
+  const record = { url: 'file:///tmp/aelix-verify-x/copy.whl', archive_info: { hash } };
+  await writeFile(path.join(info, 'direct_url.json'), JSON.stringify(record));
+  await writeFile(path.join(info, 'RECORD'), `${path.basename(info)}/direct_url.json,${hash},99\n`);
+}
+
 function fakeCli(environment: string, site: string): FakeCli {
   const fake: FakeCli = {
     calls: [],
@@ -193,8 +212,15 @@ function fakeCli(environment: string, site: string): FakeCli {
           const target = args[2];
           const name = target.endsWith('.whl') ? path.basename(target).split('-')[0] : target.split(/[=<>~!]/)[0];
           if (fake.install) await fake.install();
-          else if (fake.installExit === 0 || fake.installExit === 3)
-            await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
+          else if (fake.installExit === 0 || fake.installExit === 3) {
+            const forced = spec.env.PIP_FORCE_REINSTALL === '1' && !fake.pipKeeps;
+            if (target.endsWith('.whl'))
+              await installedWheel(site, name, target, forced || spec.env.UV_NO_CONFIG === '1');
+            else await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
+            // Native records what it installed from, in place of its earlier record of that name.
+            if (fake.records)
+              await write(fake.records, JSON.stringify({ extensionSources: [{ kind: 'path', spec: target }] }));
+          }
           if (fake.hang) await new Promise(() => {});
           return fake.installExit;
         }
@@ -414,6 +440,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     if (reply.ok === false) throw new Error(reply.code);
     return (reply.data as TerminalCliListing).environments.find((entry) => entry.status === 'listed')?.heldBy;
   };
+  /** The refusal of a change in an environment something an installer left still runs in. */
+  const REFUSED = { phase: 'failed', code: 'TERMINAL_STILL_RUNNING' };
+  const release = (command: Record<string, unknown>) =>
+    service.request('window:1', { action: 'terminal_release', ...command });
   const healthChecks = (): number => nativeCalls().filter((args) => args.join(' ') === 'extension list').length;
   /** What Studio keeps of terminal imports now: wheel sets, and the leases on them. */
   const imports = async (): Promise<string[]> =>
@@ -934,7 +964,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       let lingering = true;
       cli.lingers = (spec) => lingering && nativeArgs(spec).includes('install');
       const state = await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
-      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED', terminal: { held: true } });
       expect(state.terminal?.unverified).toEqual(expect.arrayContaining(['PROCESSES_REMAINING', 'HEALTH_NOT_CHECKED']));
       // By its ID and name, which can hold the user name.
       expect(state.terminal?.processes).toEqual([{ pid: 4242, name: 'helper-of-<user>' }]);
@@ -943,8 +973,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect((await stat(work)).isDirectory()).toBe(true);
       const [set, lease] = await imports();
       expect(lease).toMatch(new RegExp(`^${set}\\.lease-`));
-      expect(await start({ action: 'terminal_state' })).toEqual({ ok: false, code: 'TERMINAL_STILL_RUNNING' });
-      expect(await heldBy()).toEqual([{ pid: 4242, name: 'helper-of-<user>' }]);
+      const before = cli.calls.length;
+      expect(await run({ action: 'terminal_state' })).toMatchObject(REFUSED);
+      expect(cli.calls).toHaveLength(before);
+      expect((await heldBy())?.processes).toEqual([{ pid: 4242, name: 'helper-of-<user>' }]);
       lingering = false;
       expect(await heldBy()).toBeUndefined();
       expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
@@ -957,14 +989,13 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       cli.lingers = (spec) => lingering && nativeArgs(spec).includes('install');
       await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
       const work = callOf('install')?.cwd ?? '';
-      const environmentId_ = await environmentId();
-      const release = (extra: Record<string, unknown>) =>
-        service.request('window:1', { action: 'terminal_release', environmentId: environmentId_, ...extra });
-      expect(await release({})).toEqual({ ok: false, code: 'CONFIRMATION_REQUIRED' });
-      expect(await start({ action: 'terminal_state' })).toEqual({ ok: false, code: 'TERMINAL_STILL_RUNNING' });
-      const released = await release({ confirmed: true });
+      const lock = (await heldBy())?.lock;
+      expect(await release({ lock })).toEqual({ ok: false, code: 'CONFIRMATION_REQUIRED' });
+      expect(await release({ confirmed: true })).toEqual({ ok: false, code: 'INVALID_INPUT' });
+      expect(await run({ action: 'terminal_state' })).toMatchObject(REFUSED);
+      const released = await release({ lock, confirmed: true });
       // Answered with the listing as it is now: nothing holds the environment.
-      expect(released).toMatchObject({ ok: true, data: { environments: [{ id: environmentId_ }] } });
+      expect(released).toMatchObject({ ok: true, data: { environments: [{ id: await environmentId() }] } });
       expect(JSON.stringify(released)).not.toContain('heldBy');
       expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
       // What the process may still use is there until it ended.
@@ -972,6 +1003,62 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       lingering = false;
       await service.dispose();
       await expect(stat(work)).rejects.toThrow();
+    });
+
+    it('releases only the lock the user was shown, not one that took its place', async () => {
+      // Each install leaves something of its own running.
+      const living = new Set<SpawnSpec>();
+      cli.lingers = (spec) => living.has(spec);
+      const installs = async (): Promise<void> => {
+        cli.calls = [];
+        cli.install = async () => {
+          living.add(callOf('install')!);
+          await distribution(site, 'aelix-web', '1.0.0', '[aelix.extensions]\nweb = aelix_web:setup\n');
+        };
+        await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+      };
+      await installs();
+      // What window A shows and asks about; that process ends, and an install of window B leaves another.
+      const shown = (await heldBy())?.lock;
+      living.clear();
+      expect(await heldBy()).toBeUndefined();
+      await installs();
+      const now = (await heldBy())?.lock;
+      expect(now).not.toBe(shown);
+      expect(await release({ lock: shown, confirmed: true })).toMatchObject({
+        ok: true,
+        data: { environments: [{ heldBy: { lock: now } }] },
+      });
+      expect(await run({ action: 'terminal_state' })).toMatchObject(REFUSED);
+      await release({ lock: now, confirmed: true });
+      expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
+    });
+
+    it('holds the environment also when what the installer made of pyvenv.cfg gives it another ID', async () => {
+      const id = await environmentId();
+      cli.install = async () => {
+        await distribution(site, 'aelix-web', '1.0.0', '[aelix.extensions]\nweb = aelix_web:setup\n');
+        await rename(path.join(environment, 'pyvenv.cfg'), path.join(environment, 'old.cfg'));
+        await writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /opt/python/bin\n');
+      };
+      cli.lingers = (spec) => nativeArgs(spec).includes('install');
+      await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+      expect(await environmentId()).not.toBe(id);
+      expect((await heldBy())?.processes).toHaveLength(1);
+      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject(REFUSED);
+    });
+
+    it('is not held by what the CLI’s own other runs leave in an install, which is told', async () => {
+      // A startup file the user has there starts something with every Python: the check after the install, say.
+      cli.lingers = (spec) => nativeArgs(spec).join(' ') === 'extension list';
+      const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+      expect(state).toMatchObject({
+        phase: 'completed',
+        terminal: { cliStarts: true, unverified: ['PROCESSES_REMAINING'], processes: [{ pid: 4242 }] },
+      });
+      expect(state.terminal).not.toHaveProperty('held');
+      expect(await heldBy()).toBeUndefined();
+      expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
     });
 
     it('takes back what a held change kept when Studio closes and nothing of it runs any more', async () => {
@@ -985,26 +1072,63 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     });
 
     it('holds the environment when an install with something still running fails unexpectedly (round 3, B2)', async () => {
-      const logged: unknown[] = [];
-      await service.dispose();
-      service = new ExtensionService({
-        runtime: path.join(scratch, 'no-runtime'),
-        root,
-        spawn: cli.spawn,
-        env: { PATH: '/usr/bin:/bin', HOME: home },
-        log: (_message, error) => logged.push(error),
-        terminal: { env: terminalEnv, home, platform: 'darwin', username: 'tester' },
-      });
-      cli.lingers = isProbe;
-      cli.spawnFails = (spec) => nativeArgs(spec).includes('install');
-      expect(await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } })).toMatchObject({
+      const wheel = await greet();
+      await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
+      // Nothing changes, and the wheel given is gone when it is compared with what is installed.
+      cli.install = async () => {
+        const [set] = (await imports()).filter((name) => /^[0-9a-f]{64}$/.test(name));
+        await rm(path.join(root, 'terminal-imports', set, path.basename(wheel)));
+        await writeFile(path.join(site, 'aelix_greet-1.0.0.dist-info', 'direct_url.json'), '{}');
+      };
+      cli.lingers = (spec) => nativeArgs(spec).includes('install');
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } })).toMatchObject({
         phase: 'failed',
         code: 'INTERNAL',
-        terminal: { unverified: ['PROCESSES_REMAINING'], processes: [{ pid: 4242 }] },
+        terminal: { held: true, processes: [{ pid: 4242 }] },
       });
-      expect(String(logged[0])).toContain('EAGAIN');
-      expect(await start({ action: 'terminal_state' })).toEqual({ ok: false, code: 'TERMINAL_STILL_RUNNING' });
+      expect(String(logged.mock.calls[0]?.[1])).toContain('ENOENT');
+      logged.mockRestore();
+      expect(await run({ action: 'terminal_state' })).toMatchObject(REFUSED);
     });
+
+    it.skipIf(process.platform === 'win32')(
+      'ends everything an installer started when it is cancelled, also what ignores SIGTERM',
+      async () => {
+        const started = path.join(scratch, 'started');
+        const stays = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
+        const child = `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(
+          `${stays} require('fs').writeFileSync(${JSON.stringify(`${started}.part`)}, String(process.pid)); require('fs').renameSync(${JSON.stringify(`${started}.part`)}, ${JSON.stringify(started)});`
+        )}], { stdio: 'ignore' }); setInterval(() => {}, 1000);`;
+        const fake = cli.spawn;
+        cli.spawn = (spec) =>
+          nativeArgs(spec)[1] === 'install'
+            ? spawnChild({ ...spec, command: process.execPath, args: ['-e', child] })
+            : fake(spec);
+        await service.dispose();
+        service = make();
+        const reply = await start({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+        const pid = await vi.waitFor(async () => Number(await readFile(started, 'utf8')), 20_000);
+        await service.request('window:1', { action: 'cancel', operationId: ok(reply).operationId });
+        const state = await vi.waitFor(async () => {
+          const now = await settle(reply);
+          expect(now.phase).toBe('cancelled');
+          return now;
+        }, 20_000);
+        try {
+          expect(state.terminal?.unverified ?? []).not.toContain('PROCESSES_REMAINING');
+          expect(await heldBy()).toBeUndefined();
+          await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'), 5000);
+        } finally {
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch {
+            // Ended, as it should.
+          }
+        }
+      },
+      60_000
+    );
 
     it('tells what an installer changed when the check after it fails unexpectedly', async () => {
       cli.healthFails = true;
@@ -1027,6 +1151,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const replacing: [string, () => Promise<void>][] = [
         ['the interpreter', () => writeFile(path.join(environment, 'bin', 'python'), 'another program\n')],
         ['pyvenv.cfg', () => writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /elsewhere\n')],
+        [
+          'the pyvenv.cfg `site` reads first',
+          () => writeFile(path.join(environment, 'bin', 'pyvenv.cfg'), 'home = /x\n'),
+        ],
       ];
       for (const [what, replace] of replacing) {
         cli.install = async () => {
@@ -1045,7 +1173,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     describe('what the wheels of a set may bring', () => {
       const directory = (): string => path.join(scratch, 'set');
       /** An extension whose set holds `dependency`, installed with the rest of its folder. */
-      const withDependency = async (dependency: Parameters<typeof writeWheel>[1]) => {
+      const withDependency = async (
+        dependency: Parameters<typeof writeWheel>[1],
+        requirement = `${dependency.name} ; python_version >= "3"`
+      ) => {
         const wheel = await writeWheel(directory(), {
           name: 'aelix-top',
           version: '1.0.0',
@@ -1056,7 +1187,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           name: 'middle',
           version: '1.0.0',
           extension: false,
-          requires: [`${dependency.name} ; python_version >= "3"`],
+          requires: [requirement],
         });
         await writeWheel(directory(), { version: '1.0.0', extension: false, ...dependency });
         return run({ action: 'terminal_install', source: { kind: 'file', path: wheel, folder: directory() } });
@@ -1072,6 +1203,11 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           'BUNDLE_OVERLAP',
         ],
         ['pyvenv.cfg', { name: 'low', files: { 'low-1.0.0.data/data/pyvenv.cfg': 'home = /x\n' } }, 'BUNDLE_OVERLAP'],
+        [
+          'pyvenv.cfg, as one next to the interpreter does',
+          { name: 'low', files: { 'low-1.0.0.data/scripts/pyvenv.cfg': 'home = /x\n' } },
+          'BUNDLE_OVERLAP',
+        ],
         ['startup code', { name: 'low', files: { 'low.pth': 'import os\n' } }, 'STARTUP_CODE'],
       ])(
         'refuses, before it installs anything, a dependency of a dependency that replaces %s',
@@ -1096,6 +1232,166 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         // The CLI's own wheel at the installed version, required by an extension: the pins hold it.
         const own = { name: 'aelix-coding-agent', files: { 'aelix_coding_agent/__init__.py': '' } };
         expect(await withDependency(own)).toMatchObject({ phase: 'completed' });
+      });
+
+      it('takes a folder of `pip download`, which brings what the CLI itself needs as well', async () => {
+        await cliRecord();
+        // As on Windows: the CLI needs mcp, and that pywin32, whose `.pth` runs with every start.
+        await writeWheel(directory(), { name: 'mcp', version: '1.9.0', extension: false, requires: ['pywin32>=310'] });
+        await writeWheel(directory(), {
+          name: 'pywin32',
+          version: '311',
+          extension: false,
+          files: { 'pywin32.pth': 'import os\n' },
+        });
+        const own = {
+          name: 'aelix-coding-agent',
+          files: { 'aelix_coding_agent/__init__.py': '' },
+          requires: ['mcp>=1.9'],
+        };
+        expect(await withDependency(own)).toMatchObject({ phase: 'completed' });
+      });
+
+      it.each<[string, string, string | undefined, string]>([
+        ['is installed in that version', 'low', '1.0.0', 'completed'],
+        ['is installed in another version that fits', 'low>=0.5', '0.9', 'completed'],
+        ['is installed in a version that does not fit', 'low>=1', '0.9', 'STARTUP_CODE'],
+        ['is for another platform', 'low ; sys_platform == "win32"', undefined, 'completed'],
+        [
+          'is for this platform',
+          'low ; platform_system != "Windows" and python_version > "3"',
+          undefined,
+          'STARTUP_CODE',
+        ],
+        [
+          'may be for this platform',
+          'low ; sys_platform == "win32" and python_version > "3" or os_name == "posix"',
+          undefined,
+          'STARTUP_CODE',
+        ],
+        ['belongs to an extra nobody asked for', 'low ; extra == "dev"', undefined, 'completed'],
+      ])('looks at what the installer writes: a dependency that %s', async (_what, requirement, installed, ends) => {
+        await cliRecord();
+        if (installed) await distribution(site, 'low', installed);
+        const state = await withDependency({ name: 'low', files: { 'low.pth': 'import os\n' } }, requirement);
+        expect(state).toMatchObject(ends === 'completed' ? { phase: ends } : { phase: 'failed', code: ends });
+        expect(callOf('install') === undefined).toBe(ends !== 'completed');
+      });
+
+      it('follows an extra asked of something that is installed: that can still need more', async () => {
+        await cliRecord();
+        await distribution(site, 'known', '2.0');
+        const info = path.join(site, 'known-2.0.dist-info', 'METADATA');
+        await writeFile(
+          info,
+          'Metadata-Version: 2.1\nName: known\nVersion: 2.0\nRequires-Dist: low ; extra == "web"\n'
+        );
+        const low = { name: 'low', files: { 'low.pth': 'import os\n' } };
+        expect(await withDependency(low, 'known[web]')).toMatchObject({ phase: 'failed', code: 'STARTUP_CODE' });
+        expect(await withDependency(low, 'known')).toMatchObject({ phase: 'completed' });
+      });
+    });
+
+    describe('a wheel of the version that is installed already', () => {
+      const settings = (): string => path.join(home, '.aelix', 'agent', 'settings.json');
+      const source = (wheel: string) => ({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
+      const installs = (): SpawnSpec[] => cli.calls.filter((spec) => nativeArgs(spec)[1] === 'install');
+      const hashOf = async (wheel: string): Promise<string> =>
+        createHash('sha256')
+          .update(await readFile(wheel))
+          .digest('hex');
+      const recorded = (): Promise<string> =>
+        readFile(path.join(site, 'aelix_greet-1.0.0.dist-info', 'direct_url.json'), 'utf8');
+      /** The first wheel installed, and another of the same version with other content. */
+      const rebuilt = async (): Promise<string> => {
+        cli.records = settings();
+        expect((await run(source(await greet()))).phase).toBe('completed');
+        cli.calls = [];
+        return writeWheel(path.join(scratch, 'rebuilt'), {
+          name: 'aelix-greet',
+          version: '1.0.0',
+          entry: 'greet',
+          prelude: 'NEW = True',
+        });
+      };
+
+      it('takes its place, although pip keeps what has that version, and touches nothing else', async () => {
+        const wheel = await rebuilt();
+        const [first] = await imports();
+        const state = await run(source(wheel));
+        expect(state).toMatchObject({
+          phase: 'completed',
+          terminal: { cliStarts: true, changes: [{ name: 'aelix-greet', before: '1.0.0', after: '1.0.0' }] },
+        });
+        expect(state.terminal?.unverified).toBeUndefined();
+        expect(await recorded()).toContain(await hashOf(wheel));
+        const [usual, replacing, ...more] = installs();
+        expect(more).toEqual([]);
+        expect(usual.env).not.toHaveProperty('PIP_FORCE_REINSTALL');
+        expect(replacing.args).toEqual(usual.args);
+        // Only that one: nothing it needs is looked at again, and nothing is fetched.
+        expect(replacing.env).toMatchObject({ PIP_FORCE_REINSTALL: '1', PIP_NO_DEPS: '1', PIP_NO_INDEX: '1' });
+        expect(replacing.env.PIP_CONSTRAINT).toBe(usual.env.PIP_CONSTRAINT);
+        // Native restores from the new one: the copy kept of the first is gone.
+        const kept = await imports();
+        expect(kept).toHaveLength(1);
+        expect(kept).not.toContain(first);
+      });
+
+      it('is a failure when the old one is still there after that, not a success', async () => {
+        const wheel = await rebuilt();
+        cli.pipKeeps = true;
+        const state = await run(source(wheel));
+        expect(state).toMatchObject({ phase: 'failed', code: 'REQUEST_MISMATCH', terminal: { changes: [] } });
+        expect(state.detail?.join(' ')).toContain('aelix-greet');
+        expect(await recorded()).not.toContain(await hashOf(wheel));
+        expect(installs()).toHaveLength(2);
+      });
+
+      it.each([
+        [
+          'brought startup code',
+          'STARTUP_CODE',
+          () => {
+            cli.install = () => write(path.join(site, 'dependency.pth'), 'import os\n');
+          },
+        ],
+        [
+          'left something running',
+          'REQUEST_MISMATCH',
+          () => {
+            cli.lingers = (spec) => nativeArgs(spec)[1] === 'install';
+          },
+        ],
+      ])('does not start the CLI a second time after a run that %s', async (_what, code, prepare) => {
+        const wheel = await rebuilt();
+        prepare();
+        const state = await run(source(wheel));
+        expect(state).toMatchObject({ phase: 'failed', code });
+        expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
+        expect(installs()).toHaveLength(1);
+        expect(healthChecks()).toBe(0);
+      });
+
+      it('is asked for once when it is that very wheel', async () => {
+        await rebuilt();
+        expect((await run(source(await greet()))).phase).toBe('completed');
+        expect(installs()).toHaveLength(1);
+      });
+
+      it('needs one run with uv, which replaces it by itself', async () => {
+        await rm(path.join(site, 'pip'), { recursive: true });
+        const uv = path.join(home, 'bin', 'uv');
+        await write(uv, '#!/bin/sh\n');
+        await chmod(uv, 0o755);
+        terminalEnv.PATH = `${path.dirname(uv)}:/usr/bin:/bin`;
+        const wheel = await rebuilt();
+        expect(await run(source(wheel))).toMatchObject({
+          phase: 'completed',
+          terminal: { changes: [{ name: 'aelix-greet', before: '1.0.0', after: '1.0.0' }] },
+        });
+        expect(installs()).toHaveLength(1);
+        expect(installs()[0].env.UV_NO_CONFIG).toBe('1');
       });
     });
 
@@ -1506,6 +1802,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         code: 'SELECTIONS_UNSUPPORTED',
         terminal: { processes: [{ pid: 4242 }] },
       });
+      expect(read.terminal).not.toHaveProperty('held');
       expect(await heldBy()).toBeUndefined();
     });
 
@@ -1588,8 +1885,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
   it('works in a temporary directory with spaces and commas in its path', async () => {
     const tmp = path.join(scratch, 'Temp Folder, user');
     await mkdir(tmp);
-    const before = process.env.TMPDIR;
-    process.env.TMPDIR = tmp;
+    vi.stubEnv('TMPDIR', tmp);
     try {
       expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
       await rm(path.join(site, 'pip'), { recursive: true });
@@ -1609,7 +1905,8 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect(env.UV_CONSTRAINT).toMatch(/^file:\/\/\/.*Temp%20Folder%2C%20user/);
       await expect(stat(decodeURIComponent(new URL(env.UV_CONSTRAINT ?? '').pathname))).rejects.toThrow();
     } finally {
-      process.env.TMPDIR = before;
+      // As it was, unset too: `process.env` would keep an undefined value as text.
+      vi.unstubAllEnvs();
     }
   });
 

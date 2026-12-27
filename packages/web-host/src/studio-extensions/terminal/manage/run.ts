@@ -21,8 +21,9 @@ import type { OnlineAccess } from '../../flow/environment.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
-import { indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
+import { directUrl, indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
 import { canonicalName, isEntryName, nativeName } from '../../inspect/metadata.js';
+import { acceptsInstalledVersion } from '../../inspect/version.js';
 import { readSite, type SiteSnapshot } from '../../inspect/site.js';
 import { parseRequirement } from '../../inspect/requirement.js';
 import { isInterpreterName, topLevelName, type WheelFacts } from '../../inspect/wheel.js';
@@ -82,7 +83,11 @@ export type TerminalContext = {
   /** What replies hide: the home directory and the user name, as in the listing. */
   masks: Masks;
   progress: (phase: ExtensionPhase) => void;
-  /** Set by `changeTerminal`: what any run of this change started and left running, if anything. */
+  /** Whether an environment (its real place) takes no change now: an installer left something running there. */
+  isHeld?: (root: string) => boolean;
+  /** Set by `changeTerminal`: starts an installer, whose leftovers hold the environment (`TerminalHeld`). */
+  spawnInstaller?: Spawn;
+  /** Set by `changeTerminal`: what the installers of this change left running, if anything. */
   leftovers?: () => Promise<Leftovers | undefined>;
   /**
    * Set by `changeTerminal`: what the change cleans up at its very end, last registered first,
@@ -92,12 +97,13 @@ export type TerminalContext = {
 };
 
 /**
- * What an install or a removal left running: the children of which something still ran when it
- * ended (`Child.leftovers`), and the cleanup that waits for them (the change's directory, its
- * lease on a kept wheel set). The environment takes no other change until none of it runs, or
- * until the user lets it (`terminal_release`).
+ * What the installer of a change left running: the environment (its real place, which stays the
+ * same whatever the installer made of its `pyvenv.cfg`), the installer runs of which something
+ * still ran when the change ended (`Child.leftovers`), and the cleanup that waits for them (the
+ * change's directory, its lease on a kept wheel set). The environment takes no other change until
+ * none of it runs, or until the user lets it (`terminal_release`).
  */
-export type TerminalHeld = { children: Child[]; release: () => Promise<boolean> };
+export type TerminalHeld = { root: string; children: Child[]; release: () => Promise<boolean> };
 
 /** What a change did: its result, and the failure when it did not end as asked. */
 export type TerminalOutcome = {
@@ -116,7 +122,7 @@ async function leftoversOf(children: Child[]): Promise<Leftovers | undefined> {
   return { processes: [...byId.values()] };
 }
 
-/** What a held change started that still runs, or undefined once nothing does. */
+/** What the installer of a held change left that still runs, or undefined once nothing does. */
 export const stillRunning = (held: TerminalHeld): Promise<Leftovers | undefined> => leftoversOf(held.children);
 
 /** How long a stopped run's output may stay open past its end (`RunOptions.closeMs`). */
@@ -401,9 +407,7 @@ async function keepWheels(
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not installed or changed through this path']);
   // Nothing undoes an install there: what a dependency of the set would replace or run is refused
   // before it, like what the requested wheel would (`checkImport` looks at that one only).
-  for (const wheel of check.target ? reachableWheels(check.wheels, check.target) : []) {
-    // The CLI's own wheels in the folder: its pins hold what is installed, so none is taken.
-    if (CLI_DISTRIBUTIONS.has(wheel.name)) continue;
+  for (const wheel of check.target ? wheelsToWrite(check.wheels, check.target, before, context.platform) : []) {
     const overlap = overlapWithCli(wheel, cli.topLevel);
     if (overlap) check.problems.push({ code: 'BUNDLE_OVERLAP', message: `${wheel.filename}: ${overlap}` });
     if (wheel === check.target) continue;
@@ -480,26 +484,69 @@ async function keepWheels(
 }
 
 /**
- * The wheels of a set the installer can reach from the requested one: itself, what it requires,
- * and so on. Markers and extras are not weighed, so a wheel it might take counts.
+ * Whether the installer certainly leaves a requirement out: a condition its marker joins with
+ * `and` is false. Only the platform and `extras`, those asked of the package that has the
+ * requirement, are looked at; any other condition counts as true, and so does every `or`.
  */
-function reachableWheels(wheels: WheelFacts[], target: WheelFacts): WheelFacts[] {
-  const found = new Set([target]);
-  // A Set hands out what is added while it is walked.
-  for (const wheel of found)
-    for (const text of wheel.requires) {
-      const required = parseRequirement(text)?.name;
-      for (const next of wheels) if (next.name === required) found.add(next);
+function leftOut(marker: string | undefined, extras: string[], platform: NodeJS.Platform): boolean {
+  if (marker === undefined || /\bor\b/.test(marker)) return false;
+  const here = new Map([
+    ['sys_platform', platform as string],
+    ['os_name', platform === 'win32' ? 'nt' : 'posix'],
+    ['platform_system', { darwin: 'Darwin', linux: 'Linux', win32: 'Windows' }[platform as string] ?? ''],
+  ]);
+  return marker.split(/\band\b/).some((condition) => {
+    const [, name, operator, value] = /^\s*(\w+)\s*(==|!=)\s*["']([^"']*)["']\s*$/.exec(condition) ?? [];
+    if (name === 'extra') return operator === '==' && !extras.map(canonicalName).includes(canonicalName(value));
+    const actual = here.get(name ?? '');
+    return actual !== undefined && (actual === value) !== (operator === '==');
+  });
+}
+
+/**
+ * The wheels of a set the installer writes: the requested one, then of what it requires, and so
+ * on, what the environment does not hold in a version that fits (pip and uv leave that as it is;
+ * the CLI's own distributions are held by their pins). Where that is not certain, a wheel counts.
+ */
+function wheelsToWrite(
+  wheels: WheelFacts[],
+  target: WheelFacts,
+  before: SiteSnapshot,
+  platform: NodeJS.Platform
+): WheelFacts[] {
+  const written = new Set([target]);
+  const needs = (texts: string[], extras: string[]) => texts.map((text) => ({ text, extras }));
+  const open = needs(target.requires, []);
+  // An array hands out what is added while it is walked.
+  for (const { text, extras } of open) {
+    const required = parseRequirement(text);
+    if (!required || leftOut(required.marker, extras, platform)) continue;
+    const there = before.distributions.get(required.name);
+    const fits = there !== undefined && acceptsInstalledVersion(required.specifier, there.version);
+    if (fits || CLI_DISTRIBUTIONS.has(required.name)) {
+      // Kept as it is; an extra asked of it now may still need more.
+      const more = (there?.requires ?? []).filter((each) => /\bextra\b/.test(parseRequirement(each)?.marker ?? ''));
+      if (required.extras.length > 0 && open.length < 10_000) open.push(...needs(more, required.extras));
+      continue;
     }
-  return [...found];
+    for (const next of wheels)
+      if (next.name === required.name && !written.has(next)) {
+        written.add(next);
+        open.push(...needs(next.requires, required.extras));
+      }
+  }
+  return [...written];
 }
 
 /** What of the CLI's or of its environment's own files `wheel` would replace, if anything. */
 function overlapWithCli(wheel: WheelFacts, cliModules: Set<string>): string | undefined {
   const module = wheel.topLevel.find((name) => cliModules.has(name));
   if (module !== undefined) return `top-level module ${module} belongs to the CLI`;
-  const script = wheel.scripts.find((name) => /^aelix(?:\.exe)?$/i.test(name) || isInterpreterName(name));
-  if (script !== undefined) return `script ${script} would replace the CLI's launcher, interpreter or installer`;
+  // `site` reads a `pyvenv.cfg` next to the interpreter before the environment's own.
+  const script = wheel.scripts.find(
+    (name) => /^(?:aelix(?:\.exe)?|pyvenv\.cfg)$/i.test(name) || isInterpreterName(name)
+  );
+  if (script !== undefined) return `script ${script} would take the place of what runs the CLI or installs into it`;
   return wheel.prefix.includes('pyvenv.cfg') ? "it would replace the environment's pyvenv.cfg" : undefined;
 }
 
@@ -665,6 +712,8 @@ type Prepared = {
   lease?: string;
   /** The staging copy of the wheel set could not be removed. */
   cleanupFailed?: true;
+  /** The kept wheel native is given: what must be installed when it is done. */
+  wheel?: string;
 };
 
 /**
@@ -699,6 +748,7 @@ async function prepareInstall(
     // the indexes this CLI registered, credentials and all, on its command line.
     return {
       native: ['extension', 'install', wheel, '--yes'],
+      wheel,
       environment: { work, offlineLinks: links, constraints },
       expected: distribution,
       lease,
@@ -1035,7 +1085,7 @@ async function installOrRemove(
     removed = distribution;
     prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
   } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before);
-  const recorded = removed === undefined ? new Set<string>() : await recordedSets(target);
+  const recorded = await recordedSets(target);
   // A kept wheel set that nothing installed from goes when the change ends, however it ends,
   // unless native's records name it or another change uses it.
   let installed = false;
@@ -1043,16 +1093,15 @@ async function installOrRemove(
   if (kept && lease)
     context.cleanups?.push(async () => installed || releaseKept(target, kept, lease).catch(() => false));
   const [guardedBefore, startupBefore] = await Promise.all([fingerprints(guarded), startupPrints(target.site, before)]);
-  context.progress('installing');
-  let run: RunResult;
-  try {
+  const install = async (options: TerminalEnvironmentOptions): Promise<RunResult> => {
+    context.progress('installing');
     await assertSameTarget(target);
-    run = await runChild(
-      context,
+    const run = await runChild(
+      { ...context, spawn: context.spawnInstaller ?? context.spawn },
       {
         command: target.interpreter,
         args: cliArguments(target, prepared.native),
-        env: terminalEnvironment(context.base, context.platform, target, prepared.environment),
+        env: terminalEnvironment(context.base, context.platform, target, options),
         cwd: work,
       },
       // Git (in pip) prints remote and submodule addresses as written, which can carry a token.
@@ -1063,37 +1112,51 @@ async function installOrRemove(
         mask: (text) => maskText(text, context.masks),
       }
     );
+    if (run.code === ELSEWHERE_EXIT) throw elsewhere();
+    context.progress('verifying');
+    return run;
+  };
+  let run: RunResult;
+  try {
+    run = await install(prepared.environment);
   } finally {
     // Nothing after the installer goes online; the relay and its token end here.
     await prepared.relay?.close();
   }
-  if (run.code === ELSEWHERE_EXIT) throw elsewhere();
-  context.progress('verifying');
-  const result: TerminalChangeResult = {
-    environmentId: target.id,
-    ...(run.code === null ? {} : { exitCode: run.code }),
-    changes: [],
+  const result: TerminalChangeResult = { environmentId: target.id, changes: [] };
+  const known: Before = { prepared, removed, before, guardedBefore, startupBefore };
+  const judged = (ended: RunResult): Promise<Verdict> => {
+    if (ended.code === null) delete result.exitCode;
+    else result.exitCode = ended.code;
+    const failure = failureOf(ended, prepared.relay, request.action === 'terminal_remove');
+    return judge(context, request, target, known, result, unverified, failure);
   };
-  let failure = failureOf(run, prepared.relay, request.action === 'terminal_remove');
+  let failure: ExtensionFailure | undefined;
   try {
-    failure = await judge(
-      context,
-      request,
-      target,
-      { prepared, removed, before, guardedBefore, startupBefore },
-      result,
-      unverified,
-      failure
-    );
+    let verdict = await judged(run);
+    // pip keeps an installed distribution when the wheel it is given has the same version, and
+    // answers 0. What that wheel needs is there now, so pip is asked once more to replace that one
+    // alone, offline. It starts the CLI again: only where a health check would.
+    if (verdict.kept && verdict.startable && target.hasPip && prepared.wheel !== undefined) {
+      const { constraints } = prepared.environment;
+      const offlineLinks = path.dirname(prepared.wheel);
+      verdict = await judged(await install({ work, offlineLinks, constraints, replace: true }));
+    }
+    ({ failure } = verdict);
+    const starts = verdict.startable ? await cliStarts(context, target, prepared.environment) : undefined;
+    if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
+    else result.cliStarts = starts;
   } catch (error) {
     // The installer ran: what it changed is told, whatever went wrong here.
     unverified.add('HEALTH_NOT_CHECKED');
     result.unverified = [...unverified];
+    if (error instanceof ExtensionFailure) return { result, failure: error };
     return { result, failure: new ExtensionFailure('INTERNAL'), error };
   }
   installed = !failure && !unverified.has('AFTER_UNREADABLE');
-  // The sets a removal leaves without a record: native restores nothing from them any more.
-  if (installed && removed !== undefined) {
+  // The sets this change left without a record, of what it removed or replaced: native restores
+  // nothing from them any more.
+  if (installed) {
     const now = await recordedSets(target);
     const imports = path.join(context.layout.root, TERMINAL_IMPORTS);
     for (const digest of recorded)
@@ -1113,10 +1176,43 @@ type Before = {
   startupBefore: Map<string, string>;
 };
 
+type Verdict = {
+  failure?: ExtensionFailure;
+  /** The installer ended well and kept the distribution that was there instead of the wheel given. */
+  kept: boolean;
+  /**
+   * Whether the CLI may be started now: not after a change that was stopped, that something
+   * still works on, or that brought code which would run in it (startup code, or files in place
+   * of the CLI's own).
+   */
+  startable: boolean;
+};
+
 /**
- * Judge an installer that ended: what it changed, whether it did what was asked, whether the
- * CLI is still what it was, and whether it still starts. Fills `result` and `unverified` as it
- * goes and returns the failure, if any.
+ * Whether the wheel native was given is what is installed now, as far as the files say: its
+ * distribution was installed or replaced since `before` (its RECORD is another one), or pip
+ * recorded this very wheel for it (PEP 610; native installs from a copy, so the address says
+ * nothing). True where there is nothing to compare.
+ */
+async function isInstalled(
+  { wheel, expected }: Prepared,
+  target: TerminalTarget,
+  before: SiteSnapshot,
+  after: SiteSnapshot
+): Promise<boolean> {
+  const now = expected === undefined ? undefined : after.distributions.get(expected);
+  if (wheel === undefined || expected === undefined || !now) return true;
+  if (before.distributions.get(expected)?.recordSha256 !== now.recordSha256) return true;
+  const archive = (await directUrl(target.site, now.info))?.archive_info as
+    | { hash?: unknown; hashes?: { sha256?: unknown } }
+    | undefined;
+  const digest = await hashFile(wheel);
+  return archive?.hashes?.sha256 === digest || archive?.hash === `sha256=${digest}`;
+}
+
+/**
+ * Judge an installer that ended: what it changed, whether it did what was asked, and whether
+ * the CLI is still what it was. Fills `result` and `unverified` as it goes.
  */
 async function judge(
   context: TerminalContext,
@@ -1126,7 +1222,7 @@ async function judge(
   result: TerminalChangeResult,
   unverified: Set<TerminalUnverified>,
   ended: ExtensionFailure | undefined
-): Promise<ExtensionFailure | undefined> {
+): Promise<Verdict> {
   let failure = ended;
   // What the installer started may still run: what is read now may still change, and nothing
   // more is started there.
@@ -1156,6 +1252,11 @@ async function judge(
     );
   if (!failure && after)
     failure = await requestProblem(request, prepared, target, before, after, result.changes, removed);
+  const kept = !failure && after !== undefined && !(await isInstalled(prepared, target, before, after));
+  if (kept)
+    failure = new ExtensionFailure('REQUEST_MISMATCH', [
+      `the installer kept the ${String(prepared.expected)} that was there instead of the wheel given`,
+    ]);
   // A startup file the change brought or rewrote (a dependency's `.pth`, `sitecustomize`) runs
   // with the next start of the CLI. Startup files that cannot be compared are no reason to
   // trust that start either.
@@ -1171,16 +1272,9 @@ async function judge(
       failure?.output
     );
   if (prepared.cleanupFailed) unverified.add('CLEANUP_FAILED');
-  // The CLI is not started after a change that was stopped, that something still works on, or
-  // that brought code which would run in it: startup code, or files in place of the CLI's own.
   const stopped = failure?.code === 'CANCELLED' || failure?.code === 'TIMEOUT';
-  const starts =
-    stopped || leftovers || replaced.length > 0 || startup.length > 0 || startupUnknown
-      ? undefined
-      : await cliStarts(context, target, prepared.environment);
-  if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
-  else result.cliStarts = starts;
-  return failure;
+  const startable = !(stopped || leftovers || replaced.length > 0 || startup.length > 0 || startupUnknown);
+  return { ...(failure ? { failure } : {}), kept, startable };
 }
 
 /** A result's free text scrubbed for a reply (see `scrubber`). */
@@ -1285,15 +1379,18 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
   // Every child of the change, so that what any of them left running is found, whichever
   // step started it (the probe, a read, the installer, the health check, a conversation).
   const children: Child[] = [];
+  const installers: Child[] = [];
+  const started = (spec: SpawnSpec, ...lists: Child[][]): Child => {
+    const child = startChild(context.spawn, spec);
+    for (const list of lists) list.push(child);
+    return child;
+  };
   const cleanups: (() => Promise<boolean>)[] = [];
   const change: TerminalContext = {
     ...context,
-    spawn: (spec) => {
-      const child = startChild(context.spawn, spec);
-      children.push(child);
-      return child;
-    },
-    leftovers: () => leftoversOf(children),
+    spawn: (spec) => started(spec, children),
+    spawnInstaller: (spec) => started(spec, children, installers),
+    leftovers: () => leftoversOf(installers),
     cleanups,
   };
   const release = async (): Promise<boolean> => {
@@ -1312,6 +1409,8 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
   } catch (error) {
     throw error instanceof ExtensionFailure ? scrubbed(change, error) : error;
   }
+  // By its real place: a `pyvenv.cfg` an installer rewrote gives the same environment another ID.
+  if (context.isHeld?.(target.root)) throw new ExtensionFailure('TERMINAL_STILL_RUNNING');
   // Any temporary directory works, spaces and all: lists that installers split get URLs.
   const work = await mkdtemp(path.join(os.tmpdir(), 'aelix-studio-terminal-'));
   cleanups.push(() => gone(work));
@@ -1327,6 +1426,13 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
     thrown = error;
   }
   const leftovers = await leftoversOf(children);
+  // What an installer left may still change the environment and read what it was given: both
+  // stay as they are, and the environment takes no other change (`TerminalHeld`). What an
+  // extension left when the CLI was only asked something is that extension's, and is told.
+  const holding: Child[] = [];
+  // oxlint-disable-next-line no-await-in-loop -- one or two installer runs
+  for (const child of leftovers ? installers : []) if (await child.leftovers?.()) holding.push(child);
+  const held = holding.length > 0 ? { root: target.root, children: holding, release } : undefined;
   if (leftovers) {
     // Something this change started still runs. It is part of the result however the change
     // ended, an unexpected error included.
@@ -1336,16 +1442,13 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
       : new ExtensionFailure('INTERNAL');
     const result: TerminalChangeResult = outcome?.result ?? { environmentId: target.id, changes: [] };
     result.processes = leftovers.processes;
+    if (held) result.held = true;
     if (!result.unverified?.includes('PROCESSES_REMAINING'))
       result.unverified = [...(result.unverified ?? []), 'PROCESSES_REMAINING'];
     const error = known ? outcome?.error : thrown;
     outcome = { result, ...(failure ? { failure } : {}), ...(error === undefined ? {} : { error }) };
     thrown = undefined;
   }
-  // What an installer left may still change the environment and read what it was given: both
-  // stay as they are, and the environment takes no other change (`TerminalHeld`). What an
-  // extension left when the CLI was only asked something is that extension's, and is told.
-  const held = leftovers && installs ? { children, release } : undefined;
   const clean = held ? true : await release();
   if (thrown !== undefined) throw thrown instanceof ExtensionFailure ? scrubbed(change, thrown) : thrown;
   if (!outcome) throw new ExtensionFailure('INTERNAL');

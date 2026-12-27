@@ -752,6 +752,7 @@
     "gitDiagnostic": {
       "authentication": "Git kimlik doğrulaması başarısız oldu. Bu depo için hesabı, SSH anahtarını veya kimlik bilgisi yardımcısını kontrol edin.",
       "helper": "Git kimlik bilgisi yardımcısı başarısız oldu. Bu depo için yardımcı ayarlarını kontrol edin.",
+      "helperTimeout": "Git kimlik bilgisi yardımcısı bir dakika içinde bitmedi ve durduruldu. Kilitli bir anahtar zincirini veya açık bir iletişim kutusunu bekliyor olabilir.",
       "network": "Git uzak depoya bağlanamadı. Ağ ve proxy ayarlarını kontrol edin.",
       "repository": "Git depoyu bulamadı.",
       "revision": "Git istenen revizyonu bulamadı.",

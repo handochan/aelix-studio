@@ -742,6 +742,7 @@
     "gitDiagnostic": {
       "authentication": "Git-Authentifizierung fehlgeschlagen. Prüfen Sie das Konto, den SSH-Schlüssel oder den Anmeldehelfer für dieses Repository.",
       "helper": "Der Git-Anmeldehelfer ist fehlgeschlagen. Prüfen Sie die Helferkonfiguration für dieses Repository.",
+      "helperTimeout": "Der Git-Anmeldehelfer wurde nicht innerhalb einer Minute fertig und wurde beendet. Vielleicht wartet er auf einen gesperrten Schlüsselbund oder ein offenes Dialogfenster.",
       "network": "Git konnte keine Verbindung zur Gegenstelle herstellen. Prüfen Sie die Netzwerk- und Proxy-Einstellungen.",
       "repository": "Git konnte das Repository nicht finden.",
       "revision": "Git konnte die angeforderte Revision nicht finden.",

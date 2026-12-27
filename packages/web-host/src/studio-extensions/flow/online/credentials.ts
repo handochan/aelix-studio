@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseRequirement } from '../../inspect/requirement.js';
 import { runToExit, type RunOptions, type RunResult, type Spawn, type SpawnSpec } from '../../process.js';
@@ -13,16 +14,21 @@ import type { FlowContext } from '../candidate.js';
  *   global Git configuration, copied one by one; no other Git setting is taken);
  * - on Linux, the session bus (`DBUS_SESSION_BUS_ADDRESS`) that secret-service helpers talk to.
  *
- * The installer keeps its private `HOME`, so `~/.netrc`, `~/.gitconfig` as a whole, pip's
- * configuration and the user's build configuration stay out. A helper that finds its store
- * through `HOME` (`store` or `cache` without an explicit file or socket) therefore finds nothing.
+ * Git and the installer keep a private `HOME`, so `~/.netrc`, `~/.gitconfig` as a whole, pip's
+ * configuration and the user's build configuration stay out. Only the process of a credential
+ * helper gets the user's `HOME`: helpers find their store through it, on macOS the login keychain
+ * too (`osxkeychain`), as `gh`, GCM, `pass` and Git's own `store` and `cache` find their files.
  */
 export type PrivateGitAccess = {
   sshAuthSock?: string;
   dbusSessionBusAddress?: string;
   /** `credential.*` entries in the order Git read them: name, value. */
   credentials: [string, string][];
+  /** Set with `credentials`: the user's directories, for the credential helpers and nothing else. */
+  helperHome?: HelperHome;
 };
+
+export type HelperHome = { HOME: string; XDG_CONFIG_HOME?: string };
 
 /** The only variables of the user's environment the helper keeps for private Git. */
 const PRIVATE_GIT_VARIABLES = ['HOME', 'XDG_CONFIG_HOME', 'SSH_AUTH_SOCK', 'DBUS_SESSION_BUS_ADDRESS'] as const;
@@ -70,11 +76,19 @@ export function parseCredentialEntries(output: string): [string, string][] {
  * found: the system and global files and what they include, never a repository's.
  *
  * Git is asked for values only; no helper runs. A Git that cannot answer leaves no helper.
+ *
+ * With `repository`, the `git+…` address of the install, an entry for another host that holds a
+ * credential is left out instead of refusing the install: it takes no part in fetching that
+ * repository. `leftOut` stands in for it, so that `runPrivateGit` can tell when a submodule on that
+ * host needed it.
+ *
+ * @throws ExtensionFailure `PRIVATE_GIT_INLINE_SECRET`, `CANCELLED`
  */
 export async function privateGitAccess(
   context: Pick<FlowContext, 'spawn' | 'signal' | 'user'>,
   cwd: string,
-  timeoutMs: number
+  timeoutMs: number,
+  repository?: string
 ): Promise<PrivateGitAccess> {
   const user = context.user ?? {};
   const access: PrivateGitAccess = { credentials: [] };
@@ -89,6 +103,10 @@ export async function privateGitAccess(
     GIT_TERMINAL_PROMPT: '0',
   };
   if (user.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = user.XDG_CONFIG_HOME;
+  access.helperHome = {
+    HOME: user.HOME,
+    ...(user.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: user.XDG_CONFIG_HOME } : {}),
+  };
   const result = await runPrivateGit(
     context.spawn,
     { command: 'git', args: ['config', '--null', '--get-regexp', '^credential\\.'], env, cwd },
@@ -96,8 +114,12 @@ export async function privateGitAccess(
   );
   if (result.cancelled) throw new ExtensionFailure('CANCELLED');
   // Exit 1 means no entry; anything else, or output that may have been cut, means none is used.
-  if (result.code === 0 && result.stdout.length < OUTPUT_LIMIT)
-    access.credentials = parseCredentialEntries(result.stdout);
+  if (result.code === 0 && result.stdout.length < OUTPUT_LIMIT) {
+    const host = repository === undefined ? undefined : gitAddress(repository).host;
+    access.credentials = parseCredentialEntries(result.stdout).map((entry) =>
+      host !== undefined && isForAnotherHost(entry[0], host) && holdsInlineSecret(entry) ? leftOut(entry[0]) : entry
+    );
+  }
   refuseInlineSecrets(access.credentials);
   return access;
 }
@@ -111,9 +133,9 @@ const SECRET_FIELD = new RegExp('^' + SECRET_NAME + '$', 'i');
 const SECRET_ASSIGNMENT = new RegExp('^(?:--)?' + SECRET_NAME + '=', 'i');
 /** An option whose next word is a credential: `--token`, `--password`, `--api-key`, … */
 const SECRET_OPTION = new RegExp('^--' + SECRET_NAME + '$', 'i');
-/** Options that may name a key file instead: their value counts only when it is not a path. */
-const KEY_OPTION = /^--(?:pat|auth|key)$/i;
-const KEY_ASSIGNMENT = /^--(?:pat|auth|key)=/i;
+/** A personal access token, unless the value is a path to one. `--key` and `--auth` mostly name an entry or a mode. */
+const PAT_OPTION = /^--pat$/i;
+const PAT_ASSIGNMENT = /^--pat=/i;
 const DEFAULT_VALUE = /\$\{(\w+):?[-=]([^}]+)\}/g;
 /** The inside of `${NAME:-default}` (or `-`, `=`, `:=`). */
 const PARAMETER_DEFAULT = /^(\w+):?[-=]([\s\S]+)$/;
@@ -140,8 +162,17 @@ type ShellWord = {
 /** The body lines of a here-document, and whether its delimiter was quoted (then nothing in it expands). */
 type HereDocument = { lines: string[]; quoted: boolean };
 
-/** Commands, here-document bodies, and the inside of every `${…}`, none of them in a comment. */
-type ShellText = { commands: ShellWord[][]; documents: HereDocument[]; parameters: string[] };
+/**
+ * Commands, here-document bodies, and the inside of every `${…}`, none of them in a comment.
+ * `lookups` are the commands whose output goes into another command: inside a substitution, or
+ * before a pipe. `commands` are the others, whose output Git reads itself.
+ */
+type ShellText = {
+  commands: ShellWord[][];
+  lookups: ShellWord[][];
+  documents: HereDocument[];
+  parameters: string[];
+};
 
 /** Index of `quote` from `at`, or the end. */
 function quoteEnd(source: string, at: number, quote: string): number {
@@ -193,10 +224,12 @@ function parenthesisEnd(source: string, at: number): number {
  */
 function readShell(
   source: string,
-  into: ShellText = { commands: [], documents: [], parameters: [] },
+  into: ShellText = { commands: [], lookups: [], documents: [], parameters: [] },
   depth = 0
 ): ShellText {
   let command: ShellWord[] = [];
+  /** The commands so far of a pipeline that has not ended: a pipe after them makes them lookups. */
+  let pipeline: ShellWord[][] = [];
   let word: ShellWord | undefined;
   const pending: { delimiter: string; quoted: boolean; strip: boolean }[] = [];
   const current = (): ShellWord => (word ??= { text: '', expansions: [] });
@@ -206,8 +239,13 @@ function readShell(
   };
   const endCommand = (): void => {
     endWord();
-    if (command.length > 0) into.commands.push(command);
+    if (command.length > 0) pipeline.push(command);
     command = [];
+  };
+  const endPipeline = (intoPipe = false): void => {
+    endCommand();
+    (depth > 0 || intoPipe ? into.lookups : into.commands).push(...pipeline);
+    pipeline = [];
   };
   /** A substitution at `at` (`$…` or a backquote) in `target`. Returns the index after it. */
   const substitution = (at: number, target: ShellWord): number => {
@@ -308,7 +346,7 @@ function readShell(
       endWord();
       at += 1;
     } else if (character === '\n') {
-      endCommand();
+      endPipeline();
       at = documents(at + 1);
     } else if (character === '#' && word === undefined) at = quoteEnd(source, at, '\n');
     else if (source.startsWith('<<<', at)) {
@@ -318,9 +356,16 @@ function readShell(
     } else if (source.startsWith('<<', at)) {
       endWord();
       at = hereDocument(at + 2);
-    } else if (';&|()<>'.includes(character) || ((character === '{' || character === '}') && word === undefined)) {
+    } else if ('<>'.includes(character) || ('&|'.includes(character) && '<>'.includes(source[at - 1] ?? ' '))) {
+      // A redirection (`2>&1`, `>|`): what follows is no word of the command, and its pipeline goes on.
       endCommand();
       at += 1;
+    } else if (character === '|' && source[at + 1] !== '|') {
+      endPipeline(true);
+      at += 1;
+    } else if (';&|()'.includes(character) || ((character === '{' || character === '}') && word === undefined)) {
+      endPipeline();
+      at += character === '|' ? 2 : 1;
     } else if (character === "'") {
       const close = quoteEnd(source, at + 1, "'");
       current().text += source.slice(at + 1, close);
@@ -335,7 +380,7 @@ function readShell(
       at += 1;
     }
   }
-  endCommand();
+  endPipeline();
   return into;
 }
 
@@ -372,20 +417,24 @@ const pathLike = (text: string): boolean => /^(?:[/~]|\.\.?\/)/.test(text);
 
 /**
  * Whether a simple command gives a credential name a literal value: `password=hunter22`,
- * `--token=…`, `--token …`, and `--pat`, `--auth` or `--key` with a value that is not a path.
- * Words are as `sh` reads them, so `"pass""word=…"`, `p\assword=…` and `password=$'…'` are the
- * same assignment, and text in a comment is no word at all.
+ * `--token=…`, `--token …`, and `--pat` with a value that is not a path. Words are as `sh` reads
+ * them, so `"pass""word=…"`, `p\assword=…` and `password=$'…'` are the same assignment, and text
+ * in a comment is no word at all.
+ *
+ * In a `lookup` an option says what to look up, so only assignments count: `github.com` in
+ * `$(lpass show --password github.com)` is an entry's name, not a password.
  */
-function assignsLiteralSecret(words: ShellWord[]): boolean {
+function assignsLiteralSecret(words: ShellWord[], lookup: boolean): boolean {
   return words.some((word, index) => {
+    if (lookup && word.text.startsWith('--')) return false;
     const assignment = SECRET_ASSIGNMENT.exec(word.text);
     if (assignment) return literalFrom(word, assignment[0].length);
-    const keyed = KEY_ASSIGNMENT.exec(word.text);
-    if (keyed) return literalFrom(word, keyed[0].length) && !pathLike(word.text.slice(keyed[0].length));
+    const pat = PAT_ASSIGNMENT.exec(word.text);
+    if (pat) return literalFrom(word, pat[0].length) && !pathLike(word.text.slice(pat[0].length));
     const next = words[index + 1];
     if (!next || word.expansions.length > 0) return false;
     if (SECRET_OPTION.test(word.text)) return literalFrom(next, 0);
-    return KEY_OPTION.test(word.text) && literalFrom(next, 0) && !pathLike(next.text);
+    return PAT_OPTION.test(word.text) && literalFrom(next, 0) && !pathLike(next.text);
   });
 }
 
@@ -429,13 +478,20 @@ const literalDefault = (name: string, fallback: string): boolean => SECRET_FIELD
  * private Git withholds.
  */
 function hasInlineSecret(command: string): boolean {
-  const { commands, documents, parameters } = readShell(command.startsWith('!') ? command.slice(1) : command);
+  const { commands, lookups, documents, parameters } = readShell(command.startsWith('!') ? command.slice(1) : command);
   for (const parameter of parameters) {
     const found = PARAMETER_DEFAULT.exec(parameter);
     if (found && literalDefault(found[1], found[2])) return true;
   }
-  for (const words of commands)
-    if (words.some((word) => URL_PASSWORD.test(word.text)) || assignsLiteralSecret(words) || printsLiteralSecret(words))
+  for (const [words, lookup] of [
+    ...commands.map((words) => [words, false] as const),
+    ...lookups.map((words) => [words, true] as const),
+  ])
+    if (
+      words.some((word) => URL_PASSWORD.test(word.text)) ||
+      assignsLiteralSecret(words, lookup) ||
+      printsLiteralSecret(words)
+    )
       return true;
   // In a here-document whitespace and quotes after '=' are field data. With a quoted
   // delimiter even a leading '$' is a literal, not a lookup in a credential store.
@@ -451,17 +507,47 @@ function hasInlineSecret(command: string): boolean {
   return false;
 }
 
+/** Whether a `credential.*` entry holds a credential itself: in its URL, as a field's value or in a helper command. */
+function holdsInlineSecret([name, value]: readonly [string, string]): boolean {
+  const field = name.slice(name.lastIndexOf('.') + 1);
+  return (
+    URL_PASSWORD.test(name) ||
+    (value !== '' && SECRET_FIELD.test(field)) ||
+    (HELPER.test(name) ? hasInlineSecret(value) : URL_PASSWORD.test(value))
+  );
+}
+
 /** Refuse settings with an inline credential before any helper or installer runs. */
 function refuseInlineSecrets(entries: readonly [string, string][]): void {
-  for (const [name, value] of entries) {
-    const field = name.slice(name.lastIndexOf('.') + 1);
-    if (
-      URL_PASSWORD.test(name) ||
-      (value !== '' && SECRET_FIELD.test(field)) ||
-      (HELPER.test(name) ? hasInlineSecret(value) : URL_PASSWORD.test(value))
-    )
-      throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
-  }
+  if (entries.some(holdsInlineSecret)) throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
+}
+
+/** The `<url>` of `credential.<url>.<key>`, where Studio can read it. */
+const entryUrl = (name: string): URL | null => URL.parse(name.slice('credential.'.length, name.lastIndexOf('.')));
+
+/** What the helpers of a private Git run leave in its `HOME`, for `runPrivateGit`: Git asked for an entry Studio left out. */
+const LEFT_OUT_ASKED = '.studio-left-out';
+/** A helper is running: the name ends in the process id of its shell, which removes the file when it is done. */
+const HELPER_RUNNING = '.studio-helper-';
+
+/** Answers Git nothing, and notes that Git asked. */
+const LEFT_OUT_HELPER = `!f() { test "$1" = get && true > "$HOME/${LEFT_OUT_ASKED}"; }; f`;
+
+/** What stands in for an entry that was left out: a helper for the same address, without what the entry held. */
+function leftOut(name: string): [string, string] {
+  const url = entryUrl(name);
+  return [`credential.${url?.protocol}//${url?.host}.helper`, LEFT_OUT_HELPER];
+}
+
+/**
+ * Whether `credential.<url>.<key>` is certainly for another host than `host`, by Git's rule that
+ * `*` stands for one label. An entry without a URL, or with one Studio cannot read, may apply.
+ */
+function isForAnotherHost(name: string, host: string): boolean {
+  const pattern = entryUrl(name)?.hostname.toLowerCase();
+  if (!pattern) return false;
+  const [labels, own] = [pattern.split('.'), host.split('.')];
+  return labels.length !== own.length || labels.some((label, index) => label !== '*' && label !== own[index]);
 }
 
 /** Git's own storing helpers, by the name a setting gives them, and the option that says where each one writes. */
@@ -473,13 +559,13 @@ const BUILT_IN_STORES = new Map([
 /**
  * Whether a helper is Git's own `store` or `cache` writing into Studio's run: named so
  * (`store`, `cache --timeout=900`) or by the absolute path of `git-credential-store` or
- * `git-credential-cache`, with no file or socket given as a literal absolute path. Without one it
- * writes into the run's HOME (`~/.git-credentials`, `~/.cache/git/credential/socket`); a
- * relative path, a `~` or an expansion points into the run's working directory or HOME too.
+ * `git-credential-cache`, with a file or socket in the run's working directory: a relative path,
+ * or one Studio cannot read. An absolute path, `~`, `$HOME` and the default places are outside it,
+ * since the helper has the user's HOME (`usersHome`). Without that, only an absolute path is.
  */
-function storesInRun(value: string): boolean {
+function storesInRun(value: string, usersHome: boolean): boolean {
   if (value.startsWith('!')) return false;
-  const words = readShell(value).commands[0] ?? [];
+  const words = readShell(usersHome ? value.replace(/\$(?:HOME\b|\{HOME\})/g, '~') : value).commands[0] ?? [];
   const program = words[0]?.text ?? '';
   const name = path.posix.isAbsolute(value)
     ? /^git-credential-(store|cache)$/.exec(path.posix.basename(program))?.[1]
@@ -492,40 +578,54 @@ function storesInRun(value: string): boolean {
     else if (word.text.startsWith(option + '='))
       target = { text: word.text.slice(option.length + 1), expansions: word.expansions };
   }
-  return !(target && target.expansions.length === 0 && target.text.startsWith('/'));
+  if (!target) return !usersHome;
+  return target.expansions.length > 0 || !(target.text.startsWith('/') || (usersHome && target.text.startsWith('~')));
 }
+
+const shellQuote = (text: string): string => "'" + text.replaceAll("'", "'\\''") + "'";
 
 /**
  * Git appends the operation to this command. Redirect once in that shell; stdout and status
  * belong to the helper, which gets `get`, `store` and `erase` exactly as Git sends them.
  *
  * The one exception is `store` for Git's own `store` and `cache` helpers when they would write
- * into this run (`storesInRun`): a plaintext `.git-credentials` or a cache daemon's socket in
- * Studio's staging area. Git gives a helper no stdout for `store` and ignores its status, so Git
- * sees no difference. Every other helper (a keychain, GCM, `store --file /…`, `cache --socket /…`,
- * a `!` command) stores what Git approves, such as a token a helper refreshed during `get`.
+ * into this run (`storesInRun`): a plaintext file or a cache daemon's socket in Studio's staging
+ * area. Git gives a helper no stdout for `store` and ignores its status, so Git sees no difference.
+ * Every other helper (a keychain, GCM, `store`, `cache --socket /…`, a `!` command) stores what Git
+ * approves, such as a token a helper refreshed during `get`.
+ *
+ * The helper alone gets the user's `HOME`; Git, which started this shell, keeps the private one.
+ * While it runs, a file in the private one says so, for the time limit in `runPrivateGit`.
  */
-function quietHelper(value: string): string {
-  if (!value) return value;
+function quietHelper(value: string, home?: HelperHome): string {
+  if (!value || value === LEFT_OUT_HELPER) return value;
   const command = value.startsWith('!')
     ? value.slice(1)
     : path.posix.isAbsolute(value)
       ? value
       : `git credential-${value}`;
   // Git appends the operation, then uses the complete command as sh -c's $0, with no $@.
-  const prefix = "'" + (command + ' ').replaceAll("'", "'\\''") + "'";
-  const skipStore = storesInRun(value) ? 'test "$2" = store && exit 0; ' : '';
-  return `!f() { ${skipStore}exec /bin/sh -c "$1$2" "$1$2" 2>/dev/null; }; f ${prefix}`;
+  const prefix = shellQuote(command + ' ');
+  const skipStore = storesInRun(value, home !== undefined) ? 'test "$2" = store && exit 0; ' : '';
+  const config = home?.XDG_CONFIG_HOME;
+  const usersHome = home
+    ? `HOME=${shellQuote(home.HOME)}; ${config ? `XDG_CONFIG_HOME=${shellQuote(config)}` : 'unset XDG_CONFIG_HOME'}; `
+    : '';
+  // `true`, not `:`: a redirection that fails ends the shell when the command is a special builtin.
+  return (
+    `!f() { ${skipStore}m="$HOME/${HELPER_RUNNING}$$"; { true > "$m"; (${usersHome}exec /bin/sh -c "$1$2" "$1$2"); ` +
+    `s=$?; rm -f "$m"; } 2>/dev/null; return $s; }; f ${prefix}`
+  );
 }
 
 /**
- * The validated settings in Git order, helpers wrapped: stderr discarded, and `store` not passed
- * to Git's own `store` or `cache` where they would write into the run. For Studio's network Git
- * environment.
+ * The validated settings in Git order, helpers wrapped: the user's `HOME` for them alone, stderr
+ * discarded, and `store` not passed to Git's own `store` or `cache` where they would write into
+ * the run. For Studio's network Git environment.
  */
-export function gitCredentialEntries(entries: readonly [string, string][]): [string, string][] {
+export function gitCredentialEntries(entries: readonly [string, string][], home?: HelperHome): [string, string][] {
   refuseInlineSecrets(entries);
-  return entries.map(([name, value]) => [name, HELPER.test(name) ? quietHelper(value) : value]);
+  return entries.map(([name, value]) => [name, HELPER.test(name) ? quietHelper(value, home) : value]);
 }
 
 function classifyGitFailure(text: string): PrivateGitDiagnostic {
@@ -554,25 +654,83 @@ function classifyGitFailure(text: string): PrivateGitDiagnostic {
 
 type PrivateGitResult = RunResult & { gitDiagnostic?: PrivateGitDiagnostic };
 
-/** Run private Git with a bounded, process-local diagnostic tail. Only stdout is available for protocol parsing. */
+/**
+ * How long one call of a credential helper may take: time to answer a keychain's question. Git
+ * waits for its helpers without a limit, also for `store`, whose answer it does not use.
+ */
+export const HELPER_TIMEOUT_MS = 60_000;
+
+/** The helpers of a run that are running now, by the file each keeps in the run's `HOME`. */
+function runningHelpers(home: string): string[] {
+  const alive = (pid: number): boolean => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    return readdirSync(home).filter(
+      (name) => name.startsWith(HELPER_RUNNING) && alive(Number(name.slice(HELPER_RUNNING.length)))
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Run private Git with a bounded, process-local diagnostic tail. Only stdout is available for protocol parsing.
+ *
+ * `helpers` is for a run whose Git asks credential helpers: its private `HOME`. A helper that does
+ * not finish in time ends the run, with everything Git started, as `helperTimeout`.
+ *
+ * @throws ExtensionFailure `PRIVATE_GIT_INLINE_SECRET` when the sign-in failed at a host whose entry
+ * was left out for the secret it holds
+ */
 export async function runPrivateGit(
   spawn: Spawn,
   spec: SpawnSpec,
-  options: Pick<RunOptions, 'timeoutMs' | 'signal' | 'tailLimit' | 'input'>
+  options: Pick<RunOptions, 'timeoutMs' | 'signal' | 'tailLimit' | 'input'>,
+  helpers?: { home: string; timeoutMs?: number }
 ): Promise<PrivateGitResult> {
+  const stuck = new AbortController();
+  const since = new Map<string, number>();
+  const limit = helpers?.timeoutMs ?? HELPER_TIMEOUT_MS;
+  const watch = helpers
+    ? setInterval(
+        () => {
+          for (const name of runningHelpers(helpers.home)) {
+            const begun = since.get(name) ?? performance.now();
+            since.set(name, begun);
+            if (performance.now() - begun >= limit) stuck.abort();
+          }
+        },
+        Math.min(500, limit)
+      )
+    : undefined;
+  let result: RunResult;
   try {
-    const result = await runToExit(spawn, spec, options);
-    return {
-      ...result,
-      output: '',
-      ...(result.code === 0 || result.timedOut || result.cancelled
-        ? {}
-        : { gitDiagnostic: classifyGitFailure(result.output) }),
-    };
+    const signal = options.signal ? AbortSignal.any([options.signal, stuck.signal]) : stuck.signal;
+    result = await runToExit(spawn, spec, { ...options, signal });
   } catch {
     // A process adapter's exception can include argv, the environment, or output.
     throw new ExtensionFailure('GIT_FETCH_FAILED', [], undefined, 'withheld');
+  } finally {
+    clearInterval(watch);
   }
+  // Stopped by the limit, not by the user. A Git that finished all the same has its answer.
+  if (stuck.signal.aborted && !options.signal?.aborted)
+    return {
+      ...result,
+      output: '',
+      cancelled: false,
+      ...(result.code === 0 ? {} : { gitDiagnostic: 'helperTimeout' }),
+    };
+  if (result.code === 0 || result.timedOut || result.cancelled) return { ...result, output: '' };
+  const gitDiagnostic = classifyGitFailure(result.output);
+  if (gitDiagnostic === 'authentication' && helpers && existsSync(path.join(helpers.home, LEFT_OUT_ASKED)))
+    throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
+  return { ...result, output: '', gitDiagnostic };
 }
 
 /**
@@ -736,8 +894,8 @@ export function publicGitCheck(
  * stops the installer, which `dependencyNeedingGitAccess` recognizes. With online installs off
  * (Studio's offline mode) no install gets here, so nothing is probed.
  *
- * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, naming each such dependency, never its
- * address, in `detail`; `CANCELLED` from a probe
+ * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, with the name of each such dependency and where
+ * it is declared, never its address, in `detail`; `CANCELLED` from a probe
  */
 export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPublic: PublicGitCheck): Promise<void> {
   const needsAccess: GitDependency[] = [];
@@ -753,19 +911,22 @@ export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPu
   if (needsAccess.length === 0) return;
   throw new ExtensionFailure(
     'PRIVATE_GIT_DEPENDENCY',
+    // The screen shows these as they are: names of the project's own file, nothing to translate.
     needsAccess.map(
-      ({ name, declaredIn, transport }) =>
-        `${name} in ${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'} is a Git dependency ${transport === 'ssh' ? 'over SSH' : 'on the same host that cannot be read without credentials'}`
+      ({ name, declaredIn }) =>
+        `${name} (${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'})`
     )
   );
 }
 
+const ERROR_LINE = /^\s*error: /i;
 /**
- * pip's closing line for a requirement whose Git command failed: the requirement's name, or the
- * `git+…` address of the repository being installed, which has no name there; then the command.
- * Build requirements have the line too, indented in the output of their own pip run.
+ * pip's closing line for a requirement it could not prepare: the requirement's name, or the `git+…`
+ * address of the repository being installed, which has no name there; then the step that failed.
  */
-const FAILED_GIT_REQUIREMENT = /^\s*ERROR: Failed to build '([^'\n]+)' when (git [^\n]*)$/m;
+const FAILED_REQUIREMENT = /^\s*ERROR: Failed to build '([^']+)' when (.+)$/;
+/** The steps pip runs another pip for, whose own closing line stands above this one. */
+const NESTED_STEP = /^installing (?:build|backend) dependencies\b/;
 /** Git's words for a repository that asks for a sign-in, and for a submodule over SSH, which always does. */
 const SIGN_IN_NEEDED = /^\s*fatal: (?:could not read (?:Username|Password) for |transport 'ssh' not allowed)/m;
 
@@ -775,13 +936,24 @@ const SIGN_IN_NEEDED = /^\s*fatal: (?:could not read (?:Username|Password) for |
  * installer runs (a name install's dependencies, a dependency's own, those the build computes,
  * other hosts). As there, SSH counts whatever Git said, since the installer's SSH has no key.
  *
+ * Only the error that ended the run counts, so the lines are read from the end: a build can print
+ * a line like pip's before it fails for a reason of its own.
+ *
  * Undefined for the repository being installed itself, and for every other failure: a repository
  * that is not there, the network, a build error. The words of pip and Git are no interface, and
  * Git's can be translated: where they differ, the change ends as `INSTALLER_FAILED` with the same
  * output. That no credential reaches the installer does not depend on them.
  */
 export function dependencyNeedingGitAccess(output: string): string | undefined {
-  const [, name, command] = FAILED_GIT_REQUIREMENT.exec(output) ?? [];
-  if (name === undefined || /^git\+/i.test(name)) return undefined;
-  return /\bssh:\/\//i.test(command) || SIGN_IN_NEEDED.test(output) ? name : undefined;
+  for (const line of output
+    .split(/\r?\n/)
+    .filter((text) => ERROR_LINE.test(text))
+    .toReversed()) {
+    const [, name, step] = FAILED_REQUIREMENT.exec(line) ?? [];
+    if (step === undefined) return undefined;
+    if (NESTED_STEP.test(step)) continue;
+    if (!step.startsWith('git ') || /^git\+/i.test(name)) return undefined;
+    return /\bssh:\/\//i.test(step) || SIGN_IN_NEEDED.test(output) ? name : undefined;
+  }
+  return undefined;
 }
