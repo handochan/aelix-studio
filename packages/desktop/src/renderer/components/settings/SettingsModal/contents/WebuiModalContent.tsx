@@ -524,11 +524,15 @@ const WebuiModalContent: React.FC = () => {
             <Alert
               type='warning'
               className='mb-8px'
-              content={t(CLOSED_BECAUSE[status.failure.reason], { port: status.failure.port })}
-              action={
-                <Button size='mini' type='text' disabled={startLoading} onClick={() => void handleToggle(true)}>
-                  {t('common.retry')}
-                </Button>
+              content={
+                <div className='flex flex-wrap items-center gap-12px'>
+                  <span className='flex-1 min-w-200px'>
+                    {t(CLOSED_BECAUSE[status.failure.reason], { port: status.failure.port })}
+                  </span>
+                  <Button size='small' type='primary' disabled={startLoading} onClick={() => void handleToggle(true)}>
+                    {t('common.retry')}
+                  </Button>
+                </div>
               }
             />
           )}
