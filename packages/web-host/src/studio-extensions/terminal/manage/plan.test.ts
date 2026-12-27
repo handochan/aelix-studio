@@ -256,7 +256,7 @@ describe('an installer that cannot be asked', () => {
       requested: requested as WheelFacts,
       wheels: new Map([[requested as WheelFacts, 'a'.repeat(64)]]),
       env: {},
-      work: os.tmpdir(),
+      work: scratch,
       run: async () => ({ ...ENDED, ...ends.shift() }),
       mask: (text) => text.replaceAll('secret', '***'),
     });
@@ -283,6 +283,31 @@ describe('an installer that cannot be asked', () => {
     ],
   ])('installs nothing when it %s', async (_what, ends, found, failure) => {
     await expect(plan(ends, found)).rejects.toMatchObject(failure);
+  });
+
+  it('reads the report of a pip before 23.1 too, which gives the hash of a file in another form', async () => {
+    const work = await mkdtemp(path.join(scratch, 'work '));
+    const [top, mid] = ['a', 'b'].map((digit) => ({ name: digit, version: '1.0.0', file: work }) as WheelFacts);
+    const report = {
+      version: '0',
+      install: [{ metadata: { name: 'b' }, download_info: { archive_info: { hash: `sha256=${'b'.repeat(64)}` } } }],
+    };
+    const answer = await planInstall({
+      target: { interpreter: '/env/bin/python' } as TerminalTarget,
+      requested: top,
+      wheels: new Map([
+        [top, 'a'.repeat(64)],
+        [mid, 'b'.repeat(64)],
+      ]),
+      env: {},
+      work,
+      run: async ({ args }) => {
+        await writeFile(args[args.indexOf('--report') + 1], JSON.stringify(report));
+        return ENDED;
+      },
+      mask: (text) => text,
+    });
+    expect(answer).toEqual({ installer: 'pip', wheels: [mid] });
   });
 
   it.skipIf(!PYTHON)(

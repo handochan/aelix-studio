@@ -922,7 +922,7 @@ async function nativeView(context: TerminalContext, target: TerminalTarget, work
     ]);
 }
 
-const namesOf = (all: string[]): string => [...new Set(all)].toSorted().join(', ');
+const unique = (names: string[]): string[] => [...new Set(names)].toSorted();
 
 /**
  * The distribution a removal takes away, as the user was shown it. Native removes a whole package,
@@ -948,10 +948,11 @@ function shownPackage(
   if (CLI_DISTRIBUTIONS.has(distribution))
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not an extension to remove']);
   const now = target.extensions.filter((row) => canonicalName(row.distribution) === distribution);
-  const [then, there] = [namesOf(extensions), namesOf(now.map((row) => maskText(row.name, masks)))];
-  if (then !== there)
+  const [then, there] = [unique(extensions), unique(now.map((row) => maskText(row.name, masks)))];
+  // One by one: a name can hold what separates them in a sentence.
+  if (JSON.stringify(then) !== JSON.stringify(there))
     throw new ExtensionFailure('TERMINAL_PACKAGE_CHANGED', [
-      `${shown} was shown with the extensions ${then}; it provides ${there} now`,
+      `${shown} was shown with the extensions ${then.join(', ')}; it provides ${there.join(', ')} now`,
     ]);
   return distribution;
 }
