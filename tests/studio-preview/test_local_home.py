@@ -95,7 +95,8 @@ class RealHomeGuardTests(unittest.TestCase):
 
     def test_unattributed_growth_of_the_account_log_is_reported(self):
         with self.guard():
-            with self.log.open('a') as stream:
+            # The guard counts bytes; without newline='' Windows text mode would write CRLF and add one.
+            with self.log.open('a', newline='') as stream:
                 stream.write('owner activity\n')
         self.assertEqual(len(self.reports), 1)
         self.assertRegex(self.reports[0], r'2026-12-13\.log gained 15 bytes.*reported, not failed')
