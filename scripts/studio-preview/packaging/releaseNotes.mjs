@@ -22,8 +22,9 @@ export function releaseProblems(directory, tag) {
   for (const file of new Set([notes, `${guides}/install.md`, ...linked]))
     if (!read(file).trim()) problems.push(`Missing or empty: ${file}`);
 
-  const pages = fs.existsSync(path.join(directory, guides)) ? fs.readdirSync(path.join(directory, guides)) : [];
-  for (const file of [notes, ...pages.map((name) => `${guides}/${name}`)])
+  const folder = path.join(directory, guides);
+  const pages = fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }) : [];
+  for (const file of [notes, ...pages.filter((name) => name.endsWith('.md')).map((name) => `${guides}/${name}`)])
     if (unfinished.test(read(file))) problems.push(`Unfinished pending section: ${file}`);
   return problems;
 }
@@ -32,6 +33,11 @@ if (process.argv[1] === import.meta.filename) {
   const rehearsal = process.argv.includes('--rehearse');
   const problems = releaseProblems(process.cwd(), rehearsal ? undefined : process.env.GITHUB_REF_NAME);
   for (const problem of problems) console.log(`::${rehearsal ? 'warning' : 'error'}::${problem}`);
-  if (problems.length && rehearsal) console.log('A tag build would stop here.');
+  if (!problems.length) console.log('The release notes and the user guides are ready.');
+  // A rehearsal stays green, so the run summary has to say it too.
+  const heading = `### ${rehearsal ? 'A tag build would stop here' : 'Stopped before the build'}`;
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (problems.length && summary)
+    fs.appendFileSync(summary, `${heading}\n\n${problems.map((problem) => `- ${problem}\n`).join('')}\n`);
   if (problems.length && !rehearsal) process.exit(1);
 }

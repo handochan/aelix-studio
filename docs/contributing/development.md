@@ -204,8 +204,9 @@ Actions artifact, because CI packs it without installing or running it. The upda
 updates. The staging job also saves the manifests as workflow evidence for the exact tag commit.
 
 The last job stops if a release or draft for the tag already exists, or if the tag has moved. It
-compares every uploaded file with the staged one, and deletes a draft whose upload failed, so that
-**Re-run failed jobs** starts clean. Delete an older draft yourself before you run it again.
+compares every uploaded file with the staged one. If the upload fails, it deletes its own draft, so that
+**Re-run failed jobs** starts clean, and leaves everything else alone. Delete an older draft yourself
+before you run it again.
 
 #### First Beta: a release without code signing
 
@@ -228,23 +229,39 @@ The owner publishes in this order:
 
 1. Finish or drop the `PENDING` sections in `docs/releases/v0.1.0-beta.1.md` and
    `docs/guides/studio/`, and merge everything that belongs in the release.
-2. Rehearse on that `main` commit and wait until the run is green.
+2. Rehearse on that `main` commit and wait until the run is green and its summary has no warnings. A
+   rehearsal stays green when the notes or guides would stop a tag build. The summary then says so.
 3. In **Settings → Releases**, select **Enable release immutability**. GitHub then locks the tag
    and files when the release is published, and signs a record of them that
    `gh release verify-asset` can check. It covers only releases published after you enable it.
    The price: you cannot replace a file afterwards, and the tag name stays used even if you delete
    the release. A mistake then needs a new version, and only `0.1.0-beta.1` is approved to be
    unsigned.
-4. Set the repository variable `PUBLISH_RELEASE` to `true`.
-5. Create the tag on the rehearsed commit and push that single tag. Do not use `git push --tags`:
+4. In **Settings → Advanced Security**, enable **Private vulnerability reporting**. `SECURITY.md` and the
+   issue forms send people to that form, and GitHub shows it only after this.
+5. Set the repository variable `PUBLISH_RELEASE` to `true`.
+6. Create the tag on the rehearsed commit and push that single tag. Do not use `git push --tags`:
    a clone also holds the upstream tags, and GitHub starts no workflow when more than three tags
    arrive at once.
-6. Open the Releases page and make sure that there is **exactly one draft** for the tag. Compare
+7. Wait until the tag run has finished. A draft appears on the Releases page as soon as its upload starts,
+   and until it is complete its title begins with **Uploading, do not publish**.
+   Then make sure that there is **exactly one draft** for the tag. Compare
    its SHA-256 values with the table in the summary of the **tag run**. The rehearsal has other
    values, because the tag builds again. Download an installer with a browser and install it on a
    real computer.
-7. Publish the draft. Leave **Set as a pre-release** on.
-8. Set `PUBLISH_RELEASE` back to `false`, then update the homepage.
+8. Publish the draft. Leave **Set as a pre-release** on.
+9. Set `PUBLISH_RELEASE` back to `false`, then update the homepage.
+
+#### Withdraw a release
+
+- Do not replace a file of a published version, and do not use its tag again. Publish a new version.
+- Put a warning at the top of the release notes. With release immutability on, GitHub locks the files
+  and the tag, and you can still edit the notes.
+- Remove the download links from the homepage.
+- There is no update feed to stop, because in-app updates are closed for the first Beta.
+- The approval for a release without code signing covers `0.1.0-beta.1` only. Another unsigned version
+  needs the owner's decision, and a change in `releaseReceipt.mjs` and in the tag workflow.
+- A later version must leave `~/.aelix` as it is when someone goes back. The terminal client uses it too.
 
 #### Signed releases
 

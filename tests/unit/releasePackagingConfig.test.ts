@@ -530,6 +530,7 @@ describe('release workflows', () => {
   type Step = { name?: string; uses?: string; run?: string; with?: Record<string, string> };
   type Job = { if?: string; needs?: string[]; permissions?: Record<string, string>; steps?: Step[] } & {
     with?: Record<string, unknown>;
+    concurrency?: Record<string, unknown>;
   };
   const load = (path: string) =>
     yaml.load(readProjectFile(path)) as {
@@ -559,6 +560,8 @@ describe('release workflows', () => {
     expect(job.if).toBe("vars.PUBLISH_RELEASE == 'true'");
     expect(job.needs).toEqual(['build-pipeline', 'pack-web-cli']);
     expect(job.steps?.at(-1)?.run).toBe('node scripts/studio-preview/packaging/releaseDraft.mjs release-assets');
+    // Runs of one tag wait for each other, and none is cancelled in the middle of an upload.
+    expect(job.concurrency).toEqual({ group: 'release-draft-${{ github.ref }}', 'cancel-in-progress': false });
   });
 
   it('builds public files with pinned tools', () => {
@@ -650,11 +653,46 @@ describe('release notes and guides', () => {
     write(guide, '# A\n\nA pending approval is shown in the chat.');
     expect(releaseProblems(directory, undefined)).toEqual([]);
   });
+
+  it('looks into folders below the guides, and ignores their pictures', () => {
+    write('docs/guides/studio/images/first-start.png', 'PENDING');
+    expect(releaseProblems(directory, undefined)).toEqual([]);
+    write('docs/guides/studio/more/page.md', '<!-- PENDING:start -->');
+    expect(releaseProblems(directory, undefined)).toHaveLength(1);
+  });
+
+  it('stops a tag build, and only warns in a rehearsal, where the run summary says so', () => {
+    const summary = resolve(directory, 'summary.md');
+    const check = (...args: string[]) => {
+      rmSync(summary, { force: true });
+      const script = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseNotes.mjs');
+      const env = { ...process.env, GITHUB_REF_NAME: 'v1.2.3-beta.4', GITHUB_STEP_SUMMARY: summary };
+      const { status, stdout } = spawnSync(process.execPath, [script, ...args], {
+        cwd: directory,
+        encoding: 'utf8',
+        env,
+      });
+      return { status, stdout, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '' };
+    };
+    const ready = 'The release notes and the user guides are ready.\n';
+    expect(check()).toEqual({ status: 0, stdout: ready, summary: '' });
+    expect(check('--rehearse')).toEqual({ status: 0, stdout: ready, summary: '' });
+
+    write('docs/guides/studio/limits.md', '<!-- PENDING:start -->');
+    const problem = 'Unfinished pending section: docs/guides/studio/limits.md';
+    expect(check()).toMatchObject({ status: 1, stdout: `::error::${problem}\n` });
+    const rehearsal = check('--rehearse');
+    expect(rehearsal).toMatchObject({ status: 0, stdout: `::warning::${problem}\n` });
+    expect(rehearsal.summary).toBe(`### A tag build would stop here\n\n- ${problem}\n\n`);
+  });
 });
 
 // The fake `gh` is an executable script, which Windows does not run.
 describe.skipIf(process.platform === 'win32')('release draft', () => {
   const tag = 'v1.2.3-beta.4';
+  const title = 'Aelix Studio 1.2.3-beta.4';
+  const uploading = 'Uploading, do not publish (run 77.1)';
+  const older = { id: 1, tag_name: 'v0.0.1', name: 'Aelix Studio 0.0.1', draft: false };
   const script = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseDraft.mjs');
   let directory: string;
   let clone: string;
@@ -663,7 +701,8 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     const result = spawnSync('git', [...identity, ...args], { cwd, encoding: 'utf8' });
     if (result.status !== 0) throw new Error(result.stderr);
   };
-  const releases = () => JSON.parse(readFileSync(resolve(directory, 'releases.json'), 'utf8'));
+  const read = (file: string) => JSON.parse(readFileSync(resolve(directory, file), 'utf8'));
+  const releases = () => read('releases.json') as Array<{ id: number; name: string; draft: boolean }>;
 
   beforeEach(() => {
     directory = mkdtempSync(resolve(tmpdir(), 'studio-release-draft-'));
@@ -676,33 +715,46 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     git(directory, 'clone', '-q', origin, clone);
     mkdirSync(resolve(directory, 'staged'));
     for (const name of ['a.dmg', 'b.json']) writeFileSync(resolve(directory, 'staged', name), name);
-    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([{ id: 1, tag_name: 'v0.0.1', draft: false }]));
-    // Like GitHub: a failed upload leaves the draft behind, and nothing stops a second one.
+    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older]));
+    // Like GitHub: a failed upload leaves the draft behind, and nothing stops a second one for the same tag.
+    // FAKE lists what goes wrong during the upload, or what somebody else does in the meantime.
     writeFileSync(
       resolve(directory, 'gh'),
       `#!${process.execPath}
       const fs = require('node:fs'); const path = require('node:path'); const { createHash } = require('node:crypto');
       const store = ${JSON.stringify(resolve(directory, 'releases.json'))};
       const all = JSON.parse(fs.readFileSync(store)); const args = process.argv.slice(2);
+      const fake = (name) => (process.env.FAKE ?? '').split(' ').includes(name);
       const save = (value) => fs.writeFileSync(store, JSON.stringify(value));
-      if (args[0] === 'api' && args.includes('DELETE')) save(all.filter(({ id }) => id !== Number(args.at(-1).split('/').at(-1))));
-      else if (args[0] === 'api') console.log(JSON.stringify([all]));
+      const last = Number(args.at(-1).split('/').at(-1));
+      if (args[0] === 'api' && args.includes('DELETE')) {
+        if (fake('delete-fails')) process.exit(1);
+        save(all.filter(({ id }) => id !== last));
+      } else if (args[0] === 'api' && args.includes('PATCH')) {
+        const id = Number(args[3].split('/').at(-1));
+        save(all.map((release) => (release.id === id ? { ...release, name: args.at(-1).slice('name='.length) } : release)));
+        if (fake('answer-lost')) process.exit(1);
+      } else if (args[0] === 'api') console.log(JSON.stringify([all]));
       else {
+        fs.writeFileSync(${JSON.stringify(resolve(directory, 'created.json'))}, JSON.stringify(args));
         const files = args.slice(args.lastIndexOf('--prerelease') + 1);
-        const failing = process.env.FAKE_UPLOAD;
-        const assets = (failing === 'cut' ? files.slice(0, 1) : files).map((file) => ({
+        const assets = (fake('cut') ? files.slice(0, 1) : files).map((file) => ({
           name: path.basename(file), size: fs.statSync(file).size,
-          digest: 'sha256:' + (failing === 'corrupt' ? '0' : createHash('sha256').update(fs.readFileSync(file)).digest('hex')),
+          digest: 'sha256:' + (fake('corrupt') ? '0' : createHash('sha256').update(fs.readFileSync(file)).digest('hex')),
         }));
-        save([...all, { id: all.length + 1, tag_name: args[2], draft: args.includes('--draft'), html_url: 'https://draft/' + (all.length + 1), assets }]);
-        if (failing === 'cut') process.exit(1);
+        const add = (id, name, draft) => ({ id, tag_name: args[2], name, draft, html_url: 'https://release/' + id, assets });
+        all.push(add(2, args[args.indexOf('--title') + 1], args.includes('--draft') && !fake('published')));
+        if (fake('other-draft')) all.push(add(3, ${JSON.stringify(title)}, true));
+        if (fake('other-published')) all.push(add(3, ${JSON.stringify(title)}, false));
+        save(all);
+        if (fake('cut')) process.exit(1);
       }`
     );
     chmodSync(resolve(directory, 'gh'), 0o755);
   });
   afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-  const create = (env: Record<string, string> = {}) =>
+  const create = (fake = '') =>
     spawnSync(process.execPath, [script, resolve(directory, 'staged')], {
       cwd: clone,
       encoding: 'utf8',
@@ -711,29 +763,58 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
         PATH: `${directory}${delimiter}${process.env.PATH}`,
         GITHUB_REF_NAME: tag,
         GITHUB_REPOSITORY: 'owner/repo',
-        ...env,
+        GITHUB_RUN_ID: '77',
+        GITHUB_RUN_ATTEMPT: '1',
+        FAKE: fake,
       },
     });
 
-  it('creates one draft, and refuses to add a second one', () => {
+  it('creates one pre-release draft with the reviewed notes, and refuses to add a second one', () => {
     expect(create().status).toBe(0);
+    const created = read('created.json').join(' ');
+    expect(created).toContain('--draft --verify-tag');
+    expect(created).toContain(`--title ${uploading} --notes-file docs/releases/${tag}.md --prerelease`);
+    expect(created).not.toMatch(/--latest|--generate-notes/);
     expect(releases()).toHaveLength(2);
-    expect(releases()[1]).toMatchObject({
-      tag_name: tag,
-      draft: true,
-      assets: [{ name: 'a.dmg' }, { name: 'b.json' }],
-    });
+    expect(releases()[1]).toMatchObject({ name: title, draft: true, assets: [{ name: 'a.dmg' }, { name: 'b.json' }] });
 
     const again = create();
     expect(again.status).toBe(1);
-    expect(again.stdout).toContain('https://draft/2');
+    expect(again.stdout).toContain('https://release/2');
     expect(releases()).toHaveLength(2);
   });
 
-  it.each(['cut', 'corrupt'])('leaves no draft behind after a %s upload, so that a rerun works', (failure) => {
-    expect(create({ FAKE_UPLOAD: failure }).status).toBe(1);
-    expect(releases()).toEqual([{ id: 1, tag_name: 'v0.0.1', draft: false }]);
+  it.each(['cut', 'corrupt', 'answer-lost'])('leaves no draft behind after "%s", so that a rerun works', (fake) => {
+    const failed = create(fake);
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain('The draft of this run is deleted');
+    expect(releases()).toEqual([older]);
     expect(create().status).toBe(0);
+  });
+
+  it.each(['other-draft', 'cut other-draft', 'cut other-published'])(
+    'keeps what somebody else made during the upload (%s)',
+    (fake) => {
+      const failed = create(fake);
+      expect(failed.status).toBe(1);
+      expect(releases().map(({ id }) => id)).toEqual([1, 3]);
+      if (fake === 'other-draft') expect(failed.stdout).toContain('https://release/3');
+    }
+  );
+
+  it('never deletes a published release, and says that files can be missing', () => {
+    const failed = create('cut published');
+    expect(failed.status).toBe(1);
+    expect(releases()[1]).toMatchObject({ id: 2, name: uploading, draft: false });
+    expect(failed.stdout).toContain('files can be missing: https://release/2');
+    expect(failed.stdout).not.toContain('deleted');
+  });
+
+  it('says how to find the draft when it cannot delete it', () => {
+    const failed = create('cut delete-fails');
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain(`Look for the draft "${uploading}"`);
+    expect(failed.stdout).not.toContain('is deleted');
   });
 
   it('refuses a tag that moved after the build started', () => {
@@ -741,6 +822,6 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     git(origin, 'commit', '-q', '--allow-empty', '-m', 'two');
     git(origin, 'tag', '-f', '-a', tag, '-m', 'moved');
     expect(create().status).toBe(1);
-    expect(releases()).toHaveLength(1);
+    expect(releases()).toEqual([older]);
   });
 });

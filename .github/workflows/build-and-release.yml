@@ -60,6 +60,10 @@ jobs:
     needs: [build-pipeline, pack-web-cli]
     runs-on: ubuntu-latest
     environment: release
+    # Two runs of one tag must not upload at the same time. The second one then finds the finished draft and stops.
+    concurrency:
+      group: release-draft-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
