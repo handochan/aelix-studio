@@ -19,6 +19,7 @@ vi.mock('@/common', () => ({
     application: {
       writeRendererLog: { invoke: vi.fn().mockResolvedValue(undefined) },
     },
+    realtime: { reconnected: { on: () => () => {} } },
     conversation: {
       listChanged: { on: vi.fn() },
       responseStream: { on: vi.fn() },

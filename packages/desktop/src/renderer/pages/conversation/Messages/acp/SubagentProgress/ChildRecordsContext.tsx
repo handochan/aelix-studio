@@ -8,7 +8,10 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { syncOpenQuestions } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
+import {
+  showAelixConversation,
+  syncOpenQuestions,
+} from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import {
   getConversationRuntimeViewSnapshot,
   subscribeConversationRuntimeView,
@@ -85,7 +88,8 @@ export const ChildRecordsProvider: React.FC<{
   // After the effect above, so a new driver learns the current state too.
   useEffect(() => driver.current?.observeParent(idle), [conversationId, enabled, idle, transport]);
 
-  // The sidebar marks the chat while a question waits, and keeps the last state once it is left.
+  // While the chat is open, its model hears the questions. Once it is left, the sidebar asks for them.
+  useEffect(() => (enabled ? showAelixConversation(conversationId) : undefined), [conversationId, enabled]);
   const open = hasOpenQuestion(state);
   useEffect(() => {
     if (open !== undefined) syncOpenQuestions(conversationId, open);

@@ -11,7 +11,10 @@ import { ipcBridge } from '@/common';
 import { configService } from '@/common/config/configService';
 import notificationIcon from '@renderer/assets/logos/brand/app.png';
 import { isElectronDesktop } from '@/renderer/utils/platform';
-import { getSnapshotConversationName } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
+import {
+  getSnapshotConversationName,
+  onBackgroundApproval,
+} from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import {
   createBrowserNotificationController,
   shouldShowNotification,
@@ -80,8 +83,10 @@ export const useBrowserNotification = (): void => {
     });
 
     const disposeStream = streamEmitter.on(controller.onStreamMessage);
+    const disposeApprovals = onBackgroundApproval(controller.onBackgroundApproval);
     return () => {
       disposeStream();
+      disposeApprovals();
     };
   }, [navigate, t]);
 };

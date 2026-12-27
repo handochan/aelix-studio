@@ -31,6 +31,7 @@ vi.mock('@/renderer/utils/platform', () => ({ isElectronDesktop: () => isDesktop
 vi.mock('@/common/config/configService', () => ({ configService: { get: () => settingEnabled } }));
 vi.mock('@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync', () => ({
   getSnapshotConversationName: () => snapshotName,
+  onBackgroundApproval: () => () => {},
 }));
 // Interpolate the name so tests can assert both the key chosen and the value passed.
 vi.mock('react-i18next', () => ({
