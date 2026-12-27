@@ -32,7 +32,7 @@ type CliSessionsProps = {
 const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onSessionClick }) => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { sessions, isRefreshing, refresh, openingId, open } = useCliSessions();
+  const { sessions, isPartial, isRefreshing, refresh, openingId, open } = useCliSessions();
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   if (!sessions.length) return null;
@@ -92,10 +92,16 @@ const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onS
               />
             );
           })}
-          {sessions.length > limit && (
+          {sessions.length > limit ? (
             <Button type='text' size='small' onClick={() => setLimit((current) => current + PAGE_SIZE)}>
               {t('conversation.history.cliSessions.showMore')}
             </Button>
+          ) : (
+            isPartial && (
+              <div className='px-12px py-4px text-12px lh-18px text-t-tertiary'>
+                {t('conversation.history.cliSessions.partial')}
+              </div>
+            )
           )}
         </div>
       )}

@@ -98,7 +98,8 @@
       "refresh": "刷新",
       "showMore": "显示更多",
       "openFailed": "无法打开此会话。请重试。",
-      "gone": "此会话已不存在。"
+      "gone": "此会话已不存在。",
+      "partial": "缺少部分较早的会话。刷新可重新查找。"
     }
   },
   "historySearch": {

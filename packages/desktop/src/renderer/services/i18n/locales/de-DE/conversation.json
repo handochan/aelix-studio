@@ -98,7 +98,8 @@
       "refresh": "Aktualisieren",
       "showMore": "Mehr anzeigen",
       "openFailed": "Die Sitzung konnte nicht geöffnet werden. Versuchen Sie es erneut.",
-      "gone": "Diese Sitzung ist nicht mehr verfügbar."
+      "gone": "Diese Sitzung ist nicht mehr verfügbar.",
+      "partial": "Einige ältere Sitzungen fehlen. Aktualisieren Sie, um erneut zu suchen."
     }
   },
   "historySearch": {

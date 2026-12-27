@@ -98,7 +98,8 @@
       "refresh": "Actualizar",
       "showMore": "Mostrar más",
       "openFailed": "No se pudo abrir la sesión. Inténtelo de nuevo.",
-      "gone": "Esta sesión ya no está disponible."
+      "gone": "Esta sesión ya no está disponible.",
+      "partial": "Faltan algunas sesiones antiguas. Actualice para volver a buscar."
     }
   },
   "historySearch": {

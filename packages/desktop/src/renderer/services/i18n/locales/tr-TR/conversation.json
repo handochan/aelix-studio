@@ -98,7 +98,8 @@
       "refresh": "Yenile",
       "showMore": "Daha fazla göster",
       "openFailed": "Oturum açılamadı. Yeniden deneyin.",
-      "gone": "Bu oturum artık mevcut değil."
+      "gone": "Bu oturum artık mevcut değil.",
+      "partial": "Bazı eski oturumlar eksik. Yeniden aramak için yenileyin."
     }
   },
   "historySearch": {

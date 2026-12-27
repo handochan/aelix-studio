@@ -98,7 +98,8 @@
       "refresh": "Refresh",
       "showMore": "Show more",
       "openFailed": "Couldn't open this session. Try again.",
-      "gone": "This session is no longer available."
+      "gone": "This session is no longer available.",
+      "partial": "Some older sessions are missing. Refresh to look again."
     }
   },
   "historySearch": {

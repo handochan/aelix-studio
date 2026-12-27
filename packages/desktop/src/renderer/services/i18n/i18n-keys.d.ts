@@ -1108,6 +1108,7 @@ export type I18nKey =
   | 'conversation.history.cancelEdit'
   | 'conversation.history.cliSessions.gone'
   | 'conversation.history.cliSessions.openFailed'
+  | 'conversation.history.cliSessions.partial'
   | 'conversation.history.cliSessions.refresh'
   | 'conversation.history.cliSessions.showMore'
   | 'conversation.history.cliSessions.title'

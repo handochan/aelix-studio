@@ -47,6 +47,7 @@ export function useCliSessions() {
 
   return {
     sessions: data?.supported ? data.sessions : NO_SESSIONS,
+    isPartial: data?.partial === true,
     isRefreshing: isValidating,
     refresh: mutate,
     openingId,

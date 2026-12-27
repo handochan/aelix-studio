@@ -125,6 +125,15 @@ describe('Aelix CLI sessions in the sidebar', () => {
     expect(screen.queryByText('showMore')).toBeNull();
   });
 
+  it('says at the end of a cut-off list that older sessions are missing', async () => {
+    const sessions = Array.from({ length: 12 }, (_, index) => session(index));
+    mocks.list.mockResolvedValue({ supported: true, partial: true, sessions });
+    await renderSidebar();
+    expect(screen.queryByText('partial')).toBeNull();
+    fireEvent.click(screen.getByText('showMore'));
+    expect(screen.getByText('partial')).toBeInTheDocument();
+  });
+
   it('keeps only the header of a folded section', async () => {
     mocks.collapsed.add('cli-sessions');
     listed([session(1)]);

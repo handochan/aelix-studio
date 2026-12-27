@@ -98,7 +98,8 @@
       "refresh": "Actualiser",
       "showMore": "Afficher plus",
       "openFailed": "Impossible d'ouvrir cette session. Réessayez.",
-      "gone": "Cette session n'est plus disponible."
+      "gone": "Cette session n'est plus disponible.",
+      "partial": "Certaines sessions anciennes manquent. Actualisez pour relancer la recherche."
     }
   },
   "historySearch": {
