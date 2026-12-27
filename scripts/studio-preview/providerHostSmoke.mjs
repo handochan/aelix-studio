@@ -366,7 +366,7 @@ async function qualifyHost() {
   assert.equal(anonymous.status, 401);
   assert.equal((await anonymous.json()).code, 'AUTH_REQUIRED');
   const capability = (await httpGet(page, parentRoute)).fork_capability;
-  assert.equal(capability?.at_turn, false);
+  assert.equal(capability?.at_turn, true, 'The pinned host and adapter must fork at an earlier reply');
   assert.equal(capability?.requires_native_head, true, 'The pinned host must guard native HEAD');
   await waitForIdle(page, parentRoute);
   const parentReply = await marker(providerReply).evaluate((node) => node.closest('[id^="message-"]')?.id);
