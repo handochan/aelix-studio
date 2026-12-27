@@ -9,10 +9,11 @@
  * Usage:
  *   bunx tsx scripts/benchmark-acp-startup.ts [--agents claude,codex] [--sessions 20]
  */
+import { launchIsolatedElectron } from './local-run/isolation.mjs';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
+import { studioLogFile } from './local-run/electronLog.mjs';
 
 // ── CLI args ────────────────────────────────────────────────────────────────
 
@@ -83,14 +84,6 @@ function agentPillByBackend(backend: string) {
 }
 
 // ── Log parsing ─────────────────────────────────────────────────────────────
-
-function getLogFilePath(): string {
-  const today = new Date().toISOString().slice(0, 10);
-  // Dev mode uses "AionUi-Dev", production uses "AionUi"
-  const devPath = path.join(os.homedir(), 'Library', 'Logs', 'AionUi-Dev', `${today}.log`);
-  const prodPath = path.join(os.homedir(), 'Library', 'Logs', 'AionUi', `${today}.log`);
-  return fs.existsSync(devPath) ? devPath : prodPath;
-}
 
 function getLogFileSize(logPath: string): number {
   try {
@@ -196,7 +189,7 @@ async function launchApp(): Promise<ElectronApplication> {
   console.log(`[benchmark] Launching Electron app from: ${projectRoot}`);
 
   const launchArgs = ['.'];
-  const electronApp = await electron.launch({
+  const electronApp = await launchIsolatedElectron(electron, {
     args: launchArgs,
     cwd: projectRoot,
     env: {
@@ -346,7 +339,7 @@ async function runBenchmark(
   slow = false
 ): Promise<SessionTiming[]> {
   const pause = (ms: number) => (slow ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
-  const logPath = getLogFilePath();
+  const logPath = await studioLogFile(electronApp);
   const results: SessionTiming[] = [];
 
   // Build test matrix: agent × model (if models specified) or agent × ['default']
@@ -849,28 +842,24 @@ async function main() {
   console.log(`[benchmark] Agents: ${agents.join(', ')}${modelStr}, Sessions: ${sessions}${slow ? ', SLOW mode' : ''}`);
 
   const electronApp = await launchApp();
-  const page = await resolveMainWindow(electronApp);
-  console.log('[benchmark] App launched, main window resolved');
-
-  // Wait for initial load
-  await page.waitForFunction(() => (document.body.textContent?.length ?? 0) > 50, { timeout: 30_000 });
-  await goToGuid(page);
-  console.log('[benchmark] Guid page ready, starting benchmark...');
-
-  const results = await runBenchmark(page, electronApp, agents, models, sessions, slow);
-
-  // Report
-  printTerminalReport(results);
-  const reportPath = generateHtmlReport(results);
-  console.log(`[benchmark] HTML report: ${reportPath}`);
-
-  // Cleanup
   try {
-    await electronApp.evaluate(async ({ app }) => app.exit(0));
-  } catch {
-    // ignore
+    const page = await resolveMainWindow(electronApp);
+    console.log('[benchmark] App launched, main window resolved');
+
+    // Wait for initial load
+    await page.waitForFunction(() => (document.body.textContent?.length ?? 0) > 50, { timeout: 30_000 });
+    await goToGuid(page);
+    console.log('[benchmark] Guid page ready, starting benchmark...');
+
+    const results = await runBenchmark(page, electronApp, agents, models, sessions, slow);
+
+    // Report
+    printTerminalReport(results);
+    const reportPath = generateHtmlReport(results);
+    console.log(`[benchmark] HTML report: ${reportPath}`);
+  } finally {
+    await electronApp.close();
   }
-  await electronApp.close().catch(() => {});
   console.log('[benchmark] Done');
 }
 

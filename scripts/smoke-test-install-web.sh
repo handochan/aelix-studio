@@ -14,7 +14,8 @@ case "$MIRROR" in
   *) echo 'Mirrors must use HTTPS or a local file:// path' >&2; exit 1 ;;
 esac
 
-export HOME="$SMOKE_DIR/home"
+export HOME="$SMOKE_DIR/home" USERPROFILE="$SMOKE_DIR/home" CFFIXED_USER_HOME="$SMOKE_DIR/home"
+export PYTHONPYCACHEPREFIX="$SMOKE_DIR/pycache"
 mkdir -p "$HOME"
 install_dir="$HOME/.local/share/aelix-studio-web"
 link="$HOME/.local/bin/aelix-studio-web"
