@@ -273,10 +273,15 @@ carries only lines that ACP writes and two choices; Studio offers no Always allo
 
 A card can wait while no turn runs. The composer then counts as busy and offers Stop, which
 the Host takes with an empty turn ID: it withdraws the card and cancels the write behind it.
+The Draft box holds its queue meanwhile, also after the user leaves the conversation.
 
 - If the Host cannot confirm the cancellation, it answers 409 and refuses prompts and writes
-  until the agent restarts. It pushes no update for this, so Studio reads the runtime state
-  again and shows a notice with the restart action.
+  until the agent restarts or a late confirmation arrives. Studio reads the runtime state
+  again and shows a notice with the restart action. From aelix.15 the Host gives the reason in
+  `send_blocked_reason`: Studio offers the restart for `stop_unconfirmed` only, and any other
+  value just blocks sending. aelix.14 gives no reason and refuses for this one only.
+- The Host pushes no update when a card, a refusal or a restart from another window ends.
+  Studio reads such a state again after 2 seconds, then less often, up to every 30 seconds.
 - A `profiles/use`, `tools/set-active` or `selections/set` that ends in 409 `EXT_UNAVAILABLE`
   never reached ACP. Studio says that nothing was sent and does not send it again.
   `EXT_STALE_BINDING` still means that the conversation reconnected.
