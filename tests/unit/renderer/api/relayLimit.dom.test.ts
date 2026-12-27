@@ -50,8 +50,10 @@ describe("the Host's limit for calls to one session", () => {
   beforeEach(() => {
     held = [];
     fetchMock.mockReset().mockImplementation(
-      (_url, { body }) =>
-        new Promise((resolve) => {
+      (_url, { body, signal }) =>
+        new Promise((resolve, reject) => {
+          // Like a real `fetch`, which sends nothing then.
+          if (signal?.aborted) return reject(signal.reason);
           const name = body ? (JSON.parse(String(body)).method as string).replace('_aelix/session/', '') : 'discover';
           held.push({ name, answer: (reply = success({ result: {} })) => resolve(reply) });
         })
@@ -96,6 +98,18 @@ describe("the Host's limit for calls to one session", () => {
     expect(names()).not.toContain('input/state');
     closed.abort();
     await vi.waitFor(() => expect(names()).toContain('input/state'));
+  });
+
+  it('does not send a call whose chat closed while it waited', async () => {
+    const closed = new AbortController();
+    for (let index = 0; index < 4; index += 1) void call('children/stop');
+    const waiting = call('tools/set-active', 'one', closed.signal);
+    closed.abort();
+    await answer('children/stop');
+    expect(await waiting).toMatchObject({ kind: 'failure' });
+    expect(names()).toEqual(Array(3).fill('children/stop'));
+    void call('input/steer');
+    expect(names()).toContain('input/steer');
   });
 });
 
@@ -163,6 +177,24 @@ describe('a call that the Host refused for its limit', () => {
     expect(fetchMock).toHaveBeenCalledTimes(7);
   });
 
+  it('says that it was not sent, also when the runtime changed right after', async () => {
+    fetchMock
+      .mockResolvedValueOnce(discovery())
+      .mockResolvedValueOnce(refusal())
+      .mockImplementation(async (_url, { body }) =>
+        body
+          ? Response.json({ success: false, code: 'EXT_STALE_BINDING', error: 'stale' }, { status: 409 })
+          : success({ version: 1, bindingId: 'next', notifications: [], requests: METHODS })
+      );
+    const resources = createNativeResources();
+    const session = resources.session('one');
+    await session.discover();
+    const saving = session.setActiveTools('binding', ['read']);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await saving).toMatchObject({ outcome: { status: 'refused', reason: 'EXT_RATE_LIMITED' } });
+    resources.dispose();
+  });
+
   it('does not take running input away from a turn', async () => {
     fetchMock
       .mockResolvedValueOnce(refusal())
@@ -173,6 +205,46 @@ describe('a call that the Host refused for its limit', () => {
     void client.refresh();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(client.getSnapshot().channel).toMatchObject({ status: 'ready', turn: { active: true } });
+    client.dispose();
+  });
+
+  it('is sent again for images that wait to be sent, also when the chat reads the same state meanwhile', async () => {
+    const available = {
+      status: 'available',
+      available: true,
+      turnId: 'turn-1',
+      model: 'fixture/vision',
+      remaining: { count: 4, rawBytes: 6 << 20, imageBytes: 3_750_000, sidePixels: 8000, nativeLineBytes: 8 << 20 },
+    };
+    let refusals = 0;
+    fetchMock.mockImplementation(async (_url, { body }) => {
+      const method = body ? (JSON.parse(String(body)).method as string) : undefined;
+      if (!method) {
+        const requests = [...METHODS, '_aelix/session/input/image-state', '_aelix/session/input/steer-images'];
+        return success({ version: 1, bindingId: 'binding', hostBytes: true, requests });
+      }
+      if (method.endsWith('/input/state')) return success({ result: { active: true, turnId: 'turn-1' } });
+      return refusals-- > 0 ? refusal() : success({ result: available });
+    });
+    const client = createRunningInputClient('one', { enablePixels: true });
+    await client.refresh();
+    refusals = 1;
+    const sending = client.submitImages({
+      bindingId: 'binding',
+      turnId: 'turn-1',
+      requestId: '019bf000-0000-7000-8000-000000000104',
+      message: 'Look',
+      mode: 'steer',
+      sources: [],
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    void client.refreshImageState();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await sending;
+    // The refused reading of the submission, that of the chat, and the submission's own again.
+    expect(sent().filter((method) => method.endsWith('/image-state'))).toHaveLength(3);
     client.dispose();
   });
 });

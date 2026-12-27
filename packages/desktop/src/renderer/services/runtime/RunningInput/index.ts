@@ -379,7 +379,8 @@ export function createRunningInputClient(
       } satisfies RelayCall),
       signal,
       undefined,
-      () => observation === imageObservation && !signal.aborted
+      // Also when a newer reading came first: a submission needs its own answer.
+      () => !signal.aborted
     );
     const state = parseImageState(
       reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined,
@@ -707,7 +708,10 @@ export function createRunningInputClient(
             bindingId: original.bindingId,
             method: INPUT_METHODS.lookup,
             payload: { requestId },
-          } satisfies RelayCall)
+          } satisfies RelayCall),
+          lifetime.signal,
+          undefined,
+          () => !disposed && binding === original.bindingId
         );
         if (disposed || binding !== original.bindingId) return { status: 'binding-changed', refreshHistory: true };
         const result = reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined;

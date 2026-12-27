@@ -164,7 +164,8 @@ async function sendInTurn(
     while (calls.waitingReads.length > 0 && takePlace(calls, true)) calls.waitingReads.shift()?.();
     if (calls.active === 0) sessionCalls.delete(path);
   };
-  // A closed chat needs its places no longer.
+  // A closed chat gives its places back at once. The Host keeps them until the agent has answered, so a chat that is
+  // opened again right away can still be refused.
   lifetime?.addEventListener('abort', leave, { once: true });
   try {
     return await send();

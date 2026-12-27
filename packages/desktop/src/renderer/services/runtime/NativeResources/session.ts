@@ -323,7 +323,8 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
       if (owner.aborted) return { outcome: staleBinding() };
       const fresh =
         report.refresh?.status === 'success' && refreshedBinding !== binding ? staleBinding() : report.refresh;
-      const notSent = outcome.status === 'refused' && outcome.reason === 'EXT_UNAVAILABLE';
+      const notSent =
+        outcome.status === 'refused' && (outcome.reason === 'EXT_UNAVAILABLE' || outcome.reason === 'EXT_RATE_LIMITED');
       if (binding !== context && !notSent && outcome.status !== 'stale' && outcome.status !== 'detached') {
         return {
           outcome: failure('unknown', 'EXT_STALE_BINDING', 'lookup-and-refresh'),
