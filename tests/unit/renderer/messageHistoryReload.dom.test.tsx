@@ -344,6 +344,21 @@ describe('messages that the agent keeps', () => {
     expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'Out of credit']);
   });
 
+  it('leaves an old notice to its own page when many messages were added', async () => {
+    stored = [];
+    store(notice('Old notice'), ...range(1, 60).map((content) => text(content)));
+    const chat = await openChat();
+    await scrollUp(chat, 1);
+    expect(shown(chat)).toEqual(['Old notice', ...range(1, 60)]);
+
+    load(replayedRange(1, 200));
+    await refresh();
+    const list = shown(chat);
+    expect(list).toEqual(range(201 - list.length, 200));
+    await scrollUp(chat, 3);
+    expect(shown(chat)).toEqual(['Old notice', ...range(1, 200)]);
+  });
+
   it('leaves the messages of other agents alone', async () => {
     const chat = await openChat(false);
     load([...replayedEarlier, ...terminal]);

@@ -150,7 +150,7 @@ type StoredMessages = {
  *
  * Older pages and a search position stay in front. An answered card, which the
  * host never stores, stays behind the row that it follows, until the agent
- * loads its session again. A notice of this window always stays. `keepsTop` is
+ * loads its session again. A notice of this window stays, too. `keepsTop` is
  * false when the list now starts with the first stored message.
  */
 export function showStoredMessages(
@@ -195,7 +195,7 @@ export function showStoredMessages(
       const { created_at } = stored[previous];
       const follower = message.created_at === created_at ? message : { ...message, created_at };
       followers.set(previous, [...(followers.get(previous) ?? []), follower]);
-    } else if (message.type === 'tips') newest.push(message);
+    } else if (message.type === 'tips' && (reachesStart || isAfter(message, stored[0]))) newest.push(message);
   });
 
   const messages = [
