@@ -1098,9 +1098,9 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       update((current) => {
         // A turn that has started meanwhile brings the change when it ends.
         if (hasNewWords(current, shownAtRequest)) return current;
-        // Words of the last turn can still be on their way. Behind its end, there are none.
-        if (isAfterTurn) isOutdatedRef.current = false;
-        const { messages } = show(current);
+        const { messages, hasNews } = show(current);
+        // Without news behind the end of a turn, no words of a turn that the store already has are on their way.
+        if (isAfterTurn && !hasNews) isOutdatedRef.current = false;
         const isSame =
           messages.length === current.length && messages.every((message, index) => message === current[index]);
         return isSame ? current : messages;

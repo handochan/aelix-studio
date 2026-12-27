@@ -425,7 +425,8 @@ describe('messages that the agent keeps', () => {
       await endTurn();
       expect(shown(chat)).toEqual([...all, 'Do it', ...calls]);
 
-      // The list is up to date now, so the next turn's end reads nothing.
+      // The next turn's end finds nothing new. From then on, the end of a turn reads nothing.
+      await endTurn();
       mocks.page.mockClear();
       await endTurn();
       expect(mocks.page).not.toHaveBeenCalled();
@@ -478,6 +479,19 @@ describe('messages that the agent keeps', () => {
       await stream(chat, 'content', 'turn', '42.');
       await endTurn();
       expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'The answer is 42.']);
+    });
+
+    it('does not keep them twice when the store was ahead by a whole turn', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await refresh();
+      store(text('reply-2', 'Done.'), text('question-3', 'And this', 'right'), text('reply-3', 'Yes.'));
+      await endTurn();
+      const list = ['Question', 'Answer', 'Do it', 'Done.', 'And this', 'Yes.'];
+      expect(shown(chat)).toEqual(list);
+      await stream(chat, 'content', 'reply-3', 'Yes.');
+      await endTurn();
+      expect(shown(chat)).toEqual(list);
     });
 
     it('shows the messages before it when the chat is opened meanwhile, and completes it at its end', async () => {
@@ -636,6 +650,30 @@ describe('messages that the agent keeps', () => {
       expect(chat.current.messages).toBe(messages);
       expect(chat.current.pagination).toEqual(pagination);
       expect(mocks.page).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a notice with the same time as the first message of the newest page', async () => {
+      stored = [];
+      store(...replayedRange(1, 350), notice('Out of credit'));
+      clock -= 1_000;
+      store(...replayedRange(351, 400));
+      const chat = await openChat();
+      await scrollUp(chat, 1);
+      const { messages } = chat.current;
+      expect(shown(chat)).toEqual([...range(302, 350), 'Out of credit', ...range(351, 400)]);
+      await refresh();
+      expect(chat.current.messages).toBe(messages);
+    });
+
+    it('shows a notice once after a search jump to it', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
+      store(notice('Out of credit'));
+      await endTurn();
+      await openSearchHit(chat, 'row-Out of credit');
+      await refresh();
+      expect(shown(chat).slice(-3)).toEqual(['400', 'Do it', 'Out of credit']);
     });
 
     it('keeps a long list that this app run produced', async () => {

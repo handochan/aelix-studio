@@ -48,20 +48,21 @@ export const getPageRowKey = (message: TMessage): string => {
   return imageRequestId ? `running-images:${imageRequestId}` : getStoredRowKey(message);
 };
 
+/** The host stores a notice without its `msg_id`, so only its text can be compared. */
+const getListKey = (message: TMessage): string =>
+  message.type === 'tips'
+    ? `tips:${message.content?.supersedes_key ?? message.content?.content}`
+    : getStoredRowKey(message);
+
 /** Where each of the newest stored messages is in the list, or -1. */
 export const findInList = (stored: TMessage[], list: TMessage[]): number[] => {
-  // The host stores a notice without its `msg_id`.
-  const getKey = (message: TMessage) =>
-    message.type === 'tips'
-      ? `tips:${message.content?.supersedes_key ?? message.content?.content}`
-      : getStoredRowKey(message);
   const shown = new Map<string, number[]>();
   list.forEach((message, index) => {
-    const key = getKey(message);
+    const key = getListKey(message);
     shown.set(key, [...(shown.get(key) ?? []), index]);
   });
   // From the end, because the same notice or tool call ID can come up again.
-  const positions = stored.toReversed().map((message) => shown.get(getKey(message))?.pop() ?? -1);
+  const positions = stored.toReversed().map((message) => shown.get(getListKey(message))?.pop() ?? -1);
   return positions.toReversed();
 };
 
@@ -150,27 +151,29 @@ type StoredMessages = {
  *
  * Older pages and a search position stay in front. An answered card, which the
  * host never stores, stays behind the row that it follows, until the agent
- * loads its session again. A notice of this window stays, too. `keepsTop` is
- * false when the list now starts with the first stored message.
+ * loads its session again. A notice of this window stays, too.
+ *
+ * `keepsTop` is false when the list now starts with the first stored message.
+ * `hasNews` is true when the list did not know all of them.
  */
 export function showStoredMessages(
   list: TMessage[],
   stored: TMessage[],
   { shownAtRequest, gapAfterId, hasMoreBefore, reachesStart }: StoredMessages
-): { messages: TMessage[]; keepsTop: boolean } {
+): { messages: TMessage[]; keepsTop: boolean; hasNews: boolean } {
   const positions = findInList(stored, list);
   const storedAt = new Map(positions.map((position, index) => [position, index]));
-  const keys = new Map(stored.map((message, index) => [getStoredRowKey(message), index]));
+  const keys = new Map(stored.map((message, index) => [getListKey(message), index]));
 
   // What led to a message never changes. So the rows before a replayed one that has not moved are still the same.
   const continuesList = positions[0] >= 0 && isReplayed(stored[0]) && isUnchanged(stored[0], list[positions[0]]);
   const gapEnd = gapAfterId ? list.findIndex((message) => message.id === gapAfterId) + 1 : 0;
-  const isOlder = (message: TMessage, index: number) =>
-    !reachesStart &&
-    stored.length > 0 &&
-    !storedAt.has(index) &&
-    isAfter(stored[0], message) &&
-    (index < gapEnd || (continuesList && !isReplaceable(message)));
+  const isOlder = (message: TMessage, index: number) => {
+    if (reachesStart || !stored.length || storedAt.has(index)) return false;
+    if (isReplaceable(message)) return index < gapEnd && isAfter(stored[0], message);
+    // A notice can have the same time as the message behind it.
+    return (index < gapEnd || continuesList) && !isAfter(message, stored[0]);
+  };
   const older = list.filter(isOlder);
   // The stored messages in front of the list's first one are older, if the list has not been opened that far.
   const top = storedAt.get(0);
@@ -181,14 +184,14 @@ export function showStoredMessages(
   const newest: TMessage[] = [];
   let previous: number | undefined;
   list.forEach((message, index) => {
-    const match =
-      storedAt.get(index) ?? (wordsOf(message) === undefined ? undefined : keys.get(getStoredRowKey(message)));
+    if (isOlder(message, index)) return;
+    // The list can have a message in two parts or versions. The stored one takes the place of both.
+    const match = storedAt.get(index) ?? keys.get(getListKey(message));
     if (match !== undefined) {
       if (isReplayed(message)) previous = undefined;
       // A stored notice stays when the rest of its turn is replaced.
       else if (isReplaceable(message) || previous !== undefined) previous = match;
     } else if (index > lastRequested) newest.push(message);
-    else if (isOlder(message, index)) return;
     else if (STORED_TYPES.has(message.type)) previous = undefined;
     else if (previous !== undefined) {
       // The clock of a remote window can be wrong. With the time of the row in front, it stays at its place.
@@ -207,5 +210,5 @@ export function showStoredMessages(
     ...newest,
   ];
   const keepsTop = older.length > 0 || first > 0 || (positions[0] === 0 && isUnchanged(stored[0], list[0]));
-  return { messages, keepsTop };
+  return { messages, keepsTop, hasNews: positions.slice(first).some((position) => position < 0) };
 }
