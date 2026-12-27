@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { preferTextMessageVersion, type TMessage } from '@/common/chat/chatLib';
+import type { TMessage } from '@/common/chat/chatLib';
 import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput/History/marker';
 
 /**
@@ -14,21 +14,22 @@ import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput
  */
 const isReplayed = (message: TMessage): boolean => message.id.startsWith('acp-transcript-');
 
-/**
- * True for a row that goes when the agent loads its session again. Notices and
- * messages of teammates stay. An approval card stays in the list when it is
- * answered, so it goes with its turn.
- */
+/** True for a row that the next load replaces. Notices and messages of teammates always stay. */
 const isReplaceable = (message: TMessage): boolean =>
   !isReplayed(message) &&
   (message.type === 'thinking' ||
     message.type === 'acp_tool_call' ||
-    message.type === 'acp_permission' ||
     (message.type === 'text' && !message.content.teammateMessage));
 
-/** True for a row that the host has stored, at its own time, before the list shows it. That holds for no reply. */
-const isStoredFirst = (message: TMessage): boolean =>
-  isReplayed(message) || (message.type === 'text' && message.position === 'right' && isReplaceable(message));
+/** The kinds of rows that the host has stored when no turn runs. A notice can also be one of this window. */
+const STORED_TYPES = new Set<TMessage['type']>([
+  'text',
+  'thinking',
+  'acp_tool_call',
+  'tool_call',
+  'tool_group',
+  'plan',
+]);
 
 /** The same name for a message in the live stream and in the store, which give it different IDs. */
 const getStoredRowKey = (message: TMessage): string => {
@@ -70,9 +71,6 @@ const isUnchanged = (stored: TMessage, shown: TMessage | undefined): boolean =>
 
 const isAfter = (message: TMessage, other: TMessage): boolean => (message.created_at ?? 0) > (other.created_at ?? 0);
 
-/** Requests that leave the list with an event of their own. The host never stores them. */
-const isRequest = (message: TMessage): boolean => message.type === 'permission' || message.type === 'ask';
-
 /** True while an event of the stream still has to settle the message. */
 export const isOpen = (message: TMessage): boolean => {
   if (message.type === 'thinking') return message.content.status !== 'done';
@@ -82,14 +80,29 @@ export const isOpen = (message: TMessage): boolean => {
   return message.status === 'pending';
 };
 
-/** The list is ahead of the store, unless it missed an event. Its object also keeps an opened card open. */
-const pickVersion = (stored: TMessage, shown: TMessage): TMessage => {
-  if (!isUnchanged(stored, shown) || (isOpen(shown) && !isOpen(stored))) return stored;
-  if (stored.type === 'text' && shown.type === 'text') return preferTextMessageVersion(shown, stored);
-  if (stored.type === 'thinking' && shown.type === 'thinking') {
-    return stored.content.content.length > shown.content.content.length ? stored : shown;
-  }
-  return shown;
+const hasEnded = (tool: TMessage): boolean =>
+  tool.type === 'acp_tool_call' && Boolean(tool.content?.update?.status) && !isOpen(tool);
+
+/** The words of a text or thinking block. */
+const wordsOf = (message: TMessage): string | undefined =>
+  message.type === 'text' || message.type === 'thinking' ? message.content.content : undefined;
+
+/**
+ * The stored row under the ID that the list knows it by, so that an opened card
+ * stays open. Its content stays, too, if the stored one says the same: the list
+ * can have the whole output of a tool. The child of a tool can also have
+ * reported more since the messages were read.
+ */
+const takeOver = (stored: TMessage, shown: TMessage | undefined): TMessage => {
+  if (!shown) return stored;
+  const keepsContent =
+    stored.type === 'acp_tool_call'
+      ? !hasEnded(stored) || hasEnded(shown)
+      : stored.type === 'tips' ||
+        (wordsOf(stored) !== undefined && wordsOf(stored) === wordsOf(shown) && !isOpen(shown));
+  const row = { ...stored, id: shown.id, content: keepsContent ? shown.content : stored.content } as TMessage;
+  const fields = Object.keys(row) as Array<keyof TMessage>;
+  return fields.every((field) => row[field] === shown[field]) ? shown : row;
 };
 
 /**
@@ -104,8 +117,23 @@ export function countMissingMessages(stored: TMessage[], list: TMessage[], gapAf
   return isReplayed(stored[0]) && isUnchanged(stored[0], list[positions[0]]) ? 0 : positions[0];
 }
 
-type StoredMessagesUpdate = {
-  /** The list when the stored messages were requested. */
+const findLastRequested = (list: TMessage[], shownAtRequest: TMessage[]): number => {
+  const requested = new Set(shownAtRequest.map((message) => message.id));
+  return list.findLastIndex((message) => requested.has(message.id));
+};
+
+/** True when the list has got new words since the request, so a turn has started or its end is still on its way. */
+export function hasNewWords(list: TMessage[], shownAtRequest: TMessage[]): boolean {
+  const lastRequested = findLastRequested(list, shownAtRequest);
+  const before = new Map(shownAtRequest.map((message) => [message.id, wordsOf(message)]));
+  return list.some((message, index) => {
+    if (wordsOf(message) === undefined) return false;
+    return index > lastRequested || (before.has(message.id) && before.get(message.id) !== wordsOf(message));
+  });
+}
+
+type StoredMessages = {
+  /** The list when the host was asked whether a turn runs. */
   shownAtRequest: TMessage[];
   /** The last row of an open search position. The messages behind it are not loaded. */
   gapAfterId?: string;
@@ -113,106 +141,71 @@ type StoredMessagesUpdate = {
   hasMoreBefore: boolean;
   /** The stored messages begin with the first one of the conversation. */
   reachesStart: boolean;
-  /** A turn runs, as far as this window knows. */
-  isRunning: boolean;
 };
 
 /**
- * Bring the list up to date with the newest stored messages.
+ * Show the newest stored messages, as if the chat had been opened again. No
+ * turn runs and no card waits, so the host has stored all that it ever stores:
+ * a message that is not among them any more is gone.
  *
- * After the agent has loaded its session, the messages from before have new
- * rows, and turns of other clients can be among them: the old rows must go.
- * Other rows are missing in the store because the host has not stored them yet,
- * or never does: a running reply, a thinking block, a card that waits for an
- * answer. These must stay.
- *
- * Returns undefined when the list has to stay as it is: nothing is stored yet,
- * or the messages do not reach back to an open search position. `keepsTop` is
- * false when the list now starts with the first stored message. `isIncomplete`
- * is true while a turn runs: the list can lack a part of it that only the end
- * of the turn reveals.
+ * Older pages and a search position stay in front. An answered card, which the
+ * host never stores, stays behind the row that it follows, until the agent
+ * loads its session again. A notice of this window always stays. `keepsTop` is
+ * false when the list now starts with the first stored message.
  */
-export function updateFromStoredMessages(
+export function showStoredMessages(
   list: TMessage[],
   stored: TMessage[],
-  { shownAtRequest, gapAfterId, hasMoreBefore, reachesStart, isRunning }: StoredMessagesUpdate
-): { messages: TMessage[]; keepsTop: boolean; isIncomplete: boolean } | undefined {
+  { shownAtRequest, gapAfterId, hasMoreBefore, reachesStart }: StoredMessages
+): { messages: TMessage[]; keepsTop: boolean } {
   const positions = findInList(stored, list);
   const storedAt = new Map(positions.map((position, index) => [position, index]));
-  const shared = positions.findIndex((position) => position >= 0);
-  const gapEnd = gapAfterId ? list.findIndex((message) => message.id === gapAfterId) + 1 : 0;
-  // The rows behind this one came in while the stored messages were read.
-  const requested = new Set(shownAtRequest.map((message) => message.id));
-  const lastRequested = list.findLastIndex((message) => requested.has(message.id));
-  // Older rows than the ones read can still be stored. But a load replaces all questions before its rows.
-  const lastReplayed = stored.findLast(isReplayed);
-  const isGone = (message: TMessage) =>
-    shared < 0 ||
-    reachesStart ||
-    isAfter(message, stored[shared]) ||
-    (lastReplayed !== undefined && !isReplayed(message) && isAfter(lastReplayed, message));
-  const hasGone = list.some(
-    (message, index) => index <= lastRequested && isStoredFirst(message) && !storedAt.has(index) && isGone(message)
-  );
-  if (shared < 0 && (gapEnd || (!stored.length && !hasGone))) return undefined;
+  const keys = new Map(stored.map((message, index) => [getStoredRowKey(message), index]));
 
-  // The stored messages in front of the list's first one are older, if the list has not been opened that far.
-  const firstOpened = hasMoreBefore && positions[shared] === 0 ? shared : 0;
-  // The agent has loaded its session since the list was read, if a replayed row is new or has moved, or if a row is
-  // gone that was stored before.
-  const isReloaded =
-    shared < 0 ||
-    hasGone ||
-    stored.some(
-      (message, index) => index >= firstOpened && isReplayed(message) && !isUnchanged(message, list[positions[index]])
-    );
-  const first = isReloaded ? 0 : firstOpened;
-
-  // The last load would have replaced these rows, so they were stored after it.
-  const sinceLoad = stored.flatMap((message, index) => (index >= first && isReplaceable(message) ? [index] : []));
-  // While a turn runs, nothing is taken over from there on: what the list lacks can still be on its way. For a turn
-  // that another window started, only a stored row tells that the host is still writing.
-  const isWriting = isRunning || sinceLoad.some((index) => stored[index].status === 'work');
-  const hasStart = positions[sinceLoad[0]] >= 0;
-  const end = isWriting && hasStart ? sinceLoad[0] : stored.length;
-
-  // What led to a message never changes. So the rows before a replayed one that has not moved stay.
+  // What led to a message never changes. So the rows before a replayed one that has not moved are still the same.
   const continuesList = positions[0] >= 0 && isReplayed(stored[0]) && isUnchanged(stored[0], list[positions[0]]);
-  const isAbove = (message: TMessage, index: number) =>
-    index < gapEnd || (continuesList && !isReplaceable(message) && isAfter(stored[0], message));
+  const gapEnd = gapAfterId ? list.findIndex((message) => message.id === gapAfterId) + 1 : 0;
+  const isOlder = (message: TMessage, index: number) =>
+    !reachesStart &&
+    stored.length > 0 &&
+    !storedAt.has(index) &&
+    isAfter(stored[0], message) &&
+    (index < gapEnd || (continuesList && !isReplaceable(message)));
+  const older = list.filter(isOlder);
+  // The stored messages in front of the list's first one are older, if the list has not been opened that far.
+  const top = storedAt.get(0);
+  const first = hasMoreBefore && top !== undefined && isUnchanged(stored[top], list[0]) ? top : 0;
 
-  const above = isReloaded ? list.filter((message, index) => !storedAt.has(index) && isAbove(message, index)) : [];
-  const messages = [...above];
-  let next = 0;
-  // An unstored row belongs to the turn of the stored one before it: a running reply stays, and an answered card goes
-  // with its turn. When the list lacks the start of a running turn, the row can be of that turn, too.
-  let isInCurrentTurn = isWriting && !hasStart;
-  const addListUntil = (until: number) => {
-    for (; next < until; next += 1) {
-      const message = list[next];
-      const match = storedAt.get(next);
-      if (match !== undefined) {
-        messages.push(match < end ? pickVersion(stored[match], message) : message);
-        if (isReplayed(message)) isInCurrentTurn = isWriting && !hasStart;
-        else if (isReplaceable(message)) isInCurrentTurn = true;
-      } else if (!isReloaded) {
-        messages.push(message);
-      } else if (isStoredFirst(message) && next <= lastRequested) {
-        isInCurrentTurn = false;
-      } else if ((isInCurrentTurn || next > lastRequested || isRequest(message)) && !isAbove(message, next)) {
-        messages.push(message);
-      }
-    }
-  };
-  if (!isReloaded) addListUntil(positions[shared]);
-  for (let index = first; index < end; index += 1) {
-    if (positions[index] < 0) messages.push(stored[index]);
-    else addListUntil(positions[index] + 1);
-  }
-  addListUntil(list.length);
+  const lastRequested = findLastRequested(list, shownAtRequest);
+  const followers = new Map<number, TMessage[]>();
+  const newest: TMessage[] = [];
+  let previous: number | undefined;
+  list.forEach((message, index) => {
+    const match =
+      storedAt.get(index) ?? (wordsOf(message) === undefined ? undefined : keys.get(getStoredRowKey(message)));
+    if (match !== undefined) {
+      if (isReplayed(message)) previous = undefined;
+      // A stored notice stays when the rest of its turn is replaced.
+      else if (isReplaceable(message) || previous !== undefined) previous = match;
+    } else if (index > lastRequested) newest.push(message);
+    else if (isOlder(message, index)) return;
+    else if (STORED_TYPES.has(message.type)) previous = undefined;
+    else if (previous !== undefined) {
+      // The clock of a remote window can be wrong. With the time of the row in front, it stays at its place.
+      const { created_at } = stored[previous];
+      const follower = message.created_at === created_at ? message : { ...message, created_at };
+      followers.set(previous, [...(followers.get(previous) ?? []), follower]);
+    } else if (message.type === 'tips') newest.push(message);
+  });
 
-  const keepsTop = isReloaded
-    ? above.length > 0 || (positions[0] === 0 && isUnchanged(stored[0], list[0]))
-    : positions[shared] > 0 || first === shared;
-  return { messages, keepsTop, isIncomplete: isWriting };
+  const messages = [
+    ...older,
+    ...stored
+      .map((message, index) => [takeOver(message, list[positions[index]]), ...(followers.get(index) ?? [])])
+      .slice(first)
+      .flat(),
+    ...newest,
+  ];
+  const keepsTop = older.length > 0 || first > 0 || (positions[0] === 0 && isUnchanged(stored[0], list[0]));
+  return { messages, keepsTop };
 }
