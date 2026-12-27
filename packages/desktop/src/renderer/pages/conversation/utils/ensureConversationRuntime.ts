@@ -3,6 +3,17 @@ import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import type { EnsureConversationRuntimeResponse } from '@/common/types/platform/acpTypes';
 
 const ensureRuntimeByConversation = new Map<string, Promise<EnsureConversationRuntimeResponse>>();
+const startListeners = new Map<string, Set<() => void>>();
+
+/** Run `listener` each time a request had to start this conversation's agent. */
+export function onConversationRuntimeStarted(conversation_id: string, listener: () => void): () => void {
+  const listeners = startListeners.get(conversation_id) ?? new Set();
+  startListeners.set(conversation_id, listeners.add(listener));
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size && startListeners.get(conversation_id) === listeners) startListeners.delete(conversation_id);
+  };
+}
 
 async function ensureRuntime(
   conversation_id: string,
@@ -15,6 +26,7 @@ async function ensureRuntime(
     signal?.throwIfAborted();
     try {
       const runtime = await ipcBridge.conversation.ensureRuntime.invoke(params);
+      if (runtime?.recovered) startListeners.get(conversation_id)?.forEach((listener) => listener());
       signal?.throwIfAborted();
       return runtime;
     } catch (error) {
@@ -44,4 +56,5 @@ export function ensureConversationRuntime(
 
 export function resetEnsureConversationRuntimeStateForTests(): void {
   ensureRuntimeByConversation.clear();
+  startListeners.clear();
 }
