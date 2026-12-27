@@ -38,9 +38,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   that runs code whenever Python starts.
 - A file must be a Python wheel (`.whl`).
 - **Private Git repositories:** turn on **Private Git** in **Install settings** first. Studio then uses the
-  SSH keys and Git credential helpers that you already have. It cannot ask you for a password. It refuses
-  an extension that itself needs something from another private Git repository (#173).
-- On Windows you cannot install an extension from Git.
+  SSH keys and Git credential helpers that you already have. It cannot ask you for a password.
+- On Windows you cannot install an extension from Git (#190).
 - You can undo one change, not several.
 - After you update Studio, extensions that you installed by name or from Git may have to be
   downloaded again.
@@ -68,7 +67,7 @@ Studio is based on [AionUi](https://github.com/iOfficeAI/AionUi) and keeps many 
 as scheduled tasks, chat channels and other agents. We have not tested all of them again for this Beta.
 Some help links still open AionUi pages.
 
-<!-- PENDING:start. Written on 2026-12-27. Each line names the work that removes it. Delete a line when that work is merged and in the release. Move a line that stays into a section above. Then delete this block. -->
+<!-- PENDING:start. Written on 2026-12-27. Each line names the work it depends on. That work counts only when it is in the release: merged, and with the host and adapter versions it needs. First list: delete a line when its work is in, or move it into a section above if the limit stays. Second list: move a line into a section above when its work is in, or delete it if the work is not. Then delete this block. -->
 
 ## Pending: goes away when the named work is merged
 
@@ -85,6 +84,15 @@ Some help links still open AionUi pages.
 - In some of our automated tests, the second answer did not appear after a restart or a branch (#177).
 - Once, a delegated task still showed as running after the agent had restarted (#179).
 - We have not tested Aelix Analytics inside Studio (#10).
+
+## Pending: applies when the named work is merged
+
+- Studio refuses an extension that itself needs something from another private Git repository (#173).
+- An assistant made from an Aelix profile with a `tools:` list has only those tools. In a Team it can do
+  its own work, but it cannot message members, create them or use the task list (#146). If you want that,
+  make a separate profile for Teams and add the Team tools to its list, for example
+  `aionui-team__team_send_message` and `aionui-team__team_spawn_agent`. A profile that names Team tools
+  does not work outside a Team.
 
 <!-- PENDING:end -->
 
