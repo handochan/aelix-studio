@@ -353,8 +353,14 @@ try {
   );
   await until(() => first.state.phase === 'ready', 'and the window stays connected');
   assert.equal(first.state.children[stopped].end, null);
+  const lists = first.writes('list').length;
   await writeFile(join(workspace, 'hold.done'), '');
   await until(idle, 'the command is over');
+  // The idle parent does not prove that ACP takes writes again. The list it asks for after a command does.
+  await until(
+    () => first.writes('list').length > lists && first.state.phase === 'ready',
+    'and the children are listed again'
+  );
 
   // === steer with a lost reply, and stop from the other window ===
   first.post({ type: 'loseReply', match: '/children/steer' });
