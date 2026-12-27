@@ -37,6 +37,21 @@ function stop(message) {
   process.exit(1);
 }
 
+/**
+ * GitHub's list can miss the new draft or its last files for a moment. Read it again a few times, and return
+ * the last answer for the strict comparison. A listed file that differs is no delay, so it does not wait.
+ */
+function listUploaded(staged) {
+  for (const seconds of [1, 2, 4, 8]) {
+    const found = releases().filter(isOfTag);
+    const listed = found.find(({ name }) => name === uploading)?.assets.map(({ name }) => name);
+    if (staged.every(({ name }) => listed?.includes(name))) return found;
+    console.log(`GitHub does not list every uploaded file yet. Reading the list again in ${seconds} s.`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+  }
+  return releases().filter(isOfTag);
+}
+
 /** Upload under the temporary title, compare every file, and only then give the draft its real title. */
 function createDraft(staged) {
   const options = ['--draft', '--verify-tag', '--title', uploading, '--notes-file', `docs/releases/${tag}.md`];
@@ -45,7 +60,7 @@ function createDraft(staged) {
   const files = staged.map(({ name }) => path.join(directory, name));
   run('gh', 'release', 'create', tag, '-R', repository, ...options, ...files);
 
-  const found = releases().filter(isOfTag);
+  const found = listUploaded(staged);
   const own = found.find(({ name }) => name === uploading);
   assert(own?.draft, 'The draft of this run is gone or already published');
   ownId = own.id;
