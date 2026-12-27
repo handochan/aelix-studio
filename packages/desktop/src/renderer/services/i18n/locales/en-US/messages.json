@@ -23,6 +23,11 @@
     "tickAria": "Jump to message {{index}}",
     "searchAria": "Search conversation"
   },
+  "older": {
+    "loading": "Loading older messages…",
+    "agentNotRunning": "This conversation has older messages. They can be loaded once the agent runs.",
+    "failed": "Older messages could not be loaded."
+  },
   "availableCommands": "{{count}} Available Commands",
   "availableCommands_one": "{{count}} Available Command",
   "availableCommands_other": "{{count}} Available Commands",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "Conversation exported to: {{path}}",
   "export.saveFailed": "Failed to export conversation",
   "export.prepareFailed": "Failed to prepare conversation export",
+  "export.agentNotRunning": "Nothing was exported, because older messages are missing. They can be loaded once the agent runs.",
+  "export.incomplete": "Nothing was exported, because some messages could not be loaded. Try again.",
   "export.unavailable": "Conversation export is unavailable",
   "unknownMessageType": "Unknown message type: {{type}}",
   "permissionRequest": "Permission Request",

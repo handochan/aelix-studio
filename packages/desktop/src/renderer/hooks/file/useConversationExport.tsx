@@ -4,7 +4,7 @@ import type { TChatConversation } from '@/common/config/storage';
 import { Button } from '@arco-design/web-react';
 import type { SlashCommandMenuItem } from '@/renderer/components/chat/SlashCommandMenu';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
-import { loadAllConversationMessagesPaged } from '@/renderer/utils/chat/messagePagination';
+import { isAgentNotRunning, loadAllConversationMessagesPaged } from '@/renderer/utils/chat/messagePagination';
 import {
   type ExportTranscriptLabels,
   buildConversationExportText,
@@ -55,6 +55,26 @@ type UseConversationExportResult = {
   handleKeyDown: (event: ReactKeyboardEvent) => boolean;
   submitFilename: () => Promise<void>;
 };
+
+class IncompleteExportError extends Error {
+  constructor(readonly textKey: string) {
+    super('Not every message could be loaded');
+  }
+}
+
+/** Load every message, or fail: a file with a part of them would look complete. */
+async function loadAllMessages(conversationId: string): Promise<TMessage[]> {
+  try {
+    return await loadAllConversationMessagesPaged(conversationId, { loadOlder: true });
+  } catch (error) {
+    throw new IncompleteExportError(
+      isAgentNotRunning(error) ? 'messages.export.agentNotRunning' : 'messages.export.incomplete'
+    );
+  }
+}
+
+const getFailureKey = (error: unknown, otherwise: string): string =>
+  error instanceof IncompleteExportError ? error.textKey : otherwise;
 
 export function useConversationExport(options: UseConversationExportOptions): UseConversationExportResult {
   const { conversation_id, workspace, t, messageApi } = options;
@@ -118,7 +138,7 @@ export function useConversationExport(options: UseConversationExportOptions): Us
       return null;
     }
 
-    const messages = messagesRef.current ?? (await loadAllConversationMessagesPaged(conversation_id));
+    const messages = messagesRef.current ?? (await loadAllMessages(conversation_id));
     messagesRef.current = messages;
     const transcript = buildConversationExportText(conversation, messages, transcriptLabels);
     transcriptRef.current = transcript;
@@ -151,14 +171,14 @@ export function useConversationExport(options: UseConversationExportOptions): Us
       }
 
       baseDirectoryRef.current = resolveExportBaseDirectory(workspace, desktopPath);
-      const messages = await loadAllConversationMessagesPaged(conversation_id);
+      const messages = await loadAllMessages(conversation_id);
       messagesRef.current = messages;
       setFilename(buildDefaultExportFileName(conversation.id, getDefaultExportFileNameSource(conversation, messages)));
       setActiveIndex(0);
       setStep('menu');
-    } catch {
+    } catch (error) {
       console.error('[useConversationExport] Failed to open export flow');
-      messageApi.error?.(t('messages.export.prepareFailed'));
+      messageApi.error?.(t(getFailureKey(error, 'messages.export.prepareFailed')));
     }
   }, [conversation_id, loadConversation, messageApi, t, workspace]);
 
@@ -174,9 +194,9 @@ export function useConversationExport(options: UseConversationExportOptions): Us
       await copyText(transcript);
       messageApi.success?.(t('messages.export.copySuccess'));
       closeExportFlow();
-    } catch {
+    } catch (error) {
       console.error('[useConversationExport] Failed to copy export');
-      messageApi.error?.(t('messages.export.copyFailed'));
+      messageApi.error?.(t(getFailureKey(error, 'messages.export.copyFailed')));
     } finally {
       setLoading(false);
     }
@@ -231,9 +251,9 @@ export function useConversationExport(options: UseConversationExportOptions): Us
         duration: 5000,
       });
       closeExportFlow();
-    } catch {
+    } catch (error) {
       console.error('[useConversationExport] Failed to save export');
-      messageApi.error?.(t('messages.export.saveFailed'));
+      messageApi.error?.(t(getFailureKey(error, 'messages.export.saveFailed')));
     } finally {
       setLoading(false);
     }

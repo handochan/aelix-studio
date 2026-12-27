@@ -204,8 +204,9 @@ export function useAutoScroll({ messages, itemCount }: UseAutoScrollOptions): Us
     const previousLength = previousListLengthRef.current;
     const lastMessage = messages[messages.length - 1];
     const previousLastMessage = previousLastMessageRef.current;
-    const isNewMessage = currentListLength > previousLength;
     const isLastMessageUpdated = currentListLength > 0 && lastMessage !== previousLastMessage;
+    // Older messages above the list are not new: its last message is still the same.
+    const isNewMessage = currentListLength > previousLength && isLastMessageUpdated;
 
     previousListLengthRef.current = currentListLength;
     previousLastMessageRef.current = lastMessage;

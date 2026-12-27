@@ -23,6 +23,11 @@
     "tickAria": "跳轉到第 {{index}} 則訊息",
     "searchAria": "搜尋對話內容"
   },
+  "older": {
+    "loading": "正在載入更早的訊息…",
+    "agentNotRunning": "此對話還有更早的訊息。代理執行後即可載入。",
+    "failed": "無法載入更早的訊息。"
+  },
   "availableCommands": "{{count}} 個可用指令",
   "availableCommands_one": "{{count}} 個可用指令",
   "availableCommands_other": "{{count}} 個可用指令",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "對話已匯出到：{{path}}",
   "export.saveFailed": "匯出對話失敗",
   "export.prepareFailed": "準備匯出對話失敗",
+  "export.agentNotRunning": "缺少更早的訊息，因此未匯出。代理執行後即可載入這些訊息。",
+  "export.incomplete": "部分訊息無法載入，因此未匯出。請再試一次。",
   "export.unavailable": "目前無法匯出對話",
   "unknownMessageType": "未知訊息類型：{{type}}",
   "permissionRequest": "權限請求",
