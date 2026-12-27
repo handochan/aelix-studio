@@ -665,14 +665,18 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     말하지 않는 `CHECKOUT_COPY_REFUSED`로 끝난다. 하위 경로 설치의 복사 거절은 1b대로 `SUBDIRECTORY_INVALID`다.
   - Git 인증 helper와 설치 도구를 실행하기 전에 설정에 직접 적은 암호·토큰을 `PRIVATE_GIT_INLINE_SECRET`으로
     거절한다. 거절하는 것은 리터럴 값뿐이다. 주소의 암호, `password=`·`token=`·`--token` 등 인증 이름 뒤의 값과
-    `--pat`·`--auth`·`--key` 뒤의 경로가 아닌 값(조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값
+    `--pat` 뒤의 경로가 아닌 값(조회인 `$TOKEN`·`"$(pass …)"`·백쿼트는 받는다), 리터럴 기본값
     (`${TOKEN:-…}`), 인증 필드에 대응하는 printf 인수(`command printf`·`/usr/bin/printf` 포함), heredoc 본문의 인증
     필드(따옴표 구분자면 `$`도 리터럴)다. printf 형식 지정자(`password=%s`)는 값이 아니라 그 인수를 따로 본다.
     helper 명령은 `sh`처럼 단어로 읽고(따옴표·이스케이프·`$'…'`, 명령 치환 안쪽, heredoc 본문) 그 단어로 판정한다.
     그래서 `"pass""word=…"`·`p\assword=…`·`password=$'…'`도 같은 리터럴이고, 주석 안의 글은 판정하지 않는다.
-    계산한 값(`P=…; echo "password=$P"`, `$(echo …)`, base64, `printf -v`, 변수에 담은 형식), 위치 인수와 `-p` 같은
-    짧은 옵션은 찾지 못하지만 비공개 Git의 출력은 모두 보류되므로 밖으로 나가지 않는다. 나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로
-    Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버리고, `get`·`store`·
+    출력이 다른 명령으로 들어가는 명령(치환 안쪽, 파이프 앞)의 `--이름 값`은 조회할 항목의 이름일 때가 많아 판정하지
+    않는다(`$(lpass show --password github.com)`). `--key`·`--auth`도 이름이나 방식을 가리키는 일이 많아 판정하지
+    않는다. 다른 호스트용 항목(`credential.<url>.…`)에 비밀이 있으면 그 항목만 빼고 설치를 계속한다. 그 호스트에 있는
+    submodule은 그 항목 없이 가져온다.
+    계산한 값(`P=…; echo "password=$P"`, `$(echo …)`, base64, `printf -v`, 변수에 담은 형식), 위의 조회 옵션에 적은
+    리터럴, 위치 인수와 `-p` 같은 짧은 옵션은 찾지 못하지만 비공개 Git의 출력은 모두 보류되므로 밖으로 나가지 않는다.
+    나머지 `credential.*`는 빈 helper 재설정과 사용자 지정 항목까지 순서대로 Studio의 네트워크 Git에 전달한다. helper는 Git과 같은 명령·인수로 실행하며 stderr만 버리고, `get`·`store`·
     `erase`를 Git이 보내는 그대로 받는다. 그래서 `get` 중에 갱신한 token·refresh token(git-credential-oauth, GCM 등)도
     Git의 `store`로 사용자 저장소에 남는다. 예외는 Git 내장 `store`·`cache` helper가 파일·socket을 리터럴 절대 경로로
     지정하지 않은 경우(기본 위치, 상대 경로, `~`·변수)다. 그 위치가 이 실행의 HOME(`~/.git-credentials`,
@@ -723,22 +727,28 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
       HTTP는 세지도 확인하지도 않는다. 환경 marker는 평가하지 않으므로 다른 플랫폼용 참조도 센다.
     - pip이 가져오려고 할 때: `[project].dynamic`에 `dependencies`가 있거나 `[project]` 표가 없거나(`setup.py`
       프로젝트) `pyproject.toml`을 읽을 수 없을 때의 런타임 의존성, 빌드 backend가 `get_requires_for_build_wheel`로
-      더하는 요구, extras(`optional-dependencies`), 의존성의 의존성, 이름 설치의 의존성은 설치 도구를 실행해야 알 수
-      있다. 설치 도구가 실패하고, pip의 마지막 오류 줄(`ERROR: Failed to build '<이름>' when git …`)이 이름 있는
-      의존성을 가리키고, 그 주소가 SSH이거나 Git이 로그인을 요구했으면(`dependencyNeedingGitAccess`) 같은
-      `PRIVATE_GIT_DEPENDENCY`로 끝낸다. 설치하는 저장소 자체가 로그인을 요구한 경우(pip은 이름 대신 `git+` 주소를
-      적는다)와 저장소 없음·네트워크·빌드 오류는 `INSTALLER_FAILED` 그대로다. pip의 문구가 바뀌거나 Git의 문구가 번역되어
-      있으면 `INSTALLER_FAILED`와 같은 출력으로 끝나며, 인증 정보가 넘어가지 않는 것은 이 문구와 무관하다.
+      더하는 요구, extras(`optional-dependencies`), 의존성의 의존성, 이름 설치와 이름 업그레이드의 의존성은 설치 도구를
+      실행해야 알 수 있다. 설치 도구가 실패하면 실행을 끝낸 오류 줄을 본다(`dependencyNeedingGitAccess`). 출력을 끝에서부터
+      읽어, pip이 따로 실행한 pip의 단계(`installing build dependencies`·`installing backend dependencies`)를 건너뛴 첫
+      오류 줄이 `ERROR: Failed to build '<이름>' when git …`이고, 이름 있는 의존성을 가리키며, 그 주소가 SSH이거나
+      Git이 로그인을 요구했으면 같은 `PRIVATE_GIT_DEPENDENCY`로 끝낸다. 업그레이드의 새 버전이 소스 묶음이면 index를
+      확인하는 단계에서 이미 빌드하므로 거기서도 같은 판정을 한다. 설치하는 저장소 자체가 로그인을 요구한 경우(pip은
+      이름 대신 `git+` 주소를 적는다), 저장소 없음·네트워크·빌드 오류, 빌드가 pip과 같은 줄을 출력하고 다른 이유로
+      실패한 경우는 `INSTALLER_FAILED` 그대로다. Git의 문구가 번역되면(Linux) 알아볼 수 없으므로 온라인 실행의 환경에
+      `LANGUAGE=en`을 준다. 설치 도구 출력에 나오는 Git 문구도 영어가 된다. pip의 문구가 바뀌면 `INSTALLER_FAILED`와 같은
+      출력으로 끝나며, 인증 정보가 넘어가지 않는 것은 이 문구와 무관하다. 번들의 pip으로 이 문구를 확인하는 시험은 번들
+      사본이 있어야 돌므로 CI에서는 건너뛴다. 번들의 pip을 올릴 때 로컬에서 실행한다.
     - 화면은 그 패키지를 이름으로 지정해 내부 패키지 index나 wheel 파일로 설치하라고 안내하고, 접힌 "자세히"에
-      `detail`을 보여 준다. 빌드 전 거절의 `detail`에는 의존성 이름과 선언 위치만 있고 주소는 없다. wheel의
-      `DIRECT_REFERENCE`도 같은 방식으로 어느 패키지인지 보여 준다.
+      `detail`을 보여 준다. 두 코드의 `detail`에는 문장이 없고 값만 있어 번역할 것이 없다. 빌드 전 거절은 의존성
+      이름과 선언 위치(주소는 없음), pip이 찾은 것은 의존성 이름, wheel의 `DIRECT_REFERENCE`는 파일과 직접 참조다.
     - **[실행: 실제 `tomllib`로 정적·동적·여러 줄 배열·표 없음·파일 없음·링크·TOML 아님, 판정 단위 시험, 실제 Git
       확인이 공개 저장소(dumb HTTP)는 공개로, 401과 응답 없음(시간 초과)은 공개가 아닌 것으로 보는 것, 서비스에서 SSH
       의존성(런타임·빌드)이 설치 도구 실행 전에 거절되고, 같은 호스트의 공개 의존성은 확인 한 번 뒤 설치 도구로
       가고 로그인을 요구하면 거절되며, 확인이 사용자 helper·agent 없는 환경에서 실행되는 것, 설치 앱
       qualification에서 번들 Python의 reader가 SSH 의존성을 읽어 거절하는 것(reader가 읽지 못하면 설치가 계속되므로
       조용히 꺼지지 않게 확인한다). 번들의 native·pip 26.2.2로 이름 설치, 이름 설치 의존성의 의존성, Git 설치의 빌드
-      요구가 `PRIVATE_GIT_DEPENDENCY`로 끝나는 것(`tests/integration/studioExtensions.test.ts`). 단위 시험은 PATH의
+      요구가 `PRIVATE_GIT_DEPENDENCY`로 끝나는 것(`tests/integration/studioExtensions.test.ts`). 독일어·한국어 locale의
+      Git 2.47이 `LANGUAGE=en`에서 영어로 답하는 것. 단위 시험은 PATH의
       Python 3.11 이상 `tomllib`로 reader를 실행한다(docs/contributing/development.md)]**
 
   - WebUI도 같은 서비스 응답을 쓴다. 터미널 CLI(#171)가 재사용할 설정 읽기·helper 변환·비공개 Git 실행 함수는
