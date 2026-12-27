@@ -31,6 +31,14 @@ No Studio permission-restore patch or backend override is used. The old forwardi
 harness and migration 044 are removed; see `docs/studio-preview/README.md` for the
 internal test database reset and phase-two acceptance scope.
 
+`probes/sessionHolder.mjs` puts the installed app and the unmodified public terminal client on one
+native session (#30). A scripted model keeps the client's turn open. Meanwhile Studio must hide its
+input, name the client, and refuse a message that still reaches the host. After the client closes,
+Studio must show the client's turn once and build on it, and the session file must not branch. The
+other direction is checked too: the client refuses while Studio has the session. Intel Macs and
+Windows show the general text, because native v0.1.1 cannot prove the holder there. The phase runs
+outside the Linux tracer: the proof has 75 ms, which a traced process can miss.
+
 The #51 launch failure's root cause remains **unconfirmed**. PR #45 observed the
 third Linux main process exit with code 0 and no signal before identity
 evaluation. The new smoke launches exactly once: a clean spontaneous exit still

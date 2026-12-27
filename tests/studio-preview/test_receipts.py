@@ -310,6 +310,42 @@ class FailedAuditReceiptTests(unittest.TestCase):
             self.assertEqual((saved['status'], saved['smokeStatus'], saved['extensionQualification']['status']),
                              ('failed', 'failed', 'passed'))
 
+    def test_session_holder_failure_is_kept_and_blocks_the_release_receipt(self):
+        def run_probe(verdict, error=None):
+            def run(command, **options):
+                self.assertEqual(options['timeout'], acceptance.SESSION_HOLDER_TIMEOUT)
+                self.assertIn('native', Path(command[command.index('--python') + 1]).parts)
+                if verdict is not None:
+                    (Path(command[command.index('--output') + 1]) / 'session-holder.json').write_text(json.dumps(verdict))
+                if error:
+                    raise error
+            return run
+
+        failed = dict(status='failed', stage='studio-while-client-holds', checks=['client_refuses'])
+        exit_error = acceptance.subprocess.CalledProcessError(1, 'node')
+        for verdict, error, status, stage in (
+                (dict(status='passed', checks=['a']), None, 'passed', None),
+                (failed, exit_error, 'failed', 'studio-while-client-holds'),
+                # A verdict that says "passed" does not outweigh a probe that ended with an error.
+                (dict(status='passed'), exit_error, 'failed', None),
+                (None, acceptance.subprocess.TimeoutExpired('node', 1), 'failed', None)):
+            with self.subTest(status=status, stage=stage), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / 'acceptance.json'
+                (root / 'permission').mkdir()
+                (root / 'permission/session-holder.json').write_text('{"status": "passed", "stage": "old run"}')
+                report = dict(status='passed', target='darwin-arm64', failedAudits=[])
+                with patch.object(acceptance.subprocess, 'run', side_effect=run_probe(verdict, error)):
+                    acceptance.qualify_session_holder(report, output, root / 'runtime', {})
+                self.assertEqual((report['status'], report['sessionHolder']['status']), (status, status))
+                self.assertEqual(report['sessionHolder'].get('stage'), stage)
+                # releaseReceipt.mjs accepts an installer only with smokeStatus "passed".
+                acceptance.record_extension_qualification(
+                    report, output, acceptance.AuditedSessions(root / 'host', root / 'python', root),
+                    lambda receipt, timeout: receipt.write_text('{"status": "passed"}'))
+                saved = json.loads(output.read_text())
+                self.assertEqual((saved['status'], saved['smokeStatus']), (status, status))
+
     def test_running_or_old_passed_receipt_never_survives_a_failure(self):
         for status in ('running','passed'):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:

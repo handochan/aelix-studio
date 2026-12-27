@@ -38,6 +38,8 @@ EXTENSIONS_CAPTURE_TIMEOUT = 300
 DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 600
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 420
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
+# The check ends itself after 90 to 120 seconds for the launch and 240 for the rest, and then closes the app.
+SESSION_HOLDER_TIMEOUT = 420
 
 INSTALL_PROGRESS_PROBE = r"""
 $ErrorActionPreference = 'Stop'
@@ -314,6 +316,29 @@ def record_extension_qualification(report, output, audits, verify, *, signature=
         if extension_report.is_file():
             report['extensionsQualificationSha256'] = digest(extension_report)
         output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+
+
+def qualify_session_holder(report, output, runtime, env):
+    """Check that the installed Studio and the public terminal client never write to one session together.
+
+    This phase runs without the Linux tracer. The client proves who it is within 75 ms, and a traced process
+    can miss that. A failure is only recorded here, so that the extension evidence is still collected.
+    """
+    directory = output.parent / 'permission'
+    directory.mkdir(parents=True, exist_ok=True)
+    verdict = directory / 'session-holder.json'
+    verdict.unlink(missing_ok=True)
+    probe = Path(__file__).parents[1] / 'host-release/probes/sessionHolder.mjs'
+    failure = {}
+    try:
+        subprocess.run(['node', '--import', 'tsx', str(probe), '--python', str(venv_path(runtime, 'native')),
+                        '--output', str(directory)], check=True, cwd=ROOT, env=env, timeout=SESSION_HOLDER_TIMEOUT)
+    except (subprocess.SubprocessError, OSError) as error:
+        failure = dict(status='failed', exceptionKind=type(error).__name__)
+    saved = json.loads(verdict.read_text(encoding='utf-8')) if verdict.is_file() else dict(status='failed')
+    report['sessionHolder'] = {**saved, **failure}
+    if report['sessionHolder']['status'] != 'passed':
+        report['status'] = 'failed'
 
 
 def assert_windows_install_unused():
@@ -703,6 +728,7 @@ def main(args):
                               wholeAppUnparsedRecords=sum(item['wholeAppUnparsedRecords'] for item in audits.sessions))
             if kind == 'dmg':
                 report.update(dmgSha256=report['artifactSha256'], dmgBytes=report['artifactBytes'], mountedDmgCopy=True)
+            qualify_session_holder(report, output, runtime, environment)
             extensions = AuditedSessions(core, installed_python, audits.directory,
                                          ledger='outbound-extensions-sessions.json')
             record_extension_qualification(
@@ -729,6 +755,8 @@ def main(args):
             raise ValueError('Owned installer files remain after cleanup')
         if audits.failed:
             raise RuntimeError('Installed host/native outbound audit failed: ' + ', '.join(audits.failed))
+        if report['sessionHolder']['status'] != 'passed':
+            raise RuntimeError('Installed Studio and the terminal client did not keep one writer per session')
 
 
 if __name__ == '__main__':
