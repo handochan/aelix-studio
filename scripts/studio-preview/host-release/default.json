@@ -1,29 +1,29 @@
 {
   "repository": "handochan/aelix-studio-host",
-  "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
-  "tree": "c1decf1c04a57ab1e8dd547efecfbd648597652d",
+  "commit": "4a41286b8380b0f13ea70fcfcac341a087ee623d",
+  "tree": "f825c50c868acb5a23b38c31d9688790265d439c",
   "upstream": {
     "repository": "iOfficeAI/AionCore",
     "tag": "v0.2.2",
     "commit": "47e66d0d151123e973b3fd1e77afcb5671b3f8c5",
-    "commitsSinceUpstream": 257
+    "commitsSinceUpstream": 346
   },
   "rustToolchain": "1.95.0",
-  "cargoLockSha256": "97dd49b57c9788f2bb7f3f322d6ac4ef1ef1c18136b42a9bb678bac1fdcba28f",
+  "cargoLockSha256": "5102dd9df64f185cda05022963da73c36cf5165537189a46eb10f336aa55dbec",
   "licenseSha256": "a515d5a76da6c082f0d3d33a597bf82e32ecdac8841ed1783ac081ebd6d62ebf",
   "noticeSha256": "158080aa23449dd5a259f2d254e1ab18d4ad3e250c54b40e656b7e8a596dade3",
   "schema": "aelix-studio.host-release/1",
-  "tag": "host-v0.2.2-aelix.14",
-  "provenanceFile": "aelix-studio-host-0.2.2-aelix.14-provenance.json",
-  "provenanceSha256": "544c03adae23d2422c7b9beb8d3973212a357c168439a6f2dc940bc2c5442244",
+  "tag": "host-v0.2.2-aelix.15",
+  "provenanceFile": "aelix-studio-host-0.2.2-aelix.15-provenance.json",
+  "provenanceSha256": "56621490951ab9dcf10416a5043e6cc75c68cba0d13ffc8d0844dc884068134b",
   "targets": {
     "darwin-arm64": {
       "rustTarget": "aarch64-apple-darwin",
-      "archive": "aelix-studio-host-0.2.2-aelix.14-aarch64-apple-darwin.tar.gz",
-      "archiveSha256": "fdb6fa7f436275b9d8f38d57b26823f11a808d1aab1f87b7d9a8462558d0029b",
+      "archive": "aelix-studio-host-0.2.2-aelix.15-aarch64-apple-darwin.tar.gz",
+      "archiveSha256": "42dbb0fef8ab38796b9020f1bda2ede090e0c6576687267d34ad34ed587b7583",
       "binary": "aelix-studio-host",
-      "binarySha256": "25288265cbedb9fe8715eef3595e2212d4dce67d6d92f6e085bedfa785ab9284",
-      "binaryCodeSha256": "63ec54e1c7e2f6d37da6a56169fd0408a64d0125b2eeab4d21e2050819dd5214",
+      "binarySha256": "890542065634f1449cb2825a78403d91a2fe0ccbb7bb8200e599c6949ff4cddc",
+      "binaryCodeSha256": "74ea8f49b97ba0c827ace5ee4ef8e586efb52621654e5557cf6cd8d955750044",
       "rustFlags": "",
       "cargoVersion": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
       "rustcVersionVerbose": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: aarch64-apple-darwin\nrelease: 1.95.0\nLLVM version: 22.1.2",
@@ -167,12 +167,12 @@
         ],
         "configSha256": "5cc2fbe6295d4e424ce1146782d95c9a89d10a4b63b4f187f5e6f747ebf03a70",
         "crateCount": 487,
-        "denySha256": "0e340a7ae4d8bb110bf80e3e0f45f8df48421b169eb38eb5705b62d089ac8eb4",
+        "denySha256": "89bfd281cd4bca7e7b237207f968e7e81e133c4aef1815f71311e176faf0111f",
         "errorDiagnostics": 0,
         "exitCode": 0,
         "files": {
-          "THIRD-PARTY-NOTICES.txt": "1ae713e85142074e685489e7d98302ff42d9edc72b73e45d5d3b5804666ccb42",
-          "third-party-licenses.json": "41187cf5baae970a9b1ec9c305f15a5452da43568a4a4392a4fd421dcaf9669e"
+          "THIRD-PARTY-NOTICES.txt": "8c07c9f98aefc54ea0d2daac56c554a664a1bf7d8be4a4070ccc57635151a728",
+          "third-party-licenses.json": "b634bd02318e0851a64df0ccbea52a48016aa6a9fe6a3b350c05ee165ed4e413"
         },
         "generatorSha256": "7caedc66cef3806b413b31ee560c7171a45d7db1ba9f6547f5a8de5e174d6b02",
         "helperSha256": {
@@ -191,11 +191,11 @@
         "rawResultSha256": "534657d04d490add615fbc1b7652c11d62a45e05ea219841a7f05131066f7635",
         "rustTarget": "aarch64-apple-darwin",
         "sourceRelease": {
-          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/README.md#rebuilding-with-modified-lgpl-sources",
-          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/Cargo.lock",
-          "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
-          "label": "host-v0.2.2-aelix.14",
-          "releaseTag": "host-v0.2.2-aelix.14",
+          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/README.md#rebuilding-with-modified-lgpl-sources",
+          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/Cargo.lock",
+          "commit": "4a41286b8380b0f13ea70fcfcac341a087ee623d",
+          "label": "host-v0.2.2-aelix.15",
+          "releaseTag": "host-v0.2.2-aelix.15",
           "repository": "https://github.com/handochan/aelix-studio-host",
           "sourceAsset": {
             "crate": "libgit2-sys",
@@ -204,7 +204,7 @@
             "url": "https://static.crates.io/crates/libgit2-sys/libgit2-sys-0.18.4+1.9.3.crate",
             "version": "0.18.4+1.9.3"
           },
-          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.14"
+          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.15"
         },
         "status": "passed",
         "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -244,11 +244,11 @@
     },
     "darwin-x64": {
       "rustTarget": "x86_64-apple-darwin",
-      "archive": "aelix-studio-host-0.2.2-aelix.14-x86_64-apple-darwin.tar.gz",
-      "archiveSha256": "0f558ae3512433a7e81ace42bfc0de27408db41eaf7b61a7b9d6422af7efa174",
+      "archive": "aelix-studio-host-0.2.2-aelix.15-x86_64-apple-darwin.tar.gz",
+      "archiveSha256": "b28f5f970b9ee0f79a4e41e89d86f6d609543293f788de5b7c65d576bdfba033",
       "binary": "aelix-studio-host",
-      "binarySha256": "c75413a372344c1be21929c74b0c2982853460ef6dac3fc7e19134dd7833b342",
-      "binaryCodeSha256": "7a6b97db95ed8a0cff2481a1e0bf9f630da8fd5e99455bfb5ba77bee38e0b101",
+      "binarySha256": "481e2b9bf4a72986dcfa24a340ba98f5694f0077deb4ef167de3e8c9982f49b3",
+      "binaryCodeSha256": "d5666718df2b0d4a75671838d951f00e8c15151cefc8ca716fdcda36a18e8694",
       "rustFlags": "",
       "cargoVersion": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
       "rustcVersionVerbose": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-apple-darwin\nrelease: 1.95.0\nLLVM version: 22.1.2",
@@ -392,12 +392,12 @@
         ],
         "configSha256": "5cc2fbe6295d4e424ce1146782d95c9a89d10a4b63b4f187f5e6f747ebf03a70",
         "crateCount": 488,
-        "denySha256": "0e340a7ae4d8bb110bf80e3e0f45f8df48421b169eb38eb5705b62d089ac8eb4",
+        "denySha256": "89bfd281cd4bca7e7b237207f968e7e81e133c4aef1815f71311e176faf0111f",
         "errorDiagnostics": 0,
         "exitCode": 0,
         "files": {
-          "THIRD-PARTY-NOTICES.txt": "d26854ba775acb692a70649b39e71378818a36d44f6b4b069656432f0ec222e1",
-          "third-party-licenses.json": "af220578436c1e752c632130d14ef4cc8d4dada19072f5c987648d4c6edbf837"
+          "THIRD-PARTY-NOTICES.txt": "9c493c5df05b1dc09b125f0d818a323423798d28a28b3dc93dc2cfafc79b1c06",
+          "third-party-licenses.json": "d355f77d28ea2709bb8bcee9d8430dca1a8220a7b77ee0dac8ba08cb97671684"
         },
         "generatorSha256": "7caedc66cef3806b413b31ee560c7171a45d7db1ba9f6547f5a8de5e174d6b02",
         "helperSha256": {
@@ -416,11 +416,11 @@
         "rawResultSha256": "92b10b46c652e49ba307a298d0aa0a605129ec9ee915d684245679c7764a541d",
         "rustTarget": "x86_64-apple-darwin",
         "sourceRelease": {
-          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/README.md#rebuilding-with-modified-lgpl-sources",
-          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/Cargo.lock",
-          "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
-          "label": "host-v0.2.2-aelix.14",
-          "releaseTag": "host-v0.2.2-aelix.14",
+          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/README.md#rebuilding-with-modified-lgpl-sources",
+          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/Cargo.lock",
+          "commit": "4a41286b8380b0f13ea70fcfcac341a087ee623d",
+          "label": "host-v0.2.2-aelix.15",
+          "releaseTag": "host-v0.2.2-aelix.15",
           "repository": "https://github.com/handochan/aelix-studio-host",
           "sourceAsset": {
             "crate": "libgit2-sys",
@@ -429,7 +429,7 @@
             "url": "https://static.crates.io/crates/libgit2-sys/libgit2-sys-0.18.4+1.9.3.crate",
             "version": "0.18.4+1.9.3"
           },
-          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.14"
+          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.15"
         },
         "status": "passed",
         "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -469,17 +469,17 @@
     },
     "linux-arm64": {
       "rustTarget": "aarch64-unknown-linux-gnu",
-      "archive": "aelix-studio-host-0.2.2-aelix.14-aarch64-unknown-linux-gnu.tar.gz",
-      "archiveSha256": "f59d49fa4d922a134a0f9bda2aee4331561e54488ecee5d0a51b62f0507a8d11",
+      "archive": "aelix-studio-host-0.2.2-aelix.15-aarch64-unknown-linux-gnu.tar.gz",
+      "archiveSha256": "7cb8784afa0fd7e1ac006f9e8cf56eb0da7e54757ba84ef4e67ba34c28a05175",
       "binary": "aelix-studio-host",
-      "binarySha256": "72daa4ad23c519f60855a14e80660ddca8fd617b0488bf4a880c1259312badd8",
-      "binaryCodeSha256": "72daa4ad23c519f60855a14e80660ddca8fd617b0488bf4a880c1259312badd8",
+      "binarySha256": "2db1a830fcd32efc62eb3e301084ab051d49dbab92a6107a404e7b43738a6758",
+      "binaryCodeSha256": "2db1a830fcd32efc62eb3e301084ab051d49dbab92a6107a404e7b43738a6758",
       "rustFlags": "",
       "cargoVersion": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
       "rustcVersionVerbose": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: aarch64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2",
       "buildContainer": {
         "recipeSha256": "48000135672f1464b6fe0b6f21836b09a4d3f99ddfe43d9d52b157d435bfe2fd",
-        "imageId": "sha256:780989a0b466560a0c97811507f1c2e2d70c9d7e9024b900c4e2edc293992d8e",
+        "imageId": "sha256:b32a2bc1c6e93d1e4d08b239072916bcbb2fe2d9302d869fd86eb8f60ff4ae50",
         "platform": "linux/arm64",
         "osRelease": "PRETTY_NAME=\"Debian GNU/Linux 11 (bullseye)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"11\"\nVERSION=\"11 (bullseye)\"\nVERSION_CODENAME=bullseye\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\""
       },
@@ -622,12 +622,12 @@
         ],
         "configSha256": "5cc2fbe6295d4e424ce1146782d95c9a89d10a4b63b4f187f5e6f747ebf03a70",
         "crateCount": 483,
-        "denySha256": "0e340a7ae4d8bb110bf80e3e0f45f8df48421b169eb38eb5705b62d089ac8eb4",
+        "denySha256": "89bfd281cd4bca7e7b237207f968e7e81e133c4aef1815f71311e176faf0111f",
         "errorDiagnostics": 0,
         "exitCode": 0,
         "files": {
-          "THIRD-PARTY-NOTICES.txt": "23dd785eb883d95367a6a9b5933c078e418af02e223286753efbafc5a2bb6745",
-          "third-party-licenses.json": "9a7bab13f59bb141f940a4cf5136865604cfd236be9d775a8efd8fd3879697a3"
+          "THIRD-PARTY-NOTICES.txt": "dba573957e2f7e7da6fe8d014e05158756ca00a438905142484e98fff00c948c",
+          "third-party-licenses.json": "e9a364296b34db3356c2f8107418aabb62a09bb4881744123085974e70a9fa9b"
         },
         "generatorSha256": "7caedc66cef3806b413b31ee560c7171a45d7db1ba9f6547f5a8de5e174d6b02",
         "helperSha256": {
@@ -646,11 +646,11 @@
         "rawResultSha256": "728a2e592af8dd65e5bc4a91071552dab648a2e6f802d2f1cbcc84f58c1e2aac",
         "rustTarget": "aarch64-unknown-linux-gnu",
         "sourceRelease": {
-          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/README.md#rebuilding-with-modified-lgpl-sources",
-          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/Cargo.lock",
-          "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
-          "label": "host-v0.2.2-aelix.14",
-          "releaseTag": "host-v0.2.2-aelix.14",
+          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/README.md#rebuilding-with-modified-lgpl-sources",
+          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/Cargo.lock",
+          "commit": "4a41286b8380b0f13ea70fcfcac341a087ee623d",
+          "label": "host-v0.2.2-aelix.15",
+          "releaseTag": "host-v0.2.2-aelix.15",
           "repository": "https://github.com/handochan/aelix-studio-host",
           "sourceAsset": {
             "crate": "libgit2-sys",
@@ -659,7 +659,7 @@
             "url": "https://static.crates.io/crates/libgit2-sys/libgit2-sys-0.18.4+1.9.3.crate",
             "version": "0.18.4+1.9.3"
           },
-          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.14"
+          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.15"
         },
         "status": "passed",
         "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -699,17 +699,17 @@
     },
     "linux-x64": {
       "rustTarget": "x86_64-unknown-linux-gnu",
-      "archive": "aelix-studio-host-0.2.2-aelix.14-x86_64-unknown-linux-gnu.tar.gz",
-      "archiveSha256": "ebf57c982b1ea27571f6fbe99e4aed4816d79223b8c3217183d573fabc391b7c",
+      "archive": "aelix-studio-host-0.2.2-aelix.15-x86_64-unknown-linux-gnu.tar.gz",
+      "archiveSha256": "e12d55deaa59b23cde75b3e03b9352a95b6ae9066d6df04744570c0ee2626929",
       "binary": "aelix-studio-host",
-      "binarySha256": "002df99ddd7c1bbbfee58046ecff0ea76afb6d1cd27556be4a60a4f59954911d",
-      "binaryCodeSha256": "002df99ddd7c1bbbfee58046ecff0ea76afb6d1cd27556be4a60a4f59954911d",
+      "binarySha256": "509f51ead5995b7ad0183df01428de4f24aff7b6c628119e3e75dc3f97276631",
+      "binaryCodeSha256": "509f51ead5995b7ad0183df01428de4f24aff7b6c628119e3e75dc3f97276631",
       "rustFlags": "",
       "cargoVersion": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
       "rustcVersionVerbose": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.95.0\nLLVM version: 22.1.2",
       "buildContainer": {
         "recipeSha256": "48000135672f1464b6fe0b6f21836b09a4d3f99ddfe43d9d52b157d435bfe2fd",
-        "imageId": "sha256:1f48a260af77c10bdcfb167336a600095f50f6d1e340b55a9ba5036518bf4241",
+        "imageId": "sha256:fbd71ed1492860b6406f4263fb977be7e37d6634caec7cfa5191a09f146e09dd",
         "platform": "linux/amd64",
         "osRelease": "PRETTY_NAME=\"Debian GNU/Linux 11 (bullseye)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"11\"\nVERSION=\"11 (bullseye)\"\nVERSION_CODENAME=bullseye\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\""
       },
@@ -852,12 +852,12 @@
         ],
         "configSha256": "5cc2fbe6295d4e424ce1146782d95c9a89d10a4b63b4f187f5e6f747ebf03a70",
         "crateCount": 484,
-        "denySha256": "0e340a7ae4d8bb110bf80e3e0f45f8df48421b169eb38eb5705b62d089ac8eb4",
+        "denySha256": "89bfd281cd4bca7e7b237207f968e7e81e133c4aef1815f71311e176faf0111f",
         "errorDiagnostics": 0,
         "exitCode": 0,
         "files": {
-          "THIRD-PARTY-NOTICES.txt": "5d77dad974fa76413f32a3951203cd8d9ee6ed6ec3634f3d3e3f53131d3dfc69",
-          "third-party-licenses.json": "3d048db68c2fc10d60668df9d15403cb28db2bce80c88fd39b91a63391269699"
+          "THIRD-PARTY-NOTICES.txt": "34922a7d0a6b033388917a7790755f78334b78fb736b0b26c05febbbbd56e2d4",
+          "third-party-licenses.json": "fc0ec633968c02afe0a72972af06d403761e44007d3a31206ca98ef235aafca1"
         },
         "generatorSha256": "7caedc66cef3806b413b31ee560c7171a45d7db1ba9f6547f5a8de5e174d6b02",
         "helperSha256": {
@@ -876,11 +876,11 @@
         "rawResultSha256": "fc98e0880bd3414674b5cf405f8886483ab1f1d6817c986ca044b9aaaaed2ecd",
         "rustTarget": "x86_64-unknown-linux-gnu",
         "sourceRelease": {
-          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/README.md#rebuilding-with-modified-lgpl-sources",
-          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/Cargo.lock",
-          "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
-          "label": "host-v0.2.2-aelix.14",
-          "releaseTag": "host-v0.2.2-aelix.14",
+          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/README.md#rebuilding-with-modified-lgpl-sources",
+          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/Cargo.lock",
+          "commit": "4a41286b8380b0f13ea70fcfcac341a087ee623d",
+          "label": "host-v0.2.2-aelix.15",
+          "releaseTag": "host-v0.2.2-aelix.15",
           "repository": "https://github.com/handochan/aelix-studio-host",
           "sourceAsset": {
             "crate": "libgit2-sys",
@@ -889,7 +889,7 @@
             "url": "https://static.crates.io/crates/libgit2-sys/libgit2-sys-0.18.4+1.9.3.crate",
             "version": "0.18.4+1.9.3"
           },
-          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.14"
+          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.15"
         },
         "status": "passed",
         "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -929,11 +929,11 @@
     },
     "win32-x64": {
       "rustTarget": "x86_64-pc-windows-msvc",
-      "archive": "aelix-studio-host-0.2.2-aelix.14-x86_64-pc-windows-msvc.zip",
-      "archiveSha256": "ceb681f558743b9a0999ac2643220a80330d48ecef8146fe400cdff5a37b6fd6",
+      "archive": "aelix-studio-host-0.2.2-aelix.15-x86_64-pc-windows-msvc.zip",
+      "archiveSha256": "8bf2200703d03034568b332ba17a5bd11dbffa584b1cd8dcfc9c683de80fbbbe",
       "binary": "aelix-studio-host.exe",
-      "binarySha256": "ffc013b84269f8fec73e6d60efba8ba9d6240398424bd5fd32950107168f4bb8",
-      "binaryCodeSha256": "ffc013b84269f8fec73e6d60efba8ba9d6240398424bd5fd32950107168f4bb8",
+      "binarySha256": "95f589e50fb69f9b9de0b966011643113c5eed2d4b0f1ccc1546755ca4055f36",
+      "binaryCodeSha256": "95f589e50fb69f9b9de0b966011643113c5eed2d4b0f1ccc1546755ca4055f36",
       "rustFlags": "-C target-feature=+crt-static",
       "cargoVersion": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
       "rustcVersionVerbose": "rustc 1.95.0 (59807616e 2026-04-14)\nbinary: rustc\ncommit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860\ncommit-date: 2026-04-14\nhost: x86_64-pc-windows-msvc\nrelease: 1.95.0\nLLVM version: 22.1.2",
@@ -1077,12 +1077,12 @@
         ],
         "configSha256": "5cc2fbe6295d4e424ce1146782d95c9a89d10a4b63b4f187f5e6f747ebf03a70",
         "crateCount": 493,
-        "denySha256": "0e340a7ae4d8bb110bf80e3e0f45f8df48421b169eb38eb5705b62d089ac8eb4",
+        "denySha256": "89bfd281cd4bca7e7b237207f968e7e81e133c4aef1815f71311e176faf0111f",
         "errorDiagnostics": 0,
         "exitCode": 0,
         "files": {
-          "THIRD-PARTY-NOTICES.txt": "57f1d2d96f6a7972e5ac0f4714d5a10e1a8264468dbedd2f0eb6c9649ed33332",
-          "third-party-licenses.json": "8034af91064b958d16ac1d31c23dd4b676fbd4708dbcaa38dee03e5d5b97bdc9"
+          "THIRD-PARTY-NOTICES.txt": "636fc38a54f9695ff798c41902806897b1eb994af64d9130852b200c20c68e2a",
+          "third-party-licenses.json": "97f47d02934fb9f1cb01fd8524ac256e53a7a9fb51b2c8d44811c321bb030e89"
         },
         "generatorSha256": "7caedc66cef3806b413b31ee560c7171a45d7db1ba9f6547f5a8de5e174d6b02",
         "helperSha256": {
@@ -1101,11 +1101,11 @@
         "rawResultSha256": "a877e0c1e55b11194ce6b79212616a2a6451460ababad57088dcf9c7340f01cb",
         "rustTarget": "x86_64-pc-windows-msvc",
         "sourceRelease": {
-          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/README.md#rebuilding-with-modified-lgpl-sources",
-          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.14/Cargo.lock",
-          "commit": "5beb8c3750ed61b03fc70347cf1ad017c85ee335",
-          "label": "host-v0.2.2-aelix.14",
-          "releaseTag": "host-v0.2.2-aelix.14",
+          "buildUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/README.md#rebuilding-with-modified-lgpl-sources",
+          "cargoLockUrl": "https://github.com/handochan/aelix-studio-host/blob/host-v0.2.2-aelix.15/Cargo.lock",
+          "commit": "4a41286b8380b0f13ea70fcfcac341a087ee623d",
+          "label": "host-v0.2.2-aelix.15",
+          "releaseTag": "host-v0.2.2-aelix.15",
           "repository": "https://github.com/handochan/aelix-studio-host",
           "sourceAsset": {
             "crate": "libgit2-sys",
@@ -1114,7 +1114,7 @@
             "url": "https://static.crates.io/crates/libgit2-sys/libgit2-sys-0.18.4+1.9.3.crate",
             "version": "0.18.4+1.9.3"
           },
-          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.14"
+          "sourceUrl": "https://github.com/handochan/aelix-studio-host/tree/host-v0.2.2-aelix.15"
         },
         "status": "passed",
         "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
