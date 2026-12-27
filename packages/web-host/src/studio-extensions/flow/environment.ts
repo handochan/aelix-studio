@@ -229,6 +229,9 @@ export function managementEnvironment(
       GIT_COMMITTER_EMAIL: 'extensions@studio.invalid',
       GIT_TERMINAL_PROMPT: '0',
       GIT_ASKPASS: '/usr/bin/false',
+      // Studio reads what Git says, in its own runs and in pip's. On Linux Git can be translated
+      // (`Schwerwiegend:` for `fatal:`); this keeps its words English whatever the user's locale is.
+      LANGUAGE: 'en',
       GIT_CONFIG_COUNT: String(gitConfig.length),
       ...Object.fromEntries(
         gitConfig.flatMap(([name, value], index) => [
