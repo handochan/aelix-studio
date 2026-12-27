@@ -37,3 +37,23 @@ own records carry instead of it, and running records without an `end`.
 - `captureAcp.py` regenerates it with ACP's own native test setup, which uses a scripted
   local model and a temporary HOME. Its header has the command. Run `bun run format`
   afterwards, and update the versions here. The IDs differ on every run.
+
+`realHost.ts` runs two real Studio windows (`realHostWindow.ts`: the product's transport,
+driver and reducer, each on its own socket) against the real Host, ACP and worker. The
+model is scripted. Everything runs in a temporary HOME, and the run fails if the account's
+own Studio profile changes.
+
+```sh
+bun tests/fixtures/studio-93-s3/realHost.ts \
+  /path/to/aelix-studio-host /path/to/aelix-acp/src \
+  /path/to/native/bin/python /path/to/native/bin/aelix
+```
+
+It needs a Host with aelix-studio-host #73, an ACP with aelix-acp #92 to #94 and a worker
+from aelix 0.1.1 on. It covers a chat opened before its runtime is up, child approvals with
+a lost socket and a lost reply, a stop that is refused while a command runs, a steer with a
+lost reply, a stop from the other window, one wake for both windows, a restart with a
+question still open, and logs without private text. Only one window is told about the
+restart; the other one has to notice it by the new worker's first output. Each step is
+printed, and the run ends with `S3 PASSED`. `KEEP_S3_ROOT=1` keeps the temporary folder
+with the Host's log.
