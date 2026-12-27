@@ -15,7 +15,7 @@ import { _electron as electron, expect } from '@playwright/test';
 import enConversation from '../../../../packages/desktop/src/renderer/services/i18n/locales/en-US/conversation.json' with { type: 'json' };
 import httpBridge from '../../../../tests/e2e/helpers/httpBridge.ts';
 import { isolatedEnvironment, launchIsolatedElectron } from '../../../local-run/isolation.mjs';
-import { closeElectron, launchWithIdentity, verifyInstalledBackend } from '../verification.mjs';
+import { boundedWait, closeElectron, launchWithIdentity, verifyInstalledBackend } from '../verification.mjs';
 import * as client from './terminalClient.mjs';
 
 const { httpGet, httpPost } = httpBridge;
@@ -87,6 +87,14 @@ const isIdle = async () => {
   const { runtime } = await httpGet(page, route);
   return !runtime?.is_processing && runtime?.turn_id == null;
 };
+const stored = async (type) =>
+  (await httpGet(page, `${route}/messages?limit=100`)).items.filter((message) => message.type === type);
+
+/** The turn of the client: its prompt and its reply, each once. */
+async function clientTurnIsShownOnce() {
+  for (const text of ['SESSION_TERMINAL_TURN', REPLIES.SESSION_TERMINAL_TURN])
+    await expect(shown(text)).toHaveCount(1, slow);
+}
 
 /** Leave the conversation. Studio then gives up the session. */
 async function leave() {
@@ -112,6 +120,10 @@ async function clientGetsSession(file) {
 }
 
 async function shareOneSession() {
+  enter('start-page');
+  await page.waitForFunction(() => window.__backendPort > 0, undefined, slow);
+  await expect(page.getByTestId('guid-send-btn')).toBeVisible(slow);
+
   enter('studio-first-turn');
   await expect
     .poll(async () => JSON.stringify(await httpGet(page, '/api/assistants')), slow)
@@ -146,12 +158,12 @@ async function shareOneSession() {
   const bar = page.getByTestId('session-holder-bar');
   const recheck = bar.getByRole('button');
   await expect(bar).toBeVisible(slow);
-  const texts = enConversation.sessionHolder;
+  const copy = enConversation.sessionHolder;
   const checkAgain = async () => {
     report.rechecks++;
     const isAnswer = (response) => new URL(response.url()).pathname === `${route}/runtime/ensure`;
     await Promise.all([page.waitForResponse(isAnswer, slow), recheck.click()]);
-    await expect(bar).toContainText(texts.stillHeld, slow);
+    await expect(bar).toContainText(copy.stillHeld, slow);
   };
   // The client proves who it is within 75 ms. A slow runner can miss that, and then the text is the general one.
   for (;;) {
@@ -161,16 +173,21 @@ async function shareOneSession() {
     assert.ok(report.rechecks < 5, 'Studio never named the terminal client');
     await checkAgain();
   }
-  await expect(bar).toContainText(texts[holder].title);
-  await expect(bar).toContainText(texts[holder].body);
+  await expect(bar).toContainText(copy[holder].title);
+  await expect(bar).toContainText(copy[holder].body);
   await expect(page.getByTestId('sendbox-input')).toBeHidden();
   await page.screenshot({ path: path.join(output, 'session-holder.png') });
   passed(holder === 'cli' ? 'studio_names_the_terminal_client' : 'studio_shows_the_general_text');
   passed('studio_hides_the_input');
 
-  // A window that has not noticed the client yet can still send. The Host must refuse that message for good.
-  await httpPost(page, `${route}/messages`, { content: REFUSED }).catch(() => {});
+  // A window that has not noticed the client yet can still send. The Host accepts the message, but must refuse its
+  // turn for good. The notice that it stores proves that the message got there, and why it was refused.
+  await httpPost(page, `${route}/messages`, { content: REFUSED });
   await expect.poll(isIdle, slow).toBe(true);
+  const refusals = async () =>
+    (await stored('tips')).filter(({ content }) => content.code === 'USER_AGENT_SESSION_LOCKED').length;
+  await expect.poll(refusals, { ...slow, message: 'The Host must refuse the message because of the lock' }).toBe(1);
+  passed('host_refuses_a_message_that_still_arrives');
   await checkAgain();
 
   enter('release');
@@ -186,13 +203,16 @@ async function shareOneSession() {
   enter('studio-next-turn');
   await leave();
   await goTo(conversation);
-  for (const text of ['SESSION_TERMINAL_TURN', REPLIES.SESSION_TERMINAL_TURN])
-    await expect(shown(text)).toHaveCount(1, slow);
-  passed('client_turn_is_shown_once');
+  await clientTurnIsShownOnce();
   await send('SESSION_STUDIO_NEXT');
   const [first, second] = Object.entries(REPLIES);
   assert.deepEqual(markers(requestFor('SESSION_STUDIO_NEXT').history), [...first, ...second]);
   passed('next_turn_builds_on_the_client_turn');
+  // The next turn reads the history again, so look for a second copy once more.
+  const texts = (await stored('text')).map(({ content }) => content.content);
+  assert.deepEqual(markers(texts), Object.entries(REPLIES).flat());
+  await clientTurnIsShownOnce();
+  passed('client_turn_is_shown_once');
 
   const session = client.readSession(file);
   assert.deepEqual(markers(session.prompts), Object.keys(REPLIES));
@@ -228,26 +248,20 @@ try {
   app = launched.app;
   verifyInstalledBackend(launched.identity);
   page = await app.firstWindow();
-  await page.waitForFunction(() => window.__backendPort > 0, undefined, slow);
-  await expect(page.getByTestId('guid-send-btn')).toBeVisible(slow);
-  const work = shareOneSession();
-  // The limit ends the check while the app and the client can still be closed properly.
-  work.catch(() => {});
-  await Promise.race([
-    work,
-    delay(240_000, undefined, { ref: false }).then(() => {
-      throw new Error('The check took longer than 240 seconds');
-    }),
-  ]);
+  // acceptance.py stops only this process and not the app. So the check has its own, shorter limits.
+  await boundedWait(shareOneSession, 'session-holder', { timeoutMs: 300_000 });
   report.status = 'passed';
   enter('done');
 } catch (error) {
   fail(error);
-  await page?.screenshot({ path: path.join(output, 'session-holder-failure.png') }).catch(() => {});
+  const picture = { path: path.join(output, 'session-holder-failure.png'), timeout: 30_000 };
+  await page?.screenshot(picture).catch(() => {});
 } finally {
   closing = true;
+  const main = app?.process();
   // This also fails when a local run changed the real home.
-  await closeElectron(app).catch(fail);
+  await boundedWait(() => closeElectron(app), 'session-holder-close', { timeoutMs: 40_000 }).catch(fail);
+  main?.kill('SIGKILL');
   turn?.child.kill();
   await model.close();
   save();

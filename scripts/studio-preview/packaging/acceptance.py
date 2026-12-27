@@ -39,8 +39,9 @@ EXTENSIONS_CAPTURE_TIMEOUT = 300
 DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 600
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 420
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
-# The check ends itself after 90 to 120 seconds for the launch and 240 for the rest, and then closes the app.
-SESSION_HOLDER_TIMEOUT = 420
+# This limit stops only node, which would leave the app open. So the check ends itself earlier: after at most 120
+# seconds for the launch, 300 for the check, 30 for the screenshot of a failure and 40 for closing the app.
+SESSION_HOLDER_TIMEOUT = 540
 
 INSTALL_PROGRESS_PROBE = r"""
 $ErrorActionPreference = 'Stop'

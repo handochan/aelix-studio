@@ -33,11 +33,13 @@ internal test database reset and phase-two acceptance scope.
 
 `probes/sessionHolder.mjs` puts the installed app and the unmodified public terminal client on one
 native session (#30). A scripted model keeps the client's turn open. Meanwhile Studio must hide its
-input, name the client, and refuse a message that still reaches the host. After the client closes,
-Studio must show the client's turn once and build on it, and the session file must not branch. The
-other direction is checked too: the client refuses while Studio has the session. Intel Macs and
-Windows show the general text, because native v0.1.1 cannot prove the holder there. The phase runs
-outside the Linux tracer: the proof has 75 ms, which a traced process can miss.
+input and name the client, and the host must refuse a message that still arrives and store the lock as
+the reason. After the client closes, Studio must show the client's turn once and build on it, and the
+session file must not branch. The other direction is checked too: the client refuses while Studio has
+the session. Intel Macs and Windows show the general text, because native v0.1.1 cannot prove the
+holder there. The phase runs outside the Linux tracer: the proof has 75 ms, which a traced process can
+miss. Both programs use a scratch home, except that native keeps a small record of each lock in the
+account's cache folder (`aelix-session-locks-v2`), whatever `HOME` says.
 
 The #51 launch failure's root cause remains **unconfirmed**. PR #45 observed the
 third Linux main process exit with code 0 and no signal before identity
