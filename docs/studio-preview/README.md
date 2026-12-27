@@ -262,7 +262,9 @@ started with, so the panel offers to reconnect it when they differ.
 A result is shown in the panel, or over the conversation if the panel is closed. When the agent did
 not start again, a notice above the composer stays until it does, and nothing is sent meanwhile. If
 the request ends before the change does, Studio reads the receipt for up to two more minutes and
-never sends the change again. The approval card is translated only when every line that ACP wrote is
+never sends the change again. Only the view that started a change follows it. After the user leaves the
+conversation, or in another window, the Host still finishes the change, but Studio neither reports its
+result nor holds the composer. The approval card is translated only when every line that ACP wrote is
 known. Otherwise the card shows ACP's own text. The contract is in
 [ACP’s override document](https://github.com/handochan/aelix-acp/blob/main/docs/studio-extension-overrides.md#session-relay).
 Studio’s copy of its vectors, `ExtensionOverrides/studio-7-extension-overrides-v1.json`, is

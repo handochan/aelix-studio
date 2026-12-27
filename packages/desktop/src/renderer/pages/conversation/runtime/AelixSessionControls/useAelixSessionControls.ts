@@ -26,7 +26,7 @@ import { onConversationRuntimeReady } from '@/renderer/pages/conversation/utils/
 import { Message } from '@arco-design/web-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AGENT_STOPPED, bringsLockedTools, extensionNotice } from '../AelixExtensions/notice';
+import { bringsLockedTools, extensionNotice, leavesAgentStopped } from '../AelixExtensions/notice';
 import { KEY, sameRef } from './labels';
 
 /** Upper bound on continuation reads for one list, so a misbehaving cursor chain cannot spin. */
@@ -295,9 +295,12 @@ export function useAelixSessionControls({
     return () => {
       readRun.current++;
       client.dispose();
+      // Nothing renders again once the conversation is closed, so the ref is cleared here. A change that still
+      // runs must not report over the next screen: only its request ends now, the host finishes the change.
+      if (sessionRef.current === next) sessionRef.current = null;
       setSession((current) => (current === next ? null : current));
     };
-  }, [conversationId, enabled]);
+  }, [conversationId, enabled, sessionRef]);
 
   const current = useCallback((target: Session) => sessionRef.current === target, [sessionRef]);
 
@@ -769,7 +772,12 @@ export function useAelixSessionControls({
       if (!target || !writable(target, bindingId)) return;
       const { tools } = stateRef.current;
       patch(target, { changing: { id, value } });
-      const report = await runWrite(target, 'extension', () => target.resources.setExtension(bindingId, id, value));
+      const report = await runWrite(target, 'extension', async () => {
+        const written = await target.resources.setExtension(bindingId, id, value);
+        // Set before the write ends, or the composer would send a waiting message while the lists are read again.
+        patch(target, { agentStopped: leavesAgentStopped(written) });
+        return written;
+      });
       if (!report || !current(target)) return;
       const lists = await reread();
       if (!current(target)) return;
@@ -777,15 +785,11 @@ export function useAelixSessionControls({
         reread: lists?.extensions !== undefined,
         toolsLocked: bringsLockedTools(tools, lists?.tools),
       });
-      const stopped = notice.key === AGENT_STOPPED;
+      const stopped = leavesAgentStopped(report);
       // Answering the card in the conversation closes the panel, so the result has to come to the user. That
       // the agent stopped stays above the composer instead, unless discovery found that the host let it go.
       const shown = stopped ? lists !== undefined : panelRef.current === 'extensions';
-      patch(target, (previous) => ({
-        changing: undefined,
-        agentStopped: stopped && previous.availability.kind === 'ready',
-        ...(shown && !stopped ? { notice } : {}),
-      }));
+      patch(target, { changing: undefined, ...(shown && !stopped ? { notice } : {}) });
       if (!shown) Message[notice.tone](t(`${KEY}.notice.${notice.key}`, notice.values));
     },
     [current, panelRef, patch, reread, runWrite, sessionRef, stateRef, t, writable]

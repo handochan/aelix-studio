@@ -2159,10 +2159,16 @@ describe('AcpSendBox', () => {
       expect(messageWarningMock).toHaveBeenLastCalledWith(STOPPED);
       expect(sendMessageInvokeMock).not.toHaveBeenCalled();
 
+      const { promise: restarted, resolve } = Promise.withResolvers<unknown>();
+      restartRuntimeInvokeMock.mockReturnValue(restarted);
       await act(async () => within(notice).getByRole('button').click());
       expect(restartRuntimeInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1' });
+      // The agent can be back before its restart has finished. The notice then keeps its reason.
       aelixState.agentStopped = false;
       view.rerender(composer(false));
+      expect(screen.getByRole('alert')).toHaveTextContent(STOPPED);
+      expect(screen.getByRole('alert')).not.toHaveTextContent('AIONUI_STATE_INCONSISTENT');
+      await act(async () => resolve({ runtime: idleRuntime }));
       expect(screen.queryByRole('alert')).toBeNull();
       expect(lastQueue().holdExecution).toBe(false);
     });

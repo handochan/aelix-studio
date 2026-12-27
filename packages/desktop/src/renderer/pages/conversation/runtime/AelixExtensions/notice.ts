@@ -21,8 +21,14 @@ const NOT_APPROVED = {
   unanswered: 'extensionUnanswered',
 } as const;
 
-/** The change and its recovery both failed, so the conversation has no agent session until it reconnects. */
+type ExtensionReport = WriteReport<ExtensionApplied, SessionExtensions>;
+
 export const AGENT_STOPPED = 'extensionAgentStopped';
+
+/** The change and its recovery both failed, so the conversation has no agent session until it reconnects. */
+export function leavesAgentStopped({ outcome }: ExtensionReport): boolean {
+  return outcome.status !== 'success' && outcome.reason === 'apply-failed' && outcome.extension?.recovered !== true;
+}
 
 /** The profile in use keeps this tool off, whatever its extension does. It can also lock a tool on. */
 export function lockedOffByProfile({ lock }: ResourceRow): boolean {
@@ -38,7 +44,7 @@ export function bringsLockedTools(before?: SessionSelections, after?: SessionSel
 
 /** What the user reads after asking for `value` for the extension shown as `name`. */
 export function extensionNotice(
-  { outcome, receipt }: WriteReport<ExtensionApplied, SessionExtensions>,
+  { outcome, receipt }: ExtensionReport,
   value: ExtensionOverride,
   name: string,
   /** `reread`: the state shown now was read after the change. `toolsLocked`: see `bringsLockedTools`. */

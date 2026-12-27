@@ -66,8 +66,11 @@ const RestartRequiredNotice: React.FC<RestartRequiredNoticeProps> = ({
   returnFocus,
 }) => {
   const runtimeRestart = useAcpRuntimeRestart({ conversation_id });
+  // The reason is over as soon as the agent runs again, which can be before its restart has finished.
+  const lastReason = useRef(reason);
+  if (required) lastReason.current = reason;
   return required || runtimeRestart.restarting ? (
-    <Notice {...runtimeRestart} reason={reason} returnFocus={returnFocus} />
+    <Notice {...runtimeRestart} reason={lastReason.current} returnFocus={returnFocus} />
   ) : null;
 };
 

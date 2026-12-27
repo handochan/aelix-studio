@@ -448,6 +448,18 @@ describe('changing an extension', () => {
     expect(screen.queryByTestId('aelix-controls-notice')).toBeNull();
   });
 
+  it('says nothing over the next screen when the user leaves the conversation during a change', async () => {
+    const release = holdChange();
+    const { unmount } = await openPanel();
+    await choose(NOTES, 'Off');
+    await closePanel();
+    unmount();
+    // The host still finishes the change, so "not sent" would be wrong.
+    await release();
+    expect(changes()).toHaveLength(1);
+    expect(messages()).toEqual([]);
+  });
+
   it('still says which change is running when the panel is opened again', async () => {
     const release = holdChange();
     await openPanel();
@@ -626,12 +638,13 @@ describe('changing an extension', () => {
   });
 
   describe('when the agent does not start again and the panel is closed', () => {
-    /** Leave the conversation without an agent session. `reading` runs while the lists are read after that. */
+    /** Leave the conversation without an agent session. `reading` runs while the lists are read after the change. */
     async function stopAgent({
-      after = () => vector('unreadable').result as unknown,
       letGo = false,
-      reading = NOTHING,
-    } = {}) {
+      reading,
+    }: { letGo?: boolean; reading?: (controls: AelixSessionControls) => void } = {}) {
+      const unreadable = vector('unreadable').result as unknown;
+      const { promise, resolve } = Promise.withResolvers<unknown>();
       answer = () => vector('apply-closed').result;
       const release = holdChange();
       const view = renderHook(
@@ -643,15 +656,18 @@ describe('changing an extension', () => {
       act(() => void (change = view.result.current.changeExtension('b-21', NOTES, 'off', 'Notes')));
       await settle();
       expect(view.result.current).toMatchObject({ writing: 'extension', changing: { id: NOTES, value: 'off' } });
-      extensions = after;
+      // The change reads this list once itself, and all lists are read again when it has ended.
+      let reads = 0;
+      extensions = () => (reading && ++reads > 1 ? promise : unreadable);
       detached = letGo;
       await release();
-      reading(view.result.current);
+      reading?.(view.result.current);
+      resolve(unreadable);
       await act(async () => void (await change));
       return view;
     }
-    const NOTHING: (controls: AelixSessionControls) => void = () => undefined;
     const STOPPED = 'The agent did not start again after the change. Reconnect it before you send a message.';
+    const ENDED = { writing: null, agentStopped: true };
 
     it('knows it until the agent is restarted from anywhere', async () => {
       const { result } = await stopAgent();
@@ -666,13 +682,18 @@ describe('changing an extension', () => {
       expect(result.current.extensions?.extensions).toHaveLength(3);
     });
 
-    it('knows it although another read takes over at the same moment', async () => {
-      const { promise, resolve } = Promise.withResolvers<unknown>();
+    it('knows it as soon as the change has ended, so that no waiting message is sent', async () => {
       const { result } = await stopAgent({
-        after: () => promise,
-        reading: (controls) => {
-          act(() => controls.openPanel('profile'));
-          resolve(vector('unreadable').result);
+        reading: ({ writing, agentStopped }) => expect({ writing, agentStopped }).toEqual(ENDED),
+      });
+      expect(result.current.agentStopped).toBe(true);
+    });
+
+    it('knows it although another read takes over at the same moment', async () => {
+      const { result } = await stopAgent({
+        reading: ({ writing, openPanel: open }) => {
+          expect(writing).toBeNull();
+          act(() => open('profile'));
         },
       });
       await settle();
