@@ -2041,6 +2041,8 @@ class FindingLinesTests(unittest.TestCase):
                 ('write(4<TCP:[10.1.0.4:41234->10.1.0.4:38567]>, "SECRET"..., 6 <unfinished ...>',
                  'write(4<TCP:[10.1.0.4:41234->10.1.0.4:38567]>, "..."..., 6 <unfinished ...>'),
                 ('sendto(3<UNIX-STREAM:[1->2,"/run/SECRET"]>, "SECRET', 'sendto(3<UNIX>, "..."'),
+                ('close(3<UNIX-STREAM:[1->2,"/run/SECRET>4/56/7"]>) = ?', 'close(3<UNIX>) = ?'),
+                ('close(3<UNIX-STREAM:[1->2,"/run/SECRET>4/56/7', 'close(3<UNIX>"..."'),
                 (CONNECT, CONNECT.replace('Network unreachable', 'x x')),
                 ('SECRET ' * 80, 'x ' * 80)):
             with self.subTest(record=record):
@@ -2152,6 +2154,129 @@ class BoundSocketNameTests(unittest.TestCase):
                                  {'kernel_socket_destination_unparsed'})
                 self.assertEqual((scoped['unparsedRecords'], scoped['kernelMetadataResolvedRecords']), (1, 0))
                 self.assertEqual(scoped['proofsWithheldOutsideScope'][0]['record'].split('(')[0], 'write')
+
+
+class SettledPeerTests(unittest.TestCase):
+    """An enforced task must not send through a peer that the whole capture does not settle."""
+
+    NAME = 'TCP:[0.0.0.0:45413]'
+    LOCAL = ('connect(41<TCP:[0.0.0.0:45413]>, {sa_family=AF_INET, sin_port=htons(39193), '
+             'sin_addr=inet_addr("127.0.0.1")}, 16)')
+    FAR = LOCAL.replace('127.0.0.1', '203.0.113.1')
+    DISCONNECT = 'connect(41<TCP:[0.0.0.0:45413]>, {sa_family=AF_UNSPEC, sa_data="\\0"}, 16)'
+    WRITE = '2<host> write(41<TCP:[0.0.0.0:45413]>, ""..., 293) = 293'
+    REFUSED = ' = -1 ECONNREFUSED (Connection refused)'
+    PENDING = ' = -1 EINPROGRESS (Operation now in progress)'
+
+    def analyze(self, lines, calls, *extra):
+        """The app (pid 1) and the enforced host (pid 2) share one socket. ``calls`` is what the kernel saw."""
+        events, ordinals = [], {1: 0, 2: 0}
+        hooks = {'connect': (1, 41, 4), 'sendto': (2, 41, 3), 'write': (5, 41, 2), 'accept4': (8, 9, None)}
+        for pid, name, returned in calls:
+            ordinals[pid] += 1
+            index, fd, hook = hooks[name]
+            for kind, value, result in (('P', fd, 0), ('N', fd, 0), ('H', hook, 2), ('X', fd, returned)):
+                if value is None: continue  # The kernel recorder has no socket hook for accept.
+                events.append(dict(kind=kind, time=2 + len(events), pid=pid, tgid=pid, kernelPid=100 + pid,
+                    kernelTgid=100 + pid, call=index, ordinal=ordinals[pid], value=value, result=result, nativeSyscall=0))
+        host = FindingLinesTests.LINES
+        return FindingLinesTests().analyze([*host[:3], *lines, '2<host> +++ exited with 0 +++', host[-1]], *events, *extra)
+
+    def test_an_inherited_socket_with_one_settled_peer_is_judged_by_it(self):
+        accept = ('1<app> accept4(9<' + self.NAME + '>, {sa_family=AF_INET, sin_port=htons(5000), '
+                  'sin_addr=inet_addr("127.0.0.7")}, [16], SOCK_CLOEXEC) = 10<TCP:[127.0.0.1:45413->127.0.0.7:5000]>')
+        for name, lines, calls in (
+                ('connected', ['1<app> ' + self.LOCAL + ' = 0', self.WRITE], [(1, 'connect', 0), (2, 'write', 293)]),
+                ('connecting', ['1<app> ' + self.LOCAL + self.PENDING, self.WRITE], [(1, 'connect', -115), (2, 'write', 293)]),
+                ('connect printed after the write', [
+                    '1<app> ' + self.LOCAL[:-1] + ' <unfinished ...>', self.WRITE, '1<app> <... connect resumed>) = 0'],
+                 [(1, 'connect', 0), (2, 'write', 293)]),
+                ('refused once, then connected', ['1<app> ' + self.LOCAL + self.REFUSED, '1<app> ' + self.LOCAL + ' = 0', self.WRITE],
+                 [(1, 'connect', -111), (1, 'connect', 0), (2, 'write', 293)]),
+                ('accepted peer of a socket with that name', ['1<app> ' + self.LOCAL + ' = 0', accept, self.WRITE],
+                 [(1, 'connect', 0), (1, 'accept4', 10), (2, 'write', 293)])):
+            with self.subTest(name=name):
+                scoped, _ = self.analyze(lines, calls)
+                self.assertEqual((scoped['externalAttempts'], scoped['unparsedRecords'], scoped['destinationAttempts']), (0, 0, 1))
+
+    def test_connects_on_other_sockets_leave_a_settled_peer_alone(self):
+        from outboundScope import tcp_peers
+        # strace prints these in two parts while other tasks run, as in every capture of the real app.
+        lines = ['1<app> connect(5<UNIX-STREAM:[77]>, {sa_family=AF_UNIX, sun_path=@"/tmp/.X11-unix/X99"}, 20 <unfinished ...>',
+                 '3<net> ' + self.FAR[:-1].replace(self.NAME, 'UDP:[78]') + ' <unfinished ...>',
+                 '1<app> <... connect resumed>)       = 0', '1<app> ' + self.LOCAL + self.PENDING,
+                 '3<net> <... connect resumed>)       = 0',
+                 '3<net> ' + self.FAR.replace(self.NAME, 'TCP:[224108850]') + self.PENDING]
+        for name, extra, expected in (
+                ('all have their entry', [], {self.NAME[:-1]: '127.0.0.1:39193'}),
+                ('one result has none', ['1<app> <... connect resumed>)       = 0'], {}),
+                ('one refused result has none', ['1<app> <... connect resumed>)' + self.REFUSED], {self.NAME[:-1]: '127.0.0.1:39193'})):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                trace = Path(directory) / 'trace'
+                trace.write_text('\n'.join([*lines, *extra]) + '\n')
+                self.assertEqual(tcp_peers([trace]), expected)
+
+    def test_a_peer_changed_outside_the_enforced_trees_never_clears_a_send(self):
+        refused, both = '1<app> ' + self.LOCAL + self.REFUSED, [(1, 'connect', -111), (1, 'connect', 0), (2, 'write', 293)]
+        fast_open = ('1<app> sendto(41<' + self.NAME + '>, ""..., 5, MSG_FASTOPEN, {sa_family=AF_INET, sin_port=htons(443), '
+                     'sin_addr=inet_addr("203.0.113.1")}, 16) = 5')
+        for name, lines, calls in (
+                ('reconnect still pending', [refused, '1<app> ' + self.FAR[:-1] + ' <unfinished ...>', self.WRITE,
+                                             '1<app> <... connect resumed>) = 0'], both),
+                ('reconnect after the write', ['1<app> ' + self.LOCAL + ' = 0', self.WRITE, '1<app> ' + self.FAR + ' = 0'],
+                 [(1, 'connect', 0), (2, 'write', 293), (1, 'connect', 0)]),
+                ('unreadable address', [refused, '1<app> connect(41<' + self.NAME + '>, 0x7ffd1230, 16) = 0', self.WRITE], both),
+                ('disconnected', ['1<app> ' + self.LOCAL + ' = 0', '1<app> ' + self.DISCONNECT + ' = 0', self.WRITE],
+                 [(1, 'connect', 0), (1, 'connect', 0), (2, 'write', 293)]),
+                ('connect on a descriptor without a name', [
+                    '1<app> ' + self.LOCAL + ' = 0', '1<app> ' + self.FAR.replace('<' + self.NAME + '>', '') + ' = 0', self.WRITE],
+                 [(1, 'connect', 0), (1, 'connect', 0), (2, 'write', 293)]),
+                ('result of a connect without its entry', [
+                    '1<app> ' + self.LOCAL + ' = 0', '1<app> <... connect resumed>) = 0', self.WRITE],
+                 [(1, 'connect', 0), (2, 'write', 293)]),
+                ('connect missing from strace', ['1<app> ' + self.LOCAL + ' = 0', self.WRITE],
+                 [(1, 'connect', 0), (1, 'connect', 0), (2, 'write', 293)]),
+                ('only a refused connect', [refused, self.WRITE], [both[0], both[2]]),
+                ('only a connect that found another one running', [
+                    '1<app> ' + self.LOCAL + ' = -1 EALREADY (Operation already in progress)', self.WRITE],
+                 [(1, 'connect', -114), (2, 'write', 293)]),
+                ('fast open', [refused, fast_open, self.WRITE], [both[0], (1, 'sendto', 5), both[2]])):
+            with self.subTest(name=name):
+                scoped, whole = self.analyze(lines, calls)
+                self.assertEqual(scoped['externalAttempts'], 0)
+                self.assertGreater(scoped['unparsedRecords'], 0)
+                self.assertGreater(whole['unparsedRecords'], 0)
+
+    def test_a_peer_that_strace_kept_is_dropped_once_the_socket_connects_elsewhere(self):
+        kept = 'TCP:[127.0.0.1:45413->127.0.0.1:39193]'
+        local, far, disconnect, write = (line.replace(self.NAME, kept) for line in (self.LOCAL, self.FAR, self.DISCONNECT, self.WRITE))
+        same, _ = self.analyze(['1<app> ' + local + ' = -1 EISCONN (Transport endpoint is already connected)', write],
+                               [(1, 'connect', -106), (2, 'write', 293)])
+        self.assertEqual((same['externalAttempts'], same['unparsedRecords'], same['destinationAttempts']), (0, 0, 1))
+        both = [(1, 'connect', 0), (1, 'connect', 0), (2, 'write', 293)]
+        for name, lines, calls in (
+                ('reconnected', ['1<app> ' + disconnect + ' = 0', '1<app> ' + far + ' = 0', write], both),
+                ('only disconnected', ['1<app> ' + disconnect + ' = 0', write], both[1:]),
+                ('reconnect printed after the write', [
+                    '1<app> ' + disconnect + ' = 0', '1<app> ' + far[:-1] + ' <unfinished ...>', write,
+                    '1<app> <... connect resumed>) = 0'], both)):
+            with self.subTest(name=name):
+                scoped, _ = self.analyze(lines, calls)
+                self.assertEqual(scoped['externalAttempts'], 0)
+                self.assertGreater(scoped['unparsedRecords'], 0)
+
+    def test_any_unexplained_kernel_operation_withholds_a_peer_taken_from_other_calls(self):
+        lines, calls = ['1<app> ' + self.LOCAL + ' = 0', self.WRITE], [(1, 'connect', 0), (2, 'write', 293)]
+        unexplained = dict(kind='H', time=90, pid=1, tgid=1, kernelPid=101, kernelTgid=101, call=0, ordinal=0, value=4,
+                           result=2, nativeSyscall=0)
+        scoped, _ = self.analyze(lines, calls, unexplained)
+        self.assertEqual(scoped['externalAttempts'], 0)
+        self.assertEqual(scoped['processes'][0]['unparsedRecordKinds'], {})
+        self.assertGreater(scoped['unparsedRecords'], 0)
+        # A peer that strace itself printed does not depend on the app's other calls.
+        printed = [line.replace(self.NAME, 'TCP:[127.0.0.1:45413->127.0.0.1:39193]') for line in lines[1:]]
+        scoped, _ = self.analyze(['1<app> ' + self.LOCAL + ' = 0', *printed], calls, unexplained)
+        self.assertEqual((scoped['externalAttempts'], scoped['unparsedRecords']), (0, 0))
 
 
 class RegisterResumePaddingTests(unittest.TestCase):

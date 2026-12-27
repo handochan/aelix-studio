@@ -75,8 +75,15 @@ CALL = re.compile(r'^(\w+)\(')
 RESUMED = re.compile(r'^<\.\.\. (\w+) resumed>')
 ADDR = re.compile(r'sa_family=AF_INET6?\b[^{}]*')
 QUOTED = r'"(?:[^"\\]|\\.)*"'
-# A TCP socket that strace named by its local address alone, e.g. <TCP:[127.0.0.1:45413]>.
-BOUND_SOCKET = re.compile(r'^\w+\(\d+<(TCP(?:v6)?:\[(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]):\d{1,5})\]>')
+# A TCP socket as strace names it: its local address, then the peer it had by then, if any,
+# e.g. <TCP:[127.0.0.1:45413]> or <TCP:[127.0.0.1:45413->127.0.0.1:39193]>.
+TCP_ADDRESS = r'(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]):\d{1,5}'
+TCP_NAME = re.compile(rf'^\w+\(\d+<(TCP(?:v6)?:\[{TCP_ADDRESS}(?:->({TCP_ADDRESS}))?)\]>')
+# Any socket that strace could look up, e.g. <TCP:[224108850]>, <UDPv6:[...]> or <UNIX-STREAM:[...]>.
+SOCKET_LABEL = re.compile(r'^\w+\(\d+<(?!socket:)[\w-]+:\[')
+UNNAMED = ''
+# Any other error means that this call connected nothing. After these two the connection can still be made.
+CONNECT_REFUSED = re.compile(r'\)\s+=\s+-1 (?!EINPROGRESS\b|EINTR\b)')
 REGISTER_ENTRY = '???( <unfinished ...>'
 REGISTER_RESUME_HEAD = '<... ??? resumed>)'
 # strace 7.3 (https://github.com/strace/strace/blob/v7.3/) print_event_exit()
@@ -199,7 +206,7 @@ def decode_path(quoted):
 # is the only evidence left. Everything outside this vocabulary is a placeholder.
 RECORD_TOKENS = re.compile(
     r'(?P<keep><unfinished \.\.\.>|<\.\.\. (?:[a-z0-9_]{1,32}|\?\?\?) resumed>|<unavailable>|[-\d.]+|[()\[\]{}=?,|&+*:;!~/ ])'
-    r'|(?P<quoted>"(?:[^"\\]|\\.)*"?)|(?P<label><(?:->|[^<>])*>?)|(?P<word>[^\W\d]\w*)|.', re.S)
+    r'|(?P<quoted>"(?:[^"\\]|\\.)*"?)|(?P<label><(?:->|"(?:[^"\\]|\\.)*"|[^<>"])*>?)|(?P<word>[^\W\d]\w*)|.', re.S)
 RECORD_WORDS = NETWORK | UDP_META | FD_META | FORK | EXEC | IO_URING | FATAL_SIGNALS | set(STRACE_ERRNOS.values()) | {
     'NULL', 'sa_family', 'AF_INET', 'AF_INET6', 'AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC', 'sin_port', 'sin6_port', 'htons',
     'sin_addr', 'inet_addr', 'inet_pton', 'msg_name', 'msg_namelen', 'deleted', 'exited', 'killed', 'with', 'by'}
@@ -228,6 +235,69 @@ def redact_record(line):
         return 'x'
     text = RECORD_TOKENS.sub(token, line)
     return text if len(text) <= RECORD_LIMIT else text[:RECORD_LIMIT] + '...'
+
+
+def read_address(value):
+    """The address and port of one printed IP socket address, or None where strace printed no such field."""
+    address = re.search(r'(?:inet_addr\(|inet_pton\(AF_INET6, )"([^"]+)"', value)
+    port = re.search(r'sin6?_port=htons\((\d+)\)', value)
+    return address and address[1], port and port[1]
+
+
+def tcp_peers(paths):
+    """Settle the peer of each TCP name from the whole capture.
+
+    strace -yy looks a socket up once and keeps that name for the socket's whole
+    life, so a name can lack a peer or keep an old one. Every call that sets a
+    peer (connect, and a send with an address for TCP Fast Open) prints the name
+    with the address, and prints both at its entry, so a pending call counts too.
+
+    Returns the peer for a name without one, when all those calls agree on it and
+    at least one of them can have connected. Returns None for a name whose own peer
+    any of them contradicts. An address that is not a readable IP address, such as
+    AF_UNSPEC, which disconnects, agrees with nothing. A connect whose descriptor
+    strace could not name may be on any socket, so then no peer is filled in.
+    """
+    named, connected, pending = {}, set(), {}
+    for path in paths:
+        # Read line by line: a trace can take most of the auditor's memory.
+        with path.open() as trace:
+            for raw in trace:
+                if 'connect' not in raw and 'sa_family=' not in raw: continue
+                raw = raw.rstrip('\n')
+                prefix = PREFIX.match(raw)
+                task, line = ((path, prefix[1]), prefix[3]) if prefix else (path, raw)
+                if line.startswith('<... connect resumed>'):
+                    name = pending.pop(task, UNNAMED)
+                else:
+                    call = CALL.match(line)
+                    tcp = TCP_NAME.match(line)
+                    connect = bool(call) and call[1] == 'connect'
+                    # The address in an accept record belongs to the new socket.
+                    if tcp and (connect or call[1] not in ('accept', 'accept4') and ADDR.search(line)):
+                        name = tcp[1]
+                        peers = named.setdefault(name, (tcp[2], set()))[1]
+                        for value in ADDR.findall(line) or ['']:
+                            address, port = read_address(value)
+                            peers.add(None if not address or not port else
+                                      (f'[{address}]' if ':' in address else address) + ':' + port)
+                    elif connect:
+                        # A UNIX or UDP socket, or a TCP socket without an address yet, has no name to settle.
+                        name = None if SOCKET_LABEL.match(line) else UNNAMED
+                    else:
+                        continue
+                    if '<unfinished ...>' in line:
+                        if connect: pending[task] = name
+                        continue
+                if name is not None and not CONNECT_REFUSED.search(line): connected.add(name)
+    connected.update(pending.values())
+    settled = {}
+    for name, (own, peers) in named.items():
+        if own is not None:
+            if peers != {own}: settled[name] = None
+        elif len(peers) == 1 and None not in peers and name in connected and UNNAMED not in connected:
+            settled[name] = next(iter(peers))
+    return settled
 
 
 def canonical(value):
@@ -294,7 +364,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
     terminal_at, terminal_shapes = {}, {}
     register_holes, hole_resumes = {}, set()
     result_holes = {}
-    bound_peers = {}
+    peers = tcp_peers(sorted(paths))
+    completed_peers = set()
     # The strace text behind each open gap, for the redacted failure report only.
     current = {'sequence': 0, 'text': None}
     gap_records = {}
@@ -503,14 +574,15 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             classification_issue('unknown_syscall', pid); return
         accepted=call in ('accept','accept4')
         if accepted and re.search(r'=\s+-1\b',line):return
-        # strace -yy looks a socket up once and keeps that name. A socket bound
-        # before its connect is therefore named without a peer for its whole life.
-        # Every connect on it carries the same name, so complete the name from
-        # those connects, and only when they all agree on one destination.
-        bound=BOUND_SOCKET.match(line)
-        if bound and call!='connect' and not accepted and len(bound_peers.get(bound[1],()))==1:
-            peer,=bound_peers[bound[1]]
-            line=line.replace(bound[1]+']>',bound[1]+'->'+peer+']>',1)
+        # Give a send the peer that the whole capture settled for this name. A name
+        # whose peer was contradicted loses it and is as unknown as one without any.
+        tcp=TCP_NAME.match(line)
+        if tcp and call!='connect' and not accepted and tcp[1] in peers:
+            name=tcp[1]
+            if peers[name] is None:line=line.replace(name,name.removesuffix('->'+tcp[2]),1)
+            else:
+                line=line.replace(name,name+'->'+peers[name],1)
+                completed_peers.add((pid,started))
         def destination(address, port):
             try:
                 parsed = ipaddress.ip_address(address.strip('[]'))
@@ -531,14 +603,10 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 family in line for family in ('AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC')):
             unparsed(pid,'unknown_address_family',call=call)
         for value in destinations:
-            address = re.search(r'(?:inet_addr\(|inet_pton\(AF_INET6, )"([^"]+)"', value)
-            port = re.search(r'sin6?_port=htons\((\d+)\)', value)
+            address, port = read_address(value)
             if not address or not port:
                 unparsed(pid,'address_fields',call=call); continue
-            if bound and call=='connect':
-                bound_peers.setdefault(bound[1],set()).add(
-                    (f'[{address[1]}]' if ':' in address[1] else address[1])+':'+port[1])
-            destination(address[1], port[1])
+            destination(address, port)
         if accepted and not destinations and not any(family in line for family in ('AF_UNIX','UNIX')):
             peer=re.search(r'=\s+\d+<(?:TCP|UDP)(?:v6)?:\[(.*?)\]>',line)
             if peer and '->' in peer[1]:
@@ -772,7 +840,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                                              {pid: tgid(pid) for pid in states},parents,
                                              {pid for pid,item in states.items() if item['finished']} if not classification_issues else set(),
                                              set(event_keys) | {(pid,seq) for pid,seq,call,connects in udp_writes if connects},
-                                             metadata_allowed=metadata_allowed, task_evidence=task_evidence)
+                                             metadata_allowed=metadata_allowed, task_evidence=task_evidence,
+                                             completed_peers=completed_peers)
         from uring.socketObjects import reconcile as reconcile_objects
         connect_keys={key for key,event in event_keys.items() if event['syscall']=='connect'}
         proven_tcp={(operation['pid'],operation['sequence']) for operation in network_evidence['operationDiagnostics']
@@ -803,7 +872,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 {pid:tgid(pid) for pid in states},parents,
                 {pid for pid,item in states.items() if item['finished']} if not classification_issues else set(),
                 set(event_keys)|{(pid,seq) for pid,seq,call,connects in udp_writes if connects},
-                metadata_allowed=metadata_allowed, task_evidence=task_evidence)
+                metadata_allowed=metadata_allowed, task_evidence=task_evidence, completed_peers=completed_peers)
             object_evidence=reconcile_objects(kernel_capture,network_evidence,set(states),
                                               included if selected else set(states),connect_keys,required_udp,
                                               task_evidence=task_evidence)

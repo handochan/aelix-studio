@@ -267,8 +267,9 @@ class RealSessionTests(unittest.TestCase):
     def test_provider_native_attempt_fails_the_real_auditor(self):
         with tempfile.TemporaryDirectory() as directory:
             audit=module.AuditedSessions(Path('/bin/true'),Path(sys.executable),Path(directory))
-            with self.assertRaisesRegex(RuntimeError,'provider'):
+            # This attempt is deliberate. Its findings must not look like those of a real provider session.
+            with self.assertRaisesRegex(RuntimeError,'provider'),contextlib.redirect_stdout(io.StringIO()):
                 audit.run('provider',[sys.executable,'-I','-B',str(audit.auditor),'--positive-control'],
-                          required=(audit.native,),env=os.environ,timeout=60)
+                          required=(audit.native,),env=os.environ,timeout=60,stdout=subprocess.DEVNULL)
             self.assertEqual(audit.sessions[0]['auditExitCode'],86)
             self.assertEqual(audit.sessions[0]['externalAttempts'],2)
