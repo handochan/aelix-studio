@@ -33,6 +33,19 @@ describe('isConversationProcessing', () => {
     ).toBe(true);
   });
 
+  it.each([
+    ['restarting', null, false],
+    ['restarting', 'turn-1', true],
+    ['waiting_confirmation', null, false],
+    ['waiting_confirmation', 'turn-1', true],
+    ['running', null, true],
+  ] as const)('counts "%s" with turn %s as a running turn: %s', (state, turn_id, expected) => {
+    const runtime = { state, turn_id, can_send_message: false, has_task: true, is_processing: true };
+    expect(isConversationProcessing({ status: 'finished', runtime: { ...runtime, pending_confirmations: 0 } })).toBe(
+      expected
+    );
+  });
+
   it('does not use status when runtime is absent', () => {
     expect(isConversationProcessing({ status: 'running' })).toBe(false);
     expect(isConversationProcessing({ status: 'finished' })).toBe(false);
