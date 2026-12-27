@@ -122,24 +122,6 @@ describe.skipIf(!PYTHON)('starting the CLI with a real Python', () => {
     expect(JSON.parse(answer.stdout)).toMatchObject({ prefix: root, venv: false });
   });
 
-  it('finds an environment’s site directory with the site.py of Debian and Ubuntu', async () => {
-    // Theirs names site-packages only while sys.prefix differs from the base; with -S both are the
-    // base until something sets it, as site.venv() does when the CLI starts.
-    const debian = [
-      'import site, sys',
-      'plain = site.getsitepackages',
-      'def patched(prefixes=None):',
-      '    paths = plain(prefixes)',
-      '    if sys.base_prefix != sys.prefix:',
-      '        return paths',
-      '    return [path.replace("site-packages", "dist-packages") for path in paths]',
-      'site.getsitepackages = patched',
-      PROBE_SOURCE,
-    ].join('\n');
-    const answer = spawnSync(PYTHON ?? '', ['-I', '-S', '-B', '-c', debian], { env: SYSTEM, encoding: 'utf8' });
-    expect(JSON.parse(answer.stdout).purelib).toMatch(/site-packages$/);
-  });
-
   // Links need a privilege on Windows; its interpreter there is a copy that starts the base one.
   for (const mode of WINDOWS ? (['--copies'] as const) : (['--symlinks', '--copies'] as const)) {
     describe(`a venv made with ${mode}`, () => {
@@ -163,6 +145,30 @@ describe.skipIf(!PYTHON)('starting the CLI with a real Python', () => {
         const result = await start(made.target());
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("ran ['extension', 'list']");
+      });
+
+      it('finds its site directory with the site.py of Debian and Ubuntu', async (test) => {
+        if (skip()) test.skip();
+        // Theirs names site-packages only while sys.prefix differs from the base. With -S both are
+        // the base until something sets the prefix, as site.venv() does when the CLI starts.
+        const debian = [
+          'import site, sys',
+          'plain = site.getsitepackages',
+          'def patched(prefixes=None):',
+          '    paths = plain(prefixes)',
+          '    if sys.base_prefix != sys.prefix:',
+          '        return paths',
+          '    return [path.replace("site-packages", "dist-packages") for path in paths]',
+          'site.getsitepackages = patched',
+          PROBE_SOURCE,
+        ].join('\n');
+        const { interpreter, site } = made.target();
+        const answer = spawnSync(interpreter, ['-I', '-S', '-B', '-c', debian], { env: SYSTEM, encoding: 'utf8' });
+        const { purelib, platlib } = JSON.parse(answer.stdout) as { purelib: string; platlib: string };
+        // The first or the last of the paths, as `bindTarget` takes them: Debian's own site.py names
+        // more directories after it, and on Windows the environment itself comes before it.
+        const real = (place: string): Promise<string> => realpath(place).catch(() => place);
+        expect(await Promise.all([purelib, platlib].map(real))).toContain(await real(site));
       });
 
       it('refuses a module from outside the environment before any of it runs', async (test) => {

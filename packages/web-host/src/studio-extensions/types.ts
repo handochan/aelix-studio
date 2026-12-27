@@ -131,11 +131,12 @@ export type ExtensionCommand =
   | TerminalCommand
   /**
    * Let a terminal environment take changes again although something an installer left there
-   * still runs (`TerminalCliEnvironment.heldBy`). `confirmed` is the user's, told what runs.
-   * Nothing is signalled, and what it may still use is removed only once it ended. Answered with
-   * the listing as it is then.
+   * still runs. `lock` is the one the user was shown (`TerminalCliEnvironment.heldBy`), with what
+   * runs, and `confirmed` the user's: no other lock is released, not one that took its place
+   * meanwhile either. Nothing is signalled, and what it may still use is removed only once it
+   * ended. Answered with the listing as it is then, which says whether the environment is held.
    */
-  | { action: 'terminal_release'; environmentId: string; confirmed: true };
+  | { action: 'terminal_release'; lock: string; confirmed: true };
 
 /**
  * A change to the user's terminal `aelix` (D04 stage 2, Studio #165). Each runs that
@@ -341,7 +342,7 @@ export type ExtensionFailureCode =
    */
   | 'TERMINAL_ENVIRONMENT_UNAVAILABLE'
   /**
-   * Something an earlier install or removal left in that environment still runs
+   * Something the installer of an earlier change left in that environment still runs
    * (`TerminalCliEnvironment.heldBy`): it takes no other change from this Studio process until
    * that ended, or until the user lets it (`terminal_release`).
    */
@@ -434,9 +435,9 @@ export type TerminalSelectionSave = {
  * brought startup code or replaced files of the CLI). `CLEANUP_FAILED`: a temporary directory of
  * the change, or a kept wheel set nothing installed from, was left behind.
  * `PROCESSES_REMAINING`: something the change started still ran when it ended (`processes`).
- * After an install or removal what it left may still change, and the environment takes no other
- * change until that ended or the user lets it (`TERMINAL_STILL_RUNNING`); an extension's own
- * process, left when the CLI was only asked something, holds nothing. `ABNORMAL_EXIT`: the CLI answered, then ended with an error
+ * With `held`, an installer left it: what it left may still change, and the environment takes no
+ * other change until that ended or the user lets it (`TERMINAL_STILL_RUNNING`). Anything else
+ * (an extension's own process, left when the CLI was only asked something) holds nothing. `ABNORMAL_EXIT`: the CLI answered, then ended with an error
  * or a signal.
  */
 export type TerminalUnverified =
@@ -473,6 +474,8 @@ export type TerminalChangeResult = {
    * is that they hold the output open (they left the process group they were started in).
    */
   processes?: TerminalProcess[];
+  /** With `processes`: the environment takes no change until they ended (`TerminalCliEnvironment.heldBy`). */
+  held?: true;
 };
 
 /** A running process of a terminal change, by its ID and its executable's name. */
@@ -526,10 +529,11 @@ export type TerminalCliEnvironment = {
    */
   id?: string;
   /**
-   * What an earlier install or removal of this Studio process left running there: the
-   * environment takes no change until it ended or the user lets it (`terminal_release`).
+   * What the installer of an earlier change of this Studio process left running there: the
+   * environment takes no change until it ended or the user releases this very lock
+   * (`terminal_release`).
    */
-  heldBy?: TerminalProcess[];
+  heldBy?: { lock: string; processes: TerminalProcess[] };
   location: string;
   /** Every way it was found, in this order: uv tool, pipx, launcher. */
   foundBy: TerminalCliFoundBy[];
