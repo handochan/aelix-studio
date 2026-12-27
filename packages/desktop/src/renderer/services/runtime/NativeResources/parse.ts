@@ -28,7 +28,7 @@ import type {
 type Decoder<T> = (value: unknown) => T;
 const invalid = Symbol('Invalid native resources value');
 
-function requireValid(condition: unknown): asserts condition {
+export function requireValid(condition: unknown): asserts condition {
   if (!condition) throw invalid;
 }
 
@@ -73,7 +73,7 @@ export function code(value: unknown): string {
   return result;
 }
 
-function boolean(value: unknown): boolean {
+export function boolean(value: unknown): boolean {
   requireValid(typeof value === 'boolean');
   return value;
 }
@@ -89,17 +89,17 @@ function natural(value: unknown): number {
   return result;
 }
 
-function oneOf<const T extends string>(value: unknown, ...values: T[]): T {
+export function oneOf<const T extends string>(value: unknown, ...values: T[]): T {
   const result = values.find((candidate) => candidate === value);
   requireValid(result !== undefined);
   return result;
 }
 
-function nullable<T>(value: unknown, parse: Decoder<T>): T | null {
+export function nullable<T>(value: unknown, parse: Decoder<T>): T | null {
   return value === null ? null : parse(value);
 }
 
-function list<T>(value: unknown, parse: Decoder<T>): T[] {
+export function list<T>(value: unknown, parse: Decoder<T>): T[] {
   requireValid(Array.isArray(value));
   return Array.from(value, parse);
 }
@@ -510,7 +510,8 @@ function profileDifference(entry: unknown): ProfileDifference {
   return { field, before: difference(row.before), after: difference(row.after) };
 }
 
-type SessionMethod = Exclude<keyof SessionCapabilities, 'bindingId'>;
+/** The extension override methods have refusals of their own (ExtensionOverrides). */
+type SessionMethod = Exclude<keyof SessionCapabilities, 'bindingId' | 'extensionsList' | 'extensionsSet'>;
 const mutations = ['profilesUse', 'setActiveTools', 'selectionsSet'] as const;
 const lists = ['profilesList', 'selectionsList'] as const;
 const refusalMethods = {

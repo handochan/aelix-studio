@@ -895,6 +895,13 @@
         "allow": "Create once",
         "reject": "Decline",
         "description": "Create .aelix/settings.json in this project."
+      },
+      "extension": {
+        "title": "Change this extension for this conversation?",
+        "allow": "Change it",
+        "reject": "Keep the current setting",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "Aelix restarts this conversation's agent to apply this. Other conversations keep their setting."
       }
     },
     "profile": {
@@ -941,6 +948,27 @@
       "projectTools": "Project tool defaults in Settings",
       "projectSkills": "Project skills in Settings",
       "settingsDirty": "Save or discard your tool changes before opening Settings."
+    },
+    "extensions": {
+      "label": "Extensions",
+      "title": "This conversation's extensions",
+      "followsApp": "App defaults",
+      "count": "Set here: {{count}}",
+      "effect": "A change applies from your next message. Once you approve it, Aelix restarts this conversation's agent.",
+      "inherit": "App default ({{value}})",
+      "inheritUnknown": "App default",
+      "on": "On",
+      "off": "Off",
+      "state": {
+        "active": "Loaded",
+        "deferred": "Loads at its first command",
+        "disabled": "Not loaded",
+        "unavailable": "Not installed",
+        "error": "Could not load ({{code}})"
+      },
+      "outdated": "Extensions or app defaults changed in Settings after this conversation's agent started. Reconnect the agent to use them here.",
+      "empty": "No extensions are installed.",
+      "settings": "App defaults in Settings"
     },
     "scope": {
       "bundled": "Bundled",
@@ -1016,6 +1044,18 @@
       "profileCleared": "This conversation no longer uses a profile.",
       "toolsSaved": "Saved {{count}} tools for this conversation.",
       "toolsSavedEmpty": "Saved: this conversation uses no tools.",
+      "extensionOn": "{{name}} is on in this conversation. This applies from your next message.",
+      "extensionOff": "{{name}} is off in this conversation. This applies from your next message.",
+      "extensionInherited": "{{name}} follows the app default again. This applies from your next message.",
+      "extensionAgentsRunning": "Background agents are still running in this conversation. Wait for them or stop them, then try again.",
+      "extensionProfileChanged": "This conversation's profile file changed. Choose the profile again first, then change {{name}}.",
+      "extensionNotAvailable": "This conversation's agent does not have {{name}}. Reconnect the agent, then try again.",
+      "extensionDeclined": "Not approved. {{name}} keeps its setting.",
+      "extensionCancelled": "Cancelled. {{name}} keeps its setting.",
+      "extensionUnanswered": "The approval was not answered. {{name}} keeps its setting.",
+      "extensionNotLoaded": "{{name}} could not be applied ({{code}}). This conversation keeps its previous extensions.",
+      "extensionFailed": "{{name}} could not be changed.",
+      "extensionAgentStopped": "The agent did not start again after the change. Reconnect it before you send a message.",
       "restored": "The selected items were restored.",
       "outcomeUnknown": "The result is unknown. The current state was read again; choose again if needed.",
       "openFirst": "Use this after the conversation is open.",

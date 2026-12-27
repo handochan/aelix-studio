@@ -251,6 +251,16 @@ changes use `selections/set` and affect other conversations and the CLI in the s
 D16 v1 project and global writes store explicit values. Restoring a value that was inherited
 stores that value explicitly and the recovery UI identifies it as such.
 
+The extension panel sets one conversation's extensions to the app default, on or off (D04 A5).
+It appears when the conversation's agent was started with an installed set of extensions and its
+adapter advertises `extensions/overrides/list` and `set`. Each change needs one approval card and
+restarts the agent of that conversation, so it applies from the next message. The app default
+choice shows the default that Settings holds now. A running agent keeps the set and the defaults
+it was started with, so the panel offers to reconnect it when they differ. The contract is in
+[ACP’s override document](https://github.com/handochan/aelix-acp/blob/main/docs/studio-extension-overrides.md#session-relay).
+Studio’s copy of its vectors, `ExtensionOverrides/studio-7-extension-overrides-v1.json`, is
+byte-identical, and a test checks its SHA-256.
+
 The owner accepted these Beta limits:
 
 - When native lacks an atomic profile revision guard, ACP checks the revision before and after

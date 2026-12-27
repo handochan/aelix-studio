@@ -10,6 +10,7 @@
   "endOfLine": "lf",
   "ignorePatterns": [
     "scripts/studio-preview/host-release/provenance.json",
+    "**/studio-7-extension-overrides-v1.json",
     "**/studio-7-d16-v1.json",
     "**/studio-93-s3-v1.json"
   ],

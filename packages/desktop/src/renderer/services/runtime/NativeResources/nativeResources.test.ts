@@ -306,6 +306,8 @@ describe('capabilities and snapshot isolation', () => {
         setActiveTools: true,
         selectionsList: true,
         selectionsSet: true,
+        extensionsList: false,
+        extensionsSet: false,
         lookup: true,
       },
     });

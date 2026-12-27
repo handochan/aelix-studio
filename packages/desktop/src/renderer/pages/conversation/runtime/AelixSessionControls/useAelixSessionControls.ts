@@ -7,6 +7,7 @@
 import { wsEmitter } from '@/common/adapter/httpBridge';
 import {
   createNativeResources,
+  type ExtensionOverride,
   type NativeSessionResources,
   type ProfileCatalogView,
   type ProfilePreview,
@@ -14,6 +15,7 @@ import {
   type ResourceFailure,
   type ResourceResult,
   type SessionCapabilities,
+  type SessionExtensions,
   type SessionProfiles,
   type SessionSelections,
   type WriteReport,
@@ -21,6 +23,7 @@ import {
 import type { HostTurnState } from '@/renderer/services/runtime/RunningInput/decideSend';
 import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { extensionNotice } from '../AelixExtensions/notice';
 import { sameRef } from './labels';
 
 /** Upper bound on continuation reads for one list, so a misbehaving cursor chain cannot spin. */
@@ -34,8 +37,8 @@ export type Availability =
   | { kind: 'error' }
   | { kind: 'ready'; capabilities: SessionCapabilities };
 
-export type ControlsPanel = 'profile' | 'tools';
-export type WriteTarget = 'profile' | 'tools' | 'restore';
+export type ControlsPanel = 'profile' | 'tools' | 'extensions';
+export type WriteTarget = 'profile' | 'tools' | 'extension' | 'restore';
 export type ControlsNotice = {
   tone: 'success' | 'info' | 'warning' | 'error';
   /** Key under `conversation.aelixControls.notice`. */
@@ -72,6 +75,8 @@ export type AelixSessionControls = {
   tools?: SessionSelections;
   toolsFailure?: ResourceFailure;
   skills?: SessionSelections;
+  extensions?: SessionExtensions;
+  extensionsFailure?: ResourceFailure;
   preview?: ProfilePreview;
   previewName: string | null;
   previewFailure?: ResourceFailure;
@@ -94,6 +99,11 @@ export type AelixSessionControls = {
   applyProfile: (ref: ProfileRef | null, bindingId: string, options?: { inheritTools?: boolean }) => Promise<boolean>;
   /** Resolves true only when the runtime accepted the selection. */
   saveTools: (names: readonly string[], snapshot: SessionSelections) => Promise<boolean>;
+  /**
+   * Set one extension for this conversation. `name` is how the row shows it. The agent restarts after the
+   * user approves, so every list is read again.
+   */
+  changeExtension: (bindingId: string, id: string, value: ExtensionOverride, name: string) => Promise<void>;
   reselect: (bindingId: string) => Promise<void>;
   keepCurrent: (bindingId: string) => void;
   restore: (choice: RestoreChoice, bindingId: string) => Promise<void>;
@@ -112,6 +122,7 @@ type State = Omit<
   | 'inspect'
   | 'applyProfile'
   | 'saveTools'
+  | 'changeExtension'
   | 'reselect'
   | 'keepCurrent'
   | 'restore'
@@ -130,6 +141,8 @@ const clearBindingView: Partial<State> = {
   profiles: undefined,
   tools: undefined,
   skills: undefined,
+  extensions: undefined,
+  extensionsFailure: undefined,
   preview: undefined,
   previewName: null,
   previewFailure: undefined,
@@ -283,7 +296,7 @@ export function useAelixSessionControls({
     [current]
   );
 
-  /** Read profiles, tools, and skills to completion. Lists the runtime does not offer stay empty. */
+  /** Read profiles, tools, skills, and extensions to completion. Lists the runtime does not offer stay empty. */
   const readLists = useCallback(
     async (target: Session, capabilities: SessionCapabilities, run: number) => {
       const { resources } = target;
@@ -296,7 +309,13 @@ export function useAelixSessionControls({
       const skills = capabilities.selectionsList
         ? resources.listSelections('skill').then((first) => completeSelections(resources, first))
         : undefined;
-      const [profileList, toolList, skillList] = await Promise.all([profiles, tools, skills]);
+      const extensions = capabilities.extensionsList ? resources.listExtensions() : undefined;
+      const [profileList, toolList, skillList, extensionList] = await Promise.all([
+        profiles,
+        tools,
+        skills,
+        extensions,
+      ]);
       if (readRun.current !== run) return;
       patch(target, (previous) => ({
         profiles: profileList?.status === 'success' ? resources.profileView() : undefined,
@@ -304,6 +323,8 @@ export function useAelixSessionControls({
         tools: toolList?.status === 'success' ? toolList.data : undefined,
         toolsFailure: toolList && toolList.status !== 'success' ? toolList : undefined,
         skills: skillList?.status === 'success' ? skillList.data : previous.skills,
+        extensions: extensionList?.status === 'success' ? extensionList.data : undefined,
+        extensionsFailure: extensionList && extensionList.status !== 'success' ? extensionList : undefined,
       }));
       const name = stateRef.current.previewName;
       if (name && capabilities.profilesShow && profileList?.status === 'success') {
@@ -696,6 +717,18 @@ export function useAelixSessionControls({
     [baseline, current, isBindingCurrent, patch, refresh, runWrite, sessionRef, settle, settleLists, stateRef, writable]
   );
 
+  const changeExtension = useCallback(
+    async (bindingId: string, id: string, value: ExtensionOverride, name: string) => {
+      const target = sessionRef.current;
+      if (!target || !writable(target, bindingId)) return;
+      const report = await runWrite(target, 'extension', () => target.resources.setExtension(bindingId, id, value));
+      if (!report || !current(target)) return;
+      await refresh();
+      patch(target, { notice: extensionNotice(report.outcome, name, value) });
+    },
+    [current, patch, refresh, runWrite, sessionRef, writable]
+  );
+
   const reselect = useCallback(
     async (bindingId: string) => {
       const { conflict, conflictBaseline } = stateRef.current;
@@ -812,6 +845,7 @@ export function useAelixSessionControls({
       inspect,
       applyProfile,
       saveTools,
+      changeExtension,
       reselect,
       keepCurrent,
       restore,
@@ -829,6 +863,7 @@ export function useAelixSessionControls({
       inspect,
       applyProfile,
       saveTools,
+      changeExtension,
       reselect,
       keepCurrent,
       restore,

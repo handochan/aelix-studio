@@ -1,3 +1,5 @@
+import type { ExtensionChangeFailure } from './ExtensionOverrides';
+
 export type ResourceKind = 'tool' | 'skill' | 'mcp';
 export type ResourceEffect = 'next_request' | 'restart';
 export type ProfileScope = 'bundled' | 'user' | 'project';
@@ -97,6 +99,9 @@ export type SessionCapabilities = {
   setActiveTools: boolean;
   selectionsList: boolean;
   selectionsSet: boolean;
+  /** This conversation's extension choices. Absent when its agent was started without an installed set. */
+  extensionsList: boolean;
+  extensionsSet: boolean;
   lookup: boolean;
 };
 
@@ -144,6 +149,8 @@ export type ResourceFailure = {
   scope?: 'project';
   written?: readonly string[];
   mismatches?: readonly ResourceMismatch[];
+  /** Set for `apply-failed`: the extension change that did not hold. */
+  extension?: ExtensionChangeFailure;
 };
 export type ResourceResult<T> = { status: 'success'; data: T } | ResourceFailure;
 

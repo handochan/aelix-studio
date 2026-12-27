@@ -1,5 +1,15 @@
 import { createRequestId, isRecord, requestRelay } from '../RunningInput/transport';
 import {
+  extensionApplied,
+  extensionId,
+  extensionOverride,
+  extensionPage,
+  extensionRefusal,
+  readExtensions,
+  type ExtensionOverride,
+  type SessionExtensions,
+} from './ExtensionOverrides';
+import {
   decode,
   names,
   pageLimit,
@@ -55,12 +65,14 @@ const methods = {
   setActiveTools: '_aelix/session/tools/set-active',
   selectionsList: '_aelix/session/selections/list',
   selectionsSet: '_aelix/session/selections/set',
+  extensionsList: '_aelix/session/extensions/overrides/list',
+  extensionsSet: '_aelix/session/extensions/overrides/set',
   lookup: '_aelix/session/requests/lookup',
 } as const;
 
 const kinds = ['tool', 'skill', 'mcp'] as const;
 type Method = keyof typeof methods;
-type WriteMethod = 'profilesUse' | 'setActiveTools' | 'selectionsSet';
+type WriteMethod = 'profilesUse' | 'setActiveTools' | 'selectionsSet' | 'extensionsSet';
 type Binding = {
   source: SessionSource;
   capabilities: SessionCapabilities;
@@ -83,6 +95,8 @@ function capabilities(value: unknown): SessionCapabilities | undefined {
     setActiveTools: requests.includes(methods.setActiveTools),
     selectionsList: requests.includes(methods.selectionsList),
     selectionsSet: requests.includes(methods.selectionsSet),
+    extensionsList: requests.includes(methods.extensionsList),
+    extensionsSet: requests.includes(methods.extensionsSet),
     lookup: requests.includes(methods.lookup),
   });
 }
@@ -94,7 +108,13 @@ function result<T>(
   writing: boolean
 ): ResourceResult<T> | undefined {
   if (isRecord(value) && value.accepted === false) {
-    return decode((reply) => relayRefusal(reply, method, writing), value);
+    return decode(
+      (reply) =>
+        method === 'extensionsList' || method === 'extensionsSet'
+          ? extensionRefusal(reply, writing)
+          : relayRefusal(reply, method, writing),
+      value
+    );
   }
   const data = decode(parse, value);
   return data === undefined ? undefined : success(data);
@@ -162,7 +182,9 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
       !next.profilesUse &&
       !next.setActiveTools &&
       !next.selectionsList &&
-      !next.selectionsSet
+      !next.selectionsSet &&
+      !next.extensionsList &&
+      !next.extensionsSet
     )
       return unsupported();
     return success(next);
@@ -255,6 +277,12 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
         ),
       previous
     );
+  }
+
+  async function listExtensions(): Promise<ResourceResult<SessionExtensions>> {
+    const context = binding;
+    if (!context) return check(context, 'extensionsList') ?? unsupported();
+    return readExtensions(context.source, (page) => call(context, 'extensionsList', page, extensionPage));
   }
 
   async function lookup<T>(
@@ -374,6 +402,19 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
         { names: selected },
         (value) => toolsApplied(value, selected),
         () => listSelections('tool')
+      );
+    },
+    listExtensions,
+    /** Restarts the conversation's agent after its approval, so tool and profile lists are stale afterwards. */
+    async setExtension(bindingId: string, id: string, value: ExtensionOverride) {
+      if (!decode(extensionId, id) || !decode(extensionOverride, value)) return { outcome: invalidInput() };
+      return mutate(
+        binding,
+        'extensionsSet',
+        bindingId,
+        { extensionId: id, value },
+        (reply) => extensionApplied(reply, id, value),
+        listExtensions
       );
     },
     async setProjectSelections(snapshot: SessionSelections, changes: readonly ResourceChange[]) {

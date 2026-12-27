@@ -897,6 +897,13 @@
         "allow": "Bir kez oluştur",
         "reject": "Reddet",
         "description": "Bu projede .aelix/settings.json dosyası oluşturulur."
+      },
+      "extension": {
+        "title": "Bu uzantı bu sohbet için değiştirilsin mi?",
+        "allow": "Değiştir",
+        "reject": "Geçerli ayarı koru",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "Aelix bunu uygulamak için bu sohbetin aracısını yeniden başlatır. Diğer sohbetler ayarlarını korur."
       }
     },
     "profile": {
@@ -943,6 +950,27 @@
       "projectTools": "Ayarlar'da proje araç varsayılanları",
       "projectSkills": "Ayarlar'da proje becerileri",
       "settingsDirty": "Ayarlar'ı açmadan önce araç değişikliklerinizi kaydedin veya atın."
+    },
+    "extensions": {
+      "label": "Uzantılar",
+      "title": "Bu sohbetin uzantıları",
+      "followsApp": "Uygulama varsayılanları",
+      "count": "Burada ayarlanan: {{count}}",
+      "effect": "Değişiklik bir sonraki mesajınızdan itibaren geçerli olur. Onayladığınızda Aelix bu sohbetin aracısını yeniden başlatır.",
+      "inherit": "Uygulama varsayılanı ({{value}})",
+      "inheritUnknown": "Uygulama varsayılanı",
+      "on": "Açık",
+      "off": "Kapalı",
+      "state": {
+        "active": "Yüklendi",
+        "deferred": "İlk komutunda yüklenir",
+        "disabled": "Yüklenmedi",
+        "unavailable": "Kurulu değil",
+        "error": "Yüklenemedi ({{code}})"
+      },
+      "outdated": "Bu sohbetin aracısı başladıktan sonra Ayarlar'da uzantılar veya uygulama varsayılanları değişti. Burada kullanmak için aracıyı yeniden bağlayın.",
+      "empty": "Kurulu uzantı yok.",
+      "settings": "Ayarlar'daki uygulama varsayılanları"
     },
     "scope": {
       "bundled": "Paketle gelen",
@@ -1018,6 +1046,18 @@
       "profileCleared": "Bu sohbet artık profil kullanmıyor.",
       "toolsSaved": "Bu sohbet için {{count}} araç kaydedildi.",
       "toolsSavedEmpty": "Kaydedildi: bu sohbet araç kullanmıyor.",
+      "extensionOn": "{{name}} bu sohbette açık. Bir sonraki mesajınızdan itibaren geçerli olur.",
+      "extensionOff": "{{name}} bu sohbette kapalı. Bir sonraki mesajınızdan itibaren geçerli olur.",
+      "extensionInherited": "{{name}} yeniden uygulama varsayılanını izliyor. Bir sonraki mesajınızdan itibaren geçerli olur.",
+      "extensionAgentsRunning": "Bu sohbette arka plan aracıları hâlâ çalışıyor. Bitmelerini bekleyin veya durdurun, ardından yeniden deneyin.",
+      "extensionProfileChanged": "Bu sohbetin profil dosyası değişti. Önce profili yeniden seçin, ardından {{name}} uzantısını değiştirin.",
+      "extensionNotAvailable": "Bu sohbetin aracısında {{name}} yok. Aracıyı yeniden bağlayın ve tekrar deneyin.",
+      "extensionDeclined": "Onaylanmadı. {{name}} ayarını koruyor.",
+      "extensionCancelled": "İptal edildi. {{name}} ayarını koruyor.",
+      "extensionUnanswered": "Onay isteği yanıtlanmadı. {{name}} ayarını koruyor.",
+      "extensionNotLoaded": "{{name}} uygulanamadı ({{code}}). Bu sohbet önceki uzantılarını koruyor.",
+      "extensionFailed": "{{name}} değiştirilemedi.",
+      "extensionAgentStopped": "Aracı değişiklikten sonra yeniden başlamadı. Mesaj göndermeden önce aracıyı yeniden bağlayın.",
       "restored": "Seçilen öğeler geri yüklendi.",
       "outcomeUnknown": "Sonuç bilinmiyor. Geçerli durum yeniden okundu; gerekirse yeniden seçin.",
       "openFirst": "Bunu sohbet açıldıktan sonra kullanın.",

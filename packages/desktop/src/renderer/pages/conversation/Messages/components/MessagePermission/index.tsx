@@ -8,6 +8,7 @@ import { ipcBridge } from '@/common';
 import { isStudioManualCallId, type IMessagePermission } from '@/common/chat/chatLib';
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { extensionCardDescription } from './extensionCard';
 import { PermissionRequestPanel } from './PermissionRequestPanel';
 import {
   classifyLegacyPermission,
@@ -23,7 +24,7 @@ type MessagePermissionProps = {
 const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ message }) => {
   const { t } = useTranslation();
   const content = message.content || ({} as IMessagePermission['content']);
-  const { description, title, action, call_id, command_type } = content;
+  const { title, action, call_id, command_type } = content;
   const options = Array.isArray(content.options) ? content.options : [];
   const manual = isStudioManualCallId(call_id);
   // The Host's public Confirmation projects the approval kind to command_type.
@@ -32,8 +33,12 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
       ? 'profile'
       : command_type === 'edit'
         ? 'project'
-        : undefined
+        : command_type === 'execute'
+          ? 'extension'
+          : undefined
     : undefined;
+  const description =
+    purpose === 'extension' ? extensionCardDescription(t, content.description ?? '') : content.description;
   const displayTitle = purpose
     ? t(`conversation.aelixControls.manualApproval.${purpose}.title`)
     : manual

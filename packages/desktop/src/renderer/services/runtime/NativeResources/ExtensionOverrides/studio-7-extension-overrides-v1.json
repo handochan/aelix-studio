@@ -1,0 +1,207 @@
+[
+{
+ "id":"snapshot",
+ "launch":{"version":1,"generation":"g00000012-feed","extensions":[
+  {"id":"aelix-notes:notes","defaultEnabled":true,"reference":"aelix_notes:setup"},
+  {"id":"aelix-calendar:calendar","defaultEnabled":false,"reference":"aelix_calendar:setup"}
+ ]},
+ "stored":{"aelix-retired:retired":"on"}
+},
+{
+ "id":"discovery",
+ "withSnapshot":["_aelix/session/input/state","_aelix/session/input/steer","_aelix/session/input/follow-up","_aelix/session/requests/lookup","_aelix/session/profiles/list","_aelix/session/profiles/show","_aelix/session/profiles/use","_aelix/session/tools/set-active","_aelix/session/selections/list","_aelix/session/selections/set","_aelix/session/extensions/overrides/list","_aelix/session/extensions/overrides/set"],
+ "withoutSnapshot":["_aelix/session/input/state","_aelix/session/input/steer","_aelix/session/input/follow-up","_aelix/session/requests/lookup","_aelix/session/profiles/list","_aelix/session/profiles/show","_aelix/session/profiles/use","_aelix/session/tools/set-active","_aelix/session/selections/list","_aelix/session/selections/set"]
+},
+{
+ "id":"list",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/list","payload":{}},
+ "result":{"generation":"g00000012-feed","extensions":[
+  {"extensionId":"aelix-calendar:calendar","defaultEnabled":false,"override":"inherit","desiredEnabled":false,"state":"disabled","reason":null},
+  {"extensionId":"aelix-notes:notes","defaultEnabled":true,"override":"inherit","desiredEnabled":true,"state":"active","reason":null},
+  {"extensionId":"aelix-retired:retired","defaultEnabled":null,"override":"on","desiredEnabled":false,"state":"unavailable","reason":"not_installed"}
+ ],"nextCursor":null}
+},
+{
+ "id":"list-first",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/list","payload":{"limit":2}},
+ "result":{"generation":"g00000012-feed","extensions":[
+  {"$fixture":"list#/result/extensions/0"},
+  {"$fixture":"list#/result/extensions/1"}
+ ],"nextCursor":"o-1"}
+},
+{
+ "id":"list-next",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/list","payload":{"cursor":"o-1"}},
+ "result":{"generation":"g00000012-feed","extensions":[{"$fixture":"list#/result/extensions/2"}],"nextCursor":null}
+},
+{
+ "id":"set-off",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-notes:notes","value":"off","requestId":"019aa123-0001-7000-8000-000000000101"}},
+ "acpRequest":{"jsonrpc":"2.0","id":7,"method":"_aelix/session/extensions/overrides/set","params":{"sessionId":"s-42","bindingId":"b-21","payload":{"extensionId":"aelix-notes:notes","value":"off","requestId":"019aa123-0001-7000-8000-000000000101"},"_meta":{"aelix/manualApproval":{"operation":"5ed85a3c-48b1-4ed7-82af-582635fc00bf"}}}},
+ "card":{
+  "purpose":"extension-override",
+  "title":"Change this extension for this conversation?",
+  "kind":"execute",
+  "description":["Extension: \"aelix-notes:notes\"","Setting: inherit → off.","Loaded: yes → no.","App default: on (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-notes:notes","override":{"before":"inherit","after":"off"},"loaded":{"before":true,"after":false},"defaultEnabled":true},
+  "options":[{"optionId":"allow-once","name":"Change it","kind":"allow_once"},{"optionId":"reject-once","name":"Keep the current setting","kind":"reject_once"}]
+ },
+ "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
+ "result":{"accepted":true,"generation":"g00000012-feed","extension":{"extensionId":"aelix-notes:notes","defaultEnabled":true,"override":"off","desiredEnabled":false,"state":"disabled","reason":null}}
+},
+{
+ "id":"set-on",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-calendar:calendar","value":"on","requestId":"019aa123-0001-7000-8000-000000000102"}},
+ "card":{
+  "description":["Extension: \"aelix-calendar:calendar\"","Setting: inherit → on.","Loaded: no → yes.","App default: off (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-calendar:calendar","override":{"before":"inherit","after":"on"},"loaded":{"before":false,"after":true},"defaultEnabled":false}
+ },
+ "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
+ "result":{"accepted":true,"generation":"g00000012-feed","extension":{"extensionId":"aelix-calendar:calendar","defaultEnabled":false,"override":"on","desiredEnabled":true,"state":"active","reason":null}}
+},
+{
+ "id":"set-inherit",
+ "on":"set-off",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-notes:notes","value":"inherit","requestId":"019aa123-0001-7000-8000-000000000103"}},
+ "card":{
+  "description":["Extension: \"aelix-notes:notes\"","Setting: off → inherit.","Loaded: no → yes.","App default: on (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-notes:notes","override":{"before":"off","after":"inherit"},"loaded":{"before":false,"after":true},"defaultEnabled":true}
+ },
+ "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
+ "result":{"accepted":true,"generation":"g00000012-feed","extension":{"$fixture":"list#/result/extensions/1"}}
+},
+{
+ "id":"set-unchanged",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-notes:notes","value":"inherit","requestId":"019aa123-0001-7000-8000-000000000104"}},
+ "card":null,
+ "result":{"accepted":true,"generation":"g00000012-feed","extension":{"$fixture":"list#/result/extensions/1"}}
+},
+{
+ "id":"clear-not-installed",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-retired:retired","value":"inherit","requestId":"019aa123-0001-7000-8000-000000000105"}},
+ "card":{
+  "description":["Extension: \"aelix-retired:retired\"","Setting: on → inherit.","Loaded: no (unchanged).","App default: none, not installed.","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-retired:retired","override":{"before":"on","after":"inherit"},"loaded":{"before":false,"after":false},"defaultEnabled":null}
+ },
+ "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
+ "result":{"accepted":true,"generation":"g00000012-feed","extension":null}
+},
+{
+ "id":"new-adapter",
+ "on":"set-off",
+ "launch":{"version":1,"generation":"g00000013-beef","extensions":[
+  {"id":"aelix-notes:notes","defaultEnabled":false,"reference":"aelix_notes:setup"},
+  {"id":"aelix-calendar:calendar","defaultEnabled":true,"reference":"aelix_calendar:setup"}
+ ]},
+ "post":{"bindingId":"b-22","method":"_aelix/session/extensions/overrides/list","payload":{}},
+ "result":{"generation":"g00000013-beef","extensions":[
+  {"extensionId":"aelix-calendar:calendar","defaultEnabled":true,"override":"inherit","desiredEnabled":true,"state":"active","reason":null},
+  {"extensionId":"aelix-notes:notes","defaultEnabled":false,"override":"off","desiredEnabled":false,"state":"disabled","reason":null},
+  {"$fixture":"list#/result/extensions/2"}
+ ],"nextCursor":null}
+},
+{
+ "id":"declined",
+ "on":"set-off",
+ "permissionOutcome":{"outcome":"selected","optionId":"reject-once"},
+ "result":{"accepted":false,"reason":"consent-required","cause":"declined"}
+},
+{
+ "id":"cancelled",
+ "on":"set-off",
+ "permissionOutcome":{"outcome":"cancelled"},
+ "result":{"accepted":false,"reason":"consent-required","cause":"cancelled"}
+},
+{
+ "id":"unanswered",
+ "on":"set-off",
+ "permissionOutcome":null,
+ "result":{"accepted":false,"reason":"consent-required","cause":"unanswered"}
+},
+{
+ "id":"busy",
+ "given":"turn-or-worker-changing",
+ "on":"set-off",
+ "result":{"accepted":false,"reason":"busy"}
+},
+{
+ "id":"children-running",
+ "given":"a-delegated-agent-is-running",
+ "on":"set-off",
+ "result":{"accepted":false,"reason":"busy","detail":"children-running"}
+},
+{
+ "id":"profile-changed",
+ "given":"the-recorded-profile-file-changed",
+ "on":"set-off",
+ "result":{"accepted":false,"reason":"profile-changed"}
+},
+{
+ "id":"extension-unavailable",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-unknown:unknown","value":"on","requestId":"019aa123-0001-7000-8000-000000000106"}},
+ "result":{"accepted":false,"reason":"extension-unavailable"}
+},
+{
+ "id":"dedup-capacity",
+ "given":"receipt-store-full",
+ "on":"set-off",
+ "result":{"accepted":false,"reason":"dedup-capacity"}
+},
+{
+ "id":"apply-failed",
+ "given":"the-extension-did-not-load",
+ "on":"set-on",
+ "result":{"accepted":false,"reason":"apply-failed","code":"load_failed","override":"inherit","recovered":true,"failedExtensionId":"aelix-calendar:calendar"}
+},
+{
+ "id":"apply-stopped",
+ "given":"stop-during-the-restart",
+ "on":"set-off",
+ "result":{"accepted":false,"reason":"apply-failed","code":"cancelled","override":"inherit","recovered":true,"failedExtensionId":null}
+},
+{
+ "id":"apply-closed",
+ "given":"the-recovery-failed-too",
+ "on":"set-off",
+ "result":{"accepted":false,"reason":"apply-failed","code":"restart_failed","override":"inherit","recovered":false,"failedExtensionId":null}
+},
+{
+ "id":"unreadable",
+ "given":"worker-changing",
+ "on":"list",
+ "result":{"accepted":false,"reason":"unreadable"}
+},
+{
+ "id":"cursor-stale",
+ "given":"changed-after-the-first-page",
+ "on":"list-next",
+ "result":{"accepted":false,"reason":"cursor-stale"}
+},
+{
+ "id":"rpc-params",
+ "given":"unknown-value",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-notes:notes","value":"default","requestId":"019aa123-0001-7000-8000-000000000107"}},
+ "acpError":{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"Request refused."}},
+ "http":{"status":422,"body":{"success":false,"code":"EXT_AGENT_ERROR","error":"ACP agent rejected the extension request","details":{"rpcCode":-32602}}}
+},
+{
+ "id":"rpc-binding",
+ "given":"stale-binding-at-adapter",
+ "post":{"bindingId":"b-retired","method":"_aelix/session/extensions/overrides/set","payload":{"$fixture":"set-off#/post/payload"}},
+ "acpError":{"jsonrpc":"2.0","id":7,"error":{"code":-33102,"message":"Request refused."}},
+ "http":{"status":422,"body":{"success":false,"code":"EXT_AGENT_ERROR","error":"ACP agent rejected the extension request","details":{"rpcCode":-33102}}}
+},
+{
+ "id":"rpc-no-snapshot",
+ "given":"adapter-without-a-managed-snapshot",
+ "on":"set-off",
+ "acpError":{"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"Request refused."}},
+ "http":{"status":422,"body":{"success":false,"code":"EXT_AGENT_ERROR","error":"ACP agent rejected the extension request","details":{"rpcCode":-32601}}}
+},
+{
+ "id":"lookup-done",
+ "on":"set-off",
+ "post":{"bindingId":"b-21","method":"_aelix/session/requests/lookup","payload":{"requestId":"019aa123-0001-7000-8000-000000000101"}},
+ "result":{"status":"completed","result":{"$fixture":"set-off#/result"}}
+}
+]
