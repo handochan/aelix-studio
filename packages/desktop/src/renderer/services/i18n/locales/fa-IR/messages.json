@@ -23,6 +23,11 @@
     "tickAria": "رفتن به پیام {{index}}",
     "searchAria": "جست‌وجو در گفتگو"
   },
+  "older": {
+    "loading": "در حال بارگذاری پیام‌های قدیمی‌تر…",
+    "agentNotRunning": "این گفتگو پیام‌های قدیمی‌تری هم دارد. وقتی عامل اجرا شود، می‌توان آن‌ها را بارگذاری کرد.",
+    "failed": "پیام‌های قدیمی‌تر بارگذاری نشدند."
+  },
   "availableCommands": "{{count}} دستور موجود",
   "availableCommands_one": "{{count}} دستور موجود",
   "availableCommands_other": "{{count}} دستور موجود",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "گفتگو خارج شد به: {{path}}",
   "export.saveFailed": "خروجی گرفتن گفتگو ناموفق بود",
   "export.prepareFailed": "آماده‌سازی خروجی گفتگو ناموفق بود",
+  "export.agentNotRunning": "خروجی گرفته نشد، چون پیام‌های قدیمی‌تر در دسترس نیستند. وقتی عامل اجرا شود، می‌توان آن‌ها را بارگذاری کرد.",
+  "export.incomplete": "خروجی گرفته نشد، چون برخی پیام‌ها بارگذاری نشدند. دوباره تلاش کنید.",
   "export.unavailable": "خروجی گرفتن از گفتگو در دسترس نیست",
   "unknownMessageType": "نوع پیام ناشناخته: {{type}}",
   "permissionRequest": "درخواست مجوز",

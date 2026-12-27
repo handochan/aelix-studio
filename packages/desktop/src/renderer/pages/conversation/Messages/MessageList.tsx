@@ -12,7 +12,7 @@ import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/ch
 import { iconColors } from '@/renderer/styles/colors';
 import { CHAT_MESSAGE_JUMP_EVENT, type ChatMessageJumpDetail } from '@/renderer/utils/chat/chatMinimapEvents';
 import { collectAiCopyRows, type TurnCopyItem } from '@/renderer/utils/chat/turnCopy';
-import { Image } from '@arco-design/web-react';
+import { Button, Image, Spin } from '@arco-design/web-react';
 import { Down } from '@icon-park/react';
 import MessageAcpPermission from '@renderer/pages/conversation/Messages/acp/MessageAcpPermission';
 import MessageQuestion from './MessageQuestion';
@@ -21,6 +21,7 @@ import MessageAcpTerminalOutput from '@renderer/pages/conversation/Messages/acp/
 import MessageAcpToolCall from '@renderer/pages/conversation/Messages/acp/MessageAcpToolCall';
 import classNames from 'classnames';
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { uuid } from '@renderer/utils/common';
@@ -31,6 +32,7 @@ import MessageFileChanges, { parseDiff } from './MessageFileChanges';
 import { useConversationArtifacts } from './artifacts';
 import { MessageAnchorRail } from './anchorRail';
 import {
+  type MessagePaginationState,
   useLoadAnchorMessageWindow,
   useLoadPreviousMessagePage,
   useMessageList,
@@ -219,6 +221,33 @@ const MessageListSkeleton: React.FC<{ rowWidthClass: string }> = ({ rowWidthClas
   );
 };
 
+/** The place above the first message while there are older ones. It keeps its height, so loading moves no message. */
+const OlderMessages: React.FC<{
+  pagination: MessagePaginationState;
+  rowWidthClass: string;
+  onRetry: () => void;
+}> = ({ pagination, rowWidthClass, onRetry }) => {
+  const { t } = useTranslation();
+  const { isLoadingBefore, beforeError } = pagination;
+  return (
+    <div
+      data-testid='older-messages'
+      className={`${rowWidthClass} box-border min-h-40px px-8px py-8px flex flex-wrap items-center justify-center gap-8px text-12px text-t-secondary`}
+    >
+      {isLoadingBefore && <Spin size={14} />}
+      <span role='status'>
+        {isLoadingBefore && t('messages.older.loading')}
+        {beforeError && t(`messages.older.${beforeError}`)}
+      </span>
+      {beforeError && (
+        <Button size='mini' type='text' onClick={onRetry}>
+          {t('common.retry')}
+        </Button>
+      )}
+    </div>
+  );
+};
+
 const MessageItem: React.FC<{
   message: TMessage;
   highlighted?: boolean;
@@ -338,8 +367,6 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
   const artifacts = useConversationArtifacts();
   const conversationContext = useConversationContextSafe();
   const rowWidthClass = getChatSurfaceWidthClass();
-  const loadPreviousMessagePage = useLoadPreviousMessagePage(conversationContext?.conversation_id);
-  const loadAnchorMessageWindow = useLoadAnchorMessageWindow(conversationContext?.conversation_id);
   // While the agent is still streaming, the in-progress turn's last text keeps
   // moving down, so we defer its copy/timestamp row until the turn finishes to
   // avoid the row flashing in and the layout reflowing mid-stream.
@@ -353,6 +380,18 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
   const loadingTargetKeyRef = useRef<string>('');
   const scrollerElementRef = useRef<HTMLDivElement | null>(null);
   const contentElementRef = useRef<HTMLDivElement | null>(null);
+  /** Put older messages above the others, which stay where they are in the window. */
+  const keepScrollPosition = useCallback((update: () => void) => {
+    const scroller = scrollerElementRef.current;
+    const rows = Array.from(scroller?.querySelectorAll('.message-item') ?? []);
+    const tops = rows.map((row) => row.getBoundingClientRect().top);
+    flushSync(update);
+    // A tool card is replaced when older tool calls join it. The next row tells the distance, too.
+    const index = rows.findIndex((row) => row.isConnected);
+    if (scroller && index >= 0) scroller.scrollTop += rows[index].getBoundingClientRect().top - tops[index];
+  }, []);
+  const loadPreviousMessagePage = useLoadPreviousMessagePage(conversationContext?.conversation_id, keepScrollPosition);
+  const loadAnchorMessageWindow = useLoadAnchorMessageWindow(conversationContext?.conversation_id);
 
   // Pre-process message list to group tool outputs into summary cards
   const processedList = useMemo(() => {
@@ -546,21 +585,10 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
   const handleMessageListScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
       handleScroll(event);
-      const scroller = event.currentTarget;
-      if (!pagination.hasMoreBefore || pagination.isLoadingBefore || scroller.scrollTop > 160) {
-        return;
-      }
-
-      const previousHeight = contentElementRef.current?.scrollHeight ?? 0;
-      void loadPreviousMessagePage().then((loaded) => {
-        if (!loaded) return;
-        requestAnimationFrame(() => {
-          const nextHeight = contentElementRef.current?.scrollHeight ?? previousHeight;
-          scroller.scrollTop += nextHeight - previousHeight;
-        });
-      });
+      // After a failure, the user decides when to try again.
+      if (!pagination.beforeError && event.currentTarget.scrollTop <= 160) void loadPreviousMessagePage();
     },
-    [handleScroll, loadPreviousMessagePage, pagination.hasMoreBefore, pagination.isLoadingBefore]
+    [handleScroll, loadPreviousMessagePage, pagination.beforeError]
   );
 
   useEffect(() => {
@@ -759,7 +787,15 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
                 fontWeight: 'var(--chat-font-weight, inherit)',
               }}
             >
-              <div className='h-10px' />
+              {pagination.hasMoreBefore ? (
+                <OlderMessages
+                  pagination={pagination}
+                  rowWidthClass={rowWidthClass}
+                  onRetry={() => void loadPreviousMessagePage()}
+                />
+              ) : (
+                <div className='h-10px' />
+              )}
               {processedList.map((item, index) => (
                 <React.Fragment key={getProcessedItemAnchorId(item) || index}>{renderItem(index, item)}</React.Fragment>
               ))}

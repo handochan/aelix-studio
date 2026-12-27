@@ -36,6 +36,7 @@ import {
 import {
   DEFAULT_MESSAGE_PAGE_LIMIT,
   MAX_MESSAGE_PAGE_LIMIT,
+  isAgentNotRunning,
   loadConversationAnchorWindow,
   loadConversationMessagePage,
   loadLatestConversationMessages,
@@ -53,6 +54,8 @@ export type MessagePaginationState = {
   hasMoreAfter: boolean;
   isLoadingBefore: boolean;
   isLoadingAnchor: boolean;
+  /** Why the last request for older messages failed. */
+  beforeError?: 'agentNotRunning' | 'failed';
   /** The last row of an open search position, when messages behind it are not loaded. */
   gapAfterId?: string;
 };
@@ -874,7 +877,16 @@ export const useReplaceWithAnchorWindow = () => {
   );
 };
 
-export const useLoadPreviousMessagePage = (conversationId?: string) => {
+const runUpdate = (update: () => void) => update();
+
+/**
+ * Load the messages in front of the first one. When the host has stored no more, they come from the running agent,
+ * which can take a while. `applyPage` runs the update of the list, so that the caller can keep its scroll position.
+ */
+export const useLoadPreviousMessagePage = (
+  conversationId?: string,
+  applyPage: (update: () => void) => void = runUpdate
+) => {
   const pagination = useMessagePaginationState();
   const setPagination = useUpdateMessagePaginationState();
   const prependHistoryPage = usePrependHistoryPage();
@@ -883,37 +895,44 @@ export const useLoadPreviousMessagePage = (conversationId?: string) => {
     oldestCursorRef.current = pagination.oldestCursor;
   }, [pagination.oldestCursor]);
 
-  return useCallback(async () => {
+  const loadPrevious = useCallback(async () => {
     if (!conversationId || !pagination.oldestCursor || !pagination.hasMoreBefore || pagination.isLoadingBefore) {
       return false;
     }
 
-    setPagination((current) => ({ ...current, isLoadingBefore: true }));
+    // The list can be replaced meanwhile. Then the page no longer precedes it.
+    const isStale = () => oldestCursorRef.current !== pagination.oldestCursor;
+    setPagination((current) => ({ ...current, isLoadingBefore: true, beforeError: undefined }));
     try {
       const page = await loadConversationMessagePage(conversationId, {
         limit: DEFAULT_MESSAGE_PAGE_LIMIT,
         before: pagination.oldestCursor,
         contentMode: 'compact',
+        loadOlder: true,
       });
-      // The list was replaced meanwhile, so this page no longer precedes it.
-      if (oldestCursorRef.current !== pagination.oldestCursor) return false;
+      if (isStale()) return false;
       const messages = page.items.map(normalizeDbMessage);
-      prependHistoryPage(messages);
-      setPagination((current) => ({
-        ...current,
-        oldestCursor: page.oldest_cursor ?? current.oldestCursor,
-        newestCursor: current.newestCursor ?? page.newest_cursor ?? undefined,
-        hasMoreBefore: page.has_more_before,
-        hasMoreAfter: current.hasMoreAfter || page.has_more_after,
-        isLoadingBefore: false,
-      }));
+      applyPage(() => {
+        prependHistoryPage(messages);
+        setPagination((current) => ({
+          ...current,
+          oldestCursor: page.oldest_cursor ?? current.oldestCursor,
+          newestCursor: current.newestCursor ?? page.newest_cursor ?? undefined,
+          hasMoreBefore: page.has_more_before,
+          hasMoreAfter: current.hasMoreAfter || page.has_more_after,
+          isLoadingBefore: false,
+        }));
+      });
       return true;
-    } catch {
+    } catch (error) {
       console.error('[useLoadPreviousMessagePage] Failed to load previous messages');
-      setPagination((current) => ({ ...current, isLoadingBefore: false }));
+      if (isStale()) return false;
+      const beforeError = isAgentNotRunning(error) ? 'agentNotRunning' : 'failed';
+      setPagination((current) => ({ ...current, isLoadingBefore: false, beforeError }));
       return false;
     }
   }, [
+    applyPage,
     conversationId,
     pagination.hasMoreBefore,
     pagination.isLoadingBefore,
@@ -921,6 +940,14 @@ export const useLoadPreviousMessagePage = (conversationId?: string) => {
     prependHistoryPage,
     setPagination,
   ]);
+
+  // The user has asked for these messages, so they follow when the agent starts.
+  useEffect(() => {
+    if (!conversationId || pagination.beforeError !== 'agentNotRunning') return;
+    return onConversationRuntimeReady(conversationId, () => void loadPrevious());
+  }, [conversationId, loadPrevious, pagination.beforeError]);
+
+  return loadPrevious;
 };
 
 export const useLoadAnchorMessageWindow = (conversationId?: string) => {
@@ -1035,11 +1062,14 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       const missing = countMissingMessages(stored, listRef.current, paginationRef.current.gapAfterId);
       if (missing <= 0) break;
       // oxlint-disable-next-line no-await-in-loop -- each page starts at the previous one
-      top = await loadConversationMessagePage(key, {
+      const older = await loadConversationMessagePage(key, {
         limit: Math.min(Math.max(missing, DEFAULT_MESSAGE_PAGE_LIMIT), MAX_MESSAGE_PAGE_LIMIT),
         before: top.oldest_cursor,
         contentMode: 'compact',
       });
+      // Only the agent has more, so this is not the start of the conversation.
+      if (!older.items.length) break;
+      top = older;
       stored = top.items.map(normalizeDbMessage).concat(stored);
     }
     return { newest, top, stored: foldSupersededTips(stored) };

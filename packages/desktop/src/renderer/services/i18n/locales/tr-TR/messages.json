@@ -23,6 +23,11 @@
     "tickAria": "{{index}}. mesaja git",
     "searchAria": "Sohbette ara"
   },
+  "older": {
+    "loading": "Daha eski mesajlar yükleniyor…",
+    "agentNotRunning": "Bu konuşmada daha eski mesajlar var. Ajan çalıştığında yüklenebilirler.",
+    "failed": "Daha eski mesajlar yüklenemedi."
+  },
   "availableCommands": "{{count}} Kullanılabilir Komut",
   "availableCommands_one": "{{count}} Kullanılabilir Komut",
   "availableCommands_other": "{{count}} Kullanılabilir Komut",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "Konuşma şu konuma aktarıldı: {{path}}",
   "export.saveFailed": "Konuşma aktarılamadı",
   "export.prepareFailed": "Konuşma aktarımı hazırlanamadı",
+  "export.agentNotRunning": "Daha eski mesajlar eksik olduğu için hiçbir şey aktarılmadı. Ajan çalıştığında yüklenebilirler.",
+  "export.incomplete": "Bazı mesajlar yüklenemediği için hiçbir şey aktarılmadı. Lütfen tekrar deneyin.",
   "export.unavailable": "Konuşma aktarımı şu anda kullanılamıyor",
   "unknownMessageType": "Bilinmeyen mesaj türü: {{type}}",
   "permissionRequest": "İzin İsteği",
