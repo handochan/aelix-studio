@@ -70,11 +70,18 @@ export function parseCredentialEntries(output: string): [string, string][] {
  * found: the system and global files and what they include, never a repository's.
  *
  * Git is asked for values only; no helper runs. A Git that cannot answer leaves no helper.
+ *
+ * With `repository`, the `git+…` address of the install, an entry for another host that holds a
+ * credential is left out instead of refusing the install: it takes no part in fetching that
+ * repository. A submodule on that host is then fetched without it.
+ *
+ * @throws ExtensionFailure `PRIVATE_GIT_INLINE_SECRET`, `CANCELLED`
  */
 export async function privateGitAccess(
   context: Pick<FlowContext, 'spawn' | 'signal' | 'user'>,
   cwd: string,
-  timeoutMs: number
+  timeoutMs: number,
+  repository?: string
 ): Promise<PrivateGitAccess> {
   const user = context.user ?? {};
   const access: PrivateGitAccess = { credentials: [] };
@@ -96,8 +103,12 @@ export async function privateGitAccess(
   );
   if (result.cancelled) throw new ExtensionFailure('CANCELLED');
   // Exit 1 means no entry; anything else, or output that may have been cut, means none is used.
-  if (result.code === 0 && result.stdout.length < OUTPUT_LIMIT)
-    access.credentials = parseCredentialEntries(result.stdout);
+  if (result.code === 0 && result.stdout.length < OUTPUT_LIMIT) {
+    const host = repository === undefined ? undefined : gitAddress(repository).host;
+    access.credentials = parseCredentialEntries(result.stdout).filter(
+      (entry) => host === undefined || !isForAnotherHost(entry[0], host) || !holdsInlineSecret(entry)
+    );
+  }
   refuseInlineSecrets(access.credentials);
   return access;
 }
@@ -111,9 +122,9 @@ const SECRET_FIELD = new RegExp('^' + SECRET_NAME + '$', 'i');
 const SECRET_ASSIGNMENT = new RegExp('^(?:--)?' + SECRET_NAME + '=', 'i');
 /** An option whose next word is a credential: `--token`, `--password`, `--api-key`, … */
 const SECRET_OPTION = new RegExp('^--' + SECRET_NAME + '$', 'i');
-/** Options that may name a key file instead: their value counts only when it is not a path. */
-const KEY_OPTION = /^--(?:pat|auth|key)$/i;
-const KEY_ASSIGNMENT = /^--(?:pat|auth|key)=/i;
+/** A personal access token, unless the value is a path to one. `--key` and `--auth` mostly name an entry or a mode. */
+const PAT_OPTION = /^--pat$/i;
+const PAT_ASSIGNMENT = /^--pat=/i;
 const DEFAULT_VALUE = /\$\{(\w+):?[-=]([^}]+)\}/g;
 /** The inside of `${NAME:-default}` (or `-`, `=`, `:=`). */
 const PARAMETER_DEFAULT = /^(\w+):?[-=]([\s\S]+)$/;
@@ -140,8 +151,17 @@ type ShellWord = {
 /** The body lines of a here-document, and whether its delimiter was quoted (then nothing in it expands). */
 type HereDocument = { lines: string[]; quoted: boolean };
 
-/** Commands, here-document bodies, and the inside of every `${…}`, none of them in a comment. */
-type ShellText = { commands: ShellWord[][]; documents: HereDocument[]; parameters: string[] };
+/**
+ * Commands, here-document bodies, and the inside of every `${…}`, none of them in a comment.
+ * `lookups` are the commands whose output goes into another command: inside a substitution, or
+ * before a pipe. `commands` are the others, whose output Git reads itself.
+ */
+type ShellText = {
+  commands: ShellWord[][];
+  lookups: ShellWord[][];
+  documents: HereDocument[];
+  parameters: string[];
+};
 
 /** Index of `quote` from `at`, or the end. */
 function quoteEnd(source: string, at: number, quote: string): number {
@@ -193,10 +213,12 @@ function parenthesisEnd(source: string, at: number): number {
  */
 function readShell(
   source: string,
-  into: ShellText = { commands: [], documents: [], parameters: [] },
+  into: ShellText = { commands: [], lookups: [], documents: [], parameters: [] },
   depth = 0
 ): ShellText {
   let command: ShellWord[] = [];
+  /** The commands so far of a pipeline that has not ended: a pipe after them makes them lookups. */
+  let pipeline: ShellWord[][] = [];
   let word: ShellWord | undefined;
   const pending: { delimiter: string; quoted: boolean; strip: boolean }[] = [];
   const current = (): ShellWord => (word ??= { text: '', expansions: [] });
@@ -206,8 +228,13 @@ function readShell(
   };
   const endCommand = (): void => {
     endWord();
-    if (command.length > 0) into.commands.push(command);
+    if (command.length > 0) pipeline.push(command);
     command = [];
+  };
+  const endPipeline = (intoPipe = false): void => {
+    endCommand();
+    (depth > 0 || intoPipe ? into.lookups : into.commands).push(...pipeline);
+    pipeline = [];
   };
   /** A substitution at `at` (`$…` or a backquote) in `target`. Returns the index after it. */
   const substitution = (at: number, target: ShellWord): number => {
@@ -308,7 +335,7 @@ function readShell(
       endWord();
       at += 1;
     } else if (character === '\n') {
-      endCommand();
+      endPipeline();
       at = documents(at + 1);
     } else if (character === '#' && word === undefined) at = quoteEnd(source, at, '\n');
     else if (source.startsWith('<<<', at)) {
@@ -318,9 +345,16 @@ function readShell(
     } else if (source.startsWith('<<', at)) {
       endWord();
       at = hereDocument(at + 2);
-    } else if (';&|()<>'.includes(character) || ((character === '{' || character === '}') && word === undefined)) {
+    } else if (character === '|' && source[at + 1] !== '|') {
+      endPipeline(true);
+      at += 1;
+    } else if ('<>'.includes(character) || (character === '&' && '<>'.includes(source[at - 1] ?? ' '))) {
+      // A redirection (`2>&1`): what follows is no word of the command, and its pipeline goes on.
       endCommand();
       at += 1;
+    } else if (';&|()'.includes(character) || ((character === '{' || character === '}') && word === undefined)) {
+      endPipeline();
+      at += character === '|' ? 2 : 1;
     } else if (character === "'") {
       const close = quoteEnd(source, at + 1, "'");
       current().text += source.slice(at + 1, close);
@@ -335,7 +369,7 @@ function readShell(
       at += 1;
     }
   }
-  endCommand();
+  endPipeline();
   return into;
 }
 
@@ -372,20 +406,24 @@ const pathLike = (text: string): boolean => /^(?:[/~]|\.\.?\/)/.test(text);
 
 /**
  * Whether a simple command gives a credential name a literal value: `password=hunter22`,
- * `--token=…`, `--token …`, and `--pat`, `--auth` or `--key` with a value that is not a path.
- * Words are as `sh` reads them, so `"pass""word=…"`, `p\assword=…` and `password=$'…'` are the
- * same assignment, and text in a comment is no word at all.
+ * `--token=…`, `--token …`, and `--pat` with a value that is not a path. Words are as `sh` reads
+ * them, so `"pass""word=…"`, `p\assword=…` and `password=$'…'` are the same assignment, and text
+ * in a comment is no word at all.
+ *
+ * In a `lookup` an option says what to look up, so only assignments count: `github.com` in
+ * `$(lpass show --password github.com)` is an entry's name, not a password.
  */
-function assignsLiteralSecret(words: ShellWord[]): boolean {
+function assignsLiteralSecret(words: ShellWord[], lookup: boolean): boolean {
   return words.some((word, index) => {
+    if (lookup && word.text.startsWith('--')) return false;
     const assignment = SECRET_ASSIGNMENT.exec(word.text);
     if (assignment) return literalFrom(word, assignment[0].length);
-    const keyed = KEY_ASSIGNMENT.exec(word.text);
-    if (keyed) return literalFrom(word, keyed[0].length) && !pathLike(word.text.slice(keyed[0].length));
+    const pat = PAT_ASSIGNMENT.exec(word.text);
+    if (pat) return literalFrom(word, pat[0].length) && !pathLike(word.text.slice(pat[0].length));
     const next = words[index + 1];
     if (!next || word.expansions.length > 0) return false;
     if (SECRET_OPTION.test(word.text)) return literalFrom(next, 0);
-    return KEY_OPTION.test(word.text) && literalFrom(next, 0) && !pathLike(next.text);
+    return PAT_OPTION.test(word.text) && literalFrom(next, 0) && !pathLike(next.text);
   });
 }
 
@@ -429,13 +467,20 @@ const literalDefault = (name: string, fallback: string): boolean => SECRET_FIELD
  * private Git withholds.
  */
 function hasInlineSecret(command: string): boolean {
-  const { commands, documents, parameters } = readShell(command.startsWith('!') ? command.slice(1) : command);
+  const { commands, lookups, documents, parameters } = readShell(command.startsWith('!') ? command.slice(1) : command);
   for (const parameter of parameters) {
     const found = PARAMETER_DEFAULT.exec(parameter);
     if (found && literalDefault(found[1], found[2])) return true;
   }
-  for (const words of commands)
-    if (words.some((word) => URL_PASSWORD.test(word.text)) || assignsLiteralSecret(words) || printsLiteralSecret(words))
+  for (const [words, lookup] of [
+    ...commands.map((words) => [words, false] as const),
+    ...lookups.map((words) => [words, true] as const),
+  ])
+    if (
+      words.some((word) => URL_PASSWORD.test(word.text)) ||
+      assignsLiteralSecret(words, lookup) ||
+      printsLiteralSecret(words)
+    )
       return true;
   // In a here-document whitespace and quotes after '=' are field data. With a quoted
   // delimiter even a leading '$' is a literal, not a lookup in a credential store.
@@ -451,17 +496,30 @@ function hasInlineSecret(command: string): boolean {
   return false;
 }
 
+/** Whether a `credential.*` entry holds a credential itself: in its URL, as a field's value or in a helper command. */
+function holdsInlineSecret([name, value]: readonly [string, string]): boolean {
+  const field = name.slice(name.lastIndexOf('.') + 1);
+  return (
+    URL_PASSWORD.test(name) ||
+    (value !== '' && SECRET_FIELD.test(field)) ||
+    (HELPER.test(name) ? hasInlineSecret(value) : URL_PASSWORD.test(value))
+  );
+}
+
 /** Refuse settings with an inline credential before any helper or installer runs. */
 function refuseInlineSecrets(entries: readonly [string, string][]): void {
-  for (const [name, value] of entries) {
-    const field = name.slice(name.lastIndexOf('.') + 1);
-    if (
-      URL_PASSWORD.test(name) ||
-      (value !== '' && SECRET_FIELD.test(field)) ||
-      (HELPER.test(name) ? hasInlineSecret(value) : URL_PASSWORD.test(value))
-    )
-      throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
-  }
+  if (entries.some(holdsInlineSecret)) throw new ExtensionFailure('PRIVATE_GIT_INLINE_SECRET');
+}
+
+/**
+ * Whether `credential.<url>.<key>` is certainly for another host than `host`, by Git's rule that
+ * `*` stands for one label. An entry without a URL, or with one Studio cannot read, may apply.
+ */
+function isForAnotherHost(name: string, host: string): boolean {
+  const pattern = URL.parse(name.slice('credential.'.length, name.lastIndexOf('.')))?.hostname.toLowerCase();
+  if (!pattern) return false;
+  const [labels, own] = [pattern.split('.'), host.split('.')];
+  return labels.length !== own.length || labels.some((label, index) => label !== '*' && label !== own[index]);
 }
 
 /** Git's own storing helpers, by the name a setting gives them, and the option that says where each one writes. */

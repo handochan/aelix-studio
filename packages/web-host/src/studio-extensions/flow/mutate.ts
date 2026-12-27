@@ -438,8 +438,12 @@ async function onlineEnvironment(
   const env = environment(access);
   // Only Git's disposable staging area ever opens user configuration. The installer's
   // separate HOME and work directory are created after that area has been removed.
+  const repository = source.kind === 'git' ? source.url : undefined;
   const privateGitEnv = privateGit
-    ? environment({ ...access, privateGit: await privateGitAccess(context, home, context.timeouts.verifyMs) })
+    ? environment({
+        ...access,
+        privateGit: await privateGitAccess(context, home, context.timeouts.verifyMs, repository),
+      })
     : undefined;
   return { env, cwd, privateGitEnv };
 }

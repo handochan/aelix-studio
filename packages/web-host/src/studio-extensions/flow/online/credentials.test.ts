@@ -282,8 +282,18 @@ describe('what private Git refuses and passes on', () => {
     ['an example in a comment', `!f() { echo "password=$TOKEN"; } # password=example\nf`],
     ['an address example in a comment', '!pass show git # https://someone:hunter22@git.example.com'],
     ['a key file', '/opt/helper --key /run/keys/git.pem'],
-    ['a key file in the home', '/opt/helper --key=~/.config/helper/key'],
+    ['a token file', '/opt/helper --pat=~/.config/helper/pat'],
     ['an auth value that is a lookup', '/opt/helper --auth "$GIT_AUTH"'],
+    // The third review: an option that names what to look up, or how to sign in.
+    ['LastPass', `!f() { echo "password=$(lpass show --password github.com)"; }; f`],
+    ['LastPass before a pipe', '!lpass show --password github.com 2>/dev/null | sed s/^/password=/'],
+    ['gopass in backquotes', '!echo password=`gopass show --password git/github`'],
+    ['Google Secret Manager', '!echo "password=$(gcloud secrets versions access latest --secret=github-token)"'],
+    ['Google Secret Manager, two words', '!echo "password=$(gcloud secrets versions access 1 --secret git)"'],
+    ['an S3 object', '!echo "password=$(aws s3api get-object --bucket b --key github-token /dev/stdout)"'],
+    ['a sign-in mode', '/opt/helper --auth oauth'],
+    ['a sign-in mode after =', '/opt/helper --auth=browser'],
+    ['the name of a key', '/opt/helper --key github'],
     ['a literal percent before the placeholder', `!f() { printf 'password=%%%s\\n' "$T"; }; f`],
   ])('keeps the review case %s', (_case, value) => {
     expect(refusal(value)).toBeUndefined();
@@ -320,8 +330,9 @@ describe('what private Git refuses and passes on', () => {
     ['printf run through command', "!f() { command printf 'password=%s\\n' hunter22; }; f"],
     ['printf by its path', "!f() { /usr/bin/printf 'password=%s\\n' hunter22; }; f"],
     ['a literal --pat', '/opt/helper --pat hunter22'],
-    ['a literal --auth', '/opt/helper --auth=hunter22'],
-    ['a literal --key', '/opt/helper --key hunter22'],
+    ['a literal option of the last command of a pipe', '!cat | /opt/helper --token hunter22 2>&1'],
+    ['a literal option after ||', '!true || /opt/helper --password=hunter22'],
+    ['an assignment in a command substitution', `!f() { echo "$(echo password=hunter22)"; }; f`],
     ['a literal default inside a here-document', `!f() { cat <<EOF\npassword=\${TOKEN:-hunter22}\nEOF\n}; f`],
     [
       'a here-document opened on a line that goes on',
@@ -366,6 +377,35 @@ describe('what private Git refuses and passes on', () => {
     await expect(
       privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000)
     ).rejects.toMatchObject({ code: 'PRIVATE_GIT_INLINE_SECRET' });
+  });
+
+  describe('a secret in an entry that names a host', () => {
+    const REPOSITORY = 'git+https://git.example.com/owner/demo.git@main';
+    const HELPER = '!f() { echo password=hunter22; }; f';
+    const read = (name: string, repository?: string) => {
+      const spawn = scriptedSpawn((_spec, child) => {
+        child.print(`credential.helper\nosxkeychain\0${name}\n${HELPER}\0`);
+        child.exit(0);
+      });
+      return privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000, repository);
+    };
+
+    it.each(['credential.https://other.example.com.helper', 'credential.https://*.example.org.helper'])(
+      'leaves %s out of an install from another host, and goes on',
+      async (name) => {
+        expect((await read(name, REPOSITORY)).credentials).toEqual([['credential.helper', 'osxkeychain']]);
+      }
+    );
+
+    it.each([
+      ['the host of the repository', 'credential.https://git.example.com.helper', REPOSITORY],
+      ['a wildcard for it', 'credential.https://*.example.com.helper', REPOSITORY],
+      ['no address Studio can read', 'credential.git.example.com.helper', REPOSITORY],
+      ['any host', 'credential.helper', REPOSITORY],
+      ['another host, when the repository is not given', 'credential.https://other.example.com.helper', undefined],
+    ])('refuses one for %s', async (_case, name, repository) => {
+      await expect(read(name, repository)).rejects.toMatchObject({ code: 'PRIVATE_GIT_INLINE_SECRET' });
+    });
   });
 });
 
