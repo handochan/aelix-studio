@@ -1,6 +1,7 @@
 """Released-host smoke keeps owned paths and isolated GUI environment boundaries."""
 import importlib.util
 import contextlib
+import io
 import os
 import json
 import shutil
@@ -88,6 +89,77 @@ class InstalledForkTests(unittest.TestCase):
                     db.execute('UPDATE acp_session SET session_id=? WHERE conversation_id=?', ('replacement-acp', 'child'))
                 with self.assertRaisesRegex(AssertionError, 'changed the persisted ACP or native child'):
                     self.smoke.verify_restarted_fork(root, 'parent', 'child', before)
+
+    def test_failed_turn_check_tells_a_lost_turn_from_one_the_host_did_not_store(self):
+        parent, child, reply = self.smoke.FORK_PARENT, self.smoke.FORK_CHILD, self.smoke.PROVIDER_REPLY
+        with tempfile.TemporaryDirectory(prefix='private-profile-') as temporary:
+            root = Path(temporary).resolve()
+            with contextlib.closing(sqlite3.connect(root / 'aionui-backend.db')) as db, db:
+                db.execute('CREATE TABLE acp_session (conversation_id TEXT PRIMARY KEY, session_id TEXT)')
+                db.executemany('INSERT INTO acp_session VALUES (?, ?)', [('forked', 'forked-acp'), ('unbound', None)])
+                db.execute('CREATE TABLE messages (id TEXT, conversation_id TEXT, type TEXT, position TEXT, content TEXT, '
+                           'status TEXT, hidden INTEGER, created_at INTEGER)')
+                turns = [(parent, 'right', 'finish', 0), (reply, 'left', 'finish', 0), (child, 'right', 'finish', 0),
+                         (reply + reply, 'left', 'work', 1)]
+                db.executemany("INSERT INTO messages VALUES (?, 'forked', 'text', ?, ?, ?, ?, ?)", [
+                    (str(at), position, json.dumps({'content': content}), status, hidden, at)
+                    for at, (content, position, status, hidden) in enumerate(turns)])
+                db.execute("INSERT INTO messages VALUES ('tip', 'forked', 'tips', 'left', 'private tip', 'error', 0, 9)")
+                card = {'update': {'status': 'in_progress', 'title': 'private title'}, '_meta': {'aelix/subagents': {
+                    'children': [{'state': 'done', 'task': 'private task'}, {'state': 'running'}]}}}
+                db.execute("INSERT INTO messages VALUES ('card', 'forked', 'acp_tool_call', 'left', ?, 'work', 0, 10)",
+                           (json.dumps(card),))
+            (root / 'acp').mkdir()
+            session = root / 'forked.jsonl'
+            session.write_text('\n'.join(json.dumps(entry) for entry in [
+                {'type': 'session', 'cwd': '/private/workspace'},
+                {'type': 'message', 'message': {'role': 'user', 'content': parent + ' private words'}},
+                {'type': 'message', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': reply}]}},
+                {'type': 'custom', 'data': 'private custom data'},
+            ]) + '\n', encoding='utf-8')
+            with contextlib.closing(sqlite3.connect(root / 'acp/sessions.sqlite3')) as db, db:
+                db.execute('CREATE TABLE sessions (id TEXT PRIMARY KEY, file TEXT)')
+                db.execute("INSERT INTO sessions VALUES ('forked-acp', ?)", (str(session),))
+            def logged(level, target, **fields):
+                return json.dumps({'timestamp': 'T', 'level': level, 'target': target, 'fields': fields})
+            (root / '2026-12-27.aioncore.log').write_text('\n'.join([
+                logged('ERROR', 'aionui_conversation::stream_persistence', message='Failed to create finalized text segment',
+                       error='database is locked', path='/private/profile'),
+                logged('INFO', 'aionui_conversation::service', message='Message accepted', conversation_id='forked', msg_id='1'),
+                logged('INFO', 'aionui_conversation::service', message='Message accepted', conversation_id='elsewhere'),
+                logged('WARN', 'aionui_app::router::trace', message='http response', conversation_id='forked'),
+                'not a record', '[]',
+            ]), encoding='utf-8')
+
+            forked, unbound = self.smoke.read_turn_history(root, ['forked', 'unbound'])
+            self.assertEqual(forked['host'], [['right', 'parent', 'finish'], ['left', 'reply', 'finish'],
+                                              ['right', 'child', 'finish'], ['left', 'reply*2', 'work', 'hidden'],
+                                              ['tool', 'in_progress', ['done', 'running'], 'work']])
+            self.assertEqual(forked['native'], [['user', 'parent'], ['assistant', 'reply']])
+            self.assertEqual(forked['hostLog'], [
+                ['T', 'ERROR', 'aionui_conversation::stream_persistence',
+                 {'message': 'Failed to create finalized text segment', 'error': 'database is locked'}],
+                ['T', 'INFO', 'aionui_conversation::service', {'message': 'Message accepted'}],
+            ])
+            self.assertEqual((unbound['host'], unbound['native']), ([], None))
+            self.assertNotIn('private', json.dumps([forked, unbound]))
+
+            spec = importlib.util.spec_from_file_location('permission_smoke', PATH)
+            permission = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(permission)
+            requests = [{'messages': [{'role': role, 'content': content}]} for role, content in (
+                ('user', 'SYNTHETIC_CHILD_DELEGATION private'), ('user', 'Task: Respond briefly A'), ('tool', 'private result'))]
+            printed = io.StringIO()
+            with patch.dict(sys.modules, providerSmoke=self.smoke), contextlib.redirect_stdout(printed):
+                permission.print_turn_evidence(root, requests)
+            lines = printed.getvalue().splitlines()
+            self.assertEqual(lines[0], 'Turn evidence, model requests: [["user", "SYNTHETIC_CHILD_DELEGATION"], '
+                             '["user", "Respond briefly A"], ["tool", "other"]]')
+            # Without a list, every conversation the host knows is read.
+            self.assertEqual([line.split(':')[0] for line in lines[1:]],
+                             ['Turn evidence, stores', *['Turn evidence, host log forked'] * 2,
+                              'Turn evidence, stores', 'Turn evidence, host log unbound'])
+            self.assertNotIn('private', printed.getvalue())
 
     def test_fork_requires_parent_context_and_child_continuation_in_model_requests(self):
         parent, child, restart = (self.smoke.FORK_PARENT, self.smoke.FORK_CHILD, self.smoke.FORK_RESTART)

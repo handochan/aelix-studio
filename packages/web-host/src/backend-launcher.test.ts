@@ -1,6 +1,6 @@
 /**
  * M4 unit tests for backend-launcher.
- * All external I/O mocked: node:child_process.spawn, node:net.createServer, fetch.
+ * All external I/O mocked: node:child_process.spawn, node:net.createServer, fetchHost.
  * No real backend is spawned.
  */
 
@@ -30,6 +30,8 @@ vi.mock('./agent-process-registry.js', () => ({
   cleanupRegisteredAgentProcesses: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('./studio-auth/request.js', () => ({ fetchHost: vi.fn() }));
+
 vi.mock('./studio-auth/runtime.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./studio-auth/runtime.js')>();
   return { ...actual, buildStudioAelixLaunch: vi.fn(actual.buildStudioAelixLaunch) };
@@ -39,6 +41,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { cleanupRegisteredAgentProcesses } from './agent-process-registry.js';
+import { fetchHost } from './studio-auth/request.js';
 import { buildStudioAelixLaunch, studioHostBundleDirectory } from './studio-auth/runtime.js';
 import {
   buildSpawnArgs,
@@ -435,9 +438,7 @@ describe('BackendLifecycleManager.start (success path)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
     const startPromise = mgr.start('/db/path', '/log/dir', {
@@ -475,16 +476,14 @@ describe('BackendLifecycleManager.start (success path)', () => {
       '--local',
     ]);
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   });
 
   it('spawns with correct args, waits for /health, reports running', async () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
 
     const resolveBackend = vi.fn(() => '/abs/path/aioncore');
@@ -544,7 +543,7 @@ describe('BackendLifecycleManager.start (success path)', () => {
         expect.stringContaining('[aioncore] health ready on port 55555 after 1 attempts, elapsed_ms=')
       );
     } finally {
-      fetchSpy.mockRestore();
+      fetchSpy.mockReset();
       infoSpy.mockRestore();
     }
   });
@@ -749,7 +748,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
@@ -767,7 +766,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     expect(mgr.status).toBe('error');
     expect(killSpy).toHaveBeenCalled();
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
     killSpy.mockRestore();
     platformSpy.mockRestore();
     vi.useRealTimers();
@@ -781,7 +780,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
     const startPromise = mgr.start('/db/path', '/log/dir', {
@@ -810,7 +809,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
 
     await expectedRejection;
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('records the last non-OK health response when health check times out', async () => {
@@ -822,7 +821,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
     const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
+      .mocked(fetchHost)
       .mockImplementation(() => Promise.resolve(new Response('starting', { status: 503 })));
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
@@ -843,7 +842,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     await vi.advanceTimersByTimeAsync(31_000);
     await expectedRejection;
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('records when server listening appears before health check times out', async () => {
@@ -854,7 +853,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('fetch failed'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('fetch failed'));
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
     const startPromise = mgr.start('/db/path');
@@ -876,7 +875,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
 
     await expectedRejection;
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('records TCP reachability when fetch fails after the server starts listening', async () => {
@@ -897,7 +896,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     fetchError.cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:33338'), {
       code: 'ECONNREFUSED',
     });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(fetchError);
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(fetchError);
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
     const startPromise = mgr.start('/db/path');
@@ -931,7 +930,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
 
     expect(connect).toHaveBeenCalledWith({ host: '127.0.0.1', port: 33338 }, expect.any(Function));
     expect(socket.destroy).toHaveBeenCalled();
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('records polling delay when a health attempt stalls past the timeout', async () => {
@@ -953,7 +952,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
       return socket;
     });
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    const fetchSpy = vi.mocked(fetchHost).mockImplementation(
       () =>
         new Promise<Response>((_resolve, reject) => {
           setTimeout(() => reject(new Error('fetch failed')), 545_000);
@@ -978,7 +977,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     await vi.advanceTimersByTimeAsync(545_250);
     await expectedRejection;
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('records TCP connection errors when fetch fails and the port is unreachable', async () => {
@@ -1000,7 +999,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
       return socket;
     });
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('fetch failed'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('fetch failed'));
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
     const startPromise = mgr.start('/db/path');
@@ -1023,7 +1022,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     await expectedRejection;
 
     expect(socket.destroy).toHaveBeenCalled();
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('keeps child alive and reports ready later when pending timeout is allowed', async () => {
@@ -1034,7 +1033,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
     const onHealthTimeout = vi.fn();
     const onReady = vi.fn();
 
@@ -1069,7 +1068,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     expect(mgr.status).toBe('running');
     expect(onReady).toHaveBeenCalledWith(33335);
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('marks the health_timeout error kept-alive when pending timeout is allowed', async () => {
@@ -1080,7 +1079,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
     const onHealthTimeout = vi.fn();
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
@@ -1104,7 +1103,7 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
       })
     );
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 });
 
@@ -1118,7 +1117,7 @@ describe('BackendLifecycleManager.start (AIONCORE_READY consumption)', () => {
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
     // /health never returns ok — readiness must come solely from the marker.
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
     const startPromise = mgr.start('/db/path', '/log/dir', undefined, {
@@ -1135,7 +1134,7 @@ describe('BackendLifecycleManager.start (AIONCORE_READY consumption)', () => {
     // /health was polled but never returned ok; readiness came from the marker.
     expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining('AIONCORE_READY'));
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 
   it('AC-7: a late AIONCORE_READY marker resolves the pending state and fires onReady', async () => {
@@ -1146,7 +1145,7 @@ describe('BackendLifecycleManager.start (AIONCORE_READY consumption)', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
     const onHealthTimeout = vi.fn();
     const onReady = vi.fn();
 
@@ -1173,7 +1172,7 @@ describe('BackendLifecycleManager.start (AIONCORE_READY consumption)', () => {
     expect(mgr.status).toBe('running');
     expect(onReady).toHaveBeenCalledWith(33344);
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 15_000);
 });
 
@@ -1185,7 +1184,7 @@ describe('BackendLifecycleManager.stop', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+    const fetchSpy = vi.mocked(fetchHost).mockRejectedValue(new Error('ECONNREFUSED'));
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
     const startPromise = mgr.start('/db');
@@ -1201,7 +1200,7 @@ describe('BackendLifecycleManager.stop', () => {
     });
     expect(mgr.status).toBe('stopped');
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   });
 
   it('sends SIGTERM then resolves when child emits exit', async () => {
@@ -1212,9 +1211,7 @@ describe('BackendLifecycleManager.stop', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
@@ -1232,7 +1229,7 @@ describe('BackendLifecycleManager.stop', () => {
     expect(cleanupRegisteredAgentProcesses).toHaveBeenCalledWith('/db');
     expect(mgr.status).toBe('stopped');
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
     killSpy.mockRestore();
     platformSpy.mockRestore();
   });
@@ -1245,9 +1242,7 @@ describe('BackendLifecycleManager.stop', () => {
     const child = makeFakeChild();
     vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => true);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
@@ -1265,7 +1260,7 @@ describe('BackendLifecycleManager.stop', () => {
     expect(killSpy.mock.calls).toEqual(expect.arrayContaining([[expect.any(Number), 'SIGKILL']]));
     expect(cleanupRegisteredAgentProcesses).toHaveBeenCalledWith('/db');
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
     killSpy.mockRestore();
     platformSpy.mockRestore();
   }, 7_000);
@@ -1281,9 +1276,7 @@ describe('BackendLifecycleManager.stop', () => {
       .mockReturnValueOnce(child as unknown as ChildProcess)
       .mockReturnValueOnce(taskkillChild as unknown as ChildProcess);
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
     const startPromise = mgr.start('/db');
@@ -1306,7 +1299,7 @@ describe('BackendLifecycleManager.stop', () => {
     });
     expect(cleanupRegisteredAgentProcesses).toHaveBeenCalledWith('/db');
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
     platformSpy.mockRestore();
   });
 
@@ -1324,9 +1317,7 @@ describe('BackendLifecycleManager.stop', () => {
       .mockReturnValueOnce(gracefulTaskkillChild as unknown as ChildProcess)
       .mockReturnValueOnce(forcedTaskkillChild as unknown as ChildProcess);
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
     const startPromise = mgr.start('/db');
@@ -1350,7 +1341,7 @@ describe('BackendLifecycleManager.stop', () => {
     });
     expect(cleanupRegisteredAgentProcesses).toHaveBeenCalledWith('/db');
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
     platformSpy.mockRestore();
   });
 });
@@ -1364,9 +1355,7 @@ describe('BackendLifecycleManager crash restart', () => {
       .mockReturnValueOnce(child2 as unknown as ChildProcess);
     const onReady = vi.fn();
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
     const startPromise = mgr.start('/db', undefined, undefined, { onReady });
@@ -1386,7 +1375,7 @@ describe('BackendLifecycleManager crash restart', () => {
     expect(mgr.port).toBe(65303);
     expect(onReady).toHaveBeenCalledWith(65303);
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 5_000);
 
   it('logs crash restart scheduling details', async () => {
@@ -1400,9 +1389,7 @@ describe('BackendLifecycleManager crash restart', () => {
       .mockReturnValueOnce(child2 as unknown as ChildProcess);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
 
     const mgr = new BackendLifecycleManager(APP_META, () => '/x');
     const startPromise = mgr.start('/db');
@@ -1423,7 +1410,7 @@ describe('BackendLifecycleManager crash restart', () => {
     });
 
     warnSpy.mockRestore();
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 5_000);
 
   it('does not reuse corrupted database recovery authorization during crash restart', async () => {
@@ -1433,9 +1420,7 @@ describe('BackendLifecycleManager crash restart', () => {
       .mockReturnValueOnce(child1 as unknown as ChildProcess)
       .mockReturnValueOnce(child2 as unknown as ChildProcess);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
+    const fetchSpy = vi.mocked(fetchHost).mockResolvedValue(new Response('ok', { status: 200 }) as unknown as Response);
 
     const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/x');
     const startPromise = mgr.start('/db', undefined, undefined, undefined, undefined, {
@@ -1453,7 +1438,7 @@ describe('BackendLifecycleManager crash restart', () => {
     expect(firstSpawnArgs).toContain('--recover-corrupted-database');
     expect(restartSpawnArgs).not.toContain('--recover-corrupted-database');
 
-    fetchSpy.mockRestore();
+    fetchSpy.mockReset();
   }, 5_000);
 
   it('logs when crash restart limit is exceeded', () => {

@@ -12,6 +12,11 @@ import { transformMessage, type TMessage } from '@/common/chat/chatLib';
 const mocks = vi.hoisted(() => ({
   ensure: vi.fn(),
   page: vi.fn(),
+  /** What the host says. A window can have missed the start or the end of a turn. */
+  isRunning: false,
+  hasTask: true,
+  frame: undefined as undefined | ((frame: { conversation_id: string; type: string }) => void),
+  reconnected: undefined as undefined | (() => void),
   userCreated: undefined as undefined | ((message: unknown) => void),
   turnCompleted: undefined as undefined | ((turn: unknown) => void),
 }));
@@ -22,6 +27,8 @@ vi.mock('@/common', () => {
     ipcBridge: {
       conversation: {
         ensureRuntime: { invoke: mocks.ensure },
+        get: { invoke: async () => ({ runtime: { is_processing: mocks.isRunning, has_task: mocks.hasTask } }) },
+        responseStream: { on: (listener: typeof mocks.frame) => ((mocks.frame = listener), () => {}) },
         userCreated: { on: (listener: (message: unknown) => void) => ((mocks.userCreated = listener), () => {}) },
         statusChanged: silent,
         turnCompleted: { on: (listener: (turn: unknown) => void) => ((mocks.turnCompleted = listener), () => {}) },
@@ -30,6 +37,11 @@ vi.mock('@/common', () => {
     },
   };
 });
+
+vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/common/adapter/httpBridge')>()),
+  wsEmitter: () => ({ on: (listener: () => void) => ((mocks.reconnected = listener), () => {}) }),
+}));
 
 import {
   MessageListLoadingProvider,
@@ -43,10 +55,6 @@ import {
   useMessageLstCache,
   useMessagePaginationState,
 } from '@/renderer/pages/conversation/Messages/hooks';
-import {
-  localSendStarted,
-  resetConversationRuntimeViewStoreForTest,
-} from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import {
   ensureConversationRuntime,
   notifyConversationRuntimeReady,
@@ -196,7 +204,19 @@ const frame = (type: string, msg_id: string, data: unknown) =>
     created_at: (clock += 1_000),
   } as never);
 const stream = async (chat: Chat, type: string, msg_id: string, data: unknown) => {
-  act(() => chat.current.merge(frame(type, msg_id, data)));
+  act(() => {
+    mocks.frame?.({ conversation_id: CONVERSATION_ID, type });
+    chat.current.merge(frame(type, msg_id, data));
+  });
+  await settle();
+};
+/** The end of a reply. A turn of the user has another one behind it. */
+const finish = async () => {
+  act(() => mocks.frame?.({ conversation_id: CONVERSATION_ID, type: 'finish' }));
+  await settle();
+};
+const reconnect = async () => {
+  act(() => mocks.reconnected?.());
   await settle();
 };
 /** Finished tool calls of the running turn. */
@@ -207,12 +227,27 @@ const streamCalls = async (chat: Chat, count: number) => {
   store(...calls.map((call) => toolRow(call)));
   return calls;
 };
+/** The agent opens a tool card and asks. The approval card takes the place of the tool card. */
+const askFor = async (chat: Chat, call: string, turn: string) => {
+  await stream(chat, 'acp_tool_call', turn, tool(call, 'in_progress'));
+  store(unfinished(toolRow(call, 'in_progress')));
+  await stream(chat, 'acp_permission', turn, { tool_call: { tool_call_id: call }, options: [] });
+};
+/** `QuestionRows` marks the place of a child's question. */
+const askForChild = (chat: Chat) => {
+  const content = { session_id: '', options: [], tool_call: { tool_call_id: 'child-1:call-1' } };
+  const row = { ...base, id: 'question:7', msg_id: '7', type: 'acp_permission', content, created_at: (clock += 1_000) };
+  act(() => chat.current.merge(row as TMessage, true));
+};
 const send = async (id: string, content: string) => {
+  mocks.isRunning = true;
   store(text(id, content, 'right'));
   act(() => mocks.userCreated?.({ ...base, msg_id: id, position: 'right', content, created_at: clock }));
   await settle();
 };
 const endTurn = async () => {
+  await finish();
+  mocks.isRunning = false;
   act(() => mocks.turnCompleted?.({ session_id: CONVERSATION_ID, turn_id: 'turn' }));
   await settle();
 };
@@ -228,7 +263,8 @@ describe('messages that the agent keeps', () => {
     mocks.ensure.mockReset();
     mocks.page.mockReset().mockImplementation(async (params: Query) => query(params));
     resetEnsureConversationRuntimeStateForTests();
-    resetConversationRuntimeViewStoreForTest();
+    mocks.isRunning = false;
+    mocks.hasTask = true;
     clock = 0;
     stored = [];
     store(...earlier);
@@ -288,6 +324,7 @@ describe('messages that the agent keeps', () => {
     await send('question-2', 'Taken back');
     await stream(chat, 'content', 'turn', 'Gone, too');
     store(text('turn', 'Gone, too'));
+    await endTurn();
     expect(shown(chat)).toEqual(['Question', 'Answer', 'Taken back', 'Gone, too']);
 
     load(withTimes(replayedEarlier));
@@ -300,6 +337,7 @@ describe('messages that the agent keeps', () => {
     const chat = await openChat();
     await send('question', 'Taken back');
     await stream(chat, 'content', 'turn', 'Gone, too');
+    await endTurn();
     stored = [];
     await refresh(true);
     expect(shown(chat)).toEqual([]);
@@ -318,9 +356,24 @@ describe('messages that the agent keeps', () => {
     await send('question-2', 'Do it');
     await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
     store(notice('Out of credit'));
-    const { messages } = chat.current;
     await refresh();
-    expect(chat.current.messages).toBe(messages);
+    await endTurn();
+    expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'Out of credit']);
+  });
+
+  it('leaves an old notice to its own page when many messages were added', async () => {
+    stored = [];
+    store(notice('Old notice'), ...range(1, 60).map((content) => text(content)));
+    const chat = await openChat();
+    await scrollUp(chat, 1);
+    expect(shown(chat)).toEqual(['Old notice', ...range(1, 60)]);
+
+    load(replayedRange(1, 200));
+    await refresh();
+    const list = shown(chat);
+    expect(list).toEqual(range(201 - list.length, 200));
+    await scrollUp(chat, 3);
+    expect(shown(chat)).toEqual(['Old notice', ...range(1, 200)]);
   });
 
   it('leaves the messages of other agents alone', async () => {
@@ -356,14 +409,15 @@ describe('messages that the agent keeps', () => {
       expect(chat.current.messages).toBe(messages);
     });
 
-    it.each(cards)('keeps a waiting %s card when the agent loaded its session for this turn', async (...card) => {
+    it.each(cards)('keeps a waiting %s card, and shows older news when the turn ends', async (...card) => {
       const chat = await openChat();
       const turn = await startTurn(chat, card as (typeof cards)[number]);
-      const running = chat.current.messages.slice(2);
       load([...replayedEarlier, ...terminal], 3);
+      const { messages } = chat.current;
       await refresh();
+      expect(chat.current.messages).toBe(messages);
+      await endTurn();
       expect(shown(chat)).toEqual([...all, ...turn]);
-      expect(chat.current.messages.slice(4)).toEqual(running);
     });
 
     it.each([
@@ -379,85 +433,247 @@ describe('messages that the agent keeps', () => {
       expect(shown(chat)).toEqual(['Question', 'Answer', ...turn, 'The answer is 42.']);
     });
 
-    it.each([
-      ['of this window', () => act(() => void localSendStarted(CONVERSATION_ID)), text],
-      ['that another window started', () => {}, (id: string, content: string) => unfinished(text(id, content))],
-    ])('does not repeat a part that is still on its way, in a turn %s', async (_name, start, row) => {
-      const chat = await openChat();
-      start();
-      await send('question-2', 'Do it');
-      await stream(chat, 'content', 'turn', 'The answer is ');
-      store(row('turn', 'The answer is 42.'));
-      await refresh();
-      await stream(chat, 'content', 'turn', '42.');
-      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'The answer is 42.']);
-    });
-
     it('finds what a terminal client did before a long turn of another client', async () => {
       const chat = await openChat();
       await send('question-2', 'Do it');
       const calls = await streamCalls(chat, 60);
       load([...replayedEarlier, ...terminal], 61);
       await refresh();
-      expect(shown(chat)).toEqual([...all, 'Do it', ...calls]);
-    });
-
-    it('adds what a lost connection swallowed when the turn ends', async () => {
-      const chat = await openChat();
-      await send('question-2', 'Do it');
-      await stream(chat, 'thinking', 'turn', { content: 'Compare', status: 'thinking' });
-      await stream(chat, 'acp_tool_call', 'turn', tool('call-0', 'in_progress'));
-      const thinking = { ...text('turn'), type: 'thinking', content: { content: 'Compare both.', status: 'done' } };
-      store(thinking as TMessage, toolRow('call-0'), toolRow('call-1'), unfinished(text('segment-2', 'Do')));
-      const { messages } = chat.current;
-      await refresh();
-      expect(chat.current.messages).toBe(messages);
-
-      stored = [...stored.slice(0, -1), { ...stored.at(-1)!, ...text('segment-2', 'Done.') }];
       await endTurn();
-      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'Compare both.', 'call-0', 'call-1', 'Done.']);
-      expect(chat.current.messages[4]).toMatchObject({ content: { update: { status: 'completed' } } });
+      expect(shown(chat)).toEqual([...all, 'Do it', ...calls]);
 
+      // The next turn's end finds nothing new. From then on, the end of a turn reads nothing.
+      await endTurn();
       mocks.page.mockClear();
       await endTurn();
       expect(mocks.page).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['when the turn ends', endTurn],
+      ['when the connection is back', async () => ((mocks.isRunning = false), reconnect())],
+    ])('adds what a lost connection swallowed %s', async (_name, comeBack) => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'thinking', 'turn', { content: 'Compare', status: 'thinking' });
+      await stream(chat, 'acp_tool_call', 'turn', tool('call-0', 'in_progress'));
+      const thinking = { ...text('turn'), type: 'thinking', content: { content: 'Compare both.', status: 'done' } };
+      store(thinking as TMessage, toolRow('call-0'), toolRow('call-1'), text('segment-2', 'Done.'));
+      const { messages } = chat.current;
+      await refresh();
+      expect(chat.current.messages).toBe(messages);
+
+      await comeBack();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'Compare both.', 'call-0', 'call-1', 'Done.']);
+      expect(chat.current.messages[4]).toMatchObject({ content: { update: { status: 'completed' } } });
+    });
+
+    it('adds no empty block when a thinking block ends after its turn was replaced', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'thinking', 'turn', { content: 'Compare', status: 'thinking' });
+      mocks.isRunning = false;
+      load([...replayedEarlier, replayed('e', 'Do it', 'right'), replayed('f', 'Done.')]);
+      await reconnect();
+      const list = ['Question', 'Answer', 'Do it', 'Done.'];
+      expect(shown(chat)).toEqual(list);
+      await stream(chat, 'thinking', 'turn', { content: '', status: 'done', duration: 5 });
+      expect(shown(chat)).toEqual(list);
+    });
+
+    it('does not keep words twice that arrive behind the stored ones', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'content', 'turn', 'The answer is ');
+      store(text('turn', 'The answer is 42.'));
+      // For the host, the turn has ended. Its last words and its end are still on their way to this window.
+      mocks.isRunning = false;
+      await refresh();
+      await stream(chat, 'content', 'turn', '42.');
+      await endTurn();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'The answer is 42.']);
+    });
+
+    it('does not keep them twice when the store was ahead by a whole turn', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await refresh();
+      store(text('reply-2', 'Done.'), text('question-3', 'And this', 'right'), text('reply-3', 'Yes.'));
+      await endTurn();
+      const list = ['Question', 'Answer', 'Do it', 'Done.', 'And this', 'Yes.'];
+      expect(shown(chat)).toEqual(list);
+      await stream(chat, 'content', 'reply-3', 'Yes.');
+      await endTurn();
+      expect(shown(chat)).toEqual(list);
+    });
+
     it('shows the messages before it when the chat is opened meanwhile, and completes it at its end', async () => {
-      store(text('question-2', 'Do it', 'right'), toolRow('call-0'), unfinished(text('segment-2', 'The answer')));
+      store(text('question-2', 'Do it', 'right'), unfinished(toolRow('call-0', 'in_progress')));
+      store(unfinished(text('segment-2', 'The answer')));
+      mocks.isRunning = true;
       const first = deferred<ReturnType<typeof query>>();
       mocks.page.mockReturnValueOnce(first.promise);
       const chat = await openChat();
       await stream(chat, 'content', 'segment-2', ' is');
+      await stream(chat, 'acp_permission', 'turn', { tool_call: { tool_call_id: 'call-0' }, options: [] });
       await refresh();
       await act(async () => first.resolve(query({ limit: 50 })));
-      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'call-0', 'The answer']);
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'call-0', 'The answer', 'acp_permission']);
 
       stored = [...stored.slice(0, -1), { ...stored.at(-1)!, ...text('segment-2', 'The answer is 42.') }];
       await endTurn();
-      expect(shown(chat).at(-1)).toBe('The answer is 42.');
+      expect(shown(chat)).toContain('The answer is 42.');
     });
 
-    it('keeps a waiting approval card when the chat is opened meanwhile', async () => {
-      store(text('question-2', 'Do it', 'right'), unfinished(toolRow('call-0', 'in_progress')));
-      const first = deferred<ReturnType<typeof query>>();
-      mocks.page.mockReturnValueOnce(first.promise);
+    it('keeps a waiting approval card when the chat missed the question of its turn', async () => {
       const chat = await openChat();
-      await stream(chat, 'acp_permission', 'turn', { options: [] });
+      await send('question-2', 'Do it');
+      await stream(chat, 'content', 'reply-2', 'Done.');
+      store(text('reply-2', 'Done.'));
+      await endTurn();
+      // Another window sends the next question while this one is offline, and the agent loads its session for it.
+      store(text('question-3', 'And this', 'right'));
+      mocks.isRunning = true;
+      load([...replayedEarlier, replayed('e', 'Do it', 'right'), replayed('f', 'Done.')], 1);
+      await askFor(chat, 'call-3', 'turn-3');
       await refresh();
-      expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'call-0', 'acp_permission']);
+      expect(shown(chat).at(-1)).toBe('acp_permission');
+      await endTurn();
+      const list = ['Question', 'Answer', 'Do it', 'Done.', 'And this', 'call-3'];
+      expect(shown(chat)).toEqual(list);
     });
 
-    it('keeps what the user sends while the stored messages are read', async () => {
+    it('shows no message twice when the chat was opened in the middle of a turn and missed its end', async () => {
+      const calls = Array.from({ length: 60 }, (_, index) => `call-${index}`);
+      store(text('question-2', 'Do it', 'right'), ...calls.map((call) => toolRow(call)));
+      mocks.isRunning = true;
+      const chat = await openChat();
+      expect(shown(chat)).toEqual(calls.slice(10));
+
+      mocks.isRunning = false;
+      load([...replayedEarlier, replayed('e', 'Do it', 'right'), ...calls.map(replayedTool), replayed('f', 'Done.')]);
+      await refresh();
+      expect(shown(chat)).toEqual([...calls.slice(11), 'Done.']);
+    });
+
+    it('waits for the end of a turn that starts while the stored messages are read', async () => {
       const chat = await openChat();
       load([...replayedEarlier, ...terminal]);
       const page = deferred<ReturnType<typeof query>>();
       mocks.page.mockReturnValueOnce(page.promise);
       const before = query({ limit: 50 });
       await refresh(true);
-      await send('steer', 'Sent while loading');
+      await send('question-2', 'Draft');
       await act(async () => page.resolve(before));
-      expect(shown(chat)).toEqual([...all, 'Sent while loading']);
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Draft']);
+      await endTurn();
+      expect(shown(chat)).toEqual([...all, 'Draft']);
+    });
+
+    it('shows a reply once that a question had cut in two', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      const start = (clock += 1_000);
+      await stream(chat, 'content', 'turn', 'First I look. ');
+      askForChild(chat);
+      await stream(chat, 'content', 'turn', 'Then I fix them.');
+      expect(shown(chat).slice(3)).toEqual(['First I look. ', 'acp_permission', 'Then I fix them.']);
+      stored = [...stored, { ...text('turn', 'First I look. Then I fix them.'), created_at: start }];
+      await refresh();
+      await endTurn();
+      expect(shown(chat).slice(3)).toEqual(['First I look. Then I fix them.', 'acp_permission']);
+    });
+  });
+
+  describe('while the agent answers to background results, which is no turn for the host', () => {
+    const thinking = (content: string, status: string) =>
+      ({ ...text('notice'), type: 'thinking', content: { content, status } }) as TMessage;
+
+    it.each([
+      [
+        'a reply',
+        'content',
+        'Both are done.',
+        [unfinished(text('notice', 'Both'))],
+        text('notice', 'Both are done. Next?'),
+      ],
+      ['the start of a reply', 'content', 'Both', [], text('notice', 'Both are done.')],
+      [
+        'a thinking block',
+        'thinking',
+        { content: 'Compare', status: 'thinking' },
+        [],
+        thinking('Compare both.', 'done'),
+      ],
+    ])(
+      'keeps %s when the connection is back, and completes it at its end',
+      async (_name, type, words, partly, whole) => {
+        const chat = await openChat();
+        await stream(chat, type, 'notice', words);
+        store(...partly);
+        const { messages } = chat.current;
+        await reconnect();
+        expect(chat.current.messages).toBe(messages);
+
+        stored = stored.slice(0, earlier.length);
+        store(whole);
+        await finish();
+        expect(shown(chat)).toEqual(['Question', 'Answer', label(whole)]);
+      }
+    );
+
+    it('keeps the start of a reply when another client had started the agent before', async () => {
+      load(replayedEarlier);
+      const chat = await openChat();
+      load([...replayedEarlier, ...terminal]);
+      await send('question-2', 'Do it');
+      await endTurn();
+      await stream(chat, 'content', 'notice', 'Both');
+      const { messages } = chat.current;
+      await reconnect();
+      expect(chat.current.messages).toBe(messages);
+
+      store(text('notice', 'Both are done.'));
+      await finish();
+      expect(shown(chat)).toEqual([...all, 'Do it', 'Both are done.']);
+    });
+
+    it('keeps the start of a reply that is the first message of its chat', async () => {
+      stored = [];
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both');
+      const { messages } = chat.current;
+      await reconnect();
+      expect(chat.current.messages).toBe(messages);
+    });
+
+    it('shows the whole reply when the chat has missed its end', async () => {
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both');
+      store(text('notice', 'Both are done.'));
+      await reconnect();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Both are done.']);
+    });
+
+    it.each([
+      ['for the first time', []],
+      ['again', replayedEarlier],
+    ])('shows it once when the agent has loaded its session %s since', async (_name, before) => {
+      if (before.length) load(before);
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both');
+      load([...replayedEarlier, replayed('e', 'Both are done.')]);
+      await reconnect();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Both are done.']);
+    });
+
+    it('shows what is stored when the agent is gone', async () => {
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both are');
+      store(unfinished(text('notice', 'Both')));
+      mocks.hasTask = false;
+      await reconnect();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Both']);
     });
   });
 
@@ -476,6 +692,7 @@ describe('messages that the agent keeps', () => {
     const turn = ['Look', 'I see.', images, 'Now I see both.'];
     expect(shown(chat)).toEqual(['Question', 'Answer', ...turn]);
 
+    await endTurn();
     load([
       ...replayedEarlier,
       ...turn.map((content, index) => replayed(`turn-${index}`, content, index % 2 ? 'left' : 'right')),
@@ -485,31 +702,40 @@ describe('messages that the agent keeps', () => {
     expect(chat.current.messages.every(({ id }) => id.startsWith('acp-transcript-'))).toBe(true);
   });
 
-  it('lets an answered approval card go with its turn', async () => {
+  it('keeps an answered approval card at its place until its turn is replaced', async () => {
     const chat = await openChat();
-    const ask = (turn: string) => stream(chat, 'acp_permission', turn, { options: [] });
     await send('question-2', 'Do it');
-    await ask('turn-2');
-    await stream(chat, 'content', 'reply-2', 'Done.');
-    store(text('reply-2', 'Done.'));
+    await askFor(chat, 'call-2', 'turn-2');
+    await stream(chat, 'acp_tool_call', 'turn-2', tool('call-2'));
+    stored = [...stored.slice(0, -1), { ...toolRow('call-2'), ...timeOf(stored.length - 1) }];
+    askForChild(chat);
     await refresh();
-    expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'acp_permission', 'Done.']);
+    await endTurn();
+    expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'acp_permission', 'call-2', 'acp_permission']);
 
-    // The agent loads its session for the next turn, which asks, too.
-    await send('question-3', 'And this');
-    load([...replayedEarlier, replayed('e', 'Do it', 'right'), replayed('f', 'Done.')], 1);
-    await ask('turn-3');
-    act(() => void localSendStarted(CONVERSATION_ID));
+    load([...replayedEarlier, replayed('e', 'Do it', 'right'), replayedTool('call-2')]);
     await refresh();
-    expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'Done.', 'And this', 'acp_permission']);
+    expect(shown(chat)).toEqual(['Question', 'Answer', 'Do it', 'call-2']);
   });
 
-  it('keeps a waiting card even when all messages were replaced', async () => {
+  it('changes nothing while a card waits between two turns', async () => {
     const chat = await openChat();
-    await stream(chat, 'permission', 'turn', { id: 'call-1', call_id: 'call-1', options: [] });
+    await stream(chat, 'acp_permission', 'none', { tool_call: { tool_call_id: 'management-1' }, options: [] });
+    // The host counts a waiting card as work of the agent.
+    mocks.isRunning = true;
     load([...replayedEarlier, ...terminal]);
-    await refresh(true);
-    expect(shown(chat)).toEqual([...all, 'permission']);
+    const { messages } = chat.current;
+    await refresh();
+    expect(chat.current.messages).toBe(messages);
+  });
+
+  it('keeps the notice of a message that could not be sent', async () => {
+    const chat = await openChat();
+    const failed = { ...notice('Not sent'), msg_id: 'notice', created_at: (clock += 1_000) };
+    act(() => chat.current.merge(failed, true));
+    load([...replayedEarlier, ...terminal].map((row, index) => ({ ...row, created_at: index })));
+    await refresh();
+    expect(shown(chat)).toEqual([...all, 'Not sent']);
   });
 
   describe('that the user opened', () => {
@@ -531,13 +757,71 @@ describe('messages that the agent keeps', () => {
       expect(mocks.page).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps a notice with the same time as the first message of the newest page', async () => {
+      stored = [];
+      store(...replayedRange(1, 350), notice('Out of credit'));
+      clock -= 1_000;
+      store(...replayedRange(351, 400));
+      const chat = await openChat();
+      await scrollUp(chat, 1);
+      const { messages } = chat.current;
+      expect(shown(chat)).toEqual([...range(302, 350), 'Out of credit', ...range(351, 400)]);
+      await refresh();
+      expect(chat.current.messages).toBe(messages);
+    });
+
+    it('puts older messages in order after search jumps', async () => {
+      const chat = await openChat();
+      await openSearchHit(chat, replayed(200).id);
+      await openSearchHit(chat, replayed(100).id);
+      await openSearchHit(chat, replayed(240).id);
+      const loaded = [...range(75, 124), ...range(175, 264), ...range(351, 400)];
+      expect(shown(chat)).toEqual(loaded);
+      expect(chat.current.messages.map(label)).not.toEqual(loaded);
+      await refresh();
+      expect(chat.current.messages.map(label)).toEqual(loaded);
+    });
+
+    it('shows a notice once after a search jump to it', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
+      store(notice('Out of credit'));
+      await endTurn();
+      await openSearchHit(chat, 'row-Out of credit');
+      await refresh();
+      expect(shown(chat).slice(-3)).toEqual(['400', 'Do it', 'Out of credit']);
+    });
+
+    it('shows a notice once when a search jump brings it again later', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
+      store(notice('Out of credit'));
+      await endTurn();
+      const turn = [...replayedRange(1, 400), replayed('e', 'Do it', 'right')];
+      load(turn);
+      await refresh();
+      load([...turn, ...replayedRange(401, 460).map((row) => ({ ...row, created_at: (clock += 1_000) }))]);
+      await refresh();
+      await openSearchHit(chat, 'row-Out of credit');
+      await refresh();
+      expect(shown(chat).slice(-62)).toEqual(['Do it', 'Out of credit', ...range(401, 460)]);
+    });
+
     it('keeps a long list that this app run produced', async () => {
       const chat = await openChat();
       await send('question-2', 'Do it');
       await streamCalls(chat, 300);
       await stream(chat, 'permission', 'turn-2', { id: 'call-1', call_id: 'call-1', options: [] });
+      await endTurn();
+      const ids = () => chat.current.messages.map((message) => message.id);
+      const before = ids();
+      expect(before).toHaveLength(50 + 302);
+      await refresh();
+      // The same IDs also keep an opened tool card open.
+      expect(ids()).toEqual(before);
       const { messages } = chat.current;
-      expect(messages).toHaveLength(50 + 302);
       await refresh();
       expect(chat.current.messages).toBe(messages);
     });
@@ -565,6 +849,7 @@ describe('messages that the agent keeps', () => {
       // Many messages of a short time move those before them to an earlier time.
       load([...replayedRange(1, 400), replayed('e', 'Next question', 'right'), ...replayedRange(501, 580)]);
       const labels = stored.map(label);
+      await endTurn();
       await refresh();
       expect(shown(chat).length).toBeGreaterThan(100);
       expect(shown(chat)).toEqual(labels.slice(-shown(chat).length));
@@ -598,6 +883,7 @@ describe('messages that the agent keeps', () => {
       await scrollUp(chat, 1);
       expect(shown(chat)).toEqual(list);
 
+      await endTurn();
       load([...replayedRange(1, 60), replayed('e', 'Do it', 'right'), ...calls.map(replayedTool), ...terminal]);
       await refresh();
       expect(shown(chat)).toEqual([...list, 'Asked in a terminal', 'Answered there']);
@@ -608,6 +894,7 @@ describe('messages that the agent keeps', () => {
       await send('question-2', 'Do it');
       await stream(chat, 'content', 'reply-2', 'Done.');
       store(text('reply-2', 'Done.'));
+      await endTurn();
       const newer = replayedRange(401, 460).map((row, index) => ({ ...row, created_at: clock + index + 1 }));
       const turn = [replayed('e', 'Do it', 'right'), replayed('f', 'Done.')];
       load([...stored.slice(0, 400), ...turn.map((row, index) => ({ ...row, ...timeOf(400 + index) })), ...newer]);
@@ -628,17 +915,8 @@ describe('messages that the agent keeps', () => {
       load([replayed('e', 'First question', 'right'), replayed('f', 'First answer')], 1);
       await openSearchHit(chat, replayed('e').id);
       await refresh();
+      await endTurn();
       expect(shown(chat)).toEqual(['First question', 'First answer', 'Second question']);
-    });
-
-    it('keeps a running reply in one piece after a search jump to it', async () => {
-      const chat = await openChat();
-      await send('question-2', 'Do it');
-      await stream(chat, 'content', 'turn', 'The answer ');
-      store(unfinished(text('turn', 'The answer ')));
-      await openSearchHit(chat, 'turn');
-      await stream(chat, 'content', 'turn', 'is 42.');
-      expect(shown(chat)).toEqual([...range(351, 400), 'Do it', 'The answer is 42.']);
     });
 
     it('keeps a card that asks after a search jump, and shows no message twice', async () => {
@@ -654,7 +932,9 @@ describe('messages that the agent keeps', () => {
       await openSearchHit(chat, replayed('e').id);
       act(() => chat.current.merge(frame('acp_permission', 'turn-3', { options: [] }), true));
       await refresh();
-      expect(shown(chat).slice(-6)).toEqual(['400', 'Do it', 'Done.', 'And this', 'call-3', 'acp_permission']);
+      expect(shown(chat)).toContain('acp_permission');
+      await endTurn();
+      expect(shown(chat).slice(-5)).toEqual(['400', 'Do it', 'Done.', 'And this', 'call-3']);
     });
 
     it('keeps what a tool reported while the search position was read', async () => {
@@ -688,18 +968,13 @@ describe('messages that the agent keeps', () => {
         expect(shown(chat)).toEqual(range(211, 410));
       });
 
-      it('keeps a search position until there is a place for the new messages', async () => {
+      it('keeps a search position', async () => {
         const chat = await openChat();
         await openSearchHit(chat, '40');
-        const list = [...range(15, 64), ...range(351, 400)];
+        expect(shown(chat)).toEqual([...range(15, 64), ...range(351, 400)]);
         load(replayedRange(1, 400));
         await refresh();
-        expect(shown(chat)).toEqual(list);
-
-        // The user sends a message, so the list and the store have one in common.
-        await send('question-2', 'Next question');
-        await refresh();
-        expect(shown(chat)).toEqual([...range(15, 64), ...range(352, 400), 'Next question']);
+        expect(shown(chat)).toEqual([...range(15, 64), ...range(301, 400)]);
       });
 
       it('shows no message twice when the search position reaches into the newest page', async () => {
@@ -709,6 +984,7 @@ describe('messages that the agent keeps', () => {
         load(replayedRange(1, 400));
         await send('question-2', 'Next question');
         await refresh();
+        await endTurn();
         expect(shown(chat)).toEqual([...range(302, 400), 'Next question']);
       });
     });
@@ -743,6 +1019,48 @@ describe('messages that the agent keeps', () => {
     expect(shown(chat)).toEqual(['Asked in a terminal', 'Answered there', 'Go on']);
   });
 
+  it('shows the history of the agent above a message that the user sends while it is read', async () => {
+    stored = [];
+    const chat = await openChat();
+    load(terminal.map((row, index) => ({ ...row, created_at: index })));
+    const page = deferred<ReturnType<typeof query>>();
+    mocks.page.mockReturnValueOnce(page.promise);
+    const before = query({ limit: 50 });
+    await refresh(true);
+    await send('question', 'Go on');
+    await act(async () => page.resolve(before));
+    await settle();
+    expect(shown(chat)).toEqual(['Asked in a terminal', 'Answered there', 'Go on']);
+  });
+
+  it('leaves the first turn of a chat alone, also its notices', async () => {
+    stored = [];
+    const chat = await openChat();
+    await send('question', 'Go on');
+    await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
+    store(notice('Out of credit'));
+    const { messages } = chat.current;
+    await refresh();
+    expect(chat.current.messages).toBe(messages);
+    expect(shown(chat)).toEqual(['Go on', 'Out of credit']);
+  });
+
+  it('adds no history to a chat that already shows an older turn', async () => {
+    stored = [];
+    const chat = await openChat();
+    await send('question', 'Go on');
+    await stream(chat, 'content', 'reply', 'Done.');
+    store(text('reply', 'Done.'));
+    await endTurn();
+    // The agent loads its session for the next turn, so the first one has new IDs in the store.
+    await send('question-2', 'And this');
+    load([replayed('e', 'Go on', 'right'), replayed('f', 'Done.')], 1);
+    await refresh();
+    expect(shown(chat)).toEqual(['Go on', 'Done.', 'And this']);
+    await endTurn();
+    expect(shown(chat)).toEqual(['Go on', 'Done.', 'And this']);
+  });
+
   it('ends the loading state when the agent does not start', async () => {
     stored = [];
     const start = deferred<never>();
@@ -757,19 +1075,31 @@ describe('messages that the agent keeps', () => {
   });
 
   describe('when requests overlap', () => {
-    it('ignores a first page that arrives after the new one, and tries a failed one again', async () => {
+    it('waits for a late first page, and tries a failed refresh again', async () => {
       const first = deferred<ReturnType<typeof query>>();
       const second = deferred<ReturnType<typeof query>>();
       mocks.page.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
       const chat = renderChat();
-      await refresh(true);
-      await act(async () => first.resolve(query({ limit: 50 })));
-      expect(chat.current).toMatchObject({ messages: [], isLoading: true });
-
+      const page = query({ limit: 50 });
       load([...replayedEarlier, ...terminal]);
+      await refresh(true);
+      expect(chat.current).toMatchObject({ messages: [], isLoading: true });
+      await act(async () => first.resolve(page));
+      await settle();
+      expect(shown(chat)).toEqual(['Question', 'Answer']);
+
       await act(async () => second.reject(new Error('offline')));
+      await settle();
       expect(shown(chat)).toEqual(all);
       expect(chat.current.isLoading).toBe(false);
+    });
+
+    it('shows the messages when only the first page fails', async () => {
+      mocks.page.mockRejectedValueOnce(new Error('offline'));
+      const chat = await openChat();
+      expect(shown(chat)).toEqual([]);
+      await refresh();
+      expect(shown(chat)).toEqual(['Question', 'Answer']);
     });
 
     it('takes a first page that has just arrived for replaceable', async () => {

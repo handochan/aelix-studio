@@ -332,19 +332,39 @@ const AcpSendBox: React.FC<{
   const runtimeView = useConversationRuntimeView(conversation_id);
   const { markSendStarted, markSendAccepted, markSendFailed, supportsMidturnDelivery } = runtimeView;
   const standalone = !teamRuntime && !teamSendMessage && !teamPermission;
+  // Builtin Aelix profile and per-conversation tools and extensions (#7). Discovery only reads; writes need idle.
+  const reloadRuntimeConfig = runtimeConfig.reload;
+  const rereadModel = useCallback((): void => {
+    reloadRuntimeConfig().catch((): undefined => undefined);
+  }, [reloadRuntimeConfig]);
+  const aelixControls = useAelixSessionControls({
+    conversationId: conversation_id,
+    enabled: backend === 'aelix' && standalone,
+    hostState: hostTurnState(getConversationRuntimeViewSnapshot(conversation_id)),
+    onProfileApplied: rereadModel,
+  });
+  // Once approved, an extension change still restarts the agent. Aelix takes no prompt meanwhile, and Stop undoes it.
+  const changingExtension = aelixControls.writing === 'extension';
   const manualApproval = useManualApprovalStop({
     conversation_id,
     enabled: standalone,
-    cardPending: manualApprovalPending,
+    cardPending: changingExtension || manualApprovalPending,
     runtimeView,
   });
-  const { sendRefused, restartRequired } = manualApproval;
+  // The agent did not start again after such a change. The Host does not know that, and a prompt would fail.
+  const agentStopped = aelixControls.agentStopped === true;
+  const agentStoppedHint = agentStopped ? t('conversation.aelixControls.notice.extensionAgentStopped') : undefined;
+  const sendRefused = manualApproval.sendRefused || agentStopped;
   // What to do instead of sending, for the disabled Send and for Enter.
-  const sendRefusalHint = restartRequired
-    ? t('conversation.agentError.resolution.reconnect_agent')
-    : manualApproval.cardWaits
-      ? t('conversation.commandQueue.approvalBlocked')
-      : undefined;
+  const sendRefusalHint =
+    agentStoppedHint ??
+    (manualApproval.restartRequired
+      ? t('conversation.agentError.resolution.reconnect_agent')
+      : manualApprovalPending !== true && changingExtension
+        ? t('conversation.aelixControls.status.applying')
+        : manualApproval.cardWaits
+          ? t('conversation.commandQueue.approvalBlocked')
+          : undefined);
   const {
     beginSubmission: beginCompactionSubmission,
     blocked: compactionStopBlocked,
@@ -397,17 +417,6 @@ const AcpSendBox: React.FC<{
     paused: sendBlocked || manualCompactionRunning || compactionStopBlocked || manualApproval.pending || sendRefused,
   });
   const runningInputSendable = runningInput.available && !supportsMidturnDelivery;
-  // Builtin Aelix profile and per-conversation tools (#7). Discovery only reads; writes need idle.
-  const reloadRuntimeConfig = runtimeConfig.reload;
-  const rereadModel = useCallback((): void => {
-    reloadRuntimeConfig().catch((): undefined => undefined);
-  }, [reloadRuntimeConfig]);
-  const aelixControls = useAelixSessionControls({
-    conversationId: conversation_id,
-    enabled: backend === 'aelix' && standalone,
-    hostState: hostTurnState(getConversationRuntimeViewSnapshot(conversation_id)),
-    onProfileApplied: rereadModel,
-  });
   const runningImagePaths = useRunningImagePaths(runningInput.images, runningInputDraftVersion);
 
   // Register handler for adding text from preview panel to sendbox
@@ -640,7 +649,7 @@ Please check your local CLI tool authentication status`,
     // While sending is blocked, the Draft Box keeps its items, including after this
     // send box unmounts, instead of auto-sending them. The runtime store does not know
     // that a manual approval waits, and a prompt sent then fails and ends the agent.
-    holdExecution: sendBlocked || manualApproval.pending,
+    holdExecution: sendBlocked || manualApproval.pending || agentStopped,
     onExecute: executeCommand,
   });
 
@@ -1087,7 +1096,12 @@ Please check your local CLI tool authentication status`,
         onClear={clear}
       />
       {standalone && (
-        <RestartRequiredNotice conversation_id={conversation_id} required={restartRequired} returnFocus={focusInput} />
+        <RestartRequiredNotice
+          conversation_id={conversation_id}
+          required={manualApproval.restartRequired || agentStopped}
+          reason={agentStoppedHint}
+          returnFocus={focusInput}
+        />
       )}
       <RunningInputStack
         notices={

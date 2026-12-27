@@ -1,4 +1,4 @@
-import { httpRequest } from '../adapter/httpBridge';
+import { httpRequest, type HttpRequestOptions } from '../adapter/httpBridge';
 import type { ConfigKey, ConfigKeyMap } from './configKeys';
 
 type Subscriber = (value: unknown) => void;
@@ -41,10 +41,14 @@ class ConfigServiceImpl {
     return this.cache.get(key) as ConfigKeyMap[K] | undefined;
   }
 
-  async set<K extends ConfigKey>(key: K, value: ConfigKeyMap[K]): Promise<void> {
+  async set<K extends ConfigKey>(
+    key: K,
+    value: ConfigKeyMap[K],
+    options?: Pick<HttpRequestOptions, 'timeoutMs'>
+  ): Promise<void> {
     this.cache.set(key, value);
     this.notify(key, value);
-    await httpRequest<void>('PUT', '/api/settings/client', { [key]: value }, { refreshAuth: false });
+    await httpRequest<void>('PUT', '/api/settings/client', { [key]: value }, { ...options, refreshAuth: false });
   }
 
   setLocal<K extends ConfigKey>(key: K, value: ConfigKeyMap[K]): void {

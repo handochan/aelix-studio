@@ -897,6 +897,13 @@
         "allow": "Créer une fois",
         "reject": "Refuser",
         "description": "Le fichier .aelix/settings.json sera créé dans ce projet."
+      },
+      "extension": {
+        "title": "Modifier cette extension pour cette conversation ?",
+        "allow": "Modifier",
+        "reject": "Garder le réglage actuel",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "Cela prend effet maintenant : Aelix redémarre l'agent de cette conversation et ses commandes en arrière-plan s'arrêtent. Les autres conversations gardent leur réglage."
       }
     },
     "profile": {
@@ -943,6 +950,30 @@
       "projectTools": "Outils par défaut du projet dans les Paramètres",
       "projectSkills": "Compétences du projet dans les Paramètres",
       "settingsDirty": "Enregistrez ou annulez vos modifications d'outils avant d'ouvrir les Paramètres."
+    },
+    "extensions": {
+      "label": "Extensions",
+      "title": "Extensions de cette conversation",
+      "followsApp": "Valeurs de l'application",
+      "count": "Définies ici : {{count}}",
+      "effect": "Une modification s'applique à partir de votre prochain message. Une fois que vous l'avez approuvée, Aelix redémarre l'agent de cette conversation.",
+      "profileLimits": "Le profil de cette conversation garde certains outils désactivés. Cela peut inclure des outils d'une extension.",
+      "changing": "Passage à {{value}}...",
+      "inherit": "Valeur de l'application ({{value}})",
+      "inheritUnknown": "Valeur de l'application",
+      "on": "Activée",
+      "off": "Désactivée",
+      "state": {
+        "active": "Chargée",
+        "deferred": "Se charge à sa première commande",
+        "disabled": "Non chargée",
+        "unavailable": "Non installée",
+        "error": "Chargement impossible ({{code}})",
+        "unexpected": "Chargée alors qu'elle est désactivée"
+      },
+      "outdated": "Des extensions ou des valeurs de l'application ont changé dans les Paramètres après le démarrage de l'agent de cette conversation. Reconnectez l'agent pour les utiliser ici.",
+      "empty": "Aucune extension n'est installée.",
+      "settings": "Valeurs de l'application dans les Paramètres"
     },
     "scope": {
       "bundled": "Intégré",
@@ -1018,6 +1049,21 @@
       "profileCleared": "Cette conversation n'utilise plus de profil.",
       "toolsSaved": "{{count}} outils enregistrés pour cette conversation.",
       "toolsSavedEmpty": "Enregistré : cette conversation n'utilise aucun outil.",
+      "extensionOn": "{{name}} est activée dans cette conversation, à partir de votre prochain message.",
+      "extensionOff": "{{name}} est désactivée dans cette conversation, à partir de votre prochain message.",
+      "extensionInherited": "{{name}} suit à nouveau la valeur de l'application, à partir de votre prochain message.",
+      "extensionAgentsRunning": "Des agents en arrière-plan sont encore actifs dans cette conversation. Attendez leur fin ou arrêtez-les, puis réessayez.",
+      "extensionProfileChanged": "Le fichier du profil de cette conversation a changé. Choisissez d'abord à nouveau le profil, puis modifiez {{name}}.",
+      "extensionNotAvailable": "L'agent de cette conversation n'a pas {{name}}. Reconnectez l'agent, puis réessayez.",
+      "extensionDeclined": "Non approuvé. {{name}} garde son réglage.",
+      "extensionCancelled": "Annulé. {{name}} garde son réglage.",
+      "extensionUnanswered": "La demande d'approbation est restée sans réponse. {{name}} garde son réglage.",
+      "extensionNotLoaded": "Impossible d'appliquer {{name}} ({{code}}). Cette conversation garde ses extensions précédentes.",
+      "extensionFailed": "Impossible de modifier {{name}}.",
+      "extensionAgentStopped": "L'agent n'a pas redémarré après la modification. Reconnectez-le avant d'envoyer un message.",
+      "extensionToolsLocked": "{{name}} est activée à partir de votre prochain message, mais le profil de cette conversation garde certains de ses outils désactivés.",
+      "extensionStillApplying": "La modification de {{name}} est encore en cours. Rouvrez plus tard les extensions de cette conversation pour voir le résultat.",
+      "extensionOutcomeUnread": "Le résultat de la modification de {{name}} est inconnu et le réglage actuel n'a pas pu être lu. Vérifiez-le avant d'envoyer un message.",
       "restored": "Les éléments sélectionnés ont été restaurés.",
       "outcomeUnknown": "Le résultat est inconnu. L'état actuel a été relu ; choisissez à nouveau si besoin.",
       "openFirst": "Utilisez ceci une fois la conversation ouverte.",

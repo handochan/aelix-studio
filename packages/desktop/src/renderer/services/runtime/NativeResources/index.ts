@@ -4,6 +4,13 @@ import { createSessionResources } from './session';
 import type { ResourceFailure } from './types';
 
 export type * from './types';
+export type {
+  ExtensionApplied,
+  ExtensionChangeFailure,
+  ExtensionOverride,
+  SessionExtension,
+  SessionExtensions,
+} from './ExtensionOverrides';
 
 /**
  * Create an in-memory NativeResources client for one authenticated owner lifetime.
@@ -30,6 +37,9 @@ export type * from './types';
  * the current listing and edits for keys in it. Global writes pass the listing's
  * revision through to the helper's conditional writer. Call `global.invalidate()`
  * when the selected runtime or root changes.
+ *
+ * `listExtensions` returns the whole list. `setExtension(bindingId, id, value)` restarts the
+ * conversation's agent once the user approves it, so read the other lists again afterwards.
  *
  * Mutations send one request. A write report describes the outcome, any original-binding
  * receipt status, and the fresh list if available. Treat apply results and observed
