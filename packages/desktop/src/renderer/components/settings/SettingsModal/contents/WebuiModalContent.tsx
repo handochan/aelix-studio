@@ -74,8 +74,10 @@ const CLOSED_BECAUSE = {
   other: 'settings.webui.closedOther',
 } as const;
 
-/** 设置中是否保持开启 / Whether the WebUI is set to open, now and at every launch */
-const isSetToOpen = (): boolean => configService.get(DESKTOP_WEBUI_ENABLED_KEY) === true;
+type WebuiChoice = typeof DESKTOP_WEBUI_ENABLED_KEY | typeof DESKTOP_WEBUI_ALLOW_REMOTE_KEY;
+
+/** 设置中是否保持开启 / Whether the WebUI, or its network access, is set to open at every launch */
+const isSetToOpen = (choice: WebuiChoice): boolean => configService.get(choice) === true;
 
 /**
  * WebUI 设置内容组件
@@ -116,7 +118,7 @@ const WebuiModalContent: React.FC = () => {
   // 显示实际打开的服务 / Show the WebUI that is really open, with a generated password in plaintext
   const showRunning = useCallback((opened: IWebUIStartResult) => {
     setWebuiEnabled(true);
-    setAllowRemotePreference(opened.allowRemote);
+    setAllowRemotePreference(opened.allowRemote || isSetToOpen(DESKTOP_WEBUI_ALLOW_REMOTE_KEY));
     if (opened.initialPassword) {
       setCachedPassword(opened.initialPassword);
       setCanShowPlainPassword(true);
@@ -135,8 +137,7 @@ const WebuiModalContent: React.FC = () => {
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const savedAllowRemote = configService.get(DESKTOP_WEBUI_ALLOW_REMOTE_KEY) ?? false;
-      setAllowRemotePreference(savedAllowRemote === true);
+      setAllowRemotePreference(isSetToOpen(DESKTOP_WEBUI_ALLOW_REMOTE_KEY));
 
       // getStatus goes via IPC to the Electron main process which tracks the
       // WebUI lifecycle; backend does not know it's being wrapped.
@@ -144,11 +145,10 @@ const WebuiModalContent: React.FC = () => {
 
       if (statusData) {
         setStatus(statusData);
-        // The Switch is also on when the WebUI is set to open but could not: it will open at the next
-        // launch unless it is turned off here. "Running", the URL and the notice show what is really open.
-        setWebuiEnabled(statusData.running || isSetToOpen());
-        // While it runs, show the network access that is open rather than what was saved.
-        if (statusData.running) setAllowRemotePreference(statusData.allowRemote);
+        // A Switch is also on when what it controls is closed but set to open: the next launch opens it
+        // unless it is turned off here. "Running", the URL and the notice show what is really open.
+        setWebuiEnabled(statusData.running || isSetToOpen(DESKTOP_WEBUI_ENABLED_KEY));
+        if (statusData.running && statusData.allowRemote) setAllowRemotePreference(true);
 
         if (statusData.initialPassword) {
           setCachedPassword(statusData.initialPassword);
@@ -191,7 +191,7 @@ const WebuiModalContent: React.FC = () => {
       // main-process auto-restore (or external stop) is reflected in the UI
       // without a page reload.
       if (data.running === false) {
-        setWebuiEnabled((on) => on && isSetToOpen());
+        setWebuiEnabled((on) => on && isSetToOpen(DESKTOP_WEBUI_ENABLED_KEY));
         setStatus((prev) => (prev ? { ...prev, running: false, failure: data.failure } : null));
       } else {
         showRunning(data);
@@ -216,6 +216,22 @@ const WebuiModalContent: React.FC = () => {
 
   const accessUrl = status?.running ? (status.allowRemote && status.networkUrl) || status.localUrl : undefined;
 
+  // 保存选择；失败时恢复原值并提示
+  // Save a choice. If that fails, go back to the saved one, which the next launch uses, and say so
+  const saveChoice = async (choice: WebuiChoice, on: boolean): Promise<boolean> => {
+    const saved = configService.get(choice);
+    try {
+      await configService.set(choice, on);
+      return true;
+    } catch (error) {
+      console.error('[WebuiModal] Failed to save the setting:', error);
+      // set() keeps the new value even if the host did not save it.
+      configService.setLocal(choice, saved);
+      Message.error({ content: t('settings.webui.notSaved'), duration: 6000 });
+      return false;
+    }
+  };
+
   // 启动/停止 WebUI / Start/Stop WebUI
   const handleToggle = async (enabled: boolean) => {
     // 立即显示 loading / Immediately show loading
@@ -234,14 +250,13 @@ const WebuiModalContent: React.FC = () => {
           return;
         }
         showRunning(opened);
-        await configService.set(DESKTOP_WEBUI_ENABLED_KEY, true);
-        Message.success(t('settings.webui.startSuccess'));
+        if (await saveChoice(DESKTOP_WEBUI_ENABLED_KEY, true)) Message.success(t('settings.webui.startSuccess'));
       } else {
         // Close it before saving: a failed save must not leave it open.
         await webui.stop.invoke();
         setStatus((prev) => (prev ? { ...prev, running: false, failure: undefined } : null));
-        await configService.set(DESKTOP_WEBUI_ENABLED_KEY, false);
-        Message.success(t('settings.webui.stopSuccess'));
+        if (await saveChoice(DESKTOP_WEBUI_ENABLED_KEY, false)) Message.success(t('settings.webui.stopSuccess'));
+        else await loadStatus();
       }
     } catch (error) {
       console.error('Toggle WebUI error:', error);
@@ -258,7 +273,7 @@ const WebuiModalContent: React.FC = () => {
   const handleAllowRemoteChange = async (checked: boolean) => {
     setStartLoading(true);
     setAllowRemotePreference(checked);
-    const save = () => configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
+    const save = () => saveChoice(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
     const reopen = async (): Promise<boolean> => {
       // Ask what is open now: a WebUI restored at launch may have opened after this page loaded.
       const { running } = await webui.getStatus.invoke();
@@ -270,19 +285,18 @@ const WebuiModalContent: React.FC = () => {
     };
 
     try {
-      let reopened = false;
+      let saved: boolean;
+      let reopened: boolean;
       if (checked) {
         reopened = await reopen();
-        await save();
+        saved = await save();
       } else {
         // Turning access off has to last: save it before the WebUI reopens, and close the old access in any case.
-        try {
-          await save();
-        } finally {
-          reopened = await reopen();
-        }
+        saved = await save();
+        reopened = await reopen();
       }
-      if (reopened) Message.success(t('settings.webui.restartSuccess'));
+      if (!saved) await loadStatus();
+      else if (reopened) Message.success(t('settings.webui.restartSuccess'));
     } catch (error) {
       console.error('[WebuiModal] Failed to change network access:', error);
       Message.error(t('settings.webui.operationFailed'));

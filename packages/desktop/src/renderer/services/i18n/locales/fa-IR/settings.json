@@ -799,6 +799,7 @@
   "webui.stopSuccess": "WebUI متوقف شد",
   "webui.stopFailed": "توقف WebUI ناموفق بود",
   "webui.operationFailed": "عملیات ناموفق بود",
+  "webui.notSaved": "تغییر ذخیره نشد. در اجرای بعدی Aelix Studio، تنظیم قبلی اعمال می‌شود. دوباره تلاش کنید.",
   "webui.running": "در حال اجرا",
   "webui.starting": "در حال راه‌اندازی…",
   "webui.accessUrl": "آدرس دسترسی",

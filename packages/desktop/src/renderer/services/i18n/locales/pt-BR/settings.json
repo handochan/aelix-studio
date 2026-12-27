@@ -799,6 +799,7 @@
   "webui.stopSuccess": "WebUI parada",
   "webui.stopFailed": "Falha ao parar a WebUI",
   "webui.operationFailed": "A operação falhou",
+  "webui.notSaved": "A alteração não foi salva. No próximo início do Aelix Studio, a configuração anterior será aplicada. Tente novamente.",
   "webui.running": "Em execução",
   "webui.starting": "Iniciando…",
   "webui.accessUrl": "URL de Acesso",

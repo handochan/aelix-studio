@@ -799,6 +799,7 @@
   "webui.stopSuccess": "WebUI 已停止",
   "webui.stopFailed": "停止 WebUI 失败",
   "webui.operationFailed": "操作失败",
+  "webui.notSaved": "更改未能保存，下次启动 Aelix Studio 时会恢复为之前的设置。请重试。",
   "webui.running": "运行中",
   "webui.starting": "启动中…",
   "webui.accessUrl": "访问地址",

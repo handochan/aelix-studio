@@ -799,6 +799,7 @@
   "webui.stopSuccess": "WebUI stopped",
   "webui.stopFailed": "Failed to stop WebUI",
   "webui.operationFailed": "Operation failed",
+  "webui.notSaved": "This change was not saved, so Aelix Studio uses the previous setting at the next launch. Please try again.",
   "webui.running": "Running",
   "webui.starting": "Starting…",
   "webui.accessUrl": "Access URL",

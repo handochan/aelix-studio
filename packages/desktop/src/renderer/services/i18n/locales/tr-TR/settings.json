@@ -799,6 +799,7 @@
   "webui.stopSuccess": "Web Arayüzü durduruldu",
   "webui.stopFailed": "Web Arayüzü durdurulamadı",
   "webui.operationFailed": "İşlem başarısız",
+  "webui.notSaved": "Değişiklik kaydedilemedi. Aelix Studio bir sonraki açılışta önceki ayarı kullanacak. Yeniden deneyin.",
   "webui.running": "Çalışıyor",
   "webui.starting": "Başlatılıyor...",
   "webui.accessUrl": "Erişim URL'si",

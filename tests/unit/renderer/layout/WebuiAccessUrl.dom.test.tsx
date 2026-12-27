@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   passwordChanged: vi.fn(),
   statusChanged: vi.fn(),
   generateQRToken: vi.fn(),
-  savePreference: vi.fn(),
+  saveSettings: vi.fn(),
+  /** The settings that the host has saved. */
   preferences: {} as Record<string, unknown>,
   message: { success: vi.fn(), error: vi.fn() },
   talkToButler: vi.fn(),
@@ -40,8 +41,9 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
   },
   shell: { openExternal: { invoke: mocks.openExternal } },
 }));
-vi.mock('@/common/config/configService', () => ({
-  configService: { get: (key: string) => mocks.preferences[key], set: mocks.savePreference },
+vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/common/adapter/httpBridge')>()),
+  httpRequest: (_method: string, _path: string, changes: Record<string, unknown>) => mocks.saveSettings(changes),
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('qrcode.react', () => ({ QRCodeSVG: ({ value }: { value: string }) => <span>{value}</span> }));
@@ -82,16 +84,22 @@ vi.mock('react-i18next', () => {
   return { useTranslation: () => translation };
 });
 
+import { configService } from '@/common/config/configService';
 import WebuiModalContent from '@/renderer/components/settings/SettingsModal/contents/WebuiModalContent';
 import QuickActionButtons from '@/renderer/pages/guid/components/QuickActionButtons';
+
+/** What the host has saved, as the app loaded it at launch. */
+const savedChoices = (enabled: boolean, allowRemote: boolean): void => {
+  mocks.preferences = { 'webui.desktop.enabled': enabled, 'webui.desktop.allowRemote': allowRemote };
+  configService.setLocal('webui.desktop.enabled', enabled);
+  configService.setLocal('webui.desktop.allowRemote', allowRemote);
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.strings = undefined;
-  mocks.preferences = { 'webui.desktop.allowRemote': false };
-  mocks.savePreference.mockImplementation(async (key: string, value: unknown) => {
-    mocks.preferences[key] = value;
-  });
+  savedChoices(false, false);
+  mocks.saveSettings.mockImplementation(async (changes: object) => void Object.assign(mocks.preferences, changes));
   mocks.statusChanged.mockReturnValue(() => {});
   mocks.generateQRToken.mockResolvedValue({ token: 'qr', expires_at_ms: 0 });
 });
@@ -177,19 +185,20 @@ describe('Desktop WebUI network access', () => {
     fireEvent.click((await switches()).network);
     expect(await screen.findByText('generated-password')).toBeInTheDocument();
     expect(mocks.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ allowRemote: true }));
-    expect(mocks.savePreference).toHaveBeenCalledWith('webui.desktop.allowRemote', true);
+    expect(mocks.preferences['webui.desktop.allowRemote']).toBe(true);
   });
 
   it('turns off network access of a WebUI that reopened after the page was shown', async () => {
-    mocks.preferences['webui.desktop.allowRemote'] = true;
+    savedChoices(true, true);
     mocks.getStatus.mockResolvedValueOnce(stopped).mockResolvedValue({ ...stopped, ...network, running: true });
     mocks.start.mockResolvedValue(local);
     render(<WebuiModalContent />);
     const { network: control } = await switches();
     await waitFor(() => expect(isOn(control)).toBe(true));
     fireEvent.click(control);
-    await waitFor(() => expect(mocks.savePreference).toHaveBeenCalledWith('webui.desktop.allowRemote', false));
-    expect(mocks.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ allowRemote: false }));
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+    expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ allowRemote: false }));
+    expect(mocks.preferences['webui.desktop.allowRemote']).toBe(false);
     expect(isOn(control)).toBe(false);
   });
 
@@ -197,7 +206,7 @@ describe('Desktop WebUI network access', () => {
     mocks.getStatus.mockResolvedValue(stopped);
     render(<WebuiModalContent />);
     fireEvent.click((await switches()).network);
-    await waitFor(() => expect(mocks.savePreference).toHaveBeenCalledWith('webui.desktop.allowRemote', true));
+    await waitFor(() => expect(mocks.preferences['webui.desktop.allowRemote']).toBe(true));
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
@@ -229,12 +238,12 @@ describe('Desktop WebUI network access', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('settings.webui.closedPassword');
     expect(mocks.message.error).toHaveBeenCalledWith('settings.webui.startFailed');
     await waitFor(() => expect(isOn(enable)).toBe(false));
-    expect(mocks.savePreference).not.toHaveBeenCalled();
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
   });
 
   describe('that could not open at launch', () => {
     beforeEach(() => {
-      mocks.preferences = { 'webui.desktop.enabled': true, 'webui.desktop.allowRemote': true };
+      savedChoices(true, true);
       mocks.getStatus.mockResolvedValue(closed('port'));
     });
 
@@ -276,7 +285,7 @@ describe('Desktop WebUI network access', () => {
 
   describe('when the WebUI cannot reopen', () => {
     const openWith = (access: object): void => {
-      mocks.preferences = { 'webui.desktop.enabled': true, 'webui.desktop.allowRemote': access === network };
+      savedChoices(true, access === network);
       mocks.getStatus
         .mockResolvedValueOnce({ ...stopped, ...access, running: true })
         .mockResolvedValueOnce({ ...stopped, ...access, running: true })
@@ -309,28 +318,69 @@ describe('Desktop WebUI network access', () => {
     });
   });
 
-  it('closes network access even if the choice cannot be saved', async () => {
-    mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
-    mocks.start.mockResolvedValue(local);
-    mocks.savePreference.mockRejectedValue(new Error('backend unavailable'));
-    render(<WebuiModalContent />);
-    const controls = await switches();
-    await waitFor(() => expect(isOn(controls.network)).toBe(true));
-    fireEvent.click(controls.network);
-    await waitFor(() => expect(mocks.message.error).toHaveBeenCalledWith('settings.webui.operationFailed'));
-    expect(mocks.start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ allowRemote: false }));
-  });
+  describe('that the host cannot save', () => {
+    const saidNotSaved = { content: 'settings.webui.notSaved', duration: expect.any(Number) };
+    beforeEach(() => {
+      savedChoices(true, true);
+      mocks.saveSettings.mockRejectedValueOnce(new Error('the host cannot save'));
+    });
 
-  it('closes the WebUI even if the switch cannot be saved', async () => {
-    mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
-    mocks.stop.mockResolvedValue(undefined);
-    mocks.savePreference.mockRejectedValue(new Error('backend unavailable'));
-    render(<WebuiModalContent />);
-    const { enable } = await switches();
-    await waitFor(() => expect(isOn(enable)).toBe(true));
-    fireEvent.click(enable);
-    await waitFor(() => expect(mocks.message.error).toHaveBeenCalled());
-    expect(mocks.stop).toHaveBeenCalledOnce();
+    /** Turn a Switch off twice: the host saves the choice only the second time. */
+    const turnOffTwice = async (name: 'enable' | 'network', after: object): Promise<void> => {
+      mocks.getStatus.mockResolvedValueOnce({ ...stopped, ...network, running: true });
+      render(<WebuiModalContent />);
+      const control = (await switches())[name];
+      await waitFor(() => expect(isOn(control)).toBe(true));
+      mocks.getStatus.mockResolvedValue(after);
+
+      fireEvent.click(control);
+      await waitFor(() => expect(mocks.message.error).toHaveBeenCalledExactlyOnceWith(saidNotSaved));
+      // On again: the next launch opens it.
+      await waitFor(() => expect(isOn(control)).toBe(true));
+      expect(mocks.message.success).not.toHaveBeenCalled();
+
+      await waitFor(() => expect(control).not.toHaveClass('arco-switch-loading'));
+      fireEvent.click(control);
+      await waitFor(() => expect(mocks.message.success).toHaveBeenCalledOnce());
+      expect(isOn(control)).toBe(false);
+    };
+
+    it('closes the WebUI, says so and stays on until it is saved', async () => {
+      await turnOffTwice('enable', stopped);
+      expect(mocks.stop).toHaveBeenCalledTimes(2);
+      expect(mocks.preferences).toEqual({ 'webui.desktop.enabled': false, 'webui.desktop.allowRemote': true });
+    });
+
+    it('closes network access, says so and stays on until it is saved', async () => {
+      mocks.start.mockResolvedValue(local);
+      await turnOffTwice('network', { ...stopped, ...local, running: true });
+      expect(mocks.start.mock.calls).toEqual(Array(2).fill([expect.objectContaining({ allowRemote: false })]));
+      expect(mocks.preferences).toEqual({ 'webui.desktop.enabled': true, 'webui.desktop.allowRemote': false });
+    });
+
+    it('says so also when the WebUI cannot reopen', async () => {
+      mocks.getStatus.mockResolvedValue({ ...stopped, ...network, running: true });
+      mocks.start.mockResolvedValue(null);
+      render(<WebuiModalContent />);
+      const controls = await switches();
+      await waitFor(() => expect(isOn(controls.network)).toBe(true));
+      mocks.getStatus.mockResolvedValueOnce({ ...stopped, ...network, running: true });
+      mocks.getStatus.mockResolvedValue(closed('other'));
+      fireEvent.click(controls.network);
+      expect(await screen.findByRole('alert')).toHaveTextContent('settings.webui.closedOther');
+      expect(mocks.message.error).toHaveBeenCalledWith(saidNotSaved);
+      expect(isOn(controls.network)).toBe(true);
+    });
+
+    it('goes back to off if it was only for the next launch', async () => {
+      savedChoices(false, false);
+      mocks.getStatus.mockResolvedValue(stopped);
+      render(<WebuiModalContent />);
+      const { network: control } = await switches();
+      fireEvent.click(control);
+      await waitFor(() => expect(mocks.message.error).toHaveBeenCalledExactlyOnceWith(saidNotSaved));
+      await waitFor(() => expect(isOn(control)).toBe(false));
+    });
   });
 
   const shownCode = async () => (await screen.findByText(/qr-login/)).textContent;

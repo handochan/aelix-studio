@@ -799,6 +799,7 @@
   "webui.stopSuccess": "WebUI가 중지되었습니다",
   "webui.stopFailed": "WebUI 중지 실패",
   "webui.operationFailed": "작업 실패",
+  "webui.notSaved": "변경 내용을 저장하지 못했습니다. Aelix Studio를 다음에 실행하면 이전 설정이 적용됩니다. 다시 시도하세요.",
   "webui.running": "실행 중",
   "webui.starting": "시작 중…",
   "webui.accessUrl": "접근 URL",

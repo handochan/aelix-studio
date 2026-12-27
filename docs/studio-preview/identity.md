@@ -54,7 +54,9 @@ applies to a reverse proxy configured through `AELIX_STUDIO_ORIGIN`.
 When the desktop WebUI cannot open, for example because its port is in use, the
 settings say why and keep the saved choice, so the next launch tries again.
 `--webui` prints the reason in the terminal. Turning the WebUI or network access
-off always lasts, even if the WebUI cannot reopen at that moment.
+off closes it at once and lasts, even if the WebUI cannot reopen at that moment.
+If the host cannot save that choice, the settings say so and the switch goes
+back on, because the next launch would open it again. Turn it off once more.
 
 Studio publishes host-only `aelix-studio-session`, `aelix-studio-refresh`, and
 `aelix-studio-csrf-token` cookies. Session and refresh cookies use `HttpOnly`.

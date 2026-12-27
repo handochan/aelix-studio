@@ -3469,6 +3469,7 @@ export type I18nKey =
   | 'settings.webui.newUsernamePlaceholder'
   | 'settings.webui.newUsernameRequired'
   | 'settings.webui.noPasswordToCopy'
+  | 'settings.webui.notSaved'
   | 'settings.webui.operationFailed'
   | 'settings.webui.passwordChangeFailed'
   | 'settings.webui.passwordChanged'
