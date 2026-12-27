@@ -12,6 +12,10 @@ import { main as auditStartup } from '../../../scripts/outbound-audit/startup.mj
 import { createProcessTimeline } from '../../../scripts/studio-preview/host-release/probes/processTimeline.mjs';
 import { observeProviderConversationStart } from '../../../scripts/studio-preview/host-release/probes/providerConversationDiagnostics.mjs';
 import {
+  readVisibleTurns,
+  recordVisibleTurns,
+} from '../../../scripts/studio-preview/host-release/probes/visibleTurns.mjs';
+import {
   boundedWait,
   closeElectron,
   launchWithIdentity,
@@ -191,6 +195,98 @@ describe('Provider conversation-start diagnostics', () => {
     await expect(receipt).resolves.toEqual([
       { route: 'runtime_ensure', status: 500, code: null, detailsKind: null, endedWithoutResponse: false },
     ]);
+  });
+});
+
+describe('Provider fork turn', () => {
+  it('types the child prompt only after the parent chat has left the screen', async () => {
+    const source = await fs.readFile(
+      new URL('../../../scripts/studio-preview/providerHostSmoke.mjs', import.meta.url),
+      'utf8'
+    );
+    const [steps] = source.match(/const parentReply = await marker[\s\S]*?await input\.fill\(childMarker\);/u) ?? [];
+    if (!steps) throw new Error('Could not locate the fork steps in the Provider smoke');
+    // The route changes at once. React keeps the parent chat on screen for a few more polls.
+    let polls = Infinity;
+    const chat = () => (polls > 0 ? 'parent' : 'child');
+    const typedInto: string[] = [];
+    const rows = (value: string) => ({
+      count: () => 1,
+      evaluate: async (read: (node: unknown) => unknown) => read({ closest: () => ({ id: `message-${value}` }) }),
+      hover: async () => {},
+    });
+    const context = {
+      assert: { ok: (value: unknown) => expect(value).toBeTruthy() },
+      marker: rows,
+      providerReply: 'parent-reply',
+      parentMarker: 'parent-prompt',
+      childMarker: 'child-prompt',
+      parentId: 'parent',
+      input: { fill: async () => void typedInto.push(chat()) },
+      page: {
+        getByTestId: () => ({ count: () => 1, click: async () => void (polls = 3) }),
+        waitForFunction: async () => ({ jsonValue: async () => 'child' }),
+        locator: (selector: string) => ({
+          count: () => (selector === '[id="message-parent-reply"]' && chat() === 'parent' ? 1 : 0),
+        }),
+      },
+      expect: (target: { count: () => number }) => ({
+        toHaveCount: async (count: number) => {
+          for (let poll = 0; target.count() !== count; poll++) {
+            if (poll > 9) throw new Error('Unexpected count');
+            polls--;
+          }
+        },
+      }),
+    };
+
+    await runInNewContext(`(async () => { ${steps} })()`, context);
+    expect(typedInto).toEqual(['child']);
+  });
+
+  it('records what the window showed in order, by turn name only', async () => {
+    const text = (data: string) => ({ nodeType: 3, data, childNodes: [] });
+    const bubble = (...childNodes: unknown[]) => ({ nodeType: 1, childNodes });
+    const reply = (...data: string[]) => ({ ...bubble(), shadowRoot: { childNodes: data.map(text) } });
+    const shown: Record<string, unknown[]> = { 'message-text-content': [], 'sendbox-send-btn': [] };
+    const window: Record<string, unknown> & { location: { hash: string } } = { location: { hash: '#/settings/model' } };
+    let look = () => {};
+    let now = 0;
+    const context = {
+      window,
+      document: { querySelectorAll: (selector: string) => shown[/"(.*)"/u.exec(selector)?.[1] ?? ''] ?? [] },
+      Node: { TEXT_NODE: 3 },
+      performance: { now: () => now },
+      setInterval: (callback: () => void) => void (look = callback),
+      names: { ASK: 'prompt', ANSWER: 'reply' },
+    };
+    // Playwright serializes the function, so it must not depend on its module.
+    const page = {
+      evaluate: async (read: unknown, names?: unknown) =>
+        runInNewContext(`(${String(read)})(${names ? 'names' : ''})`, context),
+    };
+    await recordVisibleTurns(page, context.names);
+    look();
+    now = 40;
+    window.location.hash = '#/conversation/1a2b3c4d';
+    shown['message-text-content'] = [bubble(text('ASK')), reply('ANSWER'), bubble(text('private words'))];
+    shown['sendbox-send-btn'] = [{ disabled: true }];
+    look();
+    now = 60;
+    look();
+    now = 80;
+    shown['message-text-content'] = [bubble(text('ASK')), reply('ANSWER', 'ANSWER')];
+    shown['sendbox-send-btn'] = [{ disabled: false }];
+    look();
+
+    const recorded = JSON.parse(JSON.stringify(await readVisibleTurns(page)));
+    expect(recorded.changes).toEqual([
+      [0, null, [], []],
+      [40, '1a2b3c4d', ['prompt', 'reply', 'other'], ['off']],
+      [80, '1a2b3c4d', ['prompt', 'reply*2'], ['on']],
+    ]);
+    await expect(readVisibleTurns(undefined)).resolves.toBeNull();
+    await expect(readVisibleTurns({ evaluate: async () => Promise.reject(new Error('closed')) })).resolves.toBeNull();
   });
 });
 

@@ -5,7 +5,7 @@
  */
 
 import { WEBUI_DEFAULT_PORT } from '@/common/config/constants';
-import { shell, webui, type IWebUIStatus } from '@/common/adapter/ipcBridge';
+import { shell, webui, type IWebUIStartResult, type IWebUIStatus } from '@/common/adapter/ipcBridge';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { configService } from '@/common/config/configService';
 import AionModal from '@/renderer/components/base/AionModal';
@@ -19,9 +19,9 @@ import ChannelTelegramLogo from '@/renderer/assets/channel-logos/telegram.svg';
 import ChannelWecomLogo from '@/renderer/assets/channel-logos/wecom.svg';
 import ChannelWeixinLogo from '@/renderer/assets/channel-logos/weixin.svg';
 import { isElectronDesktop } from '@/renderer/utils/platform';
-import { Button, Form, Input, Message, Switch, Tabs, Tooltip } from '@arco-design/web-react';
+import { Alert, Button, Form, Input, Message, Switch, Tabs, Tooltip } from '@arco-design/web-react';
 import { CheckOne, Communication, Copy, Earth, EditTwo, Refresh } from '@icon-park/react';
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '@/renderer/services/i18n/format';
 import { useSettingsViewMode } from '../settingsViewContext';
@@ -67,6 +67,24 @@ const QRCodeSVGLazy = React.lazy(async () => {
 const DESKTOP_WEBUI_ENABLED_KEY = 'webui.desktop.enabled';
 const DESKTOP_WEBUI_ALLOW_REMOTE_KEY = 'webui.desktop.allowRemote';
 
+/** 未打开的原因 / Why the WebUI is not open */
+const CLOSED_BECAUSE = {
+  password: 'settings.webui.closedPassword',
+  port: 'settings.webui.closedPort',
+  other: 'settings.webui.closedOther',
+} as const;
+
+/** 保存等待时间 / How long the Switches wait for the host to save a choice */
+const SAVE_TIMEOUT_MS = 10_000;
+
+type WebuiChoice = typeof DESKTOP_WEBUI_ENABLED_KEY | typeof DESKTOP_WEBUI_ALLOW_REMOTE_KEY;
+
+/** 设置中是否保持开启 / Whether the WebUI, or its network access, is set to open at every launch */
+const isSetToOpen = (choice: WebuiChoice): boolean => configService.get(choice) === true;
+
+/** 二维码；没有 url 表示生成失败 / A sign-in QR code. Without a url, it could not be made */
+type QrCode = { url?: string; expiresAt?: number };
+
 /**
  * WebUI 设置内容组件
  * WebUI settings content component
@@ -99,17 +117,33 @@ const WebuiModalContent: React.FC = () => {
   const [usernameForm] = Form.useForm();
 
   // 二维码登录相关状态 / QR code login related state
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
-  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
+  const [qrCode, setQrCode] = useState<QrCode | null>(null);
+  const { url: qrUrl, expiresAt: qrExpiresAt } = qrCode ?? {};
   const [qrLoading, setQrLoading] = useState(false);
-  const qrRefreshTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // 显示实际打开的服务 / Show the WebUI that is really open, with a generated password in plaintext
+  const showRunning = useCallback((opened: IWebUIStartResult) => {
+    setWebuiEnabled(true);
+    setAllowRemotePreference(opened.allowRemote || isSetToOpen(DESKTOP_WEBUI_ALLOW_REMOTE_KEY));
+    if (opened.initialPassword) {
+      setCachedPassword(opened.initialPassword);
+      setCanShowPlainPassword(true);
+    }
+    setStatus((prev) => ({
+      ...(prev || { adminUsername: 'admin' }),
+      ...opened,
+      networkUrl: opened.networkUrl,
+      lanIP: opened.lanIP ?? prev?.lanIP,
+      initialPassword: opened.initialPassword ?? prev?.initialPassword,
+      running: true,
+    }));
+  }, []);
 
   // 加载状态 / Load status
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const savedAllowRemote = configService.get(DESKTOP_WEBUI_ALLOW_REMOTE_KEY) ?? false;
-      setAllowRemotePreference(savedAllowRemote === true);
+      setAllowRemotePreference(isSetToOpen(DESKTOP_WEBUI_ALLOW_REMOTE_KEY));
 
       // getStatus goes via IPC to the Electron main process which tracks the
       // WebUI lifecycle; backend does not know it's being wrapped.
@@ -117,16 +151,10 @@ const WebuiModalContent: React.FC = () => {
 
       if (statusData) {
         setStatus(statusData);
-        // Switch must track the *real* server state, not the persisted
-        // preference. Reading `webui.desktop.enabled` from config and using it
-        // as the Switch's checked value used to make the Switch look "on" when
-        // the main-process auto-restore silently failed (port conflict, etc.),
-        // so users clicked the saved URL and got a white screen because the port
-        // was empty. The main process is the sole writer of this key — the
-        // start/stop IPC providers and restoreDesktopWebUIFromPreferences own
-        // reconciliation, so the renderer only reads `running` and never
-        // writes the flag back.
-        setWebuiEnabled(statusData.running);
+        // A Switch is also on when what it controls is closed but set to open: the next launch opens it
+        // unless it is turned off here. "Running", the URL and the notice show what is really open.
+        setWebuiEnabled(statusData.running || isSetToOpen(DESKTOP_WEBUI_ENABLED_KEY));
+        if (statusData.running && statusData.allowRemote) setAllowRemotePreference(true);
 
         if (statusData.initialPassword) {
           setCachedPassword(statusData.initialPassword);
@@ -165,27 +193,18 @@ const WebuiModalContent: React.FC = () => {
   // 监听状态变更事件 / Listen to status change events
   useEffect(() => {
     const unsubscribe = webui.statusChanged.on((data) => {
-      // Keep the Switch checkbox in lock-step with the actual server state so
-      // a main-process auto-restore (or external stop) is reflected in the UI
+      // Keep the Switches in lock-step with the actual server state so a
+      // main-process auto-restore (or external stop) is reflected in the UI
       // without a page reload.
-      setWebuiEnabled(data.running === true);
-      if (data.running) {
-        setStatus((prev) => ({
-          ...(prev || { adminUsername: 'admin' }),
-          running: true,
-          port: data.port ?? prev?.port ?? WEBUI_DEFAULT_PORT,
-          allowRemote: prev?.allowRemote ?? false,
-          localUrl: data.localUrl ?? (data.port === prev?.port ? (prev?.localUrl ?? '') : ''),
-          networkUrl: data.networkUrl,
-          lanIP: prev?.lanIP,
-          initialPassword: prev?.initialPassword,
-        }));
+      if (data.running === false) {
+        setWebuiEnabled((on) => on && isSetToOpen(DESKTOP_WEBUI_ENABLED_KEY));
+        setStatus((prev) => (prev ? { ...prev, running: false, failure: data.failure } : null));
       } else {
-        setStatus((prev) => (prev ? { ...prev, running: false } : null));
+        showRunning(data);
       }
     });
     return () => unsubscribe();
-  }, []);
+  }, [showRunning]);
 
   // 注意：不再自动重置密码，用户已有密码存储在数据库中
   // Note: No longer auto-reset password, user already has password stored in database
@@ -203,11 +222,24 @@ const WebuiModalContent: React.FC = () => {
 
   const accessUrl = status?.running ? (status.allowRemote && status.networkUrl) || status.localUrl : undefined;
 
+  // 保存选择；失败时恢复原值并提示
+  // Save a choice. If that fails, go back to the saved one, which the next launch uses, and say so
+  const saveChoice = async (choice: WebuiChoice, on: boolean): Promise<boolean> => {
+    const saved = configService.get(choice);
+    try {
+      await configService.set(choice, on, { timeoutMs: SAVE_TIMEOUT_MS });
+      return true;
+    } catch (error) {
+      console.error('[WebuiModal] Failed to save the setting:', error);
+      // set() keeps the new value even if the host did not save it.
+      configService.setLocal(choice, saved);
+      Message.error({ content: t('settings.webui.notSaved'), duration: 6000 });
+      return false;
+    }
+  };
+
   // 启动/停止 WebUI / Start/Stop WebUI
   const handleToggle = async (enabled: boolean) => {
-    // 保存原始值用于回滚 / Save original value for rollback
-    const previousEnabled = webuiEnabled;
-
     // 立即显示 loading / Immediately show loading
     setStartLoading(true);
     setWebuiEnabled(enabled);
@@ -217,99 +249,69 @@ const WebuiModalContent: React.FC = () => {
         // Await the real result — Promise.race with a 3s fallback used to hide
         // backend failures behind a fake "started" toast while the server was
         // still RESOLVING or had crashed, leaving webui.desktop.enabled unset.
-        const startResult = await webui.start.invoke({ port, allowRemote: allowRemotePreference });
-
-        const responsePassword = startResult.initialPassword;
-
-        if (responsePassword) {
-          setCachedPassword(responsePassword);
-          setCanShowPlainPassword(true);
+        const opened = await webui.start.invoke({ port, allowRemote: allowRemotePreference });
+        if (!opened) {
+          Message.error(t('settings.webui.startFailed'));
+          await loadStatus();
+          return;
         }
-
-        setStatus((prev) => ({
-          ...(prev || { adminUsername: 'admin' }),
-          ...startResult,
-          running: true,
-          initialPassword: responsePassword || cachedPassword || prev?.initialPassword,
-        }));
-
-        await configService.set(DESKTOP_WEBUI_ENABLED_KEY, true);
-        Message.success(t('settings.webui.startSuccess'));
+        showRunning(opened);
+        if (await saveChoice(DESKTOP_WEBUI_ENABLED_KEY, true)) Message.success(t('settings.webui.startSuccess'));
       } else {
-        // 立即更新UI，异步停止服务器 / Update UI immediately, stop server async
-        setStatus((prev) => (prev ? { ...prev, running: false } : null));
-        await configService.set(DESKTOP_WEBUI_ENABLED_KEY, false);
-        Message.success(t('settings.webui.stopSuccess'));
-        webui.stop.invoke().catch((err) => console.error('WebUI stop error:', err));
+        // Close it before saving: a failed save must not leave it open.
+        await webui.stop.invoke();
+        setStatus((prev) => (prev ? { ...prev, running: false, failure: undefined } : null));
+        if (await saveChoice(DESKTOP_WEBUI_ENABLED_KEY, false)) Message.success(t('settings.webui.stopSuccess'));
+        else setWebuiEnabled(isSetToOpen(DESKTOP_WEBUI_ENABLED_KEY));
       }
     } catch (error) {
-      // 回滚 UI 状态 / Rollback UI state
-      setWebuiEnabled(previousEnabled);
       console.error('Toggle WebUI error:', error);
       Message.error(t('settings.webui.operationFailed'));
+      // 恢复为真实状态 / Show what is really open, not what was asked for
+      await loadStatus();
     } finally {
       setStartLoading(false);
     }
   };
 
-  // 处理允许远程访问切换 / Handle allow remote toggle
+  // 处理局域网/VPN 访问切换 / Handle LAN/VPN access toggle
   // 需要重启服务器才能更改绑定地址 / Need to restart server to change binding address
   const handleAllowRemoteChange = async (checked: boolean) => {
-    // 保存原始值用于回滚 / Save original value for rollback
-    const previousAllowRemote = allowRemotePreference;
+    setStartLoading(true);
     setAllowRemotePreference(checked);
+    const save = () => saveChoice(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
+    const reopen = async (): Promise<void> => {
+      const reopened = await webui.start.invoke({ port, allowRemote: checked });
+      if (!reopened) throw new Error('The WebUI did not reopen');
+      showRunning(reopened);
+    };
 
-    const wasRunning = status?.running;
-
-    // 如果服务器正在运行，需要重启以应用新的绑定设置
-    // If server is running, need to restart to apply new binding settings
-    if (wasRunning) {
-      setStartLoading(true);
-      try {
-        // 1. 先停止服务器 / First stop the server
-        try {
-          await Promise.race([webui.stop.invoke(), new Promise((resolve) => setTimeout(resolve, 1500))]);
-        } catch (err) {
-          console.error('WebUI stop error:', err);
-        }
-
-        // Await the real result — a 3s race fallback used to mask backend
-        // failures as success (see handleToggle).
-        const startResult = await webui.start.invoke({ port, allowRemote: checked });
-
-        const responsePassword = startResult.initialPassword;
-
-        if (responsePassword) setCachedPassword(responsePassword);
-
-        setStatus((prev) => ({
-          ...(prev || { adminUsername: 'admin' }),
-          ...startResult,
-          running: true,
-          initialPassword: responsePassword || cachedPassword || prev?.initialPassword,
-        }));
-
-        await configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
-        Message.success(t('settings.webui.restartSuccess'));
-      } catch (error) {
-        // 回滚 UI 状态 / Rollback UI state
-        setAllowRemotePreference(previousAllowRemote);
-        console.error('[WebuiModal] Restart error:', error);
-        Message.error(t('settings.webui.operationFailed'));
-      } finally {
-        setStartLoading(false);
+    try {
+      let wasOpen: boolean;
+      let saved: boolean;
+      if (checked) {
+        // Ask what is open now: a WebUI restored at launch may have opened after this page loaded.
+        wasOpen = (await webui.getStatus.invoke()).running;
+        if (wasOpen) await reopen();
+        saved = await save();
+      } else {
+        // Close the old access first: that needs no answer from the host. Save before the WebUI reopens, so that
+        // the choice lasts even if that fails. A WebUI that could not open is closed and keeps its notice.
+        const couldNotOpen = !status?.running && status?.failure;
+        wasOpen = couldNotOpen ? false : await webui.stop.invoke();
+        saved = await save();
+        if (wasOpen) await reopen();
       }
-    } else {
-      // 服务器未运行，直接持久化 / Server not running, persist directly
-      try {
-        await configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
-
-        setStatus((prev) => (prev ? { ...prev, allowRemote: checked } : null));
-      } catch (error) {
-        // 回滚 UI 状态 / Rollback UI state
-        setAllowRemotePreference(previousAllowRemote);
-        console.error('[WebuiModal] Failed to persist allowRemote:', error);
-        Message.error(t('settings.webui.operationFailed'));
-      }
+      // While the WebUI is closed, the Switch shows the saved choice.
+      if (!wasOpen) setAllowRemotePreference(isSetToOpen(DESKTOP_WEBUI_ALLOW_REMOTE_KEY));
+      else if (saved) Message.success(t('settings.webui.restartSuccess'));
+    } catch (error) {
+      console.error('[WebuiModal] Failed to change network access:', error);
+      Message.error(t('settings.webui.operationFailed'));
+      // The main process may wait for the host before it answers. The Switches do not.
+      void loadStatus();
+    } finally {
+      setStartLoading(false);
     }
   };
 
@@ -343,6 +345,9 @@ const WebuiModalContent: React.FC = () => {
       await webui.changePassword.invoke({
         newPassword: values.newPassword,
       });
+      // 更改密码后换新的二维码 / Get a new QR code after a password change
+      setQrCode(null);
+      await webui.passwordChanged.invoke();
       Message.success(t('settings.webui.passwordChanged'));
       setSetPasswordModalVisible(false);
       form.resetFields();
@@ -396,68 +401,46 @@ const WebuiModalContent: React.FC = () => {
     }
   };
 
-  // 生成二维码 / Generate QR code
-  const generateQRCode = useCallback(async () => {
-    if (!accessUrl) return;
+  // 生成二维码 / Generate QR code. On a retry after a failure, the page already says that it failed
+  const generateQRCode = useCallback(
+    async (retry = false) => {
+      if (!accessUrl) return;
 
-    setQrLoading(true);
-    try {
-      // Backend returns only { token, expires_at_ms }; the scannable URL is
-      // composed here from the current status so it points at the right host
-      // (networkUrl for remote-enabled servers, localUrl otherwise).
-      const qrData = await webui.generateQRToken.invoke();
-
-      if (qrData) {
-        setQrUrl(`${accessUrl}/qr-login?token=${qrData.token}`);
-        setQrExpiresAt(qrData.expires_at_ms);
-
-        // 设置自动刷新定时器（4分钟后自动刷新，因为 token 5分钟过期）
-        // Set auto-refresh timer (refresh after 4 minutes, as token expires in 5 minutes)
-        if (qrRefreshTimerRef.current) {
-          clearTimeout(qrRefreshTimerRef.current);
-        }
-        qrRefreshTimerRef.current = setTimeout(
-          () => {
-            void generateQRCode();
-          },
-          4 * 60 * 1000
-        );
-      } else {
-        console.error('Generate QR code failed: no data returned');
-        Message.error(t('settings.webui.qrGenerateFailed'));
+      setQrLoading(true);
+      try {
+        // Backend returns only { token, expires_at_ms }; the scannable URL is
+        // composed here from the current status so it points at the right host
+        // (networkUrl for remote-enabled servers, localUrl otherwise).
+        const qrData = await webui.generateQRToken.invoke();
+        if (!qrData) throw new Error('no data returned');
+        setQrCode({ url: `${accessUrl}/qr-login?token=${qrData.token}`, expiresAt: qrData.expires_at_ms });
+      } catch (error) {
+        console.error('Generate QR code error:', error);
+        setQrCode({});
+        if (!retry) Message.error(t('settings.webui.qrGenerateFailed'));
+      } finally {
+        setQrLoading(false);
       }
-    } catch (error) {
-      console.error('Generate QR code error:', error);
-      Message.error(t('settings.webui.qrGenerateFailed'));
-    } finally {
-      setQrLoading(false);
-    }
-  }, [accessUrl, t]);
+    },
+    [accessUrl, t]
+  );
 
-  // 当服务器启动且允许远程访问时自动生成二维码 / Auto-generate QR code when server starts and remote access is allowed
-  useEffect(() => {
-    if (status?.running && status.allowRemote && !qrUrl) {
-      void generateQRCode();
-    }
-    // 清理定时器 / Cleanup timer
-    return () => {
-      if (qrRefreshTimerRef.current) {
-        clearTimeout(qrRefreshTimerRef.current);
-      }
-    };
-  }, [status?.allowRemote, status?.running, generateQRCode, qrUrl]);
-
-  // 服务器停止或关闭远程访问时清除二维码 / Clear QR code when server stops or remote access is disabled
+  // 其他设备可访问时显示二维码，4 分钟后更换（token 5 分钟过期），失败后每分钟重试
+  // Show a QR code while other devices can connect, and replace it after 4 minutes, as its token expires in 5.
+  // After a failure, try again every minute
   useEffect(() => {
     if (!status?.running || !status.allowRemote) {
-      setQrUrl(null);
-      setQrExpiresAt(null);
-      if (qrRefreshTimerRef.current) {
-        clearTimeout(qrRefreshTimerRef.current);
-        qrRefreshTimerRef.current = null;
-      }
+      setQrCode(null);
+      return undefined;
     }
-  }, [status?.allowRemote, status?.running]);
+    if (!qrCode) {
+      void generateQRCode();
+      return undefined;
+    }
+    const retry = !qrCode.url;
+    const renewal = setTimeout(() => void generateQRCode(retry), (retry ? 1 : 4) * 60 * 1000);
+    return () => clearTimeout(renewal);
+  }, [status?.allowRemote, status?.running, generateQRCode, qrCode]);
 
   // 格式化过期时间 / Format expiration time
   const formatExpiresAt = (timestamp: number) => {
@@ -507,7 +490,7 @@ const WebuiModalContent: React.FC = () => {
             {[
               t('settings.webui.enable', { defaultValue: 'Enable WebUI' }),
               t('settings.webui.accessUrl', { defaultValue: 'Access URL' }),
-              t('settings.webui.allowRemote', { defaultValue: 'Allow Remote Access' }),
+              t('settings.webui.allowRemote', { defaultValue: 'Allow LAN/VPN Access' }),
             ].map((stepLabel, idx) => (
               <div key={stepLabel} className='inline-flex items-center gap-6px'>
                 <span className='inline-flex items-center justify-center w-16px h-16px rd-50% text-10px font-600 bg-[rgba(var(--primary-6),0.12)] text-[rgb(var(--primary-6))]'>
@@ -547,7 +530,7 @@ const WebuiModalContent: React.FC = () => {
           <PreferenceRow
             label={t('settings.webui.enable')}
             extra={
-              startLoading ? (
+              startLoading && webuiEnabled ? (
                 <span className='text-12px text-warning'>{t('settings.webui.starting')}</span>
               ) : status?.running ? (
                 <span className='text-12px text-success'>✓ {t('settings.webui.running')}</span>
@@ -556,6 +539,24 @@ const WebuiModalContent: React.FC = () => {
           >
             <Switch checked={webuiEnabled} loading={startLoading} onChange={handleToggle} />
           </PreferenceRow>
+
+          {/* 未能打开的原因 / Why it is not open */}
+          {!status?.running && status?.failure && (
+            <Alert
+              type='warning'
+              className='mb-8px'
+              content={
+                <div className='flex flex-wrap items-center gap-12px'>
+                  <span className='flex-1 min-w-200px'>
+                    {t(CLOSED_BECAUSE[status.failure.reason], { port: status.failure.port })}
+                  </span>
+                  <Button size='small' type='primary' disabled={startLoading} onClick={() => void handleToggle(true)}>
+                    {t('common.retry')}
+                  </Button>
+                </div>
+              }
+            />
+          )}
 
           {/* Use only the URL reported by the running WebUI. */}
           {webuiEnabled && accessUrl && (
@@ -592,8 +593,7 @@ const WebuiModalContent: React.FC = () => {
                   onClick={() =>
                     void talkToButler({
                       prompt: t('settings.talkToButler.prompt.setupRemote', {
-                        defaultValue:
-                          'Help me set up remote access so I can open Aelix Studio from my phone or over the internet.',
+                        defaultValue: 'Help me open Aelix Studio from my phone on the same LAN or over my VPN.',
                       }),
                     })
                   }
@@ -603,7 +603,7 @@ const WebuiModalContent: React.FC = () => {
               </span>
             }
           >
-            <Switch checked={allowRemotePreference} onChange={handleAllowRemoteChange} />
+            <Switch checked={allowRemotePreference} loading={startLoading} onChange={handleAllowRemoteChange} />
           </PreferenceRow>
         </div>
 

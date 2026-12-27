@@ -897,6 +897,13 @@
         "allow": "仅创建一次",
         "reject": "拒绝",
         "description": "在此项目中创建 .aelix/settings.json。"
+      },
+      "extension": {
+        "title": "在本对话中更改此扩展？",
+        "allow": "更改",
+        "reject": "保持当前设置",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "此更改立即生效：Aelix 会重启本对话的代理，其后台命令会停止。其他对话保持各自的设置。"
       }
     },
     "profile": {
@@ -943,6 +950,30 @@
       "projectTools": "在设置中查看项目工具默认值",
       "projectSkills": "在设置中查看项目技能",
       "settingsDirty": "打开设置前，请先保存或放弃工具更改。"
+    },
+    "extensions": {
+      "label": "扩展",
+      "title": "本对话的扩展",
+      "followsApp": "应用默认值",
+      "count": "在此设置：{{count}}",
+      "effect": "更改从你的下一条消息开始生效。你批准后，Aelix 会重启本对话的代理。",
+      "profileLimits": "本对话的配置关闭了部分工具，其中可能包括扩展的工具。",
+      "changing": "正在更改为{{value}}...",
+      "inherit": "应用默认值（{{value}}）",
+      "inheritUnknown": "应用默认值",
+      "on": "开",
+      "off": "关",
+      "state": {
+        "active": "已加载",
+        "deferred": "首次使用其命令时加载",
+        "disabled": "未加载",
+        "unavailable": "未安装",
+        "error": "无法加载（{{code}}）",
+        "unexpected": "已关闭但仍被加载"
+      },
+      "outdated": "本对话的代理启动后，设置中的扩展或应用默认值有更改。要在此使用，请重连代理。",
+      "empty": "没有已安装的扩展。",
+      "settings": "设置中的应用默认值"
     },
     "scope": {
       "bundled": "内置",
@@ -1018,6 +1049,21 @@
       "profileCleared": "本对话不再使用配置。",
       "toolsSaved": "已为本对话保存 {{count}} 个工具。",
       "toolsSavedEmpty": "已保存：本对话不使用工具。",
+      "extensionOn": "已在本对话中开启 {{name}}。从你的下一条消息开始生效。",
+      "extensionOff": "已在本对话中关闭 {{name}}。从你的下一条消息开始生效。",
+      "extensionInherited": "{{name}} 重新跟随应用默认值。从你的下一条消息开始生效。",
+      "extensionAgentsRunning": "本对话中仍有后台代理在运行。请等待其完成或停止它们，然后重试。",
+      "extensionProfileChanged": "本对话的配置文件已更改。请先重新选择配置，再更改 {{name}}。",
+      "extensionNotAvailable": "本对话的代理没有 {{name}}。请重连代理后重试。",
+      "extensionDeclined": "未批准。{{name}} 保持原设置。",
+      "extensionCancelled": "已取消。{{name}} 保持原设置。",
+      "extensionUnanswered": "未回应批准请求。{{name}} 保持原设置。",
+      "extensionNotLoaded": "无法应用 {{name}}（{{code}}）。本对话保持之前的扩展。",
+      "extensionFailed": "无法更改 {{name}}。",
+      "extensionAgentStopped": "更改后代理未能重新启动。发送消息前请重连代理。",
+      "extensionToolsLocked": "{{name}} 从你的下一条消息开始开启，但本对话的配置关闭了它的部分工具。",
+      "extensionStillApplying": "{{name}} 的更改仍在进行。请稍后重新打开本对话的扩展查看结果。",
+      "extensionOutcomeUnread": "{{name}} 的更改结果未知，也无法读取当前设置。发送消息前请先确认。",
       "restored": "已恢复所选项目。",
       "outcomeUnknown": "结果未知。已重新读取当前状态，如有需要请重新选择。",
       "openFirst": "请在对话打开后使用。",

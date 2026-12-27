@@ -9,6 +9,7 @@ import { _electron as electron, expect } from '@playwright/test';
 import { resolveStandaloneStudioUserDataPath, startWebHost } from '../../packages/web-host/src/index.ts';
 import httpBridge from '../../tests/e2e/helpers/httpBridge.ts';
 import { observeProviderConversationStart } from './host-release/probes/providerConversationDiagnostics.mjs';
+import { readVisibleTurns, recordVisibleTurns } from './host-release/probes/visibleTurns.mjs';
 import { boundedWait, closeElectron, launchWithIdentity, waitForProviderWindow } from './host-release/verification.mjs';
 import { assertSandboxHome } from '../local-run/isolation.mjs';
 
@@ -69,14 +70,31 @@ async function launch(timeout = 60000) {
   }
   return launched;
 }
-function readForkIdentity(parentId, childId) {
+function readStores(request, ...ids) {
   const script = path.join(import.meta.dirname, 'providerSmoke.py');
-  const result = spawnSync(driverPython, ['-I', '-B', script, '--read-fork-identity', sandbox, parentId, childId], {
+  const result = spawnSync(driverPython, ['-I', '-B', script, `--read-${request}`, sandbox, ...ids], {
     encoding: 'utf8',
     timeout: 10000,
   });
-  assert.equal(result.status, 0, `Could not read the native fork identity: ${result.error ?? result.stderr}`);
+  assert.equal(result.status, 0, `Could not read the ${request}: ${result.error ?? result.stderr}`);
   return JSON.parse(result.stdout);
+}
+const readForkIdentity = (parentId, childId) => readStores('fork-identity', parentId, childId);
+/** Say on the log whether a missing turn is gone from the stores or only from the screen (Studio #177). */
+async function printTurnEvidence() {
+  const visible = await readVisibleTurns(page);
+  if (!visible) return;
+  const print = (name, value) => console.error(`Provider turn evidence, ${name}: ${JSON.stringify(value)}`);
+  print('screen', { stage, ...visible });
+  const chats = [...new Set(visible.changes.map(([, chat]) => chat).filter(Boolean))].slice(-4);
+  try {
+    for (const { hostLog, ...turns } of chats.length ? readStores('turn-history', ...chats) : []) {
+      print('stores', turns);
+      for (const line of hostLog) print(`host log ${turns.conversation}`, line);
+    }
+  } catch (error) {
+    print('stores', String(error));
+  }
 }
 async function readNativeAuthStrings(page) {
   const locale = await page.waitForFunction(() => document.documentElement.lang.trim() || false);
@@ -101,6 +119,16 @@ async function waitForIdle(page, route) {
     )
     .toBe(true);
 }
+const parentMarker = 'SYNTHETIC_HEAD_FORK_PARENT';
+const childMarker = 'SYNTHETIC_HEAD_FORK_CHILD';
+const restartMarker = 'SYNTHETIC_HEAD_FORK_RESTART';
+const providerReply = 'NATIVE_PROVIDER_FIRST_RESPONSE';
+const turnNames = {
+  [parentMarker]: 'parent',
+  [childMarker]: 'child',
+  [restartMarker]: 'restart',
+  [providerReply]: 'reply',
+};
 let app;
 let page;
 let lanPage;
@@ -168,6 +196,7 @@ async function qualifyHost() {
   await page.waitForFunction(() => (document.querySelector('#root')?.textContent?.length ?? 0) > 100, undefined, {
     timeout: 60000,
   });
+  await recordVisibleTurns(page, turnNames);
   if (offlineProvider || process.env.STUDIO_PROVIDER_SCENARIO === 'online-ui') {
     await page.evaluate(() => {
       window.location.hash = '/settings/about';
@@ -304,10 +333,6 @@ async function qualifyHost() {
   });
   await native.getByRole('button', { name: strings.startConversation, exact: true }).click();
   await expect(input).toBeVisible({ timeout: 30000 });
-  const parentMarker = 'SYNTHETIC_HEAD_FORK_PARENT';
-  const childMarker = 'SYNTHETIC_HEAD_FORK_CHILD';
-  const restartMarker = 'SYNTHETIC_HEAD_FORK_RESTART';
-  const providerReply = 'NATIVE_PROVIDER_FIRST_RESPONSE';
   const marker = (value) => page.getByTestId('message-text-content').filter({ hasText: new RegExp(`^${value}$`) });
   await input.fill(parentMarker);
   await page.getByTestId('sendbox-send-btn').click();
@@ -344,6 +369,8 @@ async function qualifyHost() {
   assert.equal(capability?.at_turn, false);
   assert.equal(capability?.requires_native_head, true, 'The pinned host must guard native HEAD');
   await waitForIdle(page, parentRoute);
+  const parentReply = await marker(providerReply).evaluate((node) => node.closest('[id^="message-"]')?.id);
+  assert.ok(parentReply, 'The displayed reply must have a message id');
   await marker(providerReply).hover();
   const fork = page.getByTestId('message-fork-button');
   await expect(fork).toHaveCount(1);
@@ -357,6 +384,9 @@ async function qualifyHost() {
     { timeout: 30000 }
   );
   const childId = await childRoute.jsonValue();
+  // The route names the child while the parent's chat is still on screen and still takes input. The
+  // child shows its own copy of the reply under another id, so wait until the parent's reply is gone.
+  await expect(page.locator(`[id="${parentReply}"]`)).toHaveCount(0, { timeout: 30000 });
   await expect(marker(parentMarker)).toHaveCount(1, { timeout: 30000 });
   await input.fill(childMarker);
   await page.getByTestId('sendbox-send-btn').click();
@@ -391,6 +421,7 @@ async function qualifyHost() {
     timeout: 60000,
   });
   port = await page.evaluate(() => window.__backendPort);
+  await recordVisibleTurns(page, turnNames);
   await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });
   await page.locator(`[id="c-${childId}"]`).click();
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe(`#/conversation/${childId}`);
@@ -464,7 +495,12 @@ async function qualifyHost() {
     },
     staticDir: path.resolve('out/renderer'),
     dataDir: sharedDb,
-    backend: { kind: 'useExistingBackend', port },
+    backend: {
+      kind: 'useExistingBackend',
+      port,
+      // The app launched this host and holds its credential: ask about the operator through the app.
+      fetch: async (url) => Response.json(await httpGet(page, new URL(url).pathname)),
+    },
     port: 0,
     allowRemote: true,
   });
@@ -684,6 +720,7 @@ try {
       conversationStartRequests,
     }) + '\n'
   );
+  await printTurnEvidence();
   if (lanPage) await lanPage.screenshot({ path: path.join(output, 'failure-lan.png'), timeout: 5000 }).catch(() => {});
   if (page) {
     await page.screenshot({ path: outputFile('failure.png') }).catch(() => {});
