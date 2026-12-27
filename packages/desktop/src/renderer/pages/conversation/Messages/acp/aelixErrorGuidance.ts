@@ -152,7 +152,8 @@ function startupRefusalCopy(error: AgentStreamErrorInfo | undefined, t: TFunctio
     return { title, ownership, body: t(`${REFUSAL_COPY}.profileUnavailable`, { profile: recovery.name }) };
   }
   if (recovery.action === 'restore-original-and-reopen') {
-    return { title, ownership, body: t(`${REFUSAL_COPY}.profileReselectionRequired`) };
+    const body = recovery.detail ? 'profileUndisplayable' : 'profileReselectionRequired';
+    return { title, ownership, body: t(`${REFUSAL_COPY}.${body}`) };
   }
   switch (recovery.reason) {
     case 'restrictions_unenforceable':

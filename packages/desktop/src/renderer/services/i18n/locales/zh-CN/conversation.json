@@ -405,6 +405,7 @@
         "runtimeControlRequired": "此操作需要运行时控制。请使用会话运行时控件。",
         "clientActionRequired": "此操作需要客户端操作。请在 Studio 中完成请求的操作。",
         "profileReselectionRequired": "恢复原来的配置文件，然后重新打开此对话。",
+        "profileUndisplayable": "已保存的配置文件发生了更改，但无法显示该更改以供批准。请恢复原来的配置文件，然后重新打开此对话。",
         "managedExtensionConflict": "某个扩展与此对话的托管配置冲突。解决冲突后重新打开对话。",
         "managedExtensionNotApplied": "已禁用的托管扩展被加载。请检查启动设置，然后重新打开此对话。",
         "modelSelectionRequired": {
@@ -598,6 +599,7 @@
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
     "midturnBlockedSendHint": "当前 Agent 正在处理，暂时不能直接发送。可以先存到草稿箱，稍后发送。",
+    "approvalBlocked": "有批准请求正在等待回应。请先回应，或将此消息存到草稿箱。",
     "addToQueueBusyHint": "先存到草稿箱，稍后发送。"
   },
   "contextUsage": {
@@ -1027,7 +1029,9 @@
       "toolUnavailable": "{{name}} 未在本对话中加载。",
       "profileUnavailable": "配置 {{name}} 已不可用。",
       "profileRefused": "Aelix 拒绝了此配置。",
+      "profileUndisplayable": "此配置过大，无法完整显示，因此未应用。",
       "writeFailed": "无法保存更改。",
+      "notSent": "更改未发送给 Aelix，因此没有任何变化。如果持续出现，请重连代理后再次选择。",
       "profileFailed": "无法应用配置。",
       "toolsFailed": "无法保存工具。",
       "toolsInherited": "本对话现在使用继承的工具。",
@@ -1052,6 +1056,7 @@
         "declined": "已拒绝配置更改",
         "cancelled": "配置更改已取消",
         "unanswered": "未回应批准请求",
+        "undisplayable": "无法完整显示更改后的配置以供批准，因此未应用",
         "changedAgain": "应用前配置再次更改",
         "profileUnavailable": "配置已不可用",
         "guardUnavailable": "当前 Aelix 运行时无法应用经过校验的配置",

@@ -86,6 +86,7 @@
     "errorParentUnbound": "Cette conversation n'a pas encore de session backend à bifurquer",
     "errorHeadChanged": "La conversation a avancé. Créez une nouvelle branche depuis la dernière réponse.",
     "errorHeadUnavailable": "Envoyez un message et attendez la réponse avant de créer une branche.",
+    "errorPointUnavailable": "Cette réponse ne fait plus partie de la session actuelle. Rouvrez la conversation, puis créez la branche depuis une réponse encore affichée.",
     "errorPointUnsupported": "Cet agent ne peut bifurquer qu'à partir du dernier message",
     "errorUnsupported": "Cet agent ne prend pas en charge la bifurcation",
     "errorGeneric": "Échec de la bifurcation : {{message}}"

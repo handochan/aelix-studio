@@ -23,7 +23,8 @@ type PermissionRequestPanelProps = {
   testIdPrefix: 'message-permission' | 'message-acp-permission';
   title: string;
   description?: string;
-  operationKind: PermissionOperationKind;
+  /** Omitted when the request names no operation, so the card carries no generic badge. */
+  operationKind?: PermissionOperationKind;
   detail?: string;
   /** i18n key for the detail block label; defaults to messages.command. Lets a
    *  non-command payload (e.g. a raw tool input dump) carry an accurate label. */
@@ -111,7 +112,7 @@ export const PermissionRequestPanel: React.FC<PermissionRequestPanelProps> = ({
         <div className={styles.heading}>
           <div className={styles.titleRow}>
             <Text className={styles.title}>{title}</Text>
-            <Text className={styles.operationBadge}>{operationKind}</Text>
+            {operationKind && <Text className={styles.operationBadge}>{operationKind}</Text>}
           </div>
           {description && <Text className={styles.description}>{description}</Text>}
         </div>

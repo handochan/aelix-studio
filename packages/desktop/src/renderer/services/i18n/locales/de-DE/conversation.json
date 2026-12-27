@@ -405,6 +405,7 @@
         "runtimeControlRequired": "Dieser Vorgang erfordert Laufzeitsteuerung. Verwenden Sie die Laufzeitsteuerung der Sitzung.",
         "clientActionRequired": "Dieser Vorgang erfordert eine Client-Aktion. Führen Sie die angeforderte Aktion in Studio aus.",
         "profileReselectionRequired": "Stellen Sie das ursprüngliche Profil wieder her und öffnen Sie dann diese Unterhaltung erneut.",
+        "profileUndisplayable": "Das gespeicherte Profil hat sich geändert, aber die Änderung konnte nicht zur Freigabe angezeigt werden. Stellen Sie das ursprüngliche Profil wieder her und öffnen Sie dann diese Unterhaltung erneut.",
         "managedExtensionConflict": "Eine Erweiterung steht im Konflikt mit der verwalteten Konfiguration dieser Unterhaltung. Beheben Sie den Konflikt und öffnen Sie die Unterhaltung erneut.",
         "managedExtensionNotApplied": "Eine deaktivierte verwaltete Erweiterung wurde geladen. Prüfen Sie die Starteinstellungen und öffnen Sie diese Unterhaltung erneut.",
         "modelSelectionRequired": {
@@ -598,7 +599,8 @@
     "midturnBlocked": "Ein Einwurf wird nicht unterstützt, während dieser Agent antwortet. Verwende stattdessen „Zum Entwurfsfach hinzufügen“.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Dieser Agent arbeitet noch, daher kann die Nachricht nicht direkt gesendet werden. Füge sie zum Entwurfsfach hinzu und sende sie später.",
+    "approvalBlocked": "Eine Freigabeanfrage wartet auf Antwort. Beantworte sie zuerst oder füge diese Nachricht zum Entwurfsfach hinzu.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {
@@ -1028,7 +1030,9 @@
       "toolUnavailable": "{{name}} ist in dieser Unterhaltung nicht geladen.",
       "profileUnavailable": "Das Profil {{name}} ist nicht mehr verfügbar.",
       "profileRefused": "Aelix hat dieses Profil abgelehnt.",
+      "profileUndisplayable": "Dieses Profil ist zu groß, um es vollständig anzuzeigen, und wurde daher nicht angewendet.",
       "writeFailed": "Die Änderung konnte nicht gespeichert werden.",
+      "notSent": "Die Änderung wurde nicht an Aelix gesendet, daher hat sich nichts geändert. Falls das öfter passiert, verbinde den Agent neu und wähle erneut.",
       "profileFailed": "Das Profil konnte nicht angewendet werden.",
       "toolsFailed": "Die Werkzeuge konnten nicht gespeichert werden.",
       "toolsInherited": "Diese Unterhaltung verwendet jetzt geerbte Werkzeuge.",
@@ -1053,6 +1057,7 @@
         "declined": "Die Profiländerung wurde abgelehnt",
         "cancelled": "Die Profiländerung wurde abgebrochen",
         "unanswered": "Die Freigabe wurde nicht beantwortet",
+        "undisplayable": "Das geänderte Profil konnte nicht zur Freigabe angezeigt werden und wurde daher nicht angewendet",
         "changedAgain": "Das Profil hat sich vor dem Anwenden erneut geändert",
         "profileUnavailable": "Das Profil ist nicht mehr verfügbar",
         "guardUnavailable": "Diese Aelix-Laufzeit kann kein geprüftes Profil anwenden",
