@@ -11,6 +11,8 @@ type ErrorWithDetails = Error & {
     stage?: unknown;
     serverListeningObserved?: unknown;
     healthTimeoutKeptAlive?: unknown;
+    killedByLauncher?: unknown;
+    signal?: unknown;
     isPackaged?: unknown;
     causeMessage?: unknown;
     stderrTail?: unknown;
@@ -51,6 +53,9 @@ const STARTUP_DIRECTORY_FAILURE_STAGES = new Set(['spawn']);
 const STARTUP_DIRECTORY_PERMISSION_RE = /\b(?:EACCES|EPERM)\b|permission denied|operation not permitted/i;
 const STARTUP_DIRECTORY_UNAVAILABLE_RE =
   /startup directory preparation failed|(?:\b(?:ENOENT|ENOTDIR|EEXIST)\b[\s\S]{0,160}\bmkdir\b)|(?:\bmkdir\b[\s\S]{0,160}\b(?:ENOENT|ENOTDIR|EEXIST)\b)/i;
+// Node names the call that failed: `spawn EPERM` when the OS refuses the program, but
+// `EPERM: operation not permitted, mkdir '…'` when a startup directory cannot be prepared.
+const SPAWN_REFUSED_RE = /^spawn\b[\s\S]*\bEPERM\b/;
 const ASSISTANT_STORAGE_BOOTSTRAP_BOUNDARY_CODE = 'BOOTSTRAP_SERVER_FAILED';
 // Benign boundary code emitted by an aioncore instance that yielded the
 // data-dir instance guard to a peer (Sentry 135525166 Option A).
@@ -222,12 +227,34 @@ function classifyTransientConcurrentStartupFailure(
   };
 }
 
+function isSpawnRefused(details: ErrorWithDetails['details']): boolean {
+  return details?.stage === 'spawn' && SPAWN_REFUSED_RE.test(getString(details.causeMessage) ?? '');
+}
+
+// macOS can block the bundled Host in two ways: the start is refused, or the process is killed
+// before it listens. A process that the launcher killed after its own timeout is neither.
+function classifyHostBlocked(
+  details: ErrorWithDetails['details'],
+  platform: NodeJS.Platform
+): BackendStartupFailureInfo | undefined {
+  if (platform !== 'darwin' || details?.isPackaged !== true) return undefined;
+  if (isSpawnRefused(details)) return { reason: 'backend_host_blocked', hostBlockKind: 'refused' };
+
+  const killedBeforeListening =
+    details.stage === 'early_exit' && details.signal === 'SIGKILL' && details.serverListeningObserved !== true;
+  if (killedBeforeListening && details.killedByLauncher !== true) {
+    return { reason: 'backend_host_blocked', hostBlockKind: 'killed' };
+  }
+  return undefined;
+}
+
 function classifyStartupDirectoryFailure(
   details: ErrorWithDetails['details'],
   text: string
 ): BackendStartupFailureInfo | undefined {
   if (!details || typeof details.stage !== 'string') return undefined;
   if (!STARTUP_DIRECTORY_FAILURE_STAGES.has(details.stage)) return undefined;
+  if (isSpawnRefused(details)) return undefined;
 
   if (STARTUP_DIRECTORY_PERMISSION_RE.test(text)) {
     return {
@@ -284,13 +311,19 @@ function classifyPortReportTimeout(details: ErrorWithDetails['details']): Backen
   return { reason: 'backend_startup_port_report_timeout' };
 }
 
-export function classifyBackendStartupFailure(error: unknown): BackendStartupFailureInfo {
+export function classifyBackendStartupFailure(
+  error: unknown,
+  platform: NodeJS.Platform = process.platform
+): BackendStartupFailureInfo {
   const details = getBackendStartupDetails(error);
   const packageArchitectureMismatch = classifyPackageArchitectureMismatch(details);
   if (packageArchitectureMismatch) return packageArchitectureMismatch;
 
   const incompleteInstallation = classifyIncompleteInstallation(details);
   if (incompleteInstallation) return incompleteInstallation;
+
+  const hostBlocked = classifyHostBlocked(details, platform);
+  if (hostBlocked) return hostBlocked;
 
   const text = collectBackendStartupText(error);
   const startupDirectoryFailure = classifyStartupDirectoryFailure(details, text);

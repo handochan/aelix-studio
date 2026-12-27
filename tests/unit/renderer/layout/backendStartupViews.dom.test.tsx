@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
 // Representative English copy for the keys under test so the forbidden-phrase
@@ -22,10 +22,12 @@ const COPY: Record<string, string> = {
     'Your installation is missing required local resources. Please download and reinstall the latest AionUi; if it persists after reinstalling, check whether antivirus quarantined AionCore.',
 };
 
+const appLanguage = vi.hoisted(() => ({ current: 'en' }));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => COPY[key] ?? key,
-    i18n: { language: 'en' },
+    i18n: { language: appLanguage.current },
   }),
 }));
 
@@ -39,6 +41,9 @@ const FORBIDDEN_PHRASES = ['missing required local resources', 'reinstall', 'ant
 
 import BackendStartingView from '@/renderer/components/layout/BackendStartingView';
 import {
+  InstallationIntegrityFooter,
+  getBackendStartupDialogKind,
+  getBackendStartupFailureDescription,
   getBackendStartupInstallationDescription,
   getInstallationIntegrityDiagnosticsSentText,
   getInstallationIntegrityModalActions,
@@ -125,5 +130,68 @@ describe('port_report_timeout and startup_failed dialog wiring (Sentry 136646113
 
     const actions = getInstallationIntegrityModalActions(echoT, { diagnosticsKind: 'incomplete_installation' });
     expect(actions.downloadText).toBe('common.backendStartup.incompleteInstallation.downloadLatest');
+  });
+});
+
+describe('startup failure texts', () => {
+  it.each([
+    ['backend_incomplete_installation', 'incompleteInstallation'],
+    ['backend_data_migration_failed', 'dataMigration'],
+    ['backend_database_newer_than_app', 'databaseNewerThanApp'],
+    ['backend_local_data_repair_failed', 'localDataRepair'],
+    ['backend_recoverable_database_corruption', 'recoverableDatabaseCorruption'],
+    ['backend_transient_concurrent_startup', 'transientConcurrentStartup'],
+    ['backend_startup_directory_unavailable', 'startupDirectory'],
+    ['backend_host_blocked', 'hostBlocked'],
+    ['backend_startup_exited', 'exited'],
+    ['backend_startup_port_report_timeout', 'portReportTimeout'],
+    ['backend_startup_failed', 'startupFailed'],
+  ] as const)('explains %s with its own title and description', (reason, section) => {
+    expect(getInstallationIntegrityTitle(echoT, getBackendStartupDialogKind(reason))).toBe(
+      `common.backendStartup.${section}.title`
+    );
+    expect(getBackendStartupFailureDescription(echoT, { reason })).toBe(`common.backendStartup.${section}.description`);
+  });
+
+  it('names the installed version when the database is newer than the app', () => {
+    const failure = { reason: 'backend_database_newer_than_app', appVersion: '1.0.0' } as const;
+    expect(getBackendStartupFailureDescription(echoT, failure)).toBe(
+      'common.backendStartup.databaseNewerThanApp.descriptionWithVersion'
+    );
+  });
+});
+
+describe('a Host that macOS blocked (#187)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    appLanguage.current = 'en';
+  });
+
+  it.each([
+    ['en-US', 'install.md'],
+    ['ko-KR', 'install.ko-KR.md'],
+    ['ja-JP', 'install.md'],
+  ])('offers the local report and opens the macOS steps for %s', (language, page) => {
+    appLanguage.current = language;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    render(<InstallationIntegrityFooter diagnosticsKind='host_blocked' />);
+
+    expect(screen.getByTestId('installation-integrity-report').textContent).toBe(
+      'common.backendStartup.hostBlocked.sendDiagnostics'
+    );
+    expect(screen.queryByTestId('installation-integrity-download')).toBeNull();
+    fireEvent.click(screen.getByTestId('installation-integrity-guide'));
+    expect(open).toHaveBeenCalledWith(
+      `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${page}#macos`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  });
+
+  it('keeps the install guide out of the other dialogs', () => {
+    render(<InstallationIntegrityFooter diagnosticsKind='startup_failed' />);
+    expect(screen.queryByTestId('installation-integrity-guide')).toBeNull();
   });
 });

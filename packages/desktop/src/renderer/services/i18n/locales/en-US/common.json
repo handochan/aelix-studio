@@ -125,6 +125,15 @@
       "diagnosticsReportSuccess": "Report prepared locally. Nothing was sent.",
       "diagnosticsReportFailed": "Could not prepare the report. Please try again."
     },
+    "hostBlocked": {
+      "title": "macOS may have blocked part of Aelix Studio",
+      "description": "Aelix Studio opened, but a program inside it did not start. macOS can block the programs in a downloaded app that is not code-signed. Open System Settings → Privacy & Security, allow what was blocked, and start Aelix Studio again. The install guide shows every step.",
+      "openInstallGuide": "Open the install guide",
+      "sendDiagnostics": "Save report locally",
+      "diagnosticsSent": "Report prepared locally. Nothing was sent.",
+      "diagnosticsReportSuccess": "Report prepared locally. Nothing was sent.",
+      "diagnosticsReportFailed": "Could not prepare the report. Please try again."
+    },
     "recoverableDatabaseCorruption": {
       "title": "Local data is corrupted",
       "description": "Aelix Studio detected that the local database is corrupted and cannot continue startup. After confirmation, Aelix Studio will back up the old database and create a new local database to continue startup. Past conversations will no longer be shown, and the old database will be kept as a backup file.",

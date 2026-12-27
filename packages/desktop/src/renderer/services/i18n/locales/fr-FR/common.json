@@ -125,6 +125,15 @@
       "diagnosticsReportSuccess": "Rapport préparé localement. Rien n’a été envoyé.",
       "diagnosticsReportFailed": "Impossible de préparer le rapport. Réessayez."
     },
+    "hostBlocked": {
+      "title": "macOS a peut-être bloqué une partie d’Aelix Studio",
+      "description": "Aelix Studio s’est ouvert, mais un programme qu’il contient n’a pas démarré. macOS peut bloquer les programmes d’une app téléchargée qui n’est pas signée. Ouvrez Réglages Système → Confidentialité et sécurité, autorisez l’élément bloqué, puis relancez Aelix Studio. Le guide d’installation décrit toutes les étapes.",
+      "openInstallGuide": "Ouvrir le guide d’installation",
+      "sendDiagnostics": "Enregistrer le rapport localement",
+      "diagnosticsSent": "Rapport préparé localement. Rien n’a été envoyé.",
+      "diagnosticsReportSuccess": "Rapport préparé localement. Rien n’a été envoyé.",
+      "diagnosticsReportFailed": "Impossible de préparer le rapport. Réessayez."
+    },
     "recoverableDatabaseCorruption": {
       "title": "Les données locales sont corrompues",
       "description": "Aelix Studio a détecté que la base de données locale est corrompue et ne peut pas continuer le démarrage. Après confirmation, Aelix Studio sauvegardera l'ancienne base de données et créera une nouvelle base de données locale pour continuer le démarrage. Les conversations passées ne seront plus affichées et l'ancienne base de données sera conservée comme fichier de sauvegarde.",

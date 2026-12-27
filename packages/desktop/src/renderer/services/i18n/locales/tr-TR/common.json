@@ -118,8 +118,17 @@
       "diagnosticsReportFailed": "Rapor hazırlanamadı. Lütfen tekrar deneyin."
     },
     "startupDirectory": {
-      "title": "Startup directory is unavailable",
-      "description": "Aelix Studio opened, but AionCore could not start because the configured work or log directory is missing, unavailable, or blocked by permissions. Check that the configured directories exist and are writable, then restart Aelix Studio.",
+      "title": "Başlangıç klasörü kullanılamıyor",
+      "description": "Aelix Studio açıldı, ancak ayarlanan çalışma veya günlük klasörü eksik, kullanılamıyor ya da izinlerle engellenmiş olduğu için AionCore başlatılamadı. Klasörlerin var olduğunu ve yazılabilir olduğunu kontrol edip Aelix Studio’yu yeniden başlatın.",
+      "sendDiagnostics": "Raporu yerel olarak kaydet",
+      "diagnosticsSent": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",
+      "diagnosticsReportSuccess": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",
+      "diagnosticsReportFailed": "Rapor hazırlanamadı. Lütfen tekrar deneyin."
+    },
+    "hostBlocked": {
+      "title": "macOS, Aelix Studio’nun bir bölümünü engellemiş olabilir",
+      "description": "Aelix Studio açıldı, ancak içindeki bir program başlamadı. macOS, kod imzası olmayan indirilmiş bir uygulamanın içindeki programları engelleyebilir. Sistem Ayarları → Gizlilik ve Güvenlik bölümünü açın, engellenen öğeye izin verin ve Aelix Studio’yu yeniden başlatın. Tüm adımlar kurulum kılavuzunda yer alır.",
+      "openInstallGuide": "Kurulum kılavuzunu aç",
       "sendDiagnostics": "Raporu yerel olarak kaydet",
       "diagnosticsSent": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",
       "diagnosticsReportSuccess": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",

@@ -68,6 +68,49 @@ describe('classifyBackendStartupFailure', () => {
     });
   });
 
+  describe('a Host that macOS blocked (#187)', () => {
+    const startupError = (details: Record<string, unknown>) =>
+      Object.assign(new Error('aioncore did not start'), { details: { isPackaged: true, ...details } });
+    // Node throws this from spawn() when the OS refuses the program.
+    const refused = { stage: 'spawn', causeMessage: 'spawn EPERM' };
+    const killed = { stage: 'early_exit', signal: 'SIGKILL', serverListeningObserved: false };
+
+    it('recognizes a refused start and a kill before the Host listens', () => {
+      expect(classifyBackendStartupFailure(startupError(refused), 'darwin')).toEqual({
+        reason: 'backend_host_blocked',
+        hostBlockKind: 'refused',
+      });
+      expect(classifyBackendStartupFailure(startupError(killed), 'darwin')).toEqual({
+        reason: 'backend_host_blocked',
+        hostBlockKind: 'killed',
+      });
+    });
+
+    it('does not blame macOS for a kill by the launcher, a later kill or a crash', () => {
+      const reasonOf = (details: Record<string, unknown>) =>
+        classifyBackendStartupFailure(startupError(details), 'darwin').reason;
+      expect(reasonOf({ ...killed, killedByLauncher: true })).toBe('backend_startup_failed');
+      expect(reasonOf({ ...killed, serverListeningObserved: true })).toBe('backend_startup_exited');
+      expect(reasonOf({ ...killed, signal: 'SIGSEGV' })).toBe('backend_startup_failed');
+      expect(reasonOf({ ...refused, isPackaged: false })).toBe('backend_startup_failed');
+    });
+
+    it('never reports a refused program as a folder problem, on any system', () => {
+      for (const platform of ['linux', 'win32'] as const) {
+        expect(classifyBackendStartupFailure(startupError(refused), platform).reason).toBe('backend_startup_failed');
+        expect(classifyBackendStartupFailure(startupError(killed), platform).reason).toBe('backend_startup_failed');
+      }
+    });
+
+    it('still reports a folder that cannot be prepared on macOS', () => {
+      const causeMessage = "EPERM: operation not permitted, mkdir '/Volumes/spawn EPERM'";
+      expect(classifyBackendStartupFailure(startupError({ stage: 'spawn', causeMessage }), 'darwin')).toEqual({
+        reason: 'backend_startup_directory_unavailable',
+        startupDirectoryIssueKind: 'permission_denied',
+      });
+    });
+  });
+
   it('does not classify post-resolution binary spawn ENOENT as a startup directory failure', () => {
     const error = new Error('aioncore process emitted an error before startup') as Error & {
       details?: Record<string, unknown>;

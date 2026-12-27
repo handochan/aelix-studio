@@ -1,10 +1,12 @@
 import { Button, Message, Modal, Space, Typography } from '@arco-design/web-react';
 import type { TFunction } from 'i18next';
+import type { BackendStartupFailureInfo, BackendStartupFailureReason } from '@/common/types/platform/electron';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type FeedbackEventTags, submitFeedbackReport } from '@/renderer/services/feedback/submitFeedbackReport';
 
 const AIONUI_DOWNLOAD_URL = 'https://github.com/handochan/aelix-studio/releases';
+const INSTALL_GUIDE_URL = 'https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio';
 
 type InstallationIntegrityDialogKind =
   | 'incomplete_installation'
@@ -14,6 +16,7 @@ type InstallationIntegrityDialogKind =
   | 'recoverable_database_corruption'
   | 'transient_concurrent_startup'
   | 'startup_directory'
+  | 'host_blocked'
   | 'backend_exited'
   | 'port_report_timeout'
   | 'startup_failed';
@@ -37,6 +40,12 @@ export function openDownloadLatest(): void {
   window.open(AIONUI_DOWNLOAD_URL, '_blank', 'noopener,noreferrer');
 }
 
+/** Open the macOS steps of the install guide, in Korean for a Korean app and in English otherwise. */
+export function openInstallGuide(language = ''): void {
+  const page = language.toLowerCase().startsWith('ko') ? 'install.ko-KR.md' : 'install.md';
+  window.open(`${INSTALL_GUIDE_URL}/${page}#macos`, '_blank', 'noopener,noreferrer');
+}
+
 /**
  * Per-kind dialog configuration: which `common.backendStartup.*` section the
  * copy lives in, and which footer actions the dialog offers. One row per kind
@@ -53,6 +62,7 @@ const DIALOG_KIND_CONFIG: Record<
     showDiagnostics: boolean;
     showDiagnosticsHint?: boolean;
     showDownloadLatest?: boolean;
+    showInstallGuide?: boolean;
     showRecover?: boolean;
   }
 > = {
@@ -72,10 +82,38 @@ const DIALOG_KIND_CONFIG: Record<
     showDiagnosticsHint: true,
   },
   startup_directory: { i18nSection: 'startupDirectory', showDiagnostics: true },
+  host_blocked: { i18nSection: 'hostBlocked', showDiagnostics: true, showInstallGuide: true },
   backend_exited: { i18nSection: 'exited', showDiagnostics: true },
   port_report_timeout: { i18nSection: 'portReportTimeout', showDiagnostics: true },
   startup_failed: { i18nSection: 'startupFailed', showDiagnostics: true },
 };
+
+/** The dialog for each startup failure. A reason without an entry gets the generic one. */
+const DIALOG_KIND_BY_REASON: Partial<Record<BackendStartupFailureReason, InstallationIntegrityDialogKind>> = {
+  backend_incomplete_installation: 'incomplete_installation',
+  backend_data_migration_failed: 'data_migration',
+  backend_database_newer_than_app: 'database_newer_than_app',
+  backend_local_data_repair_failed: 'local_data_repair',
+  backend_recoverable_database_corruption: 'recoverable_database_corruption',
+  backend_transient_concurrent_startup: 'transient_concurrent_startup',
+  backend_startup_directory_unavailable: 'startup_directory',
+  backend_host_blocked: 'host_blocked',
+  backend_startup_exited: 'backend_exited',
+  backend_startup_port_report_timeout: 'port_report_timeout',
+};
+
+export function getBackendStartupDialogKind(reason: BackendStartupFailureReason): InstallationIntegrityDialogKind {
+  return DIALOG_KIND_BY_REASON[reason] ?? 'startup_failed';
+}
+
+export function getBackendStartupFailureDescription(t: TFunction, failure: BackendStartupFailureInfo): string {
+  if (failure.reason === 'backend_database_newer_than_app' && failure.appVersion) {
+    return t('common.backendStartup.databaseNewerThanApp.descriptionWithVersion', {
+      currentVersion: failure.appVersion,
+    });
+  }
+  return dialogKindText(t, getBackendStartupDialogKind(failure.reason), 'description');
+}
 
 function dialogKindText(t: TFunction, diagnosticsKind: InstallationIntegrityDialogKind, suffix: string): string {
   return t(`common.backendStartup.${DIALOG_KIND_CONFIG[diagnosticsKind].i18nSection}.${suffix}`);
@@ -177,6 +215,7 @@ export function getInstallationIntegrityModalActions(
   } = {}
 ): {
   downloadText?: string;
+  installGuideText?: string;
   onDownloadLatest: () => void;
   onRecoverCorruptedDatabase: () => Promise<unknown> | void;
   onReportDiagnostics: () => Promise<unknown> | void;
@@ -187,6 +226,7 @@ export function getInstallationIntegrityModalActions(
   const config = DIALOG_KIND_CONFIG[diagnosticsKind];
   return {
     downloadText: config.showDownloadLatest ? getInstallationIntegrityDownloadText(t) : undefined,
+    installGuideText: config.showInstallGuide ? dialogKindText(t, diagnosticsKind, 'openInstallGuide') : undefined,
     onDownloadLatest: options.onDownloadLatest ?? openDownloadLatest,
     onRecoverCorruptedDatabase: options.onRecoverCorruptedDatabase ?? (() => Promise.resolve()),
     onReportDiagnostics: options.onReportDiagnostics ?? (() => Promise.resolve()),
@@ -233,7 +273,7 @@ export const InstallationIntegrityFooter: React.FC<{
   diagnostics?: InstallationIntegrityDiagnostics;
   diagnosticsKind?: InstallationIntegrityDialogKind;
 }> = ({ diagnostics, diagnosticsKind = 'incomplete_installation' }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [reported, setReported] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -295,6 +335,15 @@ export const InstallationIntegrityFooter: React.FC<{
       {actions.downloadText ? (
         <Button data-testid='installation-integrity-download' type='primary' onClick={actions.onDownloadLatest}>
           {actions.downloadText}
+        </Button>
+      ) : null}
+      {actions.installGuideText ? (
+        <Button
+          data-testid='installation-integrity-guide'
+          type='primary'
+          onClick={() => openInstallGuide(i18n?.language)}
+        >
+          {actions.installGuideText}
         </Button>
       ) : null}
       {actions.recoverText ? (

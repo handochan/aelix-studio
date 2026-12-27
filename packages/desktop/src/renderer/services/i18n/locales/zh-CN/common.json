@@ -125,6 +125,15 @@
       "diagnosticsReportSuccess": "已在本地生成报告，未发送任何信息。",
       "diagnosticsReportFailed": "无法生成报告，请重试。"
     },
+    "hostBlocked": {
+      "title": "macOS 可能阻止了 Aelix Studio 的部分组件",
+      "description": "Aelix Studio 已打开，但其中的一个程序没有启动。对于下载的未经代码签名的应用，macOS 可能会阻止其中的程序。请打开“系统设置 → 隐私与安全性”，允许被阻止的项目，然后重新启动 Aelix Studio。安装指南中有完整步骤。",
+      "openInstallGuide": "打开安装指南",
+      "sendDiagnostics": "将报告保存到本地",
+      "diagnosticsSent": "已在本地生成报告，未发送任何信息。",
+      "diagnosticsReportSuccess": "已在本地生成报告，未发送任何信息。",
+      "diagnosticsReportFailed": "无法生成报告，请重试。"
+    },
     "recoverableDatabaseCorruption": {
       "title": "本地数据已损坏",
       "description": "检测到本地数据库损坏，Aelix Studio 无法继续启动。确认后将备份旧数据库，并创建新的本地数据库继续启动。历史会话将不再显示，旧数据库会保留为备份文件。",

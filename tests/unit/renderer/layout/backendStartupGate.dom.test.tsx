@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { BackendStartupFailureInfo } from '@/common/types/platform/electron';
+import type { BackendStartupFailureInfo, BackendStartupFailureReason } from '@/common/types/platform/electron';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -117,5 +117,34 @@ describe('BackendStartupGate — database newer than app is fatal (Sentry ELECTR
     expect(screen.getByTestId('view-failure').textContent).toBe('backend_database_newer_than_app');
     expect(screen.queryByTestId('view-app')).toBeNull();
     expect(screen.queryByTestId('view-starting')).toBeNull();
+  });
+});
+
+// Without a Host nothing in the App works, so it must not open for any failure (#187).
+describe('BackendStartupGate — every failure is explained', () => {
+  // `satisfies` makes a new reason a type error here until it is listed.
+  const reasons = Object.keys({
+    backend_incompatible_runtime: true,
+    backend_incomplete_installation: true,
+    backend_package_architecture_mismatch: true,
+    backend_data_migration_failed: true,
+    backend_database_newer_than_app: true,
+    backend_local_data_repair_failed: true,
+    backend_recoverable_database_corruption: true,
+    backend_transient_concurrent_startup: true,
+    backend_startup_directory_unavailable: true,
+    backend_host_blocked: true,
+    backend_startup_exited: true,
+    backend_startup_port_report_timeout: true,
+    backend_startup_failed: true,
+  } satisfies Record<Exclude<BackendStartupFailureReason, 'backend_startup_pending_slow'>, true>);
+
+  it.each(reasons)('shows the failure view instead of the App for %s', (reason) => {
+    installBridge({ reason: reason as BackendStartupFailureReason });
+
+    render(<BackendStartupGate {...gateProps} />);
+
+    expect(screen.getByTestId('view-failure').textContent).toBe(reason);
+    expect(screen.queryByTestId('view-app')).toBeNull();
   });
 });

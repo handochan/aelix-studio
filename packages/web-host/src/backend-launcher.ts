@@ -188,6 +188,11 @@ export type BackendStartupErrorDetails = {
    * process (e.g. database recovery), which must not be treated as pending-slow.
    */
   healthTimeoutKeptAlive?: boolean;
+  /**
+   * True when the launcher itself killed the process after a startup timeout. The exit it causes is
+   * reported as `early_exit` with SIGKILL, like a process that the OS killed.
+   */
+  killedByLauncher?: boolean;
 };
 
 export type BackendStartOptions = {
@@ -649,6 +654,7 @@ export class BackendLifecycleManager {
     let stdoutTail = '';
     let stderrTail = '';
     let startupSettled = false;
+    let killedByLauncher = false;
     const startupStartedAt = Date.now();
     let serverListeningObserved = false;
     let serverListeningObservedAfterMs: number | undefined;
@@ -816,6 +822,7 @@ export class BackendLifecycleManager {
               makeStartupError('early_exit', 'aioncore exited after startup health timeout', undefined, {
                 exitCode: exitCode ?? undefined,
                 signal: exitSignal ?? undefined,
+                killedByLauncher: killedByLauncher || undefined,
               })
             )
           ).catch((error) => {
@@ -897,6 +904,7 @@ export class BackendLifecycleManager {
     } catch (error) {
       if (error instanceof BackendStartupError && error.details.stage === 'listen_timeout') {
         startupSettled = true;
+        killedByLauncher = true;
         await killBackendProcessTree(this.childProcess, 'SIGKILL');
         this.childProcess = null;
         this._status = 'error';
@@ -933,6 +941,7 @@ export class BackendLifecycleManager {
         return this._port;
       }
       startupSettled = true;
+      killedByLauncher = true;
       await killBackendProcessTree(this.childProcess, 'SIGKILL');
       this.childProcess = null;
       this._status = 'error';

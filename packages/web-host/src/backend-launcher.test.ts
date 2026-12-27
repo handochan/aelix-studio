@@ -682,6 +682,47 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     });
   });
 
+  it('reports a program that the OS refuses to run as a failed spawn, with the name of the call', async () => {
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', syscall: 'spawn' });
+    });
+
+    const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
+
+    await expect(mgr.start('/db/path')).rejects.toMatchObject({
+      details: { stage: 'spawn', isPackaged: true, causeMessage: 'spawn EPERM' },
+    });
+    expect(mgr.status).toBe('error');
+  });
+
+  it('tells its own kill after a timeout apart from a kill by the OS', async () => {
+    vi.useFakeTimers();
+    const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    const child = makeFakeChild();
+    vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
+    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
+      child.emit('exit', null, 'SIGKILL');
+      child.emit('close', null, 'SIGKILL');
+      return true;
+    });
+    const onPendingExit = vi.fn();
+
+    const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
+    const rejection = expect(mgr.start('/db/path', undefined, undefined, { onPendingExit })).rejects.toMatchObject({
+      details: { stage: 'listen_timeout' },
+    });
+    await vi.advanceTimersByTimeAsync(61_000);
+    await rejection;
+
+    expect(onPendingExit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ stage: 'early_exit', signal: 'SIGKILL', killedByLauncher: true }),
+      })
+    );
+    killSpy.mockRestore();
+    platformSpy.mockRestore();
+  }, 15_000);
+
   it('kills child and reports listen_timeout when aioncore never reports a port', async () => {
     vi.useFakeTimers();
     const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');

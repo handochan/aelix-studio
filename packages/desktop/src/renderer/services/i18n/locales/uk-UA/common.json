@@ -120,8 +120,17 @@
       "diagnosticsReportFailed": "Не вдалося підготувати звіт. Спробуйте ще раз."
     },
     "startupDirectory": {
-      "title": "Startup directory is unavailable",
-      "description": "Aelix Studio opened, but AionCore could not start because the configured work or log directory is missing, unavailable, or blocked by permissions. Check that the configured directories exist and are writable, then restart Aelix Studio.",
+      "title": "Тека запуску недоступна",
+      "description": "Aelix Studio відкрився, але AionCore не зміг запуститися: налаштованої робочої теки або теки журналів немає, вона недоступна чи заблокована дозволами. Переконайтеся, що ці теки існують і доступні для запису, та перезапустіть Aelix Studio.",
+      "sendDiagnostics": "Зберегти звіт локально",
+      "diagnosticsSent": "Звіт підготовлено локально. Нічого не надіслано.",
+      "diagnosticsReportSuccess": "Звіт підготовлено локально. Нічого не надіслано.",
+      "diagnosticsReportFailed": "Не вдалося підготувати звіт. Спробуйте ще раз."
+    },
+    "hostBlocked": {
+      "title": "Можливо, macOS заблокувала частину Aelix Studio",
+      "description": "Aelix Studio відкрився, але одна з його програм не запустилася. macOS може блокувати програми всередині завантаженого застосунку без підпису коду. Відкрийте «Системні параметри» → «Приватність і безпека», дозвольте заблокований елемент і знову запустіть Aelix Studio. Усі кроки описано в посібнику зі встановлення.",
+      "openInstallGuide": "Відкрити посібник зі встановлення",
       "sendDiagnostics": "Зберегти звіт локально",
       "diagnosticsSent": "Звіт підготовлено локально. Нічого не надіслано.",
       "diagnosticsReportSuccess": "Звіт підготовлено локально. Нічого не надіслано.",
