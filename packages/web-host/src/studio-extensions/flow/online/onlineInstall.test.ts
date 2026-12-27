@@ -1023,6 +1023,49 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         expect(Object.values(env).some((value) => value.includes('osxkeychain'))).toBe(false);
       });
 
+      // What the project does not declare (a dependency's own, a name install's) only pip finds.
+      const stoppedAt = (requirement: string): void => {
+        runtime.install = async (_venv, _target, _spec, print) => {
+          print(`Collecting helper-lib @ git+ssh://git@git.example.invalid/org/helper-lib.git (from middle)\n`);
+          print('  git@git.example.invalid: Permission denied (publickey).\n');
+          print(
+            `ERROR: Failed to build '${requirement}' when git clone --quiet 'ssh://git@git.example.invalid/r' /d\n`
+          );
+          return 1;
+        };
+      };
+
+      it.each([
+        ['a name install', () => ({ action: 'install', source: { kind: 'index', name: 'first' } })],
+        ['a public Git install', () => request(undefined)],
+      ])('gives the same refusal, with the output, when only pip finds one: %s', async (_case, command) => {
+        stoppedAt('helper-lib');
+        const state = await settle(await service.request(OWNER, command()));
+        expect(state).toMatchObject({
+          phase: 'failed',
+          code: 'PRIVATE_GIT_DEPENDENCY',
+          detail: [expect.stringMatching(/^helper-lib /)],
+        });
+        expect(state.output).toContain('(from middle)');
+        expect((await listing()).extensions).toEqual([]);
+      });
+
+      it('gives the same refusal to a private Git install whose dependency needs another one', async () => {
+        await project('[project]\nname = "demo-sub"\nversion = "0.1.0"\ndependencies = ["middle"]\n');
+        data(await save({ privateGit: true }));
+        stoppedAt('helper-lib');
+        const state = await settle(await service.request(OWNER, request(undefined)));
+        expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_DEPENDENCY' });
+        // No Git access of the user reached the installer that met it.
+        expect(installer()?.env.GIT_SSH_COMMAND).toContain('-o IdentityAgent=none');
+      });
+
+      it('keeps the installer’s own failure when the repository being installed asks for the sign-in', async () => {
+        stoppedAt('git+' + pathToFileURL(repository).href);
+        const state = await settle(await service.request(OWNER, request(undefined)));
+        expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+      });
+
       it('goes on to the installer when the build backend computes the dependencies', async () => {
         await project('[project]\nname = "demo-sub"\ndynamic = ["dependencies", "version"]\n');
         data(await save({ privateGit: true }));

@@ -307,9 +307,10 @@ export type ExtensionFailureCode =
    */
   | 'PRIVATE_GIT_INLINE_SECRET'
   /**
-   * Private Git is on and the project names another Git repository as a dependency that needs
-   * the user's Git access (over SSH, or HTTPS on the same host), which the installer does not get.
-   * Nothing was built. Provisional, pending the owner's decision (Studio #173).
+   * The extension needs a package from a Git repository that takes the user's sign-in, which the
+   * installer never gets: refused in the first Beta (decided 2026-12-27, Studio #173). With private
+   * Git on, one the project declares is found before anything is built. One that only pip can
+   * find, such as a dependency's own, stops the installer, whose text is then in `output`.
    */
   | 'PRIVATE_GIT_DEPENDENCY'
   /** The generation could not be used with the current bundle. */

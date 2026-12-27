@@ -678,7 +678,7 @@
     "errors": {
       "NOT_A_WHEEL": "This file is not a Python wheel (.whl).",
       "INVALID_WHEEL": "This wheel could not be read.",
-      "DIRECT_REFERENCE": "This wheel depends on a package by direct URL, which Studio does not import.",
+      "DIRECT_REFERENCE": "This wheel depends on a package by direct URL, which Studio does not import. Build it so that it requires that package by name, and put the package's wheel in the same folder.",
       "NOT_AN_EXTENSION": "This package is not an Aelix agent extension.",
       "STARTUP_CODE": "This package runs code when Python starts, which Studio does not allow.",
       "BUNDLE_OVERLAP": "This package has a module with the same name as one in Studio.",
@@ -707,7 +707,7 @@
       "SUBDIRECTORY_INVALID": "The subdirectory is missing from the repository or is not a plain folder.",
       "CHECKOUT_COPY_REFUSED": "Studio could not copy the repository for the build. It may have more than 500,000 entries or 128 nested folders, or an entry that is not a file, folder or link.",
       "PRIVATE_GIT_INLINE_SECRET": "A Git credential setting contains a password or token. Move it to a credential helper or the system keychain.",
-      "PRIVATE_GIT_DEPENDENCY": "This extension depends on a package from another Git repository that needs your Git access (over SSH or on this repository's host), and Studio does not give the installer your Git credentials. Depend on that package by name and install it from an internal package index or a wheel file instead.",
+      "PRIVATE_GIT_DEPENDENCY": "This extension depends on a package from another Git repository that needs your Git access, and Studio does not give the installer your Git credentials. Depend on that package by name and install it from an internal package index or a wheel file instead.",
       "BUNDLE_CHANGED": "The installed extensions belong to another Studio version. Set them up again first.",
       "BUSY": "Another change is running. Try again when it ends.",
       "CONFLICT": "The extensions changed meanwhile. Try again.",

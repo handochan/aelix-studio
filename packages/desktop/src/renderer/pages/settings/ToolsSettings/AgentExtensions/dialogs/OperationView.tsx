@@ -8,7 +8,7 @@ import type { ExtensionOperation } from '@aionui/web-host';
 import { Alert, Button, Collapse, Modal, Steps } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { failureKey } from '../messages';
+import { detailNamesPackage, failureKey } from '../messages';
 import { isFinished } from '../state/operation';
 
 /** The stages a change goes through, in order; progress shows the stage only (no R8, A10). */
@@ -21,6 +21,17 @@ type Props = {
   onCancel: () => void;
   onClose: () => void;
 };
+
+/** Text of the helper or the installer, folded away under a header of the screen's own. */
+const Folded: React.FC<{ name: string; header: string; text: string }> = ({ name, header, text }) => (
+  <Collapse bordered={false}>
+    <Collapse.Item name={name} header={header}>
+      <pre className='m-0 max-h-240px overflow-auto whitespace-pre-wrap break-all text-12px text-t-secondary'>
+        {text}
+      </pre>
+    </Collapse.Item>
+  </Collapse>
+);
 
 /**
  * A running change and how it ended: the stages, a cancel button while it runs, and on failure
@@ -95,14 +106,15 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
             data-testid='operation-failure'
           />
         )}
+        {operation.phase === 'failed' && detailNamesPackage(operation.code) && operation.detail && (
+          <Folded
+            name='detail'
+            header={t('settings.agentExtensions.runtime.details')}
+            text={operation.detail.join('\n')}
+          />
+        )}
         {finished && !operation.gitDiagnostic && operation.output && (
-          <Collapse bordered={false}>
-            <Collapse.Item name='output' header={t('settings.agentExtensions.progress.output')}>
-              <pre className='m-0 max-h-240px overflow-auto whitespace-pre-wrap break-all text-12px text-t-secondary'>
-                {operation.output}
-              </pre>
-            </Collapse.Item>
-          </Collapse>
+          <Folded name='output' header={t('settings.agentExtensions.progress.output')} text={operation.output} />
         )}
       </div>
     </Modal>
