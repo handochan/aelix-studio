@@ -89,9 +89,12 @@ PEER_RECORD = re.compile(r'(?:(\d+)(?:<[^>]*>)?\s+)?'
 CONNECT_REFUSED = re.compile(r'\)\s+=\s+-1 (?!EINPROGRESS\b|EINTR\b)')
 REGISTER_ENTRY = '???( <unfinished ...>'
 REGISTER_RESUME_HEAD = '<... ??? resumed>)'
+REGISTER_LINE_HEAD = '???()'
 # strace 7.3 (https://github.com/strace/strace/blob/v7.3/) print_event_exit()
 # prints this resume as ')', one space, tabto() and '= ?' (src/strace.c
-# #L3683-L3719). tabto() pads with spaces up to the default alignment column,
+# #L3683-L3719). When nothing was printed since the task's '???(' entry, it
+# leaves out '<... ??? resumed>' and continues the entry's own line, which then
+# reads '???()'. tabto() pads with spaces up to the default alignment column,
 # counted from the start of the '<pid><comm> ' leader (src/strace.c#L969-L974,
 # DEFAULT_ACOLUMN in src/defs.h#L73-L74). The audit passes no -a/--columns, so
 # the column is exactly 40.
@@ -150,10 +153,12 @@ def is_strace_comm(text):
     return 1 <= len(raw) <= STRACE_COMM_BYTES and quote_strace_comm(raw) == text
 
 
-def is_register_resume(line, prefix):
-    """Match strace 7.3's unreadable-register resume with its exact padding.
+def is_register_exit(line, prefix, head):
+    """Match strace 7.3's exit from an unreadable-register entry with its exact padding.
 
-    ``prefix`` is the PREFIX match of the whole record. Its leader must be the
+    ``head`` is what precedes the padding: the resume text, or the entry itself
+    when strace kept both on one line. ``prefix`` is the PREFIX match of the
+    whole record. Its leader must be the
     one printleader() writes for -f -o (src/strace.c#L899-L917): the decimal
     PID without leading zeros, then '<comm> ' with the comm quoted as above,
     or '%-5u ' when strace has no comm. Any other gap or leader is not this
@@ -172,9 +177,17 @@ def is_register_resume(line, prefix):
         return False
     if prefix.string != leader + line:
         return False
-    column = len(leader) + len(REGISTER_RESUME_HEAD) + 1
+    column = len(leader) + len(head) + 1
     padding = 1 + max(0, STRACE_ALIGNMENT_COLUMN - column)
-    return line == REGISTER_RESUME_HEAD + ' ' * padding + '= ?'
+    return line == head + ' ' * padding + '= ?'
+
+
+def is_register_resume(line, prefix):
+    return is_register_exit(line, prefix, REGISTER_RESUME_HEAD)
+
+
+def is_register_line(line, prefix):
+    return is_register_exit(line, prefix, REGISTER_LINE_HEAD)
 
 
 def is_register_terminal(line, with_kernel):
@@ -372,7 +385,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
     pending = {}
     terminal_stops = {}
     terminal_at, terminal_shapes = {}, {}
-    register_holes, hole_resumes = {}, set()
+    register_holes, register_lines, hole_resumes = {}, {}, set()
     result_holes = {}
     peers = tcp_peers(sorted(paths))
     completed_peers = set()
@@ -674,28 +687,33 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             # can delimit the same final hole. Known calls, ambiguous edges,
             # pending fork/exec and post-termination records remain fatal.
             unreadable_resume = is_register_resume(line, prefix)
+            unreadable_line = is_register_line(line, prefix)
+            unreadable_entry = line == REGISTER_ENTRY or unreadable_line
             signal_record=line.startswith('--- SIG')
             final_record=is_register_terminal(line, kernel_capture is not None)
             if pid in signaled_clone_restarts:
                 signaled_clone_restarts.remove(pid)
                 classification_issue('unknown_fork_result', pid, 'clone')
-            if (line == REGISTER_ENTRY or unreadable_resume) and pid in pending_clone_restarts:
+            if (unreadable_entry or unreadable_resume) and pid in pending_clone_restarts:
                 del pending_clone_restarts[pid]
                 classification_issue('unknown_fork_result', pid, 'clone')
             if pid in terminal_stops:
                 shape=('signal' if signal_record else 'resume' if unreadable_resume else
-                       'exit' if final_record else 'register-entry' if line==REGISTER_ENTRY else 'other')
+                       'exit' if final_record else 'register-entry' if unreadable_entry else 'other')
                 if len(terminal_shapes[pid])<8:terminal_shapes[pid].append(shape)
                 if pid in terminal_at or not (final_record or unreadable_resume or kernel_capture is not None and signal_record):
                     invalid_terminal_stops.add(pid)
-            if line == REGISTER_ENTRY:
+            if unreadable_entry:
                 if task_evidence is not None:
                     task_evidence.note(task_evidence.gap, pid, 'register-entry')
                 if pid in pending or pid in terminal_stops:
                     invalid_terminal_stops.add(pid)
                 terminal_stops[pid] = sequence
                 register_holes[pid] = register_holes.get(pid, 0) + 1
+                register_lines[pid] = line
                 terminal_shapes.setdefault(pid,['register-entry'])
+                # This line already holds the entry's exit, so a resume after it belongs to no entry.
+                if unreadable_line: hole_resumes.add(pid)
                 continue
             if unreadable_resume:
                 if task_evidence is not None:
@@ -734,7 +752,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
     for pid in pending_clone_restarts:
         classification_issue('unknown_fork_result', pid, 'clone')
     for pid, at in terminal_stops.items():
-        current.update(sequence=at, text=REGISTER_ENTRY)
+        current.update(sequence=at, text=register_lines[pid])
         if pid in invalid_terminal_stops or terminal_at.get(pid, 0) <= at:
             classification_issue('unknown_unfinished_syscall', pid)
             classification_issues[-1]['registerRecordKinds']=terminal_shapes[pid]
