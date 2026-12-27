@@ -85,6 +85,14 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
           data-testid='terminal-result-broken'
         />
       )}
+      {/* No list of packages shows it. A change that failed for it says so already. */}
+      {result?.startup && operation.code !== 'STARTUP_CODE' && (
+        <Alert
+          type='warning'
+          content={t('settings.agentExtensions.terminal.errors.STARTUP_CODE')}
+          data-testid='terminal-result-startup'
+        />
+      )}
       {result?.unverified?.map((code) => (
         <Alert
           key={code}

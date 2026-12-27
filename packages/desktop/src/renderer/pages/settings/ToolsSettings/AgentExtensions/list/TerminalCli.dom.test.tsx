@@ -1151,6 +1151,18 @@ describe('how a terminal change is told', () => {
     expect(screen.getByText('settings.agentExtensions.runtime.details')).toBeInTheDocument();
   });
 
+  it('says once that a change brought startup code, which no list of packages shows', () => {
+    const terminal: TerminalChangeResult = { environmentId: ID, changes: [], startup: ['brought.pth'] };
+    show({ phase: 'cancelled', code: 'CANCELLED', terminal });
+    expect(screen.getByTestId('terminal-result-startup')).toHaveTextContent(`${T}.errors.STARTUP_CODE`);
+    cleanup();
+    show({ code: 'INSTALLER_FAILED', terminal });
+    expect(screen.getByTestId('terminal-result-startup')).toBeInTheDocument();
+    cleanup();
+    show({ code: 'STARTUP_CODE', terminal });
+    expect(screen.getAllByText(`${T}.errors.STARTUP_CODE`)).toHaveLength(1);
+  });
+
   it.each<[string, Partial<ExtensionOperation>]>([
     ['an install before its installer ran', {}],
     ['a state read', { action: 'terminal_state' }],
