@@ -761,12 +761,14 @@ export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPu
   );
 }
 
+const ERROR_LINE = /^\s*error: /i;
 /**
- * pip's closing line for a requirement whose Git command failed: the requirement's name, or the
- * `git+…` address of the repository being installed, which has no name there; then the command.
- * Build requirements have the line too, indented in the output of their own pip run.
+ * pip's closing line for a requirement it could not prepare: the requirement's name, or the `git+…`
+ * address of the repository being installed, which has no name there; then the step that failed.
  */
-const FAILED_GIT_REQUIREMENT = /^\s*ERROR: Failed to build '([^'\n]+)' when (git [^\n]*)$/m;
+const FAILED_REQUIREMENT = /^\s*ERROR: Failed to build '([^']+)' when (.+)$/;
+/** The steps pip runs another pip for, whose own closing line stands above this one. */
+const NESTED_STEP = /^installing (?:build|backend) dependencies\b/;
 /** Git's words for a repository that asks for a sign-in, and for a submodule over SSH, which always does. */
 const SIGN_IN_NEEDED = /^\s*fatal: (?:could not read (?:Username|Password) for |transport 'ssh' not allowed)/m;
 
@@ -776,13 +778,24 @@ const SIGN_IN_NEEDED = /^\s*fatal: (?:could not read (?:Username|Password) for |
  * installer runs (a name install's dependencies, a dependency's own, those the build computes,
  * other hosts). As there, SSH counts whatever Git said, since the installer's SSH has no key.
  *
+ * Only the error that ended the run counts, so the lines are read from the end: a build can print
+ * a line like pip's before it fails for a reason of its own.
+ *
  * Undefined for the repository being installed itself, and for every other failure: a repository
  * that is not there, the network, a build error. The words of pip and Git are no interface, and
  * Git's can be translated: where they differ, the change ends as `INSTALLER_FAILED` with the same
  * output. That no credential reaches the installer does not depend on them.
  */
 export function dependencyNeedingGitAccess(output: string): string | undefined {
-  const [, name, command] = FAILED_GIT_REQUIREMENT.exec(output) ?? [];
-  if (name === undefined || /^git\+/i.test(name)) return undefined;
-  return /\bssh:\/\//i.test(command) || SIGN_IN_NEEDED.test(output) ? name : undefined;
+  for (const line of output
+    .split(/\r?\n/)
+    .filter((text) => ERROR_LINE.test(text))
+    .toReversed()) {
+    const [, name, step] = FAILED_REQUIREMENT.exec(line) ?? [];
+    if (step === undefined) return undefined;
+    if (NESTED_STEP.test(step)) continue;
+    if (!step.startsWith('git ') || /^git\+/i.test(name)) return undefined;
+    return /\bssh:\/\//i.test(step) || SIGN_IN_NEEDED.test(output) ? name : undefined;
+  }
+  return undefined;
 }

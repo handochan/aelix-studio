@@ -515,7 +515,8 @@ async function resolveIndexUpgrade(
   );
   refuseSizeLimit(result);
   if (result.code !== 0) {
-    const refused = rejectedCredentials(context, relay, result);
+    // A new version that is a source archive is built here already, with what its build requires.
+    const refused = rejectedCredentials(context, relay, result) ?? unreachableDependency(result);
     if (refused) throw refused;
   }
   requireSuccess(result, { 1: 'INSTALLER_FAILED', 2: 'INSTALLER_NOT_RUN' }, 'resolving the index requirement');

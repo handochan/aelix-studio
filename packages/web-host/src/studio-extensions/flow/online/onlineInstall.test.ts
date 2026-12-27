@@ -527,6 +527,21 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       expect(JSON.stringify(state)).not.toContain('private-probe-signature');
     });
 
+    it('refuses a new version whose build needs a private Git dependency the way an install does', async () => {
+      expect((await installFromIndex()).phase).toBe('switched');
+      const before = await listing();
+      // A source archive is built while pip resolves the upgrade, before anything is installed.
+      runtime.pip = async (_spec, child) => {
+        child.complain("      ERROR: Failed to build 'private-lib' when git clone 'ssh://git@h.invalid/r.git' /d\n");
+        child.complain("ERROR: Failed to build 'first' when installing build dependencies for first\n");
+        return 1;
+      };
+      const state = await upgrade();
+      expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_DEPENDENCY', detail: ['private-lib'] });
+      expect(state.output).toContain('installing build dependencies');
+      expect(await listing()).toEqual(before);
+    });
+
     it('checks an installed local version against a mutated legacy requirement', async () => {
       await installVersion('1.0.0', name);
       await legacyOrigin('demo-one>=2');

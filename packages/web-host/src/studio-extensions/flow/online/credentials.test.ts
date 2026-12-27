@@ -597,15 +597,42 @@ describe('a Git dependency only pip finds (Studio #173)', () => {
       .map((line) => indent + line)
       .join('\n') + '\npip install failed (exit 1).\n';
   const clone = (address: string) => `clone --filter=blob:none --quiet ${address} /state/pip-install-1/lib_2`;
+  /** pip 26's report on another failed step: what the step printed, then pip's own last lines. */
+  const report = (step: string, printed: string, ...closing: string[]) =>
+    [
+      '  error: subprocess-exited-with-error',
+      `  × ${step} did not run successfully.`,
+      '  │ exit code: 1',
+      '  ╰─> [9 lines of output]',
+      ...printed.split('\n').map((line) => '      ' + line),
+      '      [end of output]',
+      '  note: This error originates from a subprocess, and is likely not a problem with pip.',
+      ...closing,
+      'pip install failed (exit 1).\n',
+    ].join('\n');
+  /** A build that prints a line like pip's, then fails for a reason of its own. */
+  const PRINTED =
+    "ERROR: Failed to build 'innocent-lib' when git clone ssh://git.example.com/x\nRuntimeError: no compiler";
 
   it.each([
     ['over SSH, refused', failed('lib', clone(SSH), 'git@git.example.com: Permission denied (publickey).')],
     ['over SSH, to an unknown host', failed('lib', clone(SSH), 'Host key verification failed.')],
     ['over HTTPS', failed('lib', clone(HTTPS), `${UNREAD} 'https://git.example.com': terminal prompts disabled`)],
     [
-      'of a build',
-      failed('lib', clone(SSH), 'Host key verification failed.', '      ') +
-        "ERROR: Failed to build 'demo' when installing build dependencies\n",
+      'a build requires',
+      report(
+        'installing build dependencies for demo',
+        failed('lib', clone(SSH), 'Host key verification failed.'),
+        "ERROR: Failed to build 'demo' when installing build dependencies for demo"
+      ),
+    ],
+    [
+      'the build backend adds',
+      report(
+        'installing backend dependencies for demo',
+        failed('lib', clone(SSH), 'Host key verification failed.'),
+        "ERROR: Failed to build 'demo' when installing backend dependencies"
+      ),
     ],
     ['whose submodule is private', failed('lib', 'submodule update --init --recursive -q', `${UNREAD} '${HTTPS}'`)],
     [
@@ -621,7 +648,34 @@ describe('a Git dependency only pip finds (Studio #173)', () => {
     ['the repository being installed, over HTTPS', failed(`git+${HTTPS}`, clone(HTTPS), `${UNREAD} 'https://h'`)],
     ['a repository that is not there', failed('lib', clone(HTTPS), `fatal: repository '${HTTPS}' not found`)],
     ['a host that does not answer', failed('lib', clone(HTTPS), `fatal: unable to access '${HTTPS}': timed out`)],
-    ['a build error after a sign-in message', `  ${UNREAD} 'https://h'\nERROR: Failed to build 'lib' when building`],
+    [
+      'a build that prints the line while it lists its requirements',
+      report(
+        'Getting requirements to build wheel',
+        PRINTED,
+        "ERROR: Failed to build 'git+file:/r' when getting requirements to build wheel"
+      ),
+    ],
+    [
+      'a build that prints the line while it writes its metadata',
+      report(
+        'Preparing metadata (pyproject.toml)',
+        PRINTED,
+        'error: metadata-generation-failed',
+        '',
+        '× Encountered …'
+      ),
+    ],
+    [
+      'a build that prints the line while it builds the wheel',
+      report(
+        'Building wheel for demo (pyproject.toml)',
+        PRINTED,
+        '  ERROR: Failed building wheel for demo',
+        'Failed to build demo',
+        'error: failed-wheel-build-for-install'
+      ),
+    ],
     ['a dependency conflict', 'ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/'],
     ['no output', ''],
   ])('leaves other failures to their own message: %s', (_case, output) => {
