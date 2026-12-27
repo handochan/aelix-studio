@@ -6,9 +6,12 @@
 
 import { ipcBridge } from '@/common';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
+import type { TForkCapability } from '@/common/chat/forkConversation';
 import { parseError } from '@/common/utils';
+import { refreshConversationCache } from '@/renderer/pages/conversation/utils/conversationCache';
+import { onConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { Message } from '@arco-design/web-react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { emitter } from '@/renderer/utils/emitter';
@@ -82,4 +85,20 @@ export function useForkConversation(conversationId: string | undefined, requires
     },
     [conversationId, navigate, requiresNativeHead, t]
   );
+}
+
+/**
+ * Read a conversation again when its agent runs, as long as it does not say whether it can fork. In a new
+ * installation the agent tells that in its first session, which starts after the conversation was opened.
+ */
+export function useLateForkCapability(conversationId: string, capability: TForkCapability | undefined): void {
+  const isMissing = !capability;
+  useEffect(() => {
+    if (!isMissing) return;
+    return onConversationRuntimeReady(conversationId, () => {
+      refreshConversationCache(conversationId).catch(() => {
+        console.error('[useLateForkCapability] Failed to read the conversation again');
+      });
+    });
+  }, [conversationId, isMissing]);
 }

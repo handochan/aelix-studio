@@ -7,6 +7,7 @@
 import type { TForkCapability } from '@/common/chat/forkConversation';
 import type { IConversationMcpStatus } from '@/common/config/storage';
 import type { ChatFileRef } from '@/common/types/chatFile';
+import { useLateForkCapability } from '@/renderer/hooks/chat/useForkConversation';
 import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
 import ConversationPlanBar from '@renderer/pages/conversation/PlanBar/ConversationPlanBar';
 import { usePlanRecovery } from '@renderer/pages/conversation/PlanBar/usePlanRecovery';
@@ -81,6 +82,7 @@ const AcpChat: React.FC<{
   useMessageLstCache(conversation_id);
   const manualApprovalPending = usePendingConfirmationsRecovery(conversation_id);
   usePlanRecovery(conversation_id);
+  useLateForkCapability(conversation_id, forkCapability);
   const teamPermission = useTeamPermission();
   const messageState = useAcpMessage(conversation_id, {
     skipWarmup: Boolean(teamPermission),
