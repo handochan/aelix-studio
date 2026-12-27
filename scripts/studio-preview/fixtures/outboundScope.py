@@ -193,6 +193,41 @@ def decode_path(quoted):
     return raw.decode('utf-8', 'surrogateescape')
 
 
+# A record that could not be interpreted is deleted with its trace, so its syntax
+# is the only evidence left. Everything outside this vocabulary is a placeholder.
+RECORD_TOKENS = re.compile(
+    r'(?P<keep><unfinished \.\.\.>|<\.\.\. (?:[a-z0-9_]{1,32}|\?\?\?) resumed>|<unavailable>|[-\d.]+|[()\[\]{}=?,|&+*:;!~/ ])'
+    r'|(?P<quoted>"(?:[^"\\]|\\.)*"?)|(?P<label><(?:->|[^<>])*>?)|(?P<word>[^\W\d]\w*)|.', re.S)
+RECORD_WORDS = NETWORK | UDP_META | FD_META | FORK | EXEC | IO_URING | FATAL_SIGNALS | set(STRACE_ERRNOS.values()) | {
+    'NULL', 'sa_family', 'AF_INET', 'AF_INET6', 'AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC', 'sin_port', 'sin6_port', 'htons',
+    'sin_addr', 'inet_addr', 'inet_pton', 'msg_name', 'msg_namelen', 'deleted', 'exited', 'killed', 'with', 'by'}
+RECORD_PEER = re.compile(r'<(?:TCP|UDP)(?:v6)?:\[[0-9a-fA-F.:\[\]>-]*\]>')
+RECORD_KERNEL_FILE = re.compile(r'<anon_inode:(?:inotify|\[(?:eventpoll|eventfd|io_uring|pidfd|signalfd|timerfd)\])>')
+RECORD_LIMIT = 200
+GAP_LIMIT = 50
+
+
+def redact_record(line):
+    """Keep strace syntax and socket peers, never a path, an argument or a payload."""
+    def token(match):
+        value = match[0]
+        if match['keep'] or match['word'] and value in RECORD_WORDS:
+            return value
+        if match['quoted']:
+            try:
+                return f'"{ipaddress.ip_address(value.strip(chr(34)))}"'
+            except ValueError:
+                return '"..."'
+        if match['label']:
+            if RECORD_PEER.fullmatch(value) or RECORD_KERNEL_FILE.fullmatch(value):
+                return value
+            kind = re.match(r'<(UNIX|NETLINK|pipe|socket|anon_inode)\b', value)
+            return f'<{kind[1]}>' if kind else '<file>' if value.startswith('</') else '<other>'
+        return 'x'
+    text = RECORD_TOKENS.sub(token, line)
+    return text if len(text) <= RECORD_LIMIT else text[:RECORD_LIMIT] + '...'
+
+
 def canonical(value):
     return str(Path(value).resolve())
 
@@ -257,6 +292,9 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
     terminal_at, terminal_shapes = {}, {}
     register_holes, hole_resumes = {}, set()
     result_holes = {}
+    # The strace text behind each open gap, for the redacted failure report only.
+    current = {'sequence': 0, 'text': None}
+    gap_records = {}
     invalid_terminal_stops = set()
     def count_result_gap(pid, call, line, started):
         kind = 'other-result-gap'
@@ -277,8 +315,13 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             states[pid]['process'] = name
         return states[pid]
 
+    def note_gap(pid):
+        if pid is not None and current['text'] is not None:
+            gap_records.setdefault((pid, current['sequence']), current['text'])
+
     def unparsed(pid, kind, count=1, call=None):
         item=state(pid)
+        if count>0:note_gap(pid)
         key=kind+(':'+call if call in NETWORK | FD_META | UDP_META else '')
         item['unparsed']+=count
         item['unparsed_kinds'][key]=item['unparsed_kinds'].get(key,0)+count
@@ -291,6 +334,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         if pid is not None: issue['pid'] = pid
         if call in FORK | EXEC: issue['syscall'] = call
         classification_issues.append(issue)
+        note_gap(pid)
 
     def unknown(pid, call, kind='incomplete'):
         if call in NETWORK:
@@ -308,6 +352,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         # Joining an unfinished entry can introduce whitespace immediately
         # after '('; it is lexical whitespace, not an unknown destination.
         line = re.sub(r'^(\w+\()\s+', r'\1', line)
+        current.update(sequence=started, text=line)
         udp_records.append((pid, line, started, sequence))
         clone = CLONE_CALL.fullmatch(line) if line.startswith('clone(') else None
         awaiting_clone = pid in pending_clone_restarts
@@ -525,7 +570,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 pid, name, line = int(prefix[1]), prefix[2], prefix[3]
             else:
                 pid, name, line = legacy_pid, None, raw
-                if selected and line: classification_issue('missing_task_prefix', pid)
+            current.update(sequence=sequence, text=line)
+            if not prefix and selected and line: classification_issue('missing_task_prefix', pid)
             state(pid, name)
             # Keep register stubs blocking until independent kernel proof.
             # With kernel evidence, signal notifications and normal termination
@@ -568,7 +614,9 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             resumed = RESUMED.match(line)
             if '<unfinished ...>' in line:
                 if pid in pending:
+                    current.update(sequence=pending[pid][2], text=pending[pid][1] + '<unfinished ...>')
                     unknown(pid, pending[pid][0],'overwritten_entry')
+                    current.update(sequence=sequence, text=line)
                 if not call:
                     classification_issue('unknown_unfinished_syscall', pid); continue
                 pending[pid] = (call[1], line.replace('<unfinished ...>', ''), sequence)
@@ -582,12 +630,15 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 started = previous[2]
             record(pid, line, started)
     for pid, (call, _line, _started) in pending.items():
+        current.update(sequence=_started, text=_line + '<unfinished ...>')
         if kernel_capture is not None and call in NETWORK | {'close'}:
             record(pid,_line,_started)
         else: unknown(pid, call,'pending_at_end')
+    current['text'] = None
     for pid in pending_clone_restarts:
         classification_issue('unknown_fork_result', pid, 'clone')
     for pid, at in terminal_stops.items():
+        current.update(sequence=at, text=REGISTER_ENTRY)
         if pid in invalid_terminal_stops or terminal_at.get(pid, 0) <= at:
             classification_issue('unknown_unfinished_syscall', pid)
             classification_issues[-1]['registerRecordKinds']=terminal_shapes[pid]
@@ -596,6 +647,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             # tree. It blocks selected trees and whole-command enforcement;
             # an unselected sibling is retained in the report-only measurement.
             unparsed(pid,'register_stub',register_holes[pid])
+    current['text'] = None
 
     # Resolve /proc/self/exe from the captured executable inherited at fork,
     # never from the auditor's /proc or from a mutable process/thread name.
@@ -765,6 +817,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             task_evidence.checkpoint(force=True)
         for evidence in network_evidence['resolved']:
             unparsed(evidence['pid'],'register_stub',-evidence['records'])
+            gap_records.pop((evidence['pid'],terminal_stops[evidence['pid']]),None)
             evidence['straceRecordKinds']=terminal_shapes[evidence['pid']]
             if task_evidence is not None:
                 task_evidence.note(task_evidence.resolution, evidence['pid'], 'registerResolutions', evidence['records'])
@@ -772,8 +825,10 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             key=(evidence['pid'],evidence['sequence'])
             if key in result_holes:
                 unparsed(evidence['pid'],'result',-1,result_holes[key])
+                gap_records.pop(key,None)
         for evidence in network_evidence['metadataFields']:
             unparsed(evidence['pid'],'result',-1,'close')
+            gap_records.pop((evidence['pid'],evidence['sequence']),None)
             if task_evidence is not None:
                 task_evidence.note(task_evidence.resolution, evidence['pid'], 'closeResolutions', evidence['records'])
 
@@ -785,12 +840,6 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             if origin:
                 states[pid]['events'].append({**origin, 'pid': pid, 'process': states[pid]['process'],
                     'syscall': call, '_sequence': sequence, 'failed': True})
-
-    for pid, item in states.items():
-        for event in item['events']:
-            key = (pid, event.pop('_sequence'))
-            event['udpAssociationOnly'] = event['syscall'] == 'connect' and key in exempt
-            if event['udpAssociationOnly']: event['external'] = False
 
     raw_records={(pid,seq):line for pid,line,seq,*_ in udp_records}
     operation_diagnostics={(item['pid'],item['sequence']):item for item in
@@ -804,6 +853,16 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
               'file' if label.startswith('/') else 'other')
         return {'pid':key[0],'sequence':key[1],'fd':int(match[1]) if match else None,
                 'straceSocketKind':kind,'kernel':operation_diagnostics.get(key)}
+
+    network_issues=[{**issue,'record':redact_record(raw_records[issue['pid'],issue['sequence']])}
+                    if (issue.get('pid'),issue.get('sequence')) in raw_records else issue
+                    for issue in (network_evidence or {}).get('issues',[])]
+    for pid, item in states.items():
+        for event in item['events']:
+            key = (pid, event.pop('_sequence'))
+            event['udpAssociationOnly'] = event['syscall'] == 'connect' and key in exempt
+            if event['udpAssociationOnly']: event['external'] = False
+            if event['external']: event['socket'] = descriptor_diagnostic(key)['straceSocketKind']
 
     def strace_task(pid):
         kinds = dict(task_evidence.gaps.get(pid, {}))
@@ -830,7 +889,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                    for _ in range(states[pid]['external_accepts'])]
         if network_evidence is not None:
             issues = [dict(issue) for issue in issues]
-            for issue in network_evidence['issues']:
+            for issue in network_issues:
                 if issue.get('pid') is not None and issue['pid'] not in pids: continue
                 # Preserve existing control counts while retaining every new
                 # cause on the already-fatal per-task classification. This
@@ -846,6 +905,15 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         nonnetwork=[evidence for evidence in (network_evidence or {}).get('nonNetworkWrites',[]) if evidence['pid'] in pids]
         result_fields=[evidence for evidence in (network_evidence or {}).get('resultFields',[]) if evidence['pid'] in pids]
         metadata_fields=[evidence for evidence in (network_evidence or {}).get('metadataFields',[]) if evidence['pid'] in pids]
+        blocking = {issue.get('pid') for issue in issues}
+        shapes = [{'pid': pid, 'process': states[pid]['process'], 'sequence': at, 'record': redact_record(text)}
+                  for (pid, at), text in sorted(gap_records.items(), key=lambda item: item[0][1])
+                  if pid in pids or pid in blocking]
+        # One unreconciled operation anywhere in the capture withholds every exact
+        # gap resolution, so name those that this scope does not report itself.
+        withheld = [dict(issue, process=states[issue['pid']]['process'] if issue.get('pid') in states else None)
+                    for issue in network_issues + (object_evidence or {}).get('issues', [])
+                    if issue.get('pid') is not None and issue['pid'] not in pids]
         external_diagnostics=[]
         for key,event in event_keys.items():
             if key[0] in pids and event['external']:
@@ -882,6 +950,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                     if object_evidence is not None else {'verified':False}),
                 'unparsedRecords': sum(states[pid]['unparsed'] for pid in pids) + len(issues),
                 'classificationErrors': len(issues), 'classificationIssues': issues,
+                'unparsedRecordShapes': shapes[:GAP_LIMIT], 'unparsedRecordShapeCount': len(shapes),
+                'proofsWithheldOutsideScope': withheld[:GAP_LIMIT], 'proofsWithheldOutsideScopeCount': len(withheld),
                 'kernelResolvedRecords': sum(evidence['records'] for evidence in resolutions),
                 'kernelResolutions': resolutions,
                 'kernelNotExecutedInvocations': len(nonexecution),

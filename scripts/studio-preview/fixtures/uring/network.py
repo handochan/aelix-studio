@@ -588,6 +588,9 @@ def reconcile(capture, records, holes, states, ring_evidence, expected_tgids=Non
                 error('kernel_metadata_record_duplicated',pid);continue
             close_keys.add((pid,sequence))
             close_fields.append((pid,sequence,int(close[1]),bool(pending_close)))
+    def operation(event, sequence, **metadata):
+        # Name the call, never its contents: enough to find what was not reconciled.
+        return dict(syscall=CALLS[event['call']-1],fd=event['value'],ordinal=event['ordinal'],sequence=sequence,**metadata)
     matched = set(); matched_sequences={}
     not_executed = defaultdict(list); nonexecution=[]; nonnetwork=[]; result_fields=[]
     terminal_pids=states if terminal_pids is None else terminal_pids
@@ -628,7 +631,7 @@ def reconcile(capture, records, holes, states, ring_evidence, expected_tgids=Non
                       socketEvents=sum((hook['pid'],hook['ordinal'])==key for hook in hooks)); continue
             item = available.popleft()
             if item[0:2] != (event['call'],event['value']):
-                error('kernel_network_invocation_mismatch', pid); continue
+                error('kernel_network_invocation_mismatch', pid, **operation(event,item[3])); continue
             if key not in calls:
                 # Pre-entry exists, but ptrace/seccomp/user dispatch prevented
                 # execution. Its interpreted result may be emulated, even 0.
@@ -636,7 +639,7 @@ def reconcile(capture, records, holes, states, ring_evidence, expected_tgids=Non
                     if (pid not in terminal_pids or event is not observed[-1] or
                             event['ordinal']!=tasks[pid].get('lastOrdinal') or key in returns or
                             any((hook['pid'],hook['ordinal'])==key for hook in hooks)):
-                        error('kernel_partial_call_execution_unproven',pid);continue
+                        error('kernel_partial_call_execution_unproven',pid,**operation(event,item[3]));continue
                     result_fields.append(dict(pid=pid,kernelPid=event['kernelPid'],sequence=item[3],
                         ordinal=event['ordinal'],syscall=CALLS[event['call']-1],fd=event['value'],
                         rangeStart=tasks[pid]['start'],rangeEnd=tasks[pid]['end'],
@@ -650,7 +653,7 @@ def reconcile(capture, records, holes, states, ring_evidence, expected_tgids=Non
                         rangeStart=tasks[pid]['start'],rangeEnd=tasks[pid]['end'],
                         reason='known_call_actual_vfs_non_socket_write'))
                     matched.add(key);continue
-                error('kernel_network_return_missing', pid); continue
+                error('kernel_network_return_missing', pid, **operation(event,item[3])); continue
             result=returned['result']
             if item[2] is None:
                 result_fields.append(dict(pid=pid,kernelPid=event['kernelPid'],sequence=item[3],
@@ -658,14 +661,16 @@ def reconcile(capture, records, holes, states, ring_evidence, expected_tgids=Non
                     rangeStart=tasks[pid]['start'],rangeEnd=tasks[pid]['end'],kernelReturn=result,
                     reason='known_call_result_from_raw_sys_exit'))
             elif (result if result >= 0 else -1) != item[2]:
-                error('kernel_network_result_mismatch', pid); continue
+                error('kernel_network_result_mismatch', pid, **operation(event,item[3],kernelReturn=result)); continue
             matched.add(key)
             matched_sequences[key]=item[3]
         if available:
-            error('kernel_strace_pre_entry_missing', pid)
+            call,fd,_result,sequence=available[0]
+            error('kernel_strace_pre_entry_missing',pid,syscall=CALLS[call-1],fd=fd,sequence=sequence,records=len(available))
     for pid, available in decoded.items():
         if pid not in pre and available:
-            error('kernel_strace_pre_entry_missing', pid)
+            call,fd,_result,sequence=available[0]
+            error('kernel_strace_pre_entry_missing',pid,syscall=CALLS[call-1],fd=fd,sequence=sequence,records=len(available))
     for event in hooks:
         key = (event['pid'], event['ordinal']); entry = calls.get(key)
         returned=returns.get(key)
@@ -673,7 +678,8 @@ def reconcile(capture, records, holes, states, ring_evidence, expected_tgids=Non
                 entry['time'] <= event['time'] <= returned['time']):
             if (event['result'] in (2,10) and known_destinations is not None and
                     (event['pid'],matched_sequences.get(key)) not in known_destinations):
-                error('kernel_socket_destination_unparsed',event['pid'])
+                error('kernel_socket_destination_unparsed',event['pid'],
+                      **operation(entry,matched_sequences.get(key),kernelReturn=returned['result'],hook=SOCKET_HOOKS[event['value']-1]))
             continue
         # Attribute known ring workers conservatively to their owner. This
         # remains a failure; a pending ring is never proof that a hook was

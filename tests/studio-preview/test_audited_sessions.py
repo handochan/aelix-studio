@@ -1,8 +1,10 @@
 """Installer sessions keep Provider/version traffic under the same strict audit."""
 import asyncio
 import base64
+import contextlib
 import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -71,6 +73,18 @@ class SessionReceiptTests(unittest.TestCase):
             self.assertEqual(ledger['auditedSessions'][0]['captureAttempts'][0]['outcome'],'evidence_incomplete')
             self.assertEqual(audit.recapture_summary(),{'outboundRecaptures':1,'recapturedAudits':['provider']})
             self.assertTrue(any('::warning' in str(call) for call in annotation.call_args_list))
+
+    def test_log_names_each_session_and_marks_controls_that_must_be_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audit, run = self.run_report(Path(directory))
+            with patch.object(module, 'run_supervised', run), contextlib.redirect_stdout(io.StringIO()) as output:
+                audit.run('provider', ['/owned/command'], env={}, timeout=480)
+            audit, run = self.run_report(Path(directory), attempts=2, exit_code=86)
+            with patch.object(module, 'run_supervised', run), contextlib.redirect_stdout(output):
+                audit.run('positive-control', ['/owned/command'], env={}, timeout=60, expected_external=2)
+        self.assertEqual(output.getvalue().splitlines(), [
+            'Outbound session provider: expected audit exit 0',
+            'Outbound session positive-control: expected audit exit 86 (control)'])
 
     def test_outer_budget_covers_two_captures_without_extending_each_capture(self):
         with tempfile.TemporaryDirectory() as directory:

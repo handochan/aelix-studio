@@ -2004,6 +2004,95 @@ class TaskEvidenceReportTests(unittest.TestCase):
         tests.assert_no_recapture(report)
 
 
+class FindingLinesTests(unittest.TestCase):
+    """A failing audit explains itself in the job log without trace contents (Issue #183)."""
+
+    LINES = ['1<app> execve("/owned/app", [...], 0x1) = 0',
+             '1<app> clone(child_stack=NULL, flags=SIGCHLD) = 2',
+             '2<app> execve("' + HOST + '", [...], 0x1) = 0',
+             '2<notify-rs inoti> close(7<anon_inode:inotify>) = ?',
+             '2<notify-rs inoti> +++ exited with 0 +++',
+             '1<app> +++ exited with 0 +++']
+
+    def capture(self, *events):
+        capture = task_capture_fixture()
+        capture['network']['tasks'].append(dict(pid=2, tgid=2, kernelPid=102, kernelTgid=102, parentKernelPid=101,
+            start=1, end=100, lastOrdinal=10, kernelThread=False, ioWorker=False))
+        capture['network'].update(events=list(events), eventCount=len(events))
+        return capture
+
+    def analyze(self, lines, *events, selected=(HOST,)):
+        with tempfile.TemporaryDirectory() as directory:
+            trace = Path(directory) / 'trace'
+            trace.write_text('\n'.join(lines) + '\n')
+            return audit.analyze_processes([trace], selected, (), True, self.capture(*events))
+
+    def test_redaction_keeps_syntax_and_peers_but_no_path_argument_or_payload(self):
+        from outboundScope import redact_record
+        for record, expected in (
+                ('close(23<anon_inode:inotify>) = ?', 'close(23<anon_inode:inotify>) = ?'),
+                ('???()                   = ?', '???()                   = ?'),
+                ('<... ??? resumed>)    = ?', '<... ??? resumed>)    = ?'),
+                ('<... close resumed>) = ? <unavailable>', '<... close resumed>) = ? <unavailable>'),
+                (r'close(5</tmp/SECRET \355\225\234/file>(deleted)) = ?', 'close(5<file>(deleted)) = ?'),
+                ('close(5</tmp/a>SECRET/file>) = ?', 'close(5<file>x/xx) = ?'),
+                ('close(5</tmp/SECRET', 'close(5<file>'),
+                ('execve("/owned/SECRET", ["SECRET"], 0x1 /* 45 vars */) = 0', 'execve("...", ["..."], 0x /* 45 x */) = 0'),
+                ('write(4<TCP:[10.1.0.4:41234->10.1.0.4:38567]>, "SECRET"..., 6 <unfinished ...>',
+                 'write(4<TCP:[10.1.0.4:41234->10.1.0.4:38567]>, "..."..., 6 <unfinished ...>'),
+                ('sendto(3<UNIX-STREAM:[1->2,"/run/SECRET"]>, "SECRET', 'sendto(3<UNIX>, "..."'),
+                (CONNECT, CONNECT.replace('Network unreachable', 'x x')),
+                ('SECRET ' * 80, 'x ' * 80)):
+            with self.subTest(record=record):
+                self.assertEqual(redact_record(record), expected)
+        self.assertLessEqual(len(redact_record('close(1) ' * 80)), 203)
+
+    def test_unread_record_names_its_process_and_the_outside_operation_that_withheld_its_proof(self):
+        scoped, whole = self.analyze(self.LINES)
+        self.assertEqual((scoped['unparsedRecords'], scoped['unparsedRecordShapes'], audit.finding_lines(scoped)), (0, [], []))
+        hook = dict(kind='H', time=10, pid=1, tgid=1, kernelPid=101, kernelTgid=101, call=0, ordinal=0, value=7,
+                    result=10, nativeSyscall=71)
+        scoped, whole = self.analyze(self.LINES, hook)
+        self.assertEqual((scoped['unparsedRecords'], scoped['classificationErrors']), (1, 0))
+        self.assertEqual(whole['proofsWithheldOutsideScope'], [])
+        lines = audit.finding_lines(scoped)
+        self.assertEqual(lines[:2], ['unread pid 2 (notify-rs inoti): {"result:close": 1}',
+                                     'record pid 2 (notify-rs inoti): close(7<anon_inode:inotify>) = ?'])
+        self.assertEqual(len(lines), 3)
+        self.assertRegex(lines[2], r'^outside the enforced trees kernel_socket_operation_strace_missing \(app\) x1; first '
+                                   r'\{.*"hook": "udpv6_sendmsg".*"nativeSyscall": 71.*"pid": 1')
+
+    def test_unknown_record_outside_the_enforced_trees_is_still_shown(self):
+        lines = [*self.LINES[:-1], '1<app> ??? SECRET_TRACE', self.LINES[-1]]
+        scoped, _ = self.analyze(lines)
+        self.assertGreater(scoped['unparsedRecords'], 0)
+        findings = audit.finding_lines(scoped)
+        self.assertIn('record pid 1 (app): ??? x', findings)
+        self.assertNotIn('SECRET', json.dumps(findings))
+
+    def test_external_destinations_are_grouped_by_process_and_transport(self):
+        lines = ['1<app> ' + CONNECT.replace('connect(3,', f'connect({fd}<TCP:[{fd}00]>,') for fd in (3, 4)]
+        lines += ['1<app> sendto(5<UDP:[500]>, "SECRET", 6, 0, {sa_family=AF_INET6, sin6_port=htons(53), '
+                  'inet_pton(AF_INET6, "2001:db8::1", &sin6_addr)}, 28) = 6', '1<app> +++ exited with 0 +++']
+        with tempfile.TemporaryDirectory() as directory:
+            trace = Path(directory) / 'trace'
+            trace.write_text('\n'.join(lines) + '\n')
+            report, _ = audit.analyze_processes([trace], require_lifecycle=True)
+        self.assertEqual(audit.finding_lines(report)[:2], ['external app: connect tcp 203.0.113.1:443 failed x2',
+                                                           'external app: sendto udp [2001:db8::1]:53 x1'])
+
+    def test_repeated_issues_are_grouped_and_the_log_stays_bounded(self):
+        issues = [{'reason': 'udp_descriptor_completion_order_unproven', 'pid': 1}] * 149
+        report = dict(processes=[{'pid': 1, 'process': 'app'}], classificationIssues=issues,
+                      ioUring={'capture': {'programLoss': {'stage': 'after-detach'}}})
+        self.assertEqual(audit.finding_lines(report), [
+            'kernel program loss {"stage": "after-detach"}',
+            'issue udp_descriptor_completion_order_unproven (app) x149; first {"pid": 1}'])
+        report['classificationIssues'] = [{'reason': f'reason_{index}'} for index in range(100)]
+        lines = audit.finding_lines(report)
+        self.assertEqual((len(lines), lines[-1]), (audit.FINDING_LINES + 1, '61 more findings are in the saved report'))
+
+
 class RegisterResumePaddingTests(unittest.TestCase):
     """strace 7.3 pads the unreadable-register resume to column 40 (Issue #59)."""
 
