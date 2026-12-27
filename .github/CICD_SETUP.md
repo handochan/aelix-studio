@@ -17,7 +17,11 @@ SHA-256 清单，下载 `provider-preview-<target>` 获取安装验证记录。W
 
 ## 正式发布
 
-[发布构建说明](../docs/contributing/development.md#studio-beta-release-builds)列出了发布开关和签名所需的
-Secrets 与 Variables。经过批准后，推送与 `package.json` 版本匹配的现有产品 tag 会触发
-`build-and-release.yml`。签名、安装验证、清单校验和 WebUI 打包均成功后，`release` 环境中的
+[发布构建说明](../docs/contributing/development.md#studio-beta-release-builds)列出了发布开关、步骤和签名所需的
+Secrets 与 Variables。经过批准后，推送与 `package.json` 版本匹配的产品 tag 会触发
+`build-and-release.yml`。安装验证、清单校验和 WebUI 打包均成功后，`release` 环境中的
 工作流会创建待审核的 Draft Release。发布人按 #9 的验收条件审核并手动发布。
+
+首个 Beta `v0.1.0-beta.1` 不做代码签名（#9，2026-12-27）。其他版本缺少平台签名时构建会失败。
+发布前在 **Manual Build** 中同时打开 `dry_run` 和 `rehearse_release`，可以在没有 tag 的情况下
+演练同一套构建和文件整理步骤。演练只有读取权限，不会创建 tag 或 Release。

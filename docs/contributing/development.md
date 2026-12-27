@@ -5,7 +5,7 @@
 - **Node.js** 22 or higher
 - **bun** — Package manager & runtime ([install](https://bun.sh))
 - **Rust stable + Cargo** — Required to build the local AionCore backend ([install](https://rustup.rs))
-- **Python** 3.11+ (for native module compilation)
+- **Python** 3.11+ on `PATH` (for native module compilation, and for the Studio extension helper's unit tests; see [Testing](#testing))
 - **prek** — PR code checker (`npm install -g @j178/prek`)
 
 On Windows, install the Rust MSVC toolchain. If Rust compilation fails because native build tools are missing, install **Microsoft C++ Build Tools** from the Visual Studio installer, then reopen your terminal.
@@ -192,13 +192,84 @@ Standalone WebUI needs a separately supplied native runtime for native sessions.
 
 PR Checks, Manual Build and the tag workflow share the installer recipe and qualification in
 `_build-reusable.yml`. Local `dist` and `build-*` commands are developer packaging commands.
-Keep the first Beta's public release on hold until its signing credentials and #9 release
-approval are in place. The tag workflow requires an existing product-version tag and the
-`PUBLISH_RELEASE` repository variable set to `true`. It stages the qualified desktop assets after
-checking their signing receipts and the WebUI build. Standalone WebUI tarballs remain Actions
-artifacts pending a public signing path for their macOS and Windows binaries. GitHub's built-in
-token stages the draft with job-scoped write access. The staging job also saves the five
-signing and qualification manifests as workflow evidence for the exact tag commit.
+
+Pushing a tag does nothing until the `PUBLISH_RELEASE` repository variable is `true`. Then the tag
+workflow stops early if the tag differs from the version in `package.json`, if
+`docs/releases/<tag>.md` or the install guide is missing, or if the notes or guides still contain
+a `PENDING` section. After the five installers and the standalone WebUI have passed, it creates a
+**draft** pre-release with those notes. Only people with write access see a draft. Publishing it is
+a separate, manual step under #9.
+
+The artifacts of an Actions run are not private. Before a release is published, any signed-in GitHub
+user can already download the installers of a tag build or a rehearsal from its run page.
+
+The draft holds the five installers, their `studio-<target>-sha256.json` manifests, and the
+standalone WebUI installer with its macOS and Linux packages. The Windows WebUI package stays an
+Actions artifact, because CI packs it without installing or running it. The updater files
+(`latest*.yml` and the macOS ZIPs) stay out of the draft unless the version is approved for in-app
+updates. The staging job also saves the manifests as workflow evidence for the exact tag commit.
+
+The last job stops if a release or draft for the tag already exists, or if the tag has moved. It
+compares every uploaded file with the staged one. If the upload fails, it deletes its own draft, so that
+**Re-run failed jobs** starts clean, and leaves everything else alone. Delete an older draft yourself
+before you run it again.
+
+#### First Beta: a release without code signing
+
+The owner decided on 2026-12-27 to publish `v0.1.0-beta.1` without code signing
+([#9](https://github.com/handochan/aelix-studio/issues/9)). The exception covers that version only.
+It is listed in `releaseReceipt.mjs` and in the tag workflow, and any other tag still fails without
+platform signatures. The first Beta needs none of the secrets below.
+
+| Platform | What the first Beta ships                                                                   |
+| -------- | ------------------------------------------------------------------------------------------- |
+| macOS    | Ad-hoc signature with the hardened runtime. No Developer ID, no notarization. Unsigned DMG. |
+| Windows  | No Authenticode signature on the app, the installer or the uninstaller.                     |
+| Linux    | A `.deb` without a package signature, installed from a file.                                |
+
+To rehearse the release, run **Actions → Manual Build** with `dry_run` and `rehearse_release` on.
+It builds with the same signing mode as the tag, stages the same files, and lists their SHA-256
+values in the run summary. It has read-only access and creates no tag and no release.
+
+The owner publishes in this order:
+
+1. Finish or drop the `PENDING` sections in `docs/releases/v0.1.0-beta.1.md` and
+   `docs/guides/studio/`, and merge everything that belongs in the release.
+2. Rehearse on that `main` commit and wait until the run is green and its summary has no warnings. A
+   rehearsal stays green when the notes or guides would stop a tag build. The summary then says so.
+3. In **Settings → Releases**, select **Enable release immutability**. GitHub then locks the tag
+   and files when the release is published, and signs a record of them that
+   `gh release verify-asset` can check. It covers only releases published after you enable it.
+   The price: you cannot replace a file afterwards, and the tag name stays used even if you delete
+   the release. A mistake then needs a new version, and only `0.1.0-beta.1` is approved to be
+   unsigned.
+4. In **Settings → Advanced Security**, enable **Private vulnerability reporting**. `SECURITY.md` and the
+   issue forms send people to that form, and GitHub shows it only after this.
+5. Set the repository variable `PUBLISH_RELEASE` to `true`.
+6. Create the tag on the rehearsed commit and push that single tag. Do not use `git push --tags`:
+   a clone also holds the upstream tags, and GitHub starts no workflow when more than three tags
+   arrive at once.
+7. Wait until the tag run has finished. A draft appears on the Releases page as soon as its upload starts,
+   and until it is complete its title begins with **Uploading, do not publish**.
+   Then make sure that there is **exactly one draft**, and that its tag is `v0.1.0-beta.1`. Compare
+   its SHA-256 values with the table in the summary of the **tag run**. The rehearsal has other
+   values, because the tag builds again. Download an installer with a browser and install it on a
+   real computer.
+8. Publish the draft. Leave **Set as a pre-release** on.
+9. Set `PUBLISH_RELEASE` back to `false`, then update the homepage.
+
+#### Withdraw a release
+
+- Do not replace a file of a published version, and do not use its tag again. Publish a new version.
+- Put a warning at the top of the release notes. With release immutability on, GitHub locks the files
+  and the tag, and you can still edit the notes.
+- Remove the download links from the homepage.
+- There is no update feed to stop, because in-app updates are closed for the first Beta.
+- The approval for a release without code signing covers `0.1.0-beta.1` only. Another unsigned version
+  needs the owner's decision, and a change in `releaseReceipt.mjs` and in the tag workflow.
+- A later version must leave `~/.aelix` as it is when someone goes back. The terminal client uses it too.
+
+#### Signed releases
 
 The signed tag build needs these secrets. Do not add them as repository secrets. They wait until
 [#178](https://github.com/handochan/aelix-studio/issues/178) moves them into a protected
@@ -223,7 +294,7 @@ Configure these repository Actions variables:
 | `WINDOWS_SIGNING_ACCOUNT`        | Microsoft Artifact Signing account name                                       |
 | `WINDOWS_SIGNING_PROFILE`        | Public-trust code-signing certificate profile name                            |
 | `WINDOWS_SIGNING_PUBLISHER`      | Publisher common name from that certificate profile                           |
-| `PUBLISH_RELEASE`                | Set to `true` when the owner authorizes the signed tag workflow               |
+| `PUBLISH_RELEASE`                | Set to `true` when the owner authorizes the tag workflow                      |
 | `STUDIO_APPROVED_UPDATE_VERSION` | Exact product version approved for in-app updates and feed promotion under #9 |
 
 The first Beta disables in-app release discovery, downloads and installation by product version.
@@ -320,6 +391,12 @@ Only the repository owner performs these steps. Agents must not change these set
 | `bun run test:e2e`           | Run end-to-end tests (Playwright)                 |
 | `bun run test:packaged:i18n` | Run i18n integration tests against packaged build |
 | `bun run test:packaged:bun`  | Run Bun packaged integration tests                |
+
+The Studio extension helper's unit tests (`packages/web-host/src/studio-extensions/`) run the real `git` and run
+Studio's `pyproject.toml` reader with a system Python that has `tomllib` (3.11 or later), as the bundled 3.12 does.
+They look for `python3`, then `python3.14` to `python3.11`, on `PATH`. Where only an older `python3` is found
+(macOS's `/usr/bin/python3` is 3.9), those tests fail with `these tests need Python 3.11 or later (with tomllib) on
+PATH`; install one, for example with `uv python install 3.12`, and put it on `PATH`.
 
 ### Debug
 

@@ -469,6 +469,9 @@ function resolveDebugBackendStartupFailure(): BackendStartupFailureInfo | null {
   if (reason === 'backend_startup_port_report_timeout') {
     return { reason };
   }
+  if (reason === 'backend_host_blocked') {
+    return { reason, hostBlockKind: 'refused' };
+  }
 
   console.warn(`[AionUi] Ignoring unknown AIONUI_DEBUG_BACKEND_STARTUP_FAILURE value: ${reason}`);
   return null;

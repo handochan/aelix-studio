@@ -1,3 +1,5 @@
+> **This page describes AionUi, the project that Aelix Studio is based on.** For Aelix Studio, see [readme.md](../../readme.md).
+
 <p align="center">
   <img src="../../resources/aionui-banner-1.png" alt="AionUi - Cowork with AI Agents" width="100%">
 </p>

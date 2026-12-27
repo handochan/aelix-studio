@@ -120,6 +120,16 @@
     "startupDirectory": {
       "title": "Startup directory is unavailable",
       "description": "Aelix Studio opened, but AionCore could not start because the configured work or log directory is missing, unavailable, or blocked by permissions. Check that the configured directories exist and are writable, then restart Aelix Studio.",
+      "descriptionWithFolder": "Aelix Studio opened, but AionCore could not start because this folder is missing, unavailable, or blocked by permissions: {{folder}}. Check that it exists and is writable, then restart the app.",
+      "sendDiagnostics": "Save report locally",
+      "diagnosticsSent": "Report prepared locally. Nothing was sent.",
+      "diagnosticsReportSuccess": "Report prepared locally. Nothing was sent.",
+      "diagnosticsReportFailed": "Could not prepare the report. Please try again."
+    },
+    "hostBlocked": {
+      "title": "macOS may have blocked part of Aelix Studio",
+      "description": "Aelix Studio opened, but the program aelix-studio-host inside it did not start. macOS can block the programs in a downloaded app that is not code-signed. Open System Settings → Privacy & Security, allow Aelix Studio or aelix-studio-host, and then restart the app. The install guide shows every step.",
+      "openInstallGuide": "Open the install guide",
       "sendDiagnostics": "Save report locally",
       "diagnosticsSent": "Report prepared locally. Nothing was sent.",
       "diagnosticsReportSuccess": "Report prepared locally. Nothing was sent.",

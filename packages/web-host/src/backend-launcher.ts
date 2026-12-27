@@ -188,6 +188,8 @@ export type BackendStartupErrorDetails = {
    * process (e.g. database recovery), which must not be treated as pending-slow.
    */
   healthTimeoutKeptAlive?: boolean;
+  /** The startup folder that could not be prepared. */
+  startupDirectory?: string;
 };
 
 export type BackendStartOptions = {
@@ -710,15 +712,13 @@ export class BackendLifecycleManager {
     });
     console.log(`[aioncore] starting: ${binaryPath} ${args.join(' ')}`);
 
-    try {
-      ensureBackendStartupDirectory(dbPath);
-      ensureBackendStartupDirectory(logDir);
-      ensureBackendStartupDirectory(dirs?.cacheDir);
-      ensureBackendStartupDirectory(dirs?.workDir);
-      ensureBackendStartupDirectory(dirs?.logDir);
-    } catch (error) {
-      this._status = 'error';
-      throw makeStartupError('spawn', 'aioncore startup directory preparation failed', error);
+    for (const startupDirectory of [dbPath, logDir, dirs?.cacheDir, dirs?.workDir, dirs?.logDir]) {
+      try {
+        ensureBackendStartupDirectory(startupDirectory);
+      } catch (error) {
+        this._status = 'error';
+        throw makeStartupError('spawn', 'aioncore startup directory preparation failed', error, { startupDirectory });
+      }
     }
 
     try {

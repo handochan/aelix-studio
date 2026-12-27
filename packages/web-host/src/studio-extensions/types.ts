@@ -259,10 +259,28 @@ export type ExtensionFailureCode =
    * The credentials it carried were for the earlier address and were not used: ask again.
    */
   | 'PROXY_CHANGED'
-  /** Studio could not fetch the repository or find the requested revision. Git's text is in `output`. */
+  /** Studio could not fetch the repository or find the requested revision. Only public Git may include a transcript. */
   | 'GIT_FETCH_FAILED'
   /** The subdirectory is not a real directory inside the fetched repository (missing, a file, a link). */
   | 'SUBDIRECTORY_INVALID'
+  /**
+   * Studio could not copy the checked-out repository of a root install for the build: more than
+   * 500,000 entries, more than 128 nested levels, or an entry that is not a file, directory or link.
+   */
+  | 'CHECKOUT_COPY_REFUSED'
+  /**
+   * Private Git is on and a Git credential setting holds a password or token in the setting
+   * itself. For the repository's host, or any host, nothing has run yet. For another host the
+   * setting was left out, and a submodule there needed the sign-in. The installer has not run.
+   */
+  | 'PRIVATE_GIT_INLINE_SECRET'
+  /**
+   * The extension needs a package from a Git repository that takes the user's sign-in, which the
+   * installer never gets: refused in the first Beta (decided 2026-12-27, Studio #173). With private
+   * Git on, one the project declares is found before anything is built. One that only pip can
+   * find, such as a dependency's own, stops the installer, whose text is then in `output`.
+   */
+  | 'PRIVATE_GIT_DEPENDENCY'
   /** The generation could not be used with the current bundle. */
   | 'BUNDLE_CHANGED'
   /** Another change is running, here or in another Studio process. */
@@ -277,15 +295,37 @@ export type ExtensionFailureCode =
   | 'NOT_FOUND'
   | 'INTERNAL';
 
+export type PrivateGitDiagnostic =
+  | 'authentication'
+  | 'helper'
+  /** A credential helper did not finish within a minute and was stopped. */
+  | 'helperTimeout'
+  | 'network'
+  | 'repository'
+  | 'revision'
+  | 'withheld';
+
+/** Which of Studio's own private Git commands failed: the command, never its arguments. */
+export type PrivateGitStep = 'clone' | 'fetch' | 'checkout' | 'submodule';
+
 export type ExtensionOperation = {
   operationId: string;
   action: 'install' | 'update' | 'upgrade' | 'remove';
   phase: ExtensionPhase;
   code?: ExtensionFailureCode;
-  /** Reasons in plain English, for logs and support. The screen maps `code` to its own text. */
+  /**
+   * Reasons in plain English, for logs and support. The screen maps `code` to its own text. For
+   * `DIRECT_REFERENCE` and `PRIVATE_GIT_DEPENDENCY` it holds no sentence, only the package names,
+   * files and addresses in question, and the screen shows it. A change that switched can carry
+   * notes too, such as a temporary directory left for the next change to remove; it still succeeded.
+   */
   detail?: string[];
   /** The end of the installer output, length-limited. */
   output?: string;
+  /** Value-free classification of a private Git failure, localized by the client. */
+  gitDiagnostic?: PrivateGitDiagnostic;
+  /** With `gitDiagnostic`, the Git step that failed, so the user can run that command to see Git's words. */
+  gitStep?: PrivateGitStep;
   /** The generation that became current. */
   generation?: string;
 };
@@ -459,7 +499,9 @@ export class ExtensionFailure extends Error {
   constructor(
     readonly code: ExtensionFailureCode,
     readonly detail: string[] = [],
-    readonly output?: string
+    readonly output?: string,
+    readonly gitDiagnostic?: PrivateGitDiagnostic,
+    readonly gitStep?: PrivateGitStep
   ) {
     super(detail[0] ?? code);
     this.name = 'ExtensionFailure';

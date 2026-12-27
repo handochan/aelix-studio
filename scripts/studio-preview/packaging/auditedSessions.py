@@ -73,6 +73,9 @@ class AuditedSessions:
                   'captureTimeoutSeconds': timeout, 'totalTimeoutSeconds': total_timeout}
         collection = self.sessions if expected_external is None and expected_ring_opcode is None else self.controls
         collection.append(record); self.save()
+        # The next audit result in the log belongs to this session. A control must be rejected.
+        print(f'Outbound session {name}: expected audit exit {expected_code}'
+              f'{" (control)" if collection is self.controls else ""}', flush=True)
         try:
             if namespace:
                 # sudo can clear environment variables. Carry the advisory

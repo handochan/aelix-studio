@@ -1,7 +1,7 @@
 appId: ai.aelix.studio
 productName: Aelix Studio
 executableName: Aelix Studio
-copyright: Copyright © 2024 AionUi
+copyright: Copyright © 2026 Aelix contributors. Based on AionUi, Copyright © 2025 AionUi.
 
 protocols:
   - name: Aelix Studio Protocol
@@ -10,6 +10,7 @@ protocols:
 
 extraMetadata:
   name: aelix-studio
+  description: Desktop and web workspace for the Aelix agent
   desktopName: aelix-studio.desktop
   author:
     name: Aelix Studio
@@ -109,6 +110,10 @@ files:
     to: static
 
 extraResources:
+  - from: LICENSE
+    to: LICENSE
+  - from: NOTICE
+    to: NOTICE
   - from: .local/offline-spellcheck
     to: offline-spellcheck
   - from: public
@@ -187,12 +192,12 @@ linux:
   executableName: aelix-studio
   maintainer: Aelix Studio
   vendor: Aelix
-  synopsis: ${description}
-  description: ${description}
+  # electron-builder expands no macros in these two fields; the menu entry shows the description.
+  synopsis: Desktop and web workspace for the Aelix agent
+  description: Run the Aelix agent on your own computer, approve what it does and reach it from a browser.
   desktop:
     entry:
       Name: Aelix Studio
-      Comment: ${description}
       Icon: aelix-studio
       Categories: Office;Utility;
       MimeType: x-scheme-handler/aelix-studio;

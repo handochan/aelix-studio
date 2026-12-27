@@ -58,6 +58,35 @@ describe('backend startup copy — completeness (AC-6)', () => {
   });
 });
 
+describe('blocked Host, startup folder and wrong package copy (#187)', () => {
+  const keys = [...EXITED_KEYS, 'openInstallGuide'];
+
+  it('is written in every supported language, not left in English', () => {
+    const english = getBackendStartup('en-US');
+    for (const lang of config.supportedLanguages) {
+      const { hostBlocked, startupDirectory, packageArchitectureMismatch } = getBackendStartup(lang);
+      for (const key of keys) expect(hostBlocked?.[key]?.length, `${lang} hostBlocked.${key}`).toBeGreaterThan(0);
+      // macOS lists the program by its file name.
+      expect(hostBlocked.description, `${lang} hostBlocked.description`).toContain('aelix-studio-host');
+      expect(startupDirectory.descriptionWithFolder, `${lang} startupDirectory`).toContain('{{folder}}');
+      if (lang === 'en-US') continue;
+      for (const key of ['title', 'description']) {
+        expect(hostBlocked[key], `${lang} hostBlocked.${key}`).not.toBe(english.hostBlocked[key]);
+        expect(startupDirectory[key], `${lang} startupDirectory.${key}`).not.toBe(english.startupDirectory[key]);
+        const wrongPackage = packageArchitectureMismatch[key];
+        expect(wrongPackage, `${lang} wrong package ${key}`).not.toBe(english.packageArchitectureMismatch[key]);
+      }
+    }
+  });
+
+  it('names the macOS settings page and does not state the block as a fact', () => {
+    expect(getBackendStartup('en-US').hostBlocked.title).toContain('may have');
+    expect(getBackendStartup('en-US').hostBlocked.description).toContain('System Settings → Privacy & Security');
+    expect(getBackendStartup('ko-KR').hostBlocked.title).toContain('수 있습니다');
+    expect(getBackendStartup('ko-KR').hostBlocked.description).toContain('시스템 설정 → 개인정보 보호 및 보안');
+  });
+});
+
 describe('backend startup copy — no misleading reinstall/antivirus wording (AC-4/AC-5)', () => {
   it('zh-CN pendingSlow and exited descriptions avoid the reinstall / antivirus / missing-resource phrases', () => {
     const backendStartup = getBackendStartup('zh-CN');

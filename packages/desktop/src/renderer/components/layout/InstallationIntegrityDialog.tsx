@@ -1,10 +1,14 @@
 import { Button, Message, Modal, Space, Typography } from '@arco-design/web-react';
 import type { TFunction } from 'i18next';
+import type { BackendStartupFailureInfo, BackendStartupFailureReason } from '@/common/types/platform/electron';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ipcBridge } from '@/common';
+import { notifyManualRestartRequired } from '@/renderer/utils/appRestart';
 import { type FeedbackEventTags, submitFeedbackReport } from '@/renderer/services/feedback/submitFeedbackReport';
 
 const AIONUI_DOWNLOAD_URL = 'https://github.com/handochan/aelix-studio/releases';
+const INSTALL_GUIDE_URL = 'https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio';
 
 type InstallationIntegrityDialogKind =
   | 'incomplete_installation'
@@ -14,6 +18,7 @@ type InstallationIntegrityDialogKind =
   | 'recoverable_database_corruption'
   | 'transient_concurrent_startup'
   | 'startup_directory'
+  | 'host_blocked'
   | 'backend_exited'
   | 'port_report_timeout'
   | 'startup_failed';
@@ -38,6 +43,16 @@ export function openDownloadLatest(): void {
 }
 
 /**
+ * Open the macOS steps of the install guide, in Korean for a Korean app and in English otherwise. Only
+ * the window for a Host that did not start offers them, so this must not use `openExternalUrl`: the
+ * desktop app sends that request to the Host.
+ */
+export function openInstallGuide(language = ''): void {
+  const page = language.toLowerCase().startsWith('ko') ? 'install.ko-KR.md' : 'install.md';
+  window.open(`${INSTALL_GUIDE_URL}/${page}#macos`, '_blank', 'noopener,noreferrer');
+}
+
+/**
  * Per-kind dialog configuration: which `common.backendStartup.*` section the
  * copy lives in, and which footer actions the dialog offers. One row per kind
  * replaces the previous per-suffix ternary chains.
@@ -53,6 +68,12 @@ const DIALOG_KIND_CONFIG: Record<
     showDiagnostics: boolean;
     showDiagnosticsHint?: boolean;
     showDownloadLatest?: boolean;
+    showInstallGuide?: boolean;
+    /**
+     * A new start can help. Closing the window does not quit the app on macOS, and the window has no close
+     * button on Windows and Linux.
+     */
+    showRestart?: boolean;
     showRecover?: boolean;
   }
 > = {
@@ -71,11 +92,42 @@ const DIALOG_KIND_CONFIG: Record<
     showDiagnostics: true,
     showDiagnosticsHint: true,
   },
-  startup_directory: { i18nSection: 'startupDirectory', showDiagnostics: true },
+  startup_directory: { i18nSection: 'startupDirectory', showDiagnostics: true, showRestart: true },
+  host_blocked: { i18nSection: 'hostBlocked', showDiagnostics: true, showInstallGuide: true, showRestart: true },
   backend_exited: { i18nSection: 'exited', showDiagnostics: true },
-  port_report_timeout: { i18nSection: 'portReportTimeout', showDiagnostics: true },
+  port_report_timeout: { i18nSection: 'portReportTimeout', showDiagnostics: true, showRestart: true },
   startup_failed: { i18nSection: 'startupFailed', showDiagnostics: true },
 };
+
+/** The dialog for each startup failure. A reason without an entry gets the generic one. */
+const DIALOG_KIND_BY_REASON: Partial<Record<BackendStartupFailureReason, InstallationIntegrityDialogKind>> = {
+  backend_incomplete_installation: 'incomplete_installation',
+  backend_data_migration_failed: 'data_migration',
+  backend_database_newer_than_app: 'database_newer_than_app',
+  backend_local_data_repair_failed: 'local_data_repair',
+  backend_recoverable_database_corruption: 'recoverable_database_corruption',
+  backend_transient_concurrent_startup: 'transient_concurrent_startup',
+  backend_startup_directory_unavailable: 'startup_directory',
+  backend_host_blocked: 'host_blocked',
+  backend_startup_exited: 'backend_exited',
+  backend_startup_port_report_timeout: 'port_report_timeout',
+};
+
+export function getBackendStartupDialogKind(reason: BackendStartupFailureReason): InstallationIntegrityDialogKind {
+  return DIALOG_KIND_BY_REASON[reason] ?? 'startup_failed';
+}
+
+export function getBackendStartupFailureDescription(t: TFunction, failure: BackendStartupFailureInfo): string {
+  if (failure.reason === 'backend_database_newer_than_app' && failure.appVersion) {
+    return t('common.backendStartup.databaseNewerThanApp.descriptionWithVersion', {
+      currentVersion: failure.appVersion,
+    });
+  }
+  if (failure.reason === 'backend_startup_directory_unavailable' && failure.startupDirectory) {
+    return t('common.backendStartup.startupDirectory.descriptionWithFolder', { folder: failure.startupDirectory });
+  }
+  return dialogKindText(t, getBackendStartupDialogKind(failure.reason), 'description');
+}
 
 function dialogKindText(t: TFunction, diagnosticsKind: InstallationIntegrityDialogKind, suffix: string): string {
   return t(`common.backendStartup.${DIALOG_KIND_CONFIG[diagnosticsKind].i18nSection}.${suffix}`);
@@ -177,21 +229,25 @@ export function getInstallationIntegrityModalActions(
   } = {}
 ): {
   downloadText?: string;
+  installGuideText?: string;
   onDownloadLatest: () => void;
   onRecoverCorruptedDatabase: () => Promise<unknown> | void;
   onReportDiagnostics: () => Promise<unknown> | void;
   recoverText?: string;
   reportText?: string;
+  restartText?: string;
 } {
   const diagnosticsKind = options.diagnosticsKind ?? 'incomplete_installation';
   const config = DIALOG_KIND_CONFIG[diagnosticsKind];
   return {
     downloadText: config.showDownloadLatest ? getInstallationIntegrityDownloadText(t) : undefined,
+    installGuideText: config.showInstallGuide ? dialogKindText(t, diagnosticsKind, 'openInstallGuide') : undefined,
     onDownloadLatest: options.onDownloadLatest ?? openDownloadLatest,
     onRecoverCorruptedDatabase: options.onRecoverCorruptedDatabase ?? (() => Promise.resolve()),
     onReportDiagnostics: options.onReportDiagnostics ?? (() => Promise.resolve()),
     recoverText: config.showRecover ? dialogKindText(t, diagnosticsKind, 'confirmRebuild') : undefined,
     reportText: config.showDiagnostics ? dialogKindText(t, diagnosticsKind, 'sendDiagnostics') : undefined,
+    restartText: config.showRestart ? t('common.tray.restart') : undefined,
   };
 }
 
@@ -233,7 +289,7 @@ export const InstallationIntegrityFooter: React.FC<{
   diagnostics?: InstallationIntegrityDiagnostics;
   diagnosticsKind?: InstallationIntegrityDialogKind;
 }> = ({ diagnostics, diagnosticsKind = 'incomplete_installation' }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [reported, setReported] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -256,6 +312,14 @@ export const InstallationIntegrityFooter: React.FC<{
       Message.error(dialogKindText(t, diagnosticsKind, 'diagnosticsReportFailed'));
     } finally {
       setReporting(false);
+    }
+  };
+
+  const handleRestart = async () => {
+    try {
+      notifyManualRestartRequired(await ipcBridge.application.restart.invoke(), t);
+    } catch {
+      Message.error(t('common.error'));
     }
   };
 
@@ -295,6 +359,16 @@ export const InstallationIntegrityFooter: React.FC<{
       {actions.downloadText ? (
         <Button data-testid='installation-integrity-download' type='primary' onClick={actions.onDownloadLatest}>
           {actions.downloadText}
+        </Button>
+      ) : null}
+      {actions.installGuideText ? (
+        <Button data-testid='installation-integrity-guide' onClick={() => openInstallGuide(i18n?.language)}>
+          {actions.installGuideText}
+        </Button>
+      ) : null}
+      {actions.restartText ? (
+        <Button data-testid='installation-integrity-restart' type='primary' onClick={handleRestart}>
+          {actions.restartText}
         </Button>
       ) : null}
       {actions.recoverText ? (
@@ -350,4 +424,70 @@ export const InstallationIntegrityModalHost: React.FC<{
   }, [description, diagnostics, diagnosticsKind, modal, t]);
 
   return <>{modalContextHolder}</>;
+};
+
+/** The blocking window for a Host that did not start. Every failure reason ends here (see BackendStartupGate). */
+export const BackendStartupFailureDialog: React.FC<{ failure: BackendStartupFailureInfo }> = ({ failure }) => {
+  const { t } = useTranslation();
+
+  const isIncompatibleRuntime = failure.reason === 'backend_incompatible_runtime';
+  const isPackageArchitectureMismatch = failure.reason === 'backend_package_architecture_mismatch';
+  const title = t('common.backendStartup.incompatibleRuntime.title');
+  const description = isIncompatibleRuntime
+    ? t('common.backendStartup.incompatibleRuntime.description')
+    : isPackageArchitectureMismatch
+      ? t('common.backendStartup.packageArchitectureMismatch.description', {
+          packageArch: failure.packageArch ?? 'x64',
+          deviceArch: failure.deviceArch ?? 'arm64',
+          expectedArch: failure.expectedDownloadArch ?? 'arm64',
+        })
+      : getBackendStartupFailureDescription(t, failure);
+  const requiredVersions = failure.requiredVersions?.map((version) => `GLIBC_${version}`).join(', ');
+
+  if (!isIncompatibleRuntime && !isPackageArchitectureMismatch) {
+    return (
+      <div className='min-h-screen bg-bg-1'>
+        <InstallationIntegrityModalHost
+          description={description}
+          diagnosticsKind={getBackendStartupDialogKind(failure.reason)}
+          diagnostics={{
+            source: 'backend_startup_failure',
+            description,
+            backendStartupFailure: failure as unknown as Record<string, unknown>,
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (isPackageArchitectureMismatch) {
+    return (
+      <div className='min-h-screen bg-bg-1'>
+        <Modal
+          visible
+          closable={false}
+          maskClosable={false}
+          title={t('common.backendStartup.packageArchitectureMismatch.title')}
+          {...getDownloadLatestModalActionProps(t)}
+        >
+          <InstallationIntegrityContent description={description} />
+        </Modal>
+      </div>
+    );
+  }
+
+  return (
+    <div className='min-h-screen bg-bg-1'>
+      <Modal visible closable={false} maskClosable={false} footer={null} title={title}>
+        <div className='text-t-1'>
+          <Typography.Paragraph className='mb-0 text-t-secondary'>{description}</Typography.Paragraph>
+          {requiredVersions ? (
+            <Typography.Paragraph className='mt-12px mb-0 text-12px text-t-tertiary'>
+              {t('common.backendStartup.incompatibleRuntime.requiredVersions', { versions: requiredVersions })}
+            </Typography.Paragraph>
+          ) : null}
+        </div>
+      </Modal>
+    </div>
+  );
 };

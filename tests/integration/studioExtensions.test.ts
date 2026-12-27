@@ -740,6 +740,64 @@ describe.skipIf(!BUNDLE || process.platform === 'win32')('Studio extension helpe
     expect(await readdir(generationFile(result.generation ?? '', 'install-work'))).toEqual([]);
   }, 240_000);
 
+  it('refuses an extension whose Git dependency only pip finds and cannot sign in for (Studio #173)', async () => {
+    // Nothing listens on the port: the installer's SSH fails at once, and nothing goes out.
+    const reference = 'private-lib @ git+ssh://git@127.0.0.1:9/org/private-lib.git';
+    const dists = [
+      buildWheel({ name: 'fixture-needs-git', requires: [reference] }),
+      buildWheel({ name: 'fixture-middle', extension: false, requires: [reference] }),
+      buildWheel({ name: 'fixture-needs-middle', requires: ['fixture-middle'] }),
+    ];
+    const server = createServer((request, response) => {
+      const name = /^\/simple\/([^/]+)\/$/.exec(request.url ?? '')?.[1];
+      const listed = dists.find(({ filename }) => filename.startsWith(`${name?.replaceAll('-', '_')}-`));
+      const file = dists.find(({ filename }) => request.url === '/' + filename);
+      if (listed)
+        response.writeHead(200, { 'content-type': 'text/html' }).end(`<a href="/${listed.filename}">wheel</a>`);
+      else if (file) response.writeHead(200).end(file.data);
+      else response.writeHead(404).end();
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const indexUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/simple/`;
+    const repository = path.join(sandbox, 'needs git to build');
+    await mkdir(repository);
+    await writeFile(
+      path.join(repository, 'pyproject.toml'),
+      `[build-system]\nrequires = ["${reference}"]\nbuild-backend = "backend"\n`
+    );
+    const git = (...args: string[]) =>
+      run('git', ['-c', 'user.name=Studio Test', '-c', 'user.email=studio@test.invalid', ...args], {
+        cwd: repository,
+        env: { PATH: '/usr/bin:/bin', HOME: path.join(sandbox, 'tmp'), GIT_CONFIG_NOSYSTEM: '1' },
+      });
+    await git('init', '--quiet', '--initial-branch=main');
+    await git('add', '-A');
+    await git('commit', '--quiet', '-m', 'fixture');
+    const before = await list();
+    const directories = await generations();
+    try {
+      for (const source of [
+        { kind: 'index', name: 'fixture-needs-git', indexUrl },
+        { kind: 'index', name: 'fixture-needs-middle', indexUrl },
+        { kind: 'git', url: 'git+' + pathToFileURL(repository).href, indexUrl },
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one change at a time
+        const result = await finish(await service.request(OWNER, { action: 'install', source }));
+        expect(result, JSON.stringify(result)).toMatchObject({
+          phase: 'failed',
+          code: 'PRIVATE_GIT_DEPENDENCY',
+          detail: ['private-lib'],
+        });
+        // oxlint-disable-next-line no-await-in-loop
+        await expectUntouched(before, directories);
+      }
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  }, 180_000);
+
   it('wrote nothing outside its root and left the bundle as it was', async () => {
     for (const name of ['target', 'site']) expect(await readdir(path.join(outside, name))).toEqual([]);
     expect((await readdir(outside)).toSorted()).toEqual(['pip.conf', 'site', 'target']);

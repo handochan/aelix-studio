@@ -120,6 +120,16 @@
     "startupDirectory": {
       "title": "Le répertoire de démarrage n'est pas disponible",
       "description": "Aelix Studio s'est ouvert, mais AionCore n'a pas pu démarrer car le répertoire de travail ou de journal configuré est manquant, indisponible ou bloqué par les autorisations. Vérifiez que les répertoires configurés existent et sont accessibles en écriture, puis redémarrez Aelix Studio.",
+      "descriptionWithFolder": "Aelix Studio s’est ouvert, mais AionCore n’a pas pu démarrer, car ce dossier est absent, indisponible ou bloqué par les autorisations : {{folder}}. Vérifiez qu’il existe et qu’il est accessible en écriture, puis redémarrez l’application.",
+      "sendDiagnostics": "Enregistrer le rapport localement",
+      "diagnosticsSent": "Rapport préparé localement. Rien n’a été envoyé.",
+      "diagnosticsReportSuccess": "Rapport préparé localement. Rien n’a été envoyé.",
+      "diagnosticsReportFailed": "Impossible de préparer le rapport. Réessayez."
+    },
+    "hostBlocked": {
+      "title": "macOS a peut-être bloqué une partie d’Aelix Studio",
+      "description": "Aelix Studio s’est ouvert, mais le programme aelix-studio-host qu’il contient n’a pas démarré. macOS peut bloquer les programmes d’une app téléchargée qui n’est pas signée. Ouvrez Réglages Système → Confidentialité et sécurité, autorisez Aelix Studio ou aelix-studio-host, puis redémarrez l’application. Le guide d’installation décrit toutes les étapes.",
+      "openInstallGuide": "Ouvrir le guide d’installation",
       "sendDiagnostics": "Enregistrer le rapport localement",
       "diagnosticsSent": "Rapport préparé localement. Rien n’a été envoyé.",
       "diagnosticsReportSuccess": "Rapport préparé localement. Rien n’a été envoyé.",
