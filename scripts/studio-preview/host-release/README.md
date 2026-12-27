@@ -31,6 +31,25 @@ No Studio permission-restore patch or backend override is used. The old forwardi
 harness and migration 044 are removed; see `docs/studio-preview/README.md` for the
 internal test database reset and phase-two acceptance scope.
 
+`probes/sessionHolder.mjs` puts the installed app and the unmodified public terminal client on one
+native session (#30). A scripted model keeps the client's turn open. Meanwhile Studio must hide its
+input and name the client, and the host must refuse a message that still arrives and store the lock as
+the reason. After the client closes, Studio must show the client's turn once and build on it, and the
+session file must not branch. The other direction is checked too: the client refuses while Studio has
+the session.
+
+Native v0.1.1 cannot name a holder on Intel Macs and on Windows, so Studio shows the general text
+there. Elsewhere native names a holder only if nobody else can write to the folders above the session
+and above its own lock records. `probes/lockProof.py` asks native for this answer without Studio.
+Studio must show the name when native can prove it, and the general text only when native refuses a
+folder. The receipt then has the kind and the mode of that folder. The step gives its own folders safe
+modes, but the lock records are always in the account's cache folder (`aelix-session-locks-v2`),
+whatever `HOME` says, and the step does not change the account's folders. Ubuntu's default umask
+(0002) has the same effect for users: `~/.aelix` is then writable for the group, and native does not
+trust it.
+
+The step runs outside the Linux tracer, because the client has only 75 ms to prove itself.
+
 The #51 launch failure's root cause remains **unconfirmed**. PR #45 observed the
 third Linux main process exit with code 0 and no signal before identity
 evaluation. The new smoke launches exactly once: a clean spontaneous exit still
