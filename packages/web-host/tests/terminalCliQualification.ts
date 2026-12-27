@@ -436,10 +436,11 @@ async function gitSteps(): Promise<void> {
     git('commit', '--quiet', '-m', message);
     return git('rev-parse', 'HEAD');
   };
-  // What the subdirectory needs lies on this index alone.
+  // What the subdirectory needs lies on this index alone. A removal leaves it there, so each run needs a new version.
+  const version = `3.${String(Date.now())}`;
   const needed = await writeWheel(path.join(work, 'qualification-index'), {
     name: 'aelix-qualification-indexed',
-    version: '3.0.0',
+    version,
     extension: false,
   });
   const index = createServer((request, response) => {
@@ -483,7 +484,7 @@ async function gitSteps(): Promise<void> {
   await mkdir(repository, { recursive: true });
   git('init', '--quiet', '--initial-branch=main');
   const [sub, root] = ['aelix-qualification-sub', 'aelix-qualification-root'];
-  await project(path.join(repository, 'packages', 'sub'), sub, 'first', ['aelix-qualification-indexed>=3']);
+  await project(path.join(repository, 'packages', 'sub'), sub, 'first', [`aelix-qualification-indexed==${version}`]);
   await project(repository, root, 'root');
   const first = commit('first');
 
@@ -495,13 +496,13 @@ async function gitSteps(): Promise<void> {
       done.terminal?.commit === first &&
       done.terminal.cliStarts === true &&
       done.terminal.changes.some(
-        (change) => change.name === 'aelix-qualification-indexed' && change.after === '3.0.0'
+        (change) => change.name === 'aelix-qualification-indexed' && change.after === version
       ) &&
       observe().loaded.includes(sub) &&
       markerOf(sub) === '"first"' &&
       leftBehind().length === 0
   );
-  await project(path.join(repository, 'packages', 'sub'), sub, 'second', ['aelix-qualification-indexed>=3']);
+  await project(path.join(repository, 'packages', 'sub'), sub, 'second', [`aelix-qualification-indexed==${version}`]);
   const second = commit('second');
   done = await install({ subdirectory: 'packages/sub' });
   report(
