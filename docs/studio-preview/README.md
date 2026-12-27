@@ -351,3 +351,18 @@ Studio’s D16 and manual approval vectors are byte-identical to the fixtures of
 [ACP commit `2fca8d21b7b02635164274da3bb7e0aa159dc5cc`](https://github.com/handochan/aelix-acp/tree/2fca8d21b7b02635164274da3bb7e0aa159dc5cc/tests/fixtures):
 `studio-7-d16-v1.json` for decisions and refusals, and `acp-manual-approval-v1.json` for the
 card, reply and no-card refusals.
+
+## Studio #182 assistant rules and the terminal CLI
+
+The rules and skills of a Studio assistant apply in Studio. They do not apply when a new Studio
+session is continued in the terminal: the CLI then runs with its own configuration only. Studio
+applies them again when it opens the session.
+
+The Host sends them beside the conversation with every session open, when the ACP adapter takes
+them there. Native stores only what the user typed, so the CLI’s `/resume` list shows the first
+prompt as the title.
+
+Sessions from before this change have the rules in front of their stored first prompt. Studio shows
+only the user’s part of that prompt. The stored text does not change, so the CLI still shows the
+rules as the title of such a session and still reads them as part of its history.
+[Host behavior and evidence rule](https://github.com/handochan/aelix-studio-host/blob/main/docs/acp-transcript.md) · [ACP #87](https://github.com/handochan/aelix-acp/pull/87)
