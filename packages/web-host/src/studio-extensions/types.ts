@@ -377,6 +377,8 @@ export type ExtensionFailureCode =
   | 'TERMINAL_PRIVATE_GIT'
   /** That CLI has no extension selection (an `aelix` before control-v1 `selections`, aelix-ai #624). */
   | 'SELECTIONS_UNSUPPORTED'
+  /** That CLI ended before it answered (an extension it loads may have ended it). Nothing was changed. */
+  | 'SELECTIONS_NOT_ANSWERED'
   /** Native refused to change the selection; its reason is in `detail`. */
   | 'SELECTION_REFUSED'
   /**

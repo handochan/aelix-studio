@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "智能体扩展",
     "title": "智能体扩展",
-    "description": "为 Aelix 智能体添加命令、工具和 MCP 服务器的 Python 扩展。Studio 将其安装在自己的空间中，不会改动应用和终端中的 aelix。",
+    "description": "为 Aelix 智能体添加命令、工具和 MCP 服务器的 Python 扩展。Studio 将其安装在自己的空间中，与应用分开。终端中的 aelix 在下方单独处理。",
     "appliesAt": "更改从下一次智能体启动时生效：新对话，或智能体重新启动时。正在进行的对话保持开始时的状态。",
     "empty": "尚未安装智能体扩展。",
     "defaultEnabled": "在新对话中默认使用",
@@ -556,14 +556,19 @@
         "install": "正在安装",
         "update": "正在更新",
         "upgrade": "正在更新到最新",
-        "remove": "正在移除"
+        "remove": "正在移除",
+        "terminal_install": "正在安装到终端 aelix",
+        "terminal_remove": "正在从终端 aelix 移除",
+        "terminal_set_enabled": "正在更改终端 aelix",
+        "terminal_state": "正在读取终端 aelix"
       },
       "phases": {
         "checking": "检查",
         "preparing": "准备",
         "installing": "应用",
         "verifying": "验证",
-        "switched": "完成"
+        "switched": "完成",
+        "completed": "完成"
       },
       "cancel": "停止",
       "switched": "已完成。从下一次智能体启动时生效。",
@@ -619,8 +624,8 @@
       "onlineDisabled": "更新需要从软件包索引或 Git 仓库下载，但在线安装已关闭。"
     },
     "terminal": {
-      "title": "终端 aelix（只读）",
-      "description": "为终端中的 aelix 安装的扩展。Studio 对话不会使用它们。请在终端中用 aelix 安装和移除。",
+      "title": "终端 aelix",
+      "description": "终端中 aelix 的扩展。Studio 对话不会使用它们。可以在此安装、移除以及关闭或开启：每次更改都会在你确认后运行该 aelix，Studio 无法检查或撤销。",
       "summary": "{{environments}} 个环境 · {{global}} 个全局条目",
       "reading": "正在读取…",
       "status": {
@@ -659,7 +664,102 @@
         "unknown": "未知格式"
       },
       "truncatedGlobal": "未能读取全部条目。",
-      "searched": "查找过的位置"
+      "searched": "查找过的位置",
+      "actions": {
+        "install": "安装到此处",
+        "checkState": "查看状态",
+        "release": "解锁"
+      },
+      "selectionsHint": "按此 aelix 的设置显示开关。更改将在 aelix 下次启动时生效。",
+      "noSelections": "此 aelix 没有可开关的扩展。",
+      "installTitle": "安装到终端 aelix",
+      "confirm": {
+        "title": {
+          "install": "安装到终端 aelix？",
+          "remove": "从终端 aelix 移除？",
+          "disable": "在终端 aelix 中关闭？",
+          "enable": "在终端 aelix 中开启？",
+          "state": "查看终端 aelix 的状态？",
+          "release": "解锁此环境？"
+        },
+        "ok": {
+          "install": "安装",
+          "remove": "移除",
+          "disable": "关闭",
+          "enable": "开启",
+          "state": "查看",
+          "release": "解锁"
+        },
+        "body": {
+          "install": "Studio 将使用此环境自己的 aelix 安装 {{subject}}：",
+          "remove": "Studio 将使用此环境自己的 aelix 移除 {{subject}}：",
+          "disable": "Studio 将在此 aelix 的设置中关闭 {{subject}}：",
+          "enable": "Studio 将在此 aelix 的设置中开启 {{subject}}：",
+          "state": "Studio 会询问此 aelix 开启了哪些扩展：",
+          "release": "此环境中仍在运行：{{subject}}"
+        },
+        "runs": {
+          "install": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）。安装工具会安装软件包及其依赖；源码包还会运行其构建代码。",
+          "remove": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）来移除软件包。随之安装的依赖会保留。",
+          "change": "这会运行终端 CLI（aelix）以及其中已安装的扩展来应用更改。与在终端启动 aelix 时一样，这些扩展的代码会运行。",
+          "state": "这会运行终端 CLI（aelix）以及其中已安装的扩展来读取状态。与在终端启动 aelix 时一样，这些扩展的代码会运行。仅打开此页面不会运行任何内容。",
+          "release": "该进程可能仍在更改此处的文件。如果现在解锁并进行其他更改，两次更改可能混在一起，导致此 aelix 无法工作。Studio 不会结束该进程。"
+        },
+        "shared": "此设置是共用的：不仅是此 aelix，使用相同设置的所有终端 aelix 都会从下次启动起生效。",
+        "alsoInstalls": "所有终端 aelix 共用一份安装记录。以下由 uv tool 安装的 aelix 下次启动时也可能安装此扩展：{{locations}}",
+        "package": "aelix 会移除整个软件包 {{package}}。",
+        "alsoRemoved": "同一软件包中的以下扩展也会一并移除：{{extensions}}",
+        "noUndo": "此环境不属于 Studio：Studio 无法检查或撤销其中的更改。"
+      },
+      "result": {
+        "done": {
+          "terminal_install": "已安装。终端 aelix 下次启动时即可使用。",
+          "terminal_remove": "已移除。",
+          "terminal_set_enabled": "已保存。aelix 下次启动时生效。",
+          "terminal_state": "已读取。下方列表为此 aelix 开启的扩展。"
+        },
+        "check": {
+          "terminal_install": "已安装，但需要检查：请看下方。",
+          "terminal_remove": "已移除，但需要检查：请看下方。",
+          "terminal_set_enabled": "已保存，但需要检查：请看下方。",
+          "terminal_state": "已读取，但需要检查：请看下方。"
+        },
+        "manifestUnbound": "已安装，但 aelix 未绑定其插件清单或拒绝加载：它可能只加载代码，也可能完全不加载。",
+        "cliBroken": "更改后此 aelix 无法启动。请查看下方的更改并在终端中修复，例如使用 `uv tool install --reinstall aelix` 或 `pipx reinstall aelix`。",
+        "changes": "此环境中的更改：",
+        "noChanges": "没有软件包发生变化。",
+        "added": "已添加（{{version}}）",
+        "removed": "已移除（{{version}}）",
+        "changed": "{{before}} → {{after}}",
+        "noRollback": "这些更改会保留：Studio 不会撤销终端 aelix 中的更改。",
+        "cancelled": "已停止。安装工具已做的更改会保留，请查看下方列表。",
+        "unverified": {
+          "METADATA_PROBLEMS": "该处部分软件包元数据无法读取或有重复：更改列表可能不完整。",
+          "AFTER_UNREADABLE": "更改后无法读取该环境：不清楚更改了什么。",
+          "HEALTH_NOT_CHECKED": "未检查此 aelix 是否仍能启动。",
+          "CLEANUP_FAILED": "更改的临时文件夹未被清理。",
+          "PROCESSES_REMAINING": "此更改启动的进程仍在运行（{{processes}}），结果可能还会变化。结束前此环境会被锁定，也可以在列表中手动解锁。",
+          "ABNORMAL_EXIT": "此 aelix 已响应，随后以错误结束：其响应可能不可靠。"
+        },
+        "exitCode": "aelix 退出代码：{{code}}",
+        "extensionProcesses": "扩展启动的进程在 aelix 结束后仍在运行（{{processes}}）。Studio 不会处理它。"
+      },
+      "unmanaged": "无法在此更改。Studio 只更改拥有自己虚拟环境的 aelix，例如由 uv tool 或 pipx 安装的。",
+      "globalHint": "这些项目无法在此移除。要关闭或开启，请查看上方 aelix 的状态。",
+      "errors": {
+        "AMBIGUOUS_NAME": "无法确定 aelix 会移除哪个扩展，因此没有移除任何内容。请在终端中使用 aelix extension remove 移除。",
+        "BUNDLE_OVERLAP": "此软件包会覆盖 aelix 自身的文件，因此没有安装。",
+        "BUNDLE_VERSION_CONFLICT": "此扩展需要的 aelix 版本与此环境中的不同，因此没有安装。如果需要更新的版本，请在终端中更新 aelix，例如使用 `uv tool upgrade aelix` 或 `pipx upgrade aelix`。",
+        "INVALID_INPUT": "某些值无效，或者这是 aelix 自身的软件包。请在终端中更新 aelix 自身。",
+        "INSTALLER_NOT_RUN": "无法使用此环境的安装工具（pip 或 uv）。原因请看“详情”。",
+        "REQUEST_MISMATCH": "结果与请求不符。已经发生的更改会保留在此环境中。",
+        "SHARED_DISTRIBUTION_FILES": "此扩展把 aelix 自身的文件记为自己的文件。移除它会一并删除这些文件，因此没有移除。",
+        "STARTUP_CODE": "此更改带来了每次启动此环境的 Python 时都会运行的代码，因此 Studio 没有再次启动此 aelix。这些代码仍然保留。",
+        "STATE_NOT_CONFIRMED": "此 aelix 在响应后因错误结束，其状态不可靠。请再次查看。",
+        "EXTENSION_GONE": "此扩展已不在此 aelix 中。请再次查看状态。"
+      },
+      "held": "已锁定：之前的安装或移除在此启动的进程仍在运行（{{processes}}）。结束后会自动解锁。",
+      "unnamedProcess": "名称未知的进程"
     },
     "gitDiagnostic": {
       "authentication": "Git 身份验证失败。请检查此仓库使用的账户、SSH 密钥或凭据助手。",
@@ -731,7 +831,18 @@
       "UNAVAILABLE": "Studio 无法响应，请重试。",
       "CONNECTION_LOST": "收到响应前连接已断开。重试前请先查看列表。",
       "INSECURE_TRANSPORT": "由于连接未加密，未发送代理凭据。",
-      "UNKNOWN": "发生了意外问题。"
+      "UNKNOWN": "发生了意外问题。",
+      "CONFIRMATION_REQUIRED": "更改未经确认，因此未运行任何内容。",
+      "TERMINAL_ENVIRONMENT_UNAVAILABLE": "现在无法更改此终端环境：它已不再是原来的样子，或属于 Studio。请刷新列表。",
+      "SELECTIONS_UNSUPPORTED": "此 aelix 无法报告或更改扩展的开关。请将 aelix 更新到 0.1.0 或更高版本后重试。",
+      "SELECTIONS_NOT_ANSWERED": "此 aelix 在响应前就结束了，没有任何更改。可能是某个扩展导致的，或者 aelix 版本低于 0.1.0。请在终端中启动 aelix 查看原因。",
+      "SELECTION_REFUSED": "aelix 拒绝更改此扩展。",
+      "SELECTION_NOT_CONFIRMED": "更改已发送，但无法确认。它可能已保存：请再次查看状态。",
+      "TERMINAL_STILL_RUNNING": "之前的安装或移除在此环境中启动的进程仍在运行。请等待其结束，或在列表中解锁此环境。",
+      "TERMINAL_LOCK_CHANGED": "在询问期间，此环境中启动了其他进程，因此仍保持锁定。列表显示了当前正在运行的内容。",
+      "TERMINAL_PACKAGE_CHANGED": "读取列表后，此软件包发生了变化：它现在包含的扩展与向你显示的不同。没有移除任何内容。请查看列表后重试。",
+      "TERMINAL_GIT_SUBDIRECTORY": "暂时无法将 Git 子目录安装到终端 aelix。请不带子目录安装仓库，或使用 wheel。",
+      "TERMINAL_PRIVATE_GIT": "私有 Git 开启时，暂时无法从 Git 安装到终端 aelix。请在安装设置中关闭私有 Git 后安装公开仓库，或使用 wheel。"
     }
   },
   "modelDescription": "配置大模型服务商与 API Key，供所有助手使用。目前仅 Aion CLI 支持自定义模型，其它 Agent 使用各自内置的模型。",

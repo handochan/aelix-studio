@@ -221,7 +221,7 @@ export async function converseSelections(
       },
     }
   );
-  const ended = (code: 'CANCELLED' | 'TIMEOUT' | 'SELECTIONS_UNSUPPORTED', reason: string): SelectionOutcome => ({
+  const ended = (code: 'CANCELLED' | 'TIMEOUT' | 'SELECTIONS_NOT_ANSWERED', reason: string): SelectionOutcome => ({
     selections,
     save,
     // After an answered change the setting may be saved: that is what the user must know.
@@ -234,6 +234,6 @@ export async function converseSelections(
   if (result.timedOut) return ended('TIMEOUT', 'that CLI took too long to answer');
   // A change counts only once the list after it showed it (`confirmed`).
   if (!selections || (change && !save?.confirmed))
-    return ended('SELECTIONS_UNSUPPORTED', `that CLI ended with exit code ${String(result.code)} before it answered`);
+    return ended('SELECTIONS_NOT_ANSWERED', `that CLI ended with exit code ${String(result.code)} before it answered`);
   return { selections, save, result };
 }

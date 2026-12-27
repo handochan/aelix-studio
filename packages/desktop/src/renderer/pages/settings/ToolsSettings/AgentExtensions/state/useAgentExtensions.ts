@@ -13,12 +13,17 @@ import type {
   ProxyCredentials,
   StudioExtensionsReply,
   StudioExtensionsRequest,
+  TerminalCliEnvironment,
+  TerminalCliExtension,
   TerminalCliListing,
+  TerminalSelection,
 } from '@aionui/web-host';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CredentialsReason } from '../dialogs/CredentialsPrompt';
+import type { TerminalAsk } from '../dialogs/questions';
 import { failureCode, useExtensionsChannel, type SendResult } from './channel';
 import { createFlow, runFlow, type Flow, type Sender } from './flow';
+import { shownAddress } from './secrets';
 import {
   isCurrent,
   isLatestChange,
@@ -45,7 +50,24 @@ export type Asks = {
   failure: (code: string) => void;
   /** Open the install dialog on the name tab, prefilled (after a pinned upgrade). */
   installByName: (name: string) => void;
+  /**
+   * A change to the user's terminal CLI, or reading its state (Studio #165), asked before each
+   * one: it runs that CLI, and Studio cannot check or undo what it does there.
+   */
+  confirmTerminal: (change: TerminalAsk) => Promise<boolean>;
 };
+
+/** What a terminal source is called in its confirmation. */
+const subjectOf = (source: ExtensionSource): string =>
+  source.kind === 'file'
+    ? (source.path.split(/[\\/]/).pop() ?? source.path)
+    : source.kind === 'git'
+      ? shownAddress(source.url)
+      : 'requirement' in source
+        ? source.requirement
+        : source.version
+          ? `${source.name}==${source.version}`
+          : source.name;
 
 export type Load<T> = { data?: T; failure?: { code: string; detail?: string[] }; loading: boolean };
 
@@ -64,6 +86,16 @@ const PROXY_REASONS: Record<string, CredentialsReason> = {
   PROXY_CREDENTIALS_REJECTED: 'rejected',
   PROXY_CHANGED: 'changed',
 };
+
+/** The answer to a change was lost: it may have been made all the same. */
+const LOST_ANSWERS = new Set(['CONNECTION_LOST', 'UNAVAILABLE']);
+
+/** How often the terminal list is read while something still runs in one of its environments. */
+export const HELD_INTERVAL_MS = 5000;
+
+/** The extensions a terminal list shows in the environment `id`, as one text to compare. */
+const extensionsIn = (listing: TerminalCliListing | undefined, id: string): string | undefined =>
+  JSON.stringify(listing?.environments.find((environment) => environment.id === id)?.extensions);
 
 /** A flow of the screen, and for a change, its request (0 for other flows). */
 type ScreenFlow = Flow & { request: number };
@@ -88,7 +120,18 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   const [settings, setSettings] = useState<Load<ExtensionSettingsState>>({ loading: true });
   const [terminal, setTerminal] = useState<Load<TerminalCliListing>>({ loading: true });
   const [savingSettings, setSavingSettings] = useState(false);
+  /**
+   * Which extensions each terminal environment turns on, as its last completed read or change
+   * said. Rows go as soon as something says they may hold no more: a change that ended, an
+   * answer that was lost, another list, or the user reading the list again.
+   */
+  const [selections, setSelections] = useState<Record<string, TerminalSelection[]>>({});
+  /** The terminal environment of each change this screen started, by operation. */
+  const environmentOf = useRef(new Map<string, string>());
   const settingsRef = useRef<ExtensionSettingsState | undefined>(undefined);
+  /** The terminal list as shown now, for what a question says of the user's other environments. */
+  const terminalRef = useRef(terminal.data);
+  terminalRef.current = terminal.data;
   /** The screen was left: its flows go no further. */
   const left = useRef(false);
 
@@ -142,18 +185,41 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     [send, showSettings]
   );
 
+  /**
+   * Show a terminal list. The on/off rows of an environment go when it has other extensions now
+   * than the list before said. Those of `settled` stay: the change that just ended said them.
+   */
+  const showTerminal = useCallback((listing: TerminalCliListing, settled?: string) => {
+    const before = terminalRef.current;
+    setTerminal({ data: listing, loading: false });
+    setSelections((known) =>
+      Object.fromEntries(
+        Object.entries(known).filter(([id]) => id === settled || extensionsIn(before, id) === extensionsIn(listing, id))
+      )
+    );
+  }, []);
+
+  /**
+   * Read the terminal list and show it (`showTerminal`); `quiet` for a read nobody asked for, which
+   * shows no progress. The list, if it came.
+   */
   const refreshTerminal = useCallback(
-    async (flow: Flow): Promise<void> => {
-      setTerminal((current) => ({ ...current, loading: true }));
+    async (
+      flow: Flow,
+      { quiet = false, settled }: { quiet?: boolean; settled?: string } = {}
+    ): Promise<TerminalCliListing | undefined> => {
+      if (!quiet) setTerminal((current) => ({ ...current, loading: true }));
       const reply = await flow.step(send({ action: 'list_terminal' }, flow));
-      if (reply === 'declined') return;
-      setTerminal((current) =>
-        reply.ok
-          ? { data: reply.data as TerminalCliListing, loading: false }
-          : { data: current.data, failure: failureOf(reply), loading: false }
-      );
+      if (reply === 'declined') return undefined;
+      if (!reply.ok) {
+        setTerminal((current) => ({ data: current.data, failure: failureOf(reply), loading: false }));
+        return undefined;
+      }
+      const listing = reply.data as TerminalCliListing;
+      showTerminal(listing, settled);
+      return listing;
     },
-    [send]
+    [send, showTerminal]
   );
 
   useEffect(() => {
@@ -166,10 +232,36 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     });
   }, [startFlow, refreshSettings, refreshList, refreshTerminal]);
 
+  useEffect(() => {
+    // A held environment unlocks by itself once nothing runs there: the list is read until it says so.
+    if (!terminal.data?.environments.some(({ heldBy }) => heldBy)) return;
+    const timer = setTimeout(
+      () => void runFlow(async () => void (await refreshTerminal(startFlow(), { quiet: true }))),
+      HELD_INTERVAL_MS
+    );
+    return () => clearTimeout(timer);
+  }, [terminal, refreshTerminal, startFlow]);
+
   // What sends an operation again is kept with that operation (`retryOf`), never shared.
   const { operation, start, cancel, dismiss, retryOf } = useOperation(
     send,
-    () => void runFlow(() => refreshList(startFlow())),
+    (finished) => {
+      if (finished.action.startsWith('terminal_')) {
+        // What was read before a change says nothing about after it: rows come from a change or a
+        // read that ended well, and any other end takes those of its environment away. On and off
+        // are kept once for every terminal aelix, so a change of them takes the others' away too.
+        const environment = finished.terminal?.environmentId ?? environmentOf.current.get(finished.operationId);
+        const rows = finished.phase === 'completed' ? finished.terminal?.selections : undefined;
+        setSelections((known) => {
+          const kept = finished.action === 'terminal_set_enabled' ? {} : { ...known };
+          if (environment !== undefined) delete kept[environment];
+          return environment !== undefined && rows ? { ...kept, [environment]: rows } : kept;
+        });
+        void runFlow(async () => void (await refreshTerminal(startFlow(), { settled: environment })));
+        return;
+      }
+      void runFlow(() => refreshList(startFlow()));
+    },
     owner
   );
 
@@ -220,26 +312,37 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     if (credentials === undefined) return;
     const extra = credentials ? { proxyCredentials: credentials } : {};
     const command: StudioExtensionsRequest =
-      change.action === 'install'
+      change.action === 'terminal_install'
         ? {
-            action: 'install',
+            action: 'terminal_install',
+            environmentId: change.environment.id,
             source: change.source,
-            ...(change.replaceIncompatible ? { replaceIncompatible: true } : {}),
+            confirmed: true,
             ...extra,
           }
-        : {
-            action: 'upgrade',
-            name: change.entry.name,
-            ...(change.allowUnpin ? { allowUnpin: true } : {}),
-            ...extra,
-          };
+        : change.action === 'install'
+          ? {
+              action: 'install',
+              source: change.source,
+              ...(change.replaceIncompatible ? { replaceIncompatible: true } : {}),
+              ...extra,
+            }
+          : {
+              action: 'upgrade',
+              name: change.entry.name,
+              ...(change.allowUnpin ? { allowUnpin: true } : {}),
+              ...extra,
+            };
     // The channel decides from the request whether it carries a secret.
     const reply = await flow.answer(send(command, flow));
     if (reply === 'declined') return;
     const code = failureCode(reply);
     if (code !== undefined) await followUp(flow, code, change, retried);
-    else if (reply.ok && isOperation(reply.data))
+    else if (reply.ok && isOperation(reply.data)) {
+      if (change.action === 'terminal_install')
+        environmentOf.current.set(reply.data.operationId, change.environment.id);
       start(reply.data, { ...flow.sender, request: flow.request, change, retried });
+    }
   };
 
   /**
@@ -266,6 +369,14 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       return;
     }
     asksRef.current.failure(code);
+    if (change.action === 'terminal_install') await checkLost(flow, code);
+  };
+
+  /** When the answer to a terminal change was lost, the user is told to check the list: it is read again. */
+  const checkLost = async (flow: Flow, code: string): Promise<void> => {
+    if (!LOST_ANSWERS.has(code)) return;
+    setSelections({});
+    await refreshTerminal(flow);
   };
 
   /** An offline change (update from a file, remove) in `flow`: started, or its code told. */
@@ -273,9 +384,13 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     const reply = await flow.answer(send(command, flow));
     if (reply === 'declined') return;
     const code = failureCode(reply);
-    if (code !== undefined) asksRef.current.failure(code);
-    else if (reply.ok && isOperation(reply.data))
+    if (code !== undefined) {
+      asksRef.current.failure(code);
+      if ('environmentId' in command) await checkLost(flow, code);
+    } else if (reply.ok && isOperation(reply.data)) {
+      if ('environmentId' in command) environmentOf.current.set(reply.data.operationId, command.environmentId);
       start(reply.data, { ...flow.sender, request: flow.request, retried: false });
+    }
   };
 
   /** A change answered at once (rollback, reconcile): its code told, the list read again. */
@@ -289,8 +404,105 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       await refreshList(flow);
     });
 
+  /** Ask before a terminal change; whether the user went on. */
+  const confirmTerminal = (flow: Flow, change: TerminalAsk): Promise<boolean> =>
+    flow.ask(() => asksRef.current.confirmTerminal(change));
+  const confirmTerminalInstall = (flow: Flow, location: string, source: ExtensionSource): Promise<boolean> =>
+    confirmTerminal(flow, {
+      kind: 'install',
+      location,
+      subject: subjectOf(source),
+      ...(source.kind !== 'file' && source.indexUrl ? { index: shownAddress(source.indexUrl) } : {}),
+      others: (terminalRef.current?.environments ?? [])
+        .filter((other) => other.id && other.location !== location && other.foundBy.includes('uv_tool'))
+        .map((other) => other.location),
+    });
+
   const actions = {
     install: (source: ExtensionSource) => runFlow(() => sendOnline(startFlow(true), { action: 'install', source })),
+    /** Install into a terminal CLI environment, after the user confirmed this one change. */
+    terminalInstall: (environment: TerminalCliEnvironment, source: ExtensionSource) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        const { id, location } = environment;
+        if (!id || !(await confirmTerminalInstall(flow, location, source))) return;
+        await sendOnline(flow, { action: 'terminal_install', environment: { id, location }, source });
+      }),
+    /**
+     * Remove an extension from a terminal CLI environment, after the user confirmed it: aelix
+     * removes its package, with every extension in it. The list is read again first, so that the
+     * question names what is there now, and the request names what the question did: the helper
+     * removes nothing else.
+     */
+    terminalRemove: ({ location }: TerminalCliEnvironment, { name, distribution }: TerminalCliExtension) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        const now = (await refreshTerminal(flow))?.environments.find(
+          (environment) => environment.location === location
+        );
+        // A list that could not be read, or a lock, is shown.
+        if (!now?.id || now.heldBy) return;
+        const extensions = now.extensions
+          .filter((extension) => extension.distribution === distribution)
+          .map((extension) => extension.name);
+        if (!extensions.includes(name)) return asksRef.current.failure('NOT_INSTALLED');
+        const removes = { package: distribution, others: extensions.filter((other) => other !== name) };
+        if (!(await confirmTerminal(flow, { kind: 'remove', location, subject: name, removes }))) return;
+        await sendChange(flow, {
+          action: 'terminal_remove',
+          environmentId: now.id,
+          distribution,
+          extensions,
+          confirmed: true,
+        });
+      }),
+    /**
+     * Read which extensions a terminal CLI turns on: only when the user asks, after confirming,
+     * since it starts that CLI with its extensions. Opening the screen reads files only.
+     */
+    terminalState: (environment: TerminalCliEnvironment) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        if (!environment.id) return;
+        if (!(await confirmTerminal(flow, { kind: 'state', location: environment.location }))) return;
+        await sendChange(flow, { action: 'terminal_state', environmentId: environment.id, confirmed: true });
+      }),
+    /** Turn an extension of a terminal CLI off or on, through native's own selection. */
+    terminalSetEnabled: (environment: TerminalCliEnvironment, row: TerminalSelection, enabled: boolean) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        if (!environment.id) return;
+        const kind = enabled ? 'enable' : 'disable';
+        if (!(await confirmTerminal(flow, { kind, location: environment.location, subject: row.label }))) return;
+        await sendChange(flow, {
+          action: 'terminal_set_enabled',
+          environmentId: environment.id,
+          key: row.key,
+          enabled,
+          confirmed: true,
+        });
+      }),
+    /**
+     * Let a held environment take changes again. What runs there may have ended since the list
+     * was read: it is read again first, and without anything left there is nothing to ask. Only
+     * the lock the user is shown is released, and the answer is the list as it is then.
+     */
+    terminalRelease: ({ location }: TerminalCliEnvironment) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        const listing = await refreshTerminal(flow);
+        const held = listing?.environments.find((environment) => environment.location === location)?.heldBy;
+        if (!held) return;
+        if (!(await confirmTerminal(flow, { kind: 'release', location, processes: held.processes }))) return;
+        const reply = await flow.answer(send({ action: 'terminal_release', lock: held.lock, confirmed: true }, flow));
+        if (reply === 'declined') return;
+        if (!reply.ok) return asksRef.current.failure(failureCode(reply) ?? 'UNKNOWN');
+        const after = reply.data as TerminalCliListing;
+        showTerminal(after);
+        // Another lock took its place while the question was open: that one stays.
+        if (after.environments.some((environment) => environment.location === location && environment.heldBy))
+          asksRef.current.failure('TERMINAL_LOCK_CHANGED');
+      }),
     /** What sends operation `operationId` again, if anything (see `retryOf`). */
     retryOf,
     /**
@@ -316,7 +528,15 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         const again = retryOf(operationId);
         if (!again) return;
         dismiss(operationId);
-        await followUp(startFlow(true), code, again.change, again.retried);
+        const flow = startFlow(true);
+        const { change } = again;
+        // A terminal install that ran once runs again: another press, so another confirmation.
+        if (
+          change.action === 'terminal_install' &&
+          !(await confirmTerminalInstall(flow, change.environment.location, change.source))
+        )
+          return;
+        await followUp(flow, code, change, again.retried);
       }),
     upgrade: (entry: ExtensionEntry) =>
       runFlow(async () => {
@@ -383,10 +603,15 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         const flow = startFlow();
         applySettings(await flow.answer(send({ action: 'clear_proxy_credentials' }, flow)));
       }),
-    refreshTerminal: () => runFlow(() => refreshTerminal(startFlow())),
+    /** The user reads the terminal list again: what was read of on and off before goes with the old list. */
+    refreshTerminal: () =>
+      runFlow(async () => {
+        setSelections({});
+        await refreshTerminal(startFlow());
+      }),
     cancel,
     dismiss,
   };
 
-  return { transport, list, settings, terminal, operation, savingSettings, actions };
+  return { transport, list, settings, terminal, selections, operation, savingSettings, actions };
 }

@@ -36,8 +36,16 @@ export type ImportCheck = {
  * The same rules are enforced again after the installer ran, on what was actually installed
  * (the generation scan), and by the installer itself through the bundle's constraints.
  * This check gives an early refusal with a precise reason; it is not the only gate.
+ *
+ * `holder` is what the reasons call the owner of `bundle`: a wheel for the user's terminal CLI is
+ * checked against that CLI's own packages, not Studio's.
  */
-export async function checkImport(target: string, files: string[], bundle: BundleFacts): Promise<ImportCheck> {
+export async function checkImport(
+  target: string,
+  files: string[],
+  bundle: BundleFacts,
+  holder = 'Studio'
+): Promise<ImportCheck> {
   const check: ImportCheck = { wheels: [], problems: [] };
   const report = (code: ImportRefusalCode, file: string, message: string): void => {
     check.problems.push({ code, message: `${path.basename(file)}: ${message}` });
@@ -72,19 +80,19 @@ export async function checkImport(target: string, files: string[], bundle: Bundl
       report('INVALID_WHEEL', target, `entry point ${name} cannot be passed to native`);
   for (const member of wheel.startupFiles) report('STARTUP_CODE', target, `${member} runs when the interpreter starts`);
   if (wheel.name === INSTALLER || bundle.distributions.has(wheel.name))
-    report('BUNDLE_OVERLAP', target, `distribution ${wheel.name} is shipped with Studio`);
+    report('BUNDLE_OVERLAP', target, `distribution ${wheel.name} is shipped with ${holder}`);
   for (const name of wheel.topLevel)
     if (name === INSTALLER || bundle.topLevel.has(name))
-      report('BUNDLE_OVERLAP', target, `top-level module ${name} is shipped with Studio`);
+      report('BUNDLE_OVERLAP', target, `top-level module ${name} is shipped with ${holder}`);
   for (const script of wheel.scripts)
     if (isInterpreterName(script))
-      report('BUNDLE_OVERLAP', target, `script ${script} would replace the interpreter or installer of Studio`);
+      report('BUNDLE_OVERLAP', target, `script ${script} would replace the interpreter or installer of ${holder}`);
   for (const text of wheel.requires) {
     const requirement = parseRequirement(text);
     if (!requirement || requirement.url !== undefined || requirement.marker !== undefined) continue;
     const shipped = bundle.distributions.get(requirement.name);
     if (shipped !== undefined && specifierExcludes(requirement.specifier, shipped))
-      report('BUNDLE_VERSION_CONFLICT', target, `requires ${text}; Studio ships ${requirement.name} ${shipped}`);
+      report('BUNDLE_VERSION_CONFLICT', target, `requires ${text}; ${holder} ships ${requirement.name} ${shipped}`);
   }
   return check;
 }

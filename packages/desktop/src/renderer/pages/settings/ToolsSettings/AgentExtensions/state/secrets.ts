@@ -25,6 +25,30 @@ export const withoutUserPart = (url: string): string => {
   return stripped.includes('@') ? '' : stripped;
 };
 
+/**
+ * The addresses a confirmation shows whole: `scheme://host[:port]/path[@ref]`, and `file:///path[@ref]`.
+ * Nothing in them can be a password written without escapes: no `:` but a port's, and a ref with a
+ * `/` in it, which may be the real host and path, only after a host with a dot and no port.
+ */
+const PLAIN_ADDRESSES = [
+  /^[^:/?#@]+:\/\/[^:/?#@]+(?::\d+)?\/[^:@]*(?:@[^@/]*)?$/,
+  /^(?:[^:/?#@]+:\/\/[^:/?#@]+\.[^:/?#@]+|(?:git\+)?file:\/\/)\/[^:@]*(?:@[^@]*)?$/,
+];
+
+/**
+ * A repository or a package index as a confirmation names it, without a user part, a query or a
+ * fragment. An `@ref` after its path stays (`https://host/owner/repo.git@v1`). An address written
+ * another way shows its last name only, from after its last `@`; and nothing (`…`) when an `@`
+ * follows a `?` or a `#`, which may all be parts of one password.
+ */
+export const shownAddress = (url: string): string => {
+  const [, address, rest] = /^([^?#]*)([\s\S]*)$/.exec(url.trim().replace(USER_PART, '$1')) ?? [];
+  if (address === undefined || rest.includes('@')) return '…';
+  if (PLAIN_ADDRESSES.some((plain) => plain.test(address))) return address;
+  const names = address.slice(address.lastIndexOf('@') + 1).split(/[/:]/);
+  return names.findLast((name) => name !== '') ?? '…';
+};
+
 /** Whether an install source names a URL that may carry a user part (Git, or a package index). */
 export function sourceHasUserPart(source: ExtensionSource): boolean {
   if (source.kind === 'file') return false;
@@ -44,7 +68,8 @@ export function carriesSecret(command: StudioExtensionsRequest): boolean {
     settings?: { proxy?: string | null };
   };
   if (request.proxyCredentials !== undefined || request.credentials !== undefined) return true;
-  if (request.action === 'install' && request.source) return sourceHasUserPart(request.source);
+  if ((request.action === 'install' || request.action === 'terminal_install') && request.source)
+    return sourceHasUserPart(request.source);
   if (request.action === 'set_settings') return hasUserPart(request.settings?.proxy);
   return false;
 }

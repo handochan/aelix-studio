@@ -8,11 +8,20 @@ import type { ExtensionOperation } from '@aionui/web-host';
 import { Alert, Button, Collapse, Modal, Steps } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { detailNamesPackage, failureKey } from '../messages';
+import { detailNamesPackage, needsChecking, operationFailureKey } from '../messages';
 import { isFinished } from '../state/operation';
+import { firstClicksOnly } from './questions';
+import TerminalResult from './TerminalResult';
 
 /** The stages a change goes through, in order; progress shows the stage only (no R8, A10). */
 const STAGES = ['checking', 'preparing', 'installing', 'verifying', 'switched'] as const;
+/** A terminal CLI change has no generation to prepare or switch to (Studio #165). */
+const TERMINAL_STAGES = ['checking', 'installing', 'verifying', 'completed'] as const;
+/** Reading the terminal state changes nothing. */
+const STATE_STAGES = ['checking', 'verifying', 'completed'] as const;
+
+const stagesOf = (action: ExtensionOperation['action']): readonly string[] =>
+  action === 'terminal_state' ? STATE_STAGES : action.startsWith('terminal_') ? TERMINAL_STAGES : STAGES;
 
 type Props = {
   operation?: ExtensionOperation;
@@ -42,12 +51,21 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
   if (!operation) return null;
   const finished = isFinished(operation);
   const { phase } = operation;
-  const succeeded = phase === 'switched' || phase === 'already_latest';
+  const succeeded = phase === 'switched' || phase === 'already_latest' || phase === 'completed';
+  const terminal = operation.action.startsWith('terminal_');
+  const stages = stagesOf(operation.action);
+  // A change that needs a look is not one whose stages all went well.
+  const staged = !finished || (succeeded && !needsChecking(operation.terminal));
+  // Stopped before that, or while it only asked that CLI something, a change left nothing.
+  const installerRan =
+    operation.terminal && (operation.action === 'terminal_install' || operation.action === 'terminal_remove');
   // Arco counts steps from 1: the stage in progress, or one past the last when all are done.
-  const step = succeeded ? STAGES.length + 1 : STAGES.indexOf(operation.phase as (typeof STAGES)[number]) + 1;
+  const step = succeeded ? stages.length + 1 : stages.indexOf(operation.phase) + 1;
   return (
     <Modal
+      {...firstClicksOnly}
       visible
+      style={{ maxWidth: '92vw' }}
       title={t(`settings.agentExtensions.progress.title.${operation.action}`)}
       closable={finished}
       maskClosable={false}
@@ -68,9 +86,9 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
       }
     >
       <div className='flex flex-col gap-16px' data-testid='operation-view'>
-        {(!finished || succeeded) && (
+        {staged && (
           <Steps size='small' current={Math.max(step, 1)} data-testid='operation-steps'>
-            {STAGES.map((stage) => (
+            {stages.map((stage) => (
               <Steps.Step key={stage} title={t(`settings.agentExtensions.progress.phases.${stage}`)} />
             ))}
           </Steps>
@@ -82,7 +100,14 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
           <Alert type='info' content={t('settings.agentExtensions.progress.alreadyLatest')} />
         )}
         {operation.phase === 'cancelled' && (
-          <Alert type='info' content={t('settings.agentExtensions.progress.cancelled')} />
+          <Alert
+            type='info'
+            content={t(
+              installerRan
+                ? 'settings.agentExtensions.terminal.result.cancelled'
+                : 'settings.agentExtensions.progress.cancelled'
+            )}
+          />
         )}
         {operation.phase === 'failed' && (
           <Alert
@@ -93,7 +118,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
                   {t(
                     operation.gitDiagnostic
                       ? `settings.agentExtensions.gitDiagnostic.${operation.gitDiagnostic}`
-                      : failureKey(operation.code)
+                      : operationFailureKey(operation)
                   )}
                 </span>
                 {operation.gitDiagnostic && operation.gitStep && (
@@ -106,7 +131,9 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
             data-testid='operation-failure'
           />
         )}
-        {operation.phase === 'failed' && detailNamesPackage(operation.code) && operation.detail && (
+        {finished && terminal && <TerminalResult operation={operation} />}
+        {/* What is left in a terminal environment has to be repaired by hand: its reasons are always shown. */}
+        {operation.phase === 'failed' && operation.detail && (terminal || detailNamesPackage(operation.code)) && (
           <Folded
             name='detail'
             header={t('settings.agentExtensions.runtime.details')}

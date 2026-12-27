@@ -458,7 +458,7 @@
   "agentExtensions": {
     "navLabel": "Extensiones de agente",
     "title": "Extensiones de agente",
-    "description": "Extensiones de Python que añaden comandos, herramientas y servidores MCP a los agentes de Aelix. Studio las instala en su propio espacio; la app y el aelix de tu terminal no cambian.",
+    "description": "Extensiones de Python que añaden comandos, herramientas y servidores MCP a los agentes de Aelix. Studio las instala en su propio espacio, aparte de la app. El aelix de tu terminal se gestiona por separado más abajo.",
     "appliesAt": "Los cambios se aplican desde el siguiente inicio del agente: una conversación nueva o cuando un agente se reinicia. Las conversaciones en curso mantienen su estado inicial.",
     "empty": "Aún no hay extensiones de agente instaladas.",
     "defaultEnabled": "Usar en conversaciones nuevas",
@@ -544,14 +544,19 @@
         "install": "Instalando",
         "update": "Actualizando",
         "upgrade": "Actualizando a la última",
-        "remove": "Quitando"
+        "remove": "Quitando",
+        "terminal_install": "Instalando en el aelix del terminal",
+        "terminal_remove": "Quitando del aelix del terminal",
+        "terminal_set_enabled": "Cambiando el aelix del terminal",
+        "terminal_state": "Leyendo el aelix del terminal"
       },
       "phases": {
         "checking": "Comprobar",
         "preparing": "Preparar",
         "installing": "Aplicar",
         "verifying": "Verificar",
-        "switched": "Listo"
+        "switched": "Listo",
+        "completed": "Hecho"
       },
       "cancel": "Detener",
       "switched": "Listo. Se aplica desde el siguiente inicio del agente.",
@@ -607,8 +612,8 @@
       "onlineDisabled": "La actualización descarga del índice de paquetes o del repositorio Git, y las instalaciones en línea están desactivadas."
     },
     "terminal": {
-      "title": "aelix del terminal (solo lectura)",
-      "description": "Extensiones instaladas para aelix en tu terminal. Las conversaciones de Studio no las usan. Instálalas y quítalas con aelix en el terminal.",
+      "title": "aelix del terminal",
+      "description": "Extensiones de aelix en tu terminal. Las conversaciones de Studio no las usan. Aquí puedes instalarlas, quitarlas y desactivarlas o activarlas: cada cambio ejecuta ese aelix después de que lo confirmes, y Studio no puede comprobarlo ni deshacerlo.",
       "summary": "Entornos: {{environments}} · Entradas globales: {{global}}",
       "reading": "Leyendo…",
       "status": {
@@ -647,7 +652,102 @@
         "unknown": "forma desconocida"
       },
       "truncatedGlobal": "No se leyeron todas las entradas.",
-      "searched": "Ubicaciones revisadas"
+      "searched": "Ubicaciones revisadas",
+      "actions": {
+        "install": "Instalar aquí",
+        "checkState": "Ver estado",
+        "release": "Desbloquear"
+      },
+      "selectionsHint": "Activada o desactivada según la configuración de este aelix. Un cambio se aplica la próxima vez que se inicie aelix.",
+      "noSelections": "Este aelix no muestra extensiones que activar o desactivar.",
+      "installTitle": "Instalar en el aelix del terminal",
+      "confirm": {
+        "title": {
+          "install": "¿Instalar en el aelix del terminal?",
+          "remove": "¿Quitar del aelix del terminal?",
+          "disable": "¿Desactivar en el aelix del terminal?",
+          "enable": "¿Activar en el aelix del terminal?",
+          "state": "¿Ver el estado del aelix del terminal?",
+          "release": "¿Desbloquear este entorno?"
+        },
+        "ok": {
+          "install": "Instalar",
+          "remove": "Quitar",
+          "disable": "Desactivar",
+          "enable": "Activar",
+          "state": "Ver",
+          "release": "Desbloquear"
+        },
+        "body": {
+          "install": "Studio instala {{subject}} con el propio aelix de este entorno:",
+          "remove": "Studio quita {{subject}} con el propio aelix de este entorno:",
+          "disable": "Studio desactiva {{subject}} en la configuración de este aelix:",
+          "enable": "Studio activa {{subject}} en la configuración de este aelix:",
+          "state": "Studio pregunta a este aelix qué extensiones están activadas:",
+          "release": "Sigue en ejecución en este entorno: {{subject}}"
+        },
+        "runs": {
+          "install": "Esto ejecuta la CLI del terminal (aelix) y su instalador (pip o uv). El instalador instala el paquete y lo que necesita; un paquete de código fuente también ejecuta su código de compilación.",
+          "remove": "Esto ejecuta la CLI del terminal (aelix) y su instalador (pip o uv) para quitar el paquete. Las dependencias que se instalaron con él se quedan.",
+          "change": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para aplicar el cambio. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal.",
+          "state": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para leer el estado. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal. Abrir esta pantalla por sí solo nunca ejecuta nada.",
+          "release": "Puede que todavía esté cambiando archivos aquí. Si desbloqueas y haces otro cambio ahora, ambos pueden mezclarse y este aelix puede dejar de funcionar. Studio no detiene el proceso."
+        },
+        "shared": "El ajuste es compartido: desde el próximo inicio se aplica a todos los aelix del terminal que usan la misma configuración, no solo a este.",
+        "alsoInstalls": "Todos los aelix del terminal comparten un registro de las extensiones instaladas. Estos, instalados con uv tool, también pueden instalar la extensión la próxima vez que se inicien: {{locations}}",
+        "package": "aelix quita el paquete {{package}} completo.",
+        "alsoRemoved": "Estas extensiones están en el mismo paquete y se quitan con él: {{extensions}}",
+        "noUndo": "Este entorno no pertenece a Studio: no puede comprobar ni deshacer el cambio allí."
+      },
+      "result": {
+        "done": {
+          "terminal_install": "Instalado. El aelix del terminal lo tendrá desde su próximo inicio.",
+          "terminal_remove": "Quitado.",
+          "terminal_set_enabled": "Guardado. Se aplica la próxima vez que se inicie aelix.",
+          "terminal_state": "Leído. La lista de abajo muestra lo que activa este aelix."
+        },
+        "check": {
+          "terminal_install": "Instalado, pero hay que revisarlo: consulta abajo.",
+          "terminal_remove": "Quitado, pero hay que revisarlo: consulta abajo.",
+          "terminal_set_enabled": "Guardado, pero hay que revisarlo: consulta abajo.",
+          "terminal_state": "Leído, pero hay que revisarlo: consulta abajo."
+        },
+        "manifestUnbound": "Instalado, pero aelix no vinculó su manifiesto de plugin o se negó a cargarlo: puede cargar solo el código o nada.",
+        "cliBroken": "Este aelix ya no se inicia tras el cambio. Revisa los cambios de abajo y repáralo en el terminal, por ejemplo con `uv tool install --reinstall aelix` o `pipx reinstall aelix`.",
+        "changes": "Cambiado en este entorno:",
+        "noChanges": "Ningún paquete cambió.",
+        "added": "añadido ({{version}})",
+        "removed": "quitado ({{version}})",
+        "changed": "{{before}} → {{after}}",
+        "noRollback": "Estos cambios se mantienen: Studio no deshace cambios en el aelix del terminal.",
+        "cancelled": "Detenido. Lo que el instalador ya cambió se mantiene; consulta la lista de abajo.",
+        "unverified": {
+          "METADATA_PROBLEMS": "Algunos metadatos de paquetes no se pudieron leer o están duplicados: la lista de cambios puede estar incompleta.",
+          "AFTER_UNREADABLE": "No se pudo leer el entorno tras el cambio: no se sabe qué cambió.",
+          "HEALTH_NOT_CHECKED": "No se comprobó si este aelix sigue iniciándose.",
+          "CLEANUP_FAILED": "Quedó una carpeta temporal del cambio.",
+          "PROCESSES_REMAINING": "Algo que inició este cambio sigue en ejecución ({{processes}}), así que el resultado aún puede cambiar. El entorno queda bloqueado hasta que termine; también puedes desbloquearlo en la lista.",
+          "ABNORMAL_EXIT": "Este aelix respondió y luego terminó con un error: lo que dijo puede no ser cierto."
+        },
+        "exitCode": "Código de salida de aelix: {{code}}",
+        "extensionProcesses": "Una extensión dejó algo en ejecución después de que aelix terminara ({{processes}}). Studio no lo toca."
+      },
+      "unmanaged": "No se puede cambiar aquí. Studio solo cambia un aelix que tenga su propio entorno virtual, como el que crean uv tool o pipx.",
+      "globalHint": "Estos elementos no se pueden quitar aquí. Para desactivarlos o activarlos, mira el estado de un aelix de arriba.",
+      "errors": {
+        "AMBIGUOUS_NAME": "No se puede saber con seguridad qué extensión quitaría aelix, así que no se quitó nada. Quítala en el terminal con aelix extension remove.",
+        "BUNDLE_OVERLAP": "Este paquete reemplazaría archivos del propio aelix, así que no se instaló.",
+        "BUNDLE_VERSION_CONFLICT": "Esta extensión necesita una versión de aelix distinta de la de este entorno, así que no se instaló. Si necesita una más reciente, actualiza aelix en el terminal, por ejemplo con `uv tool upgrade aelix` o `pipx upgrade aelix`.",
+        "INVALID_INPUT": "Algunos valores no son válidos, o este es un paquete del propio aelix. Actualiza el propio aelix en el terminal.",
+        "INSTALLER_NOT_RUN": "No se pudo usar el instalador de este entorno (pip o uv). El motivo está en «Detalles».",
+        "REQUEST_MISMATCH": "El resultado no es lo que se pidió. Lo que ya cambió se queda en este entorno.",
+        "SHARED_DISTRIBUTION_FILES": "Esta extensión registra como suyos archivos del propio aelix. Al quitarla también se borrarían, así que no se quitó.",
+        "STARTUP_CODE": "El cambio trajo a este entorno código que se ejecuta cada vez que se inicia su Python, así que Studio no volvió a iniciar este aelix. El código sigue ahí.",
+        "STATE_NOT_CONFIRMED": "Este aelix terminó con un error después de responder, así que su estado no es fiable. Vuelve a verlo.",
+        "EXTENSION_GONE": "Esta extensión ya no está en este aelix. Vuelve a ver el estado."
+      },
+      "held": "Bloqueado: algo que inició aquí una instalación o eliminación anterior sigue en ejecución ({{processes}}). Se desbloquea solo cuando termine.",
+      "unnamedProcess": "un proceso sin nombre conocido"
     },
     "gitDiagnostic": {
       "authentication": "Falló la autenticación de Git. Compruebe la cuenta, la clave SSH o el asistente de credenciales de este repositorio.",
@@ -719,7 +819,18 @@
       "UNAVAILABLE": "Studio no pudo responder. Inténtalo de nuevo.",
       "CONNECTION_LOST": "La conexión se perdió antes de la respuesta. Revisa la lista antes de reintentar.",
       "INSECURE_TRANSPORT": "Las credenciales del proxy no se enviaron por esta conexión sin cifrar.",
-      "UNKNOWN": "Ocurrió algo inesperado."
+      "UNKNOWN": "Ocurrió algo inesperado.",
+      "CONFIRMATION_REQUIRED": "El cambio no se confirmó, así que no se ejecutó nada.",
+      "TERMINAL_ENVIRONMENT_UNAVAILABLE": "Ahora no se puede cambiar este entorno del terminal: ya no se encuentra como antes o pertenece a Studio. Actualiza la lista.",
+      "SELECTIONS_UNSUPPORTED": "Este aelix no puede informar ni cambiar qué extensiones están activadas. Actualiza aelix (0.1.0 o posterior) y vuelve a intentarlo.",
+      "SELECTIONS_NOT_ANSWERED": "Este aelix terminó antes de responder; no se cambió nada. Puede deberse a una de sus extensiones o a que es anterior a la versión 0.1.0. Inicia aelix en el terminal para ver el motivo.",
+      "SELECTION_REFUSED": "aelix rechazó cambiar esta extensión.",
+      "SELECTION_NOT_CONFIRMED": "El cambio se envió, pero no se pudo confirmar. Puede estar guardado: vuelve a ver el estado.",
+      "TERMINAL_STILL_RUNNING": "Algo que inició una instalación o eliminación anterior en este entorno sigue en ejecución. Espera a que termine o desbloquea el entorno en la lista.",
+      "TERMINAL_LOCK_CHANGED": "Mientras se te preguntaba, se inició otra cosa en este entorno, así que sigue bloqueado. La lista muestra lo que está en ejecución ahora.",
+      "TERMINAL_PACKAGE_CHANGED": "Este paquete ha cambiado desde que se leyó la lista: ahora tiene otras extensiones que las que se te mostraron. No se quitó nada. Revisa la lista e inténtalo de nuevo.",
+      "TERMINAL_GIT_SUBDIRECTORY": "Aún no se puede instalar un subdirectorio de Git en el aelix del terminal. Instala el repositorio sin subdirectorio o un wheel.",
+      "TERMINAL_PRIVATE_GIT": "Mientras el Git privado esté activado, aún no se puede instalar nada desde Git en el aelix del terminal. Desactívalo en los ajustes de instalación para instalar un repositorio público, o instala un wheel."
     }
   },
   "modelDescription": "Configura proveedores de LLM y claves de API para usar en todos los asistentes. Solo Aion CLI admite modelos personalizados; los demás agentes usan sus modelos integrados.",

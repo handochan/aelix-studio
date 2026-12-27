@@ -12,6 +12,7 @@
 
 import { ipcBridge } from '@/common';
 import { onUserChange, useAuth } from '@/renderer/hooks/context/AuthContext';
+import type { TerminalCliEnvironment } from '@aionui/web-host';
 import { Alert, Button, Collapse, Message, Modal, Popconfirm, Spin } from '@arco-design/web-react';
 import { Plus, Return } from '@icon-park/react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -21,7 +22,8 @@ import SettingsPageWrapper from '../../components/SettingsPageWrapper';
 import CredentialsPrompt from './dialogs/CredentialsPrompt';
 import InstallModal, { type InstallPreset } from './dialogs/InstallModal';
 import OperationView from './dialogs/OperationView';
-import { useQuestions } from './dialogs/questions';
+import TerminalConfirm from './dialogs/TerminalConfirm';
+import { firstClicksOnly, useQuestions } from './dialogs/questions';
 import InstallSettings from './InstallSettings';
 import ExtensionList from './list/ExtensionList';
 import TerminalSection from './list/TerminalSection';
@@ -68,7 +70,8 @@ const AgentExtensionsSettings: React.FC = () => {
 
 const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
   const { t } = useTranslation();
-  const [install, setInstall] = useState<InstallPreset>();
+  /** The open install dialog: what it starts with, and the terminal CLI environment it installs into, if any. */
+  const [install, setInstall] = useState<InstallPreset & { into?: TerminalCliEnvironment }>();
   /** The host is Windows; undefined until that is known (Git stays off until then). */
   const [windows, setWindows] = useState<boolean | undefined>(undefined);
   const pickWheel = useCallback(() => pickWheelOnHost(t('settings.agentExtensions.install.wheelFilter')), [t]);
@@ -83,7 +86,10 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
     }),
     [questions.asks, t]
   );
-  const { transport, list, settings, terminal, operation, savingSettings, actions } = useAgentExtensions(asks, owner);
+  const { transport, list, settings, terminal, selections, operation, savingSettings, actions } = useAgentExtensions(
+    asks,
+    owner
+  );
 
   useEffect(() => {
     // The host's platform (the backend runs there, in the app and the WebUI alike), taken only
@@ -272,6 +278,13 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
           loading={terminal.loading}
           failure={terminal.failure?.code}
           onRefresh={() => void actions.refreshTerminal()}
+          selections={selections}
+          busy={busy}
+          onInstall={(into) => setInstall({ tab: onlineAllowed ? 'index' : 'file', into })}
+          onRemove={(environment, extension) => void actions.terminalRemove(environment, extension)}
+          onCheckState={(environment) => void actions.terminalState(environment)}
+          onSetEnabled={(environment, row, enabled) => void actions.terminalSetEnabled(environment, row, enabled)}
+          onRelease={(environment) => void actions.terminalRelease(environment)}
         />
       </div>
 
@@ -283,10 +296,17 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         windows={windows}
         proxy={state?.settings.proxy ?? null}
         pickWheel={pickWheel}
+        terminal={
+          install?.into && {
+            location: install.into.location,
+            privateGit: state?.settings.privateGit ?? false,
+          }
+        }
         onCancel={() => setInstall(undefined)}
         onSubmit={(source) => {
           setInstall(undefined);
-          void actions.install(source);
+          if (install?.into) void actions.terminalInstall(install.into, source);
+          else void actions.install(source);
         }}
       />
       <OperationView
@@ -295,6 +315,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         onCancel={() => void actions.cancel()}
         onClose={() => operation && actions.dismiss(operation.operationId)}
       />
+      <TerminalConfirm question={open.terminal} />
       <CredentialsPrompt
         question={open.credentials}
         visible={open.credentials !== undefined}
@@ -304,6 +325,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         onDone={(result) => open.credentials?.answer(result)}
       />
       <Modal
+        {...firstClicksOnly}
         unmountOnExit
         visible={open.insecure !== undefined}
         title={t('settings.agentExtensions.insecure.title')}
@@ -318,6 +340,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         {t('settings.agentExtensions.insecure.body')}
       </Modal>
       <Modal
+        {...firstClicksOnly}
         unmountOnExit
         visible={open.unpin !== undefined}
         title={t('settings.agentExtensions.upgrade.unpinTitle')}
@@ -329,6 +352,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         {t('settings.agentExtensions.upgrade.unpinBody', { name: open.unpin?.entry.name ?? '' })}
       </Modal>
       <Modal
+        {...firstClicksOnly}
         unmountOnExit
         visible={open.pinned !== undefined}
         title={t('settings.agentExtensions.upgrade.pinnedTitle')}

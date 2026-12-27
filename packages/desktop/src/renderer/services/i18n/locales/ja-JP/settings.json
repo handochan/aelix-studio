@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "エージェント拡張",
     "title": "エージェント拡張",
-    "description": "Aelix エージェントにコマンド・ツール・MCP サーバーを追加する Python 拡張です。Studio は専用の領域にインストールし、アプリやターミナルの aelix は変更しません。",
+    "description": "Aelix エージェントにコマンド・ツール・MCP サーバーを追加する Python 拡張です。Studio はアプリとは別の専用領域にインストールします。ターミナルの aelix は下で別に扱います。",
     "appliesAt": "変更は次のエージェント起動から適用されます（新しい会話、またはエージェントの再起動時）。実行中の会話は開始時の状態のままです。",
     "empty": "エージェント拡張はまだインストールされていません。",
     "defaultEnabled": "新しい会話で既定で使う",
@@ -556,14 +556,19 @@
         "install": "インストール中",
         "update": "更新中",
         "upgrade": "最新に更新中",
-        "remove": "削除中"
+        "remove": "削除中",
+        "terminal_install": "ターミナルの aelix にインストール中",
+        "terminal_remove": "ターミナルの aelix から削除中",
+        "terminal_set_enabled": "ターミナルの aelix を変更中",
+        "terminal_state": "ターミナルの aelix を読み取り中"
       },
       "phases": {
         "checking": "確認",
         "preparing": "準備",
         "installing": "適用",
         "verifying": "検証",
-        "switched": "完了"
+        "switched": "完了",
+        "completed": "完了"
       },
       "cancel": "中止",
       "switched": "完了しました。次のエージェント起動から適用されます。",
@@ -619,8 +624,8 @@
       "onlineDisabled": "更新はパッケージインデックスまたは Git リポジトリからダウンロードしますが、オンラインインストールがオフになっています。"
     },
     "terminal": {
-      "title": "ターミナルの aelix（読み取り専用）",
-      "description": "ターミナルの aelix にインストールされた拡張です。Studio の会話では使われません。インストールと削除はターミナルの aelix で行ってください。",
+      "title": "ターミナルの aelix",
+      "description": "ターミナルで使う aelix の拡張機能です。Studio の会話では使われません。ここでインストール・削除・オフ/オンができます。変更のたびに確認のうえでその aelix を実行し、Studio は変更を検証も取り消しもできません。",
       "summary": "環境 {{environments}} 件 · グローバル項目 {{global}} 件",
       "reading": "読み取り中…",
       "status": {
@@ -659,7 +664,102 @@
         "unknown": "不明な形式"
       },
       "truncatedGlobal": "すべての項目は読み取れませんでした。",
-      "searched": "探した場所"
+      "searched": "探した場所",
+      "actions": {
+        "install": "ここにインストール",
+        "checkState": "状態を確認",
+        "release": "ロックを解除"
+      },
+      "selectionsHint": "この aelix の設定によるオン/オフです。変更は aelix の次回起動時に反映されます。",
+      "noSelections": "この aelix にはオン/オフできる拡張機能がありません。",
+      "installTitle": "ターミナルの aelix にインストール",
+      "confirm": {
+        "title": {
+          "install": "ターミナルの aelix にインストールしますか？",
+          "remove": "ターミナルの aelix から削除しますか？",
+          "disable": "ターミナルの aelix でオフにしますか？",
+          "enable": "ターミナルの aelix でオンにしますか？",
+          "state": "ターミナルの aelix の状態を確認しますか？",
+          "release": "この環境のロックを解除しますか？"
+        },
+        "ok": {
+          "install": "インストール",
+          "remove": "削除",
+          "disable": "オフにする",
+          "enable": "オンにする",
+          "state": "確認",
+          "release": "ロックを解除"
+        },
+        "body": {
+          "install": "Studio はこの環境の aelix で {{subject}} をインストールします：",
+          "remove": "Studio はこの環境の aelix で {{subject}} を削除します：",
+          "disable": "Studio はこの aelix の設定で {{subject}} をオフにします：",
+          "enable": "Studio はこの aelix の設定で {{subject}} をオンにします：",
+          "state": "Studio がこの aelix に、オンの拡張機能を問い合わせます：",
+          "release": "この環境でまだ動いています：{{subject}}"
+        },
+        "runs": {
+          "install": "ターミナル CLI（aelix）とそのインストーラー（pip または uv）を実行します。インストーラーがパッケージと必要な依存関係をインストールし、ソースパッケージの場合はビルドコードも実行します。",
+          "remove": "ターミナル CLI（aelix）とそのインストーラー（pip または uv）を実行してパッケージを削除します。一緒に入った依存関係は残ります。",
+          "change": "ターミナル CLI（aelix）と、その CLI にインストールされた拡張機能を実行して変更を適用します。ターミナルで aelix を起動するときと同様に、それらの拡張機能のコードが実行されます。",
+          "state": "ターミナル CLI（aelix）と、その CLI にインストールされた拡張機能を実行して状態を読み取ります。ターミナルで aelix を起動するときと同様に、それらの拡張機能のコードが実行されます。この画面を開くだけでは何も実行しません。",
+          "release": "このプロセスがまだファイルを変更している可能性があります。今解除して別の変更をすると、二つの変更が混ざり、この aelix が動かなくなることがあります。Studio はこのプロセスを終了しません。"
+        },
+        "shared": "この設定は共有されます。この aelix だけでなく、同じ設定を使うすべてのターミナル aelix に次回起動から反映されます。",
+        "alsoInstalls": "インストールの記録はすべてのターミナル aelix で共有されます。uv tool で入れた次の aelix も、次回起動時にこの拡張機能をインストールすることがあります：{{locations}}",
+        "package": "aelix はパッケージ {{package}} 全体を削除します。",
+        "alsoRemoved": "同じパッケージにある次の拡張機能も一緒に削除されます：{{extensions}}",
+        "noUndo": "この環境は Studio のものではないため、Studio は変更を検証も取り消しもできません。"
+      },
+      "result": {
+        "done": {
+          "terminal_install": "インストールしました。ターミナルの aelix の次回起動から使えます。",
+          "terminal_remove": "削除しました。",
+          "terminal_set_enabled": "保存しました。aelix の次回起動時に反映されます。",
+          "terminal_state": "読み取りました。下の一覧がこの aelix でオンの拡張機能です。"
+        },
+        "check": {
+          "terminal_install": "インストールしましたが、確認が必要です。下の内容を見てください。",
+          "terminal_remove": "削除しましたが、確認が必要です。下の内容を見てください。",
+          "terminal_set_enabled": "保存しましたが、確認が必要です。下の内容を見てください。",
+          "terminal_state": "読み取りましたが、確認が必要です。下の内容を見てください。"
+        },
+        "manifestUnbound": "インストールしましたが、aelix がプラグインマニフェストを結び付けなかったか、読み込みを拒否しました。コードのみ読み込まれるか、まったく読み込まれない可能性があります。",
+        "cliBroken": "変更後、この aelix が起動しません。下の変更を確認し、ターミナルで修復してください（例：`uv tool install --reinstall aelix` または `pipx reinstall aelix`）。",
+        "changes": "この環境で変わったもの：",
+        "noChanges": "変わったパッケージはありません。",
+        "added": "追加（{{version}}）",
+        "removed": "削除（{{version}}）",
+        "changed": "{{before}} → {{after}}",
+        "noRollback": "これらの変更は残ります。Studio はターミナルの aelix の変更を取り消しません。",
+        "cancelled": "停止しました。インストーラーがすでに変更したものは残ります。下の一覧を確認してください。",
+        "unverified": {
+          "METADATA_PROBLEMS": "そこにある一部のパッケージメタデータを読み取れないか重複しています。変更の一覧が不完全な可能性があります。",
+          "AFTER_UNREADABLE": "変更後に環境を読み取れませんでした。何が変わったかは不明です。",
+          "HEALTH_NOT_CHECKED": "この aelix がまだ起動するかは確認していません。",
+          "CLEANUP_FAILED": "変更の一時フォルダーが残りました。",
+          "PROCESSES_REMAINING": "この変更が起動したプロセスがまだ動いているため（{{processes}}）、結果がさらに変わる可能性があります。終了するまでこの環境をロックします。一覧から解除することもできます。",
+          "ABNORMAL_EXIT": "この aelix は応答した後、エラーで終了しました。応答内容が正しくない可能性があります。"
+        },
+        "exitCode": "aelix の終了コード：{{code}}",
+        "extensionProcesses": "拡張機能が起動したプロセスが、aelix の終了後も動いています（{{processes}}）。Studio は触れません。"
+      },
+      "unmanaged": "ここでは変更できません。Studio が変更するのは、uv tool や pipx で入れたもののように専用の仮想環境を持つ aelix だけです。",
+      "globalHint": "これらはここでは削除できません。オン/オフを切り替えるには、上の aelix の状態を確認してください。",
+      "errors": {
+        "AMBIGUOUS_NAME": "aelix がどの拡張機能を削除するか確実に判断できないため、何も削除しませんでした。ターミナルで aelix extension remove を使って削除してください。",
+        "BUNDLE_OVERLAP": "aelix 自身のファイルを置き換えるパッケージのため、インストールしませんでした。",
+        "BUNDLE_VERSION_CONFLICT": "この環境の aelix とは別のバージョンを必要とする拡張機能のため、インストールしませんでした。より新しいバージョンが必要な場合は、ターミナルで aelix を更新してください（例：`uv tool upgrade aelix` または `pipx upgrade aelix`）。",
+        "INVALID_INPUT": "正しくない値があるか、aelix 自身のパッケージです。aelix 自身はターミナルで更新してください。",
+        "INSTALLER_NOT_RUN": "この環境のインストーラー（pip または uv）を使えませんでした。理由は「詳細」にあります。",
+        "REQUEST_MISMATCH": "結果が依頼した内容と異なります。すでに変わったものはこの環境に残っています。",
+        "SHARED_DISTRIBUTION_FILES": "aelix 自身のファイルを自分のものとして記録している拡張機能です。削除するとそのファイルも消えるため、削除しませんでした。",
+        "STARTUP_CODE": "この環境の Python が起動するたびに実行されるコードが変更に含まれていたため、Studio はこの aelix を再び起動しませんでした。そのコードは残っています。",
+        "STATE_NOT_CONFIRMED": "この aelix は応答後にエラーで終了したため、状態を信頼できません。もう一度確認してください。",
+        "EXTENSION_GONE": "この拡張機能はこの aelix にもうありません。状態をもう一度確認してください。"
+      },
+      "held": "ロック中：以前のインストールまたは削除がここで起動したプロセスがまだ動いています（{{processes}}）。終了すると自動で解除されます。",
+      "unnamedProcess": "名前の分からないプロセス"
     },
     "gitDiagnostic": {
       "authentication": "Git の認証に失敗しました。このリポジトリのアカウント、SSH 鍵、または認証ヘルパーを確認してください。",
@@ -731,7 +831,18 @@
       "UNAVAILABLE": "Studio が応答できませんでした。もう一度お試しください。",
       "CONNECTION_LOST": "応答を受け取る前に接続が切れました。再試行の前に一覧を確認してください。",
       "INSECURE_TRANSPORT": "暗号化されていない接続のため、プロキシの認証情報を送信しませんでした。",
-      "UNKNOWN": "予期しない問題が発生しました。"
+      "UNKNOWN": "予期しない問題が発生しました。",
+      "CONFIRMATION_REQUIRED": "変更が確認されなかったため、何も実行しませんでした。",
+      "TERMINAL_ENVIRONMENT_UNAVAILABLE": "現在このターミナル環境は変更できません。以前と同じ環境として見つからないか、Studio の環境です。一覧を更新してください。",
+      "SELECTIONS_UNSUPPORTED": "この aelix は拡張機能のオン/オフを報告・変更できません。aelix を 0.1.0 以降に更新してから再試行してください。",
+      "SELECTIONS_NOT_ANSWERED": "この aelix は応答する前に終了しました。変更はありません。拡張機能が原因か、aelix が 0.1.0 より古い可能性があります。ターミナルで aelix を起動して理由を確認してください。",
+      "SELECTION_REFUSED": "aelix がこの拡張機能の変更を拒否しました。",
+      "SELECTION_NOT_CONFIRMED": "変更を送りましたが、確認できませんでした。保存されている可能性があります。状態をもう一度確認してください。",
+      "TERMINAL_STILL_RUNNING": "以前のインストールまたは削除がこの環境で起動したプロセスがまだ動いています。終了するまで待つか、一覧でロックを解除してください。",
+      "TERMINAL_LOCK_CHANGED": "確認している間にこの環境で別のプロセスが始まったため、ロックは解除していません。いま動いているものは一覧にあります。",
+      "TERMINAL_PACKAGE_CHANGED": "一覧を読み取った後にこのパッケージが変わり、表示したものとは違う拡張機能が入っています。何も削除していません。一覧を確認してからもう一度お試しください。",
+      "TERMINAL_GIT_SUBDIRECTORY": "Git のサブディレクトリは、まだターミナルの aelix にインストールできません。サブディレクトリなしでリポジトリを、または wheel をインストールしてください。",
+      "TERMINAL_PRIVATE_GIT": "プライベート Git がオンの間は、まだターミナルの aelix に Git からインストールできません。インストール設定でオフにして公開リポジトリをインストールするか、wheel をインストールしてください。"
     }
   },
   "modelDescription": "すべてのアシスタントで使用する LLM プロバイダーと API キーを設定します。カスタムモデルに対応するのは Aion CLI のみで、他のエージェントは各自の組み込みモデルを使用します。",

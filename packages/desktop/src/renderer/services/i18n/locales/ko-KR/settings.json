@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "에이전트 확장",
     "title": "에이전트 확장",
-    "description": "Aelix 에이전트에 명령·도구·MCP 서버를 더하는 Python 확장입니다. Studio가 자기 공간에 설치하며, 앱과 터미널의 aelix는 바뀌지 않습니다.",
+    "description": "Aelix 에이전트에 명령·도구·MCP 서버를 더하는 Python 확장입니다. Studio가 앱과 따로 자기 공간에 설치합니다. 터미널의 aelix는 아래에서 따로 다룹니다.",
     "appliesAt": "변경은 다음 에이전트 시작부터 적용됩니다. 새 대화이거나 에이전트가 다시 시작될 때입니다. 실행 중인 대화는 시작할 때의 상태를 유지합니다.",
     "empty": "아직 설치한 에이전트 확장이 없습니다.",
     "defaultEnabled": "새 대화에서 기본 사용",
@@ -556,14 +556,19 @@
         "install": "설치 중",
         "update": "업데이트 중",
         "upgrade": "최신으로 업데이트 중",
-        "remove": "제거 중"
+        "remove": "제거 중",
+        "terminal_install": "터미널 aelix에 설치하는 중",
+        "terminal_remove": "터미널 aelix에서 제거하는 중",
+        "terminal_set_enabled": "터미널 aelix를 바꾸는 중",
+        "terminal_state": "터미널 aelix를 읽는 중"
       },
       "phases": {
         "checking": "확인",
         "preparing": "준비",
         "installing": "적용",
         "verifying": "검증",
-        "switched": "완료"
+        "switched": "완료",
+        "completed": "완료"
       },
       "cancel": "중지",
       "switched": "완료했습니다. 다음 에이전트 시작부터 적용됩니다.",
@@ -619,8 +624,8 @@
       "onlineDisabled": "업데이트는 패키지 인덱스나 Git 저장소에서 내려받는데, 온라인 설치가 꺼져 있습니다."
     },
     "terminal": {
-      "title": "터미널 aelix(읽기 전용)",
-      "description": "터미널의 aelix에 설치된 확장입니다. Studio 대화에서는 쓰지 않습니다. 설치와 제거는 터미널에서 aelix로 하세요.",
+      "title": "터미널 aelix",
+      "description": "터미널에서 쓰는 aelix의 확장입니다. Studio 대화에서는 쓰지 않습니다. 여기서 설치·제거하고 끄거나 켤 수 있습니다. 변경할 때마다 확인한 뒤 그 aelix를 실행하며, Studio가 검증하거나 되돌리지는 못합니다.",
       "summary": "환경 {{environments}}개 · 전역 항목 {{global}}개",
       "reading": "읽는 중…",
       "status": {
@@ -659,7 +664,102 @@
         "unknown": "알 수 없는 형식"
       },
       "truncatedGlobal": "모든 항목을 읽지는 못했습니다.",
-      "searched": "찾아본 위치"
+      "searched": "찾아본 위치",
+      "actions": {
+        "install": "여기에 설치",
+        "checkState": "상태 확인",
+        "release": "잠금 풀기"
+      },
+      "selectionsHint": "이 aelix의 설정에 따른 켜짐·꺼짐입니다. 바꾸면 aelix를 다음에 시작할 때 적용됩니다.",
+      "noSelections": "이 aelix에는 끄거나 켤 확장이 없습니다.",
+      "installTitle": "터미널 aelix에 설치",
+      "confirm": {
+        "title": {
+          "install": "터미널 aelix에 설치할까요?",
+          "remove": "터미널 aelix에서 제거할까요?",
+          "disable": "터미널 aelix에서 끌까요?",
+          "enable": "터미널 aelix에서 켤까요?",
+          "state": "터미널 aelix의 상태를 확인할까요?",
+          "release": "이 환경의 잠금을 풀까요?"
+        },
+        "ok": {
+          "install": "설치",
+          "remove": "제거",
+          "disable": "끄기",
+          "enable": "켜기",
+          "state": "확인",
+          "release": "잠금 풀기"
+        },
+        "body": {
+          "install": "Studio가 이 환경의 aelix로 {{subject}}을(를) 설치합니다:",
+          "remove": "Studio가 이 환경의 aelix로 {{subject}}을(를) 제거합니다:",
+          "disable": "Studio가 이 aelix의 설정에서 {{subject}}을(를) 끕니다:",
+          "enable": "Studio가 이 aelix의 설정에서 {{subject}}을(를) 켭니다:",
+          "state": "Studio가 이 aelix에 어떤 확장이 켜져 있는지 묻습니다:",
+          "release": "이 환경에서 아직 실행 중입니다: {{subject}}"
+        },
+        "runs": {
+          "install": "터미널 CLI(aelix)와 그 설치 도구(pip 또는 uv)를 실행합니다. 설치 도구가 패키지와 필요한 의존성을 설치하고, 소스 패키지라면 빌드 코드도 실행합니다.",
+          "remove": "터미널 CLI(aelix)와 그 설치 도구(pip 또는 uv)를 실행해 패키지를 제거합니다. 함께 설치된 의존성은 남습니다.",
+          "change": "터미널 CLI(aelix)와 그 CLI에 설치된 확장을 실행해 변경을 적용합니다. 터미널에서 aelix를 실행할 때처럼 그 확장의 코드가 실행됩니다.",
+          "state": "터미널 CLI(aelix)와 그 CLI에 설치된 확장을 실행해 상태를 읽습니다. 터미널에서 aelix를 실행할 때처럼 그 확장의 코드가 실행됩니다. 이 화면을 여는 것만으로는 아무것도 실행하지 않습니다.",
+          "release": "이 프로세스가 아직 파일을 바꾸고 있을 수 있습니다. 지금 풀고 다른 변경을 하면 두 변경이 섞여 이 aelix가 동작하지 않게 될 수 있습니다. Studio는 이 프로세스를 끝내지 않습니다."
+        },
+        "shared": "이 설정은 함께 씁니다. 이 aelix뿐 아니라 같은 설정을 쓰는 모든 터미널 aelix에 다음 시작부터 적용됩니다.",
+        "alsoInstalls": "설치 기록은 모든 터미널 aelix가 함께 씁니다. uv tool로 설치한 다음 aelix도 다음에 시작할 때 이 확장을 설치할 수 있습니다: {{locations}}",
+        "package": "aelix는 패키지 {{package}}을(를) 통째로 제거합니다.",
+        "alsoRemoved": "같은 패키지에 있는 다음 확장도 함께 사라집니다: {{extensions}}",
+        "noUndo": "이 환경은 Studio의 것이 아니므로 Studio가 변경을 검증하거나 되돌릴 수 없습니다."
+      },
+      "result": {
+        "done": {
+          "terminal_install": "설치했습니다. 터미널 aelix를 다음에 시작할 때부터 쓸 수 있습니다.",
+          "terminal_remove": "제거했습니다.",
+          "terminal_set_enabled": "저장했습니다. aelix를 다음에 시작할 때 적용됩니다.",
+          "terminal_state": "읽었습니다. 아래 목록이 이 aelix가 켜는 확장입니다."
+        },
+        "check": {
+          "terminal_install": "설치했지만 확인이 필요합니다. 아래 내용을 보세요.",
+          "terminal_remove": "제거했지만 확인이 필요합니다. 아래 내용을 보세요.",
+          "terminal_set_enabled": "저장했지만 확인이 필요합니다. 아래 내용을 보세요.",
+          "terminal_state": "읽었지만 확인이 필요합니다. 아래 내용을 보세요."
+        },
+        "manifestUnbound": "설치했지만 aelix가 플러그인 manifest를 결합하지 않았거나 로드를 거부했습니다. 코드만 로드되거나 전혀 로드되지 않을 수 있습니다.",
+        "cliBroken": "변경 뒤 이 aelix가 시작되지 않습니다. 아래 바뀐 것을 확인하고 터미널에서 고치세요(예: `uv tool install --reinstall aelix` 또는 `pipx reinstall aelix`).",
+        "changes": "이 환경에서 바뀐 것:",
+        "noChanges": "바뀐 패키지가 없습니다.",
+        "added": "추가됨 ({{version}})",
+        "removed": "제거됨 ({{version}})",
+        "changed": "{{before}} → {{after}}",
+        "noRollback": "이 변경은 남습니다. Studio는 터미널 aelix의 변경을 되돌리지 않습니다.",
+        "cancelled": "중지했습니다. 설치 도구가 이미 바꾼 것은 남습니다. 아래 목록을 확인하세요.",
+        "unverified": {
+          "METADATA_PROBLEMS": "그곳의 패키지 메타데이터 일부를 읽지 못했거나 중복이 있습니다. 바뀐 것 목록이 빠질 수 있습니다.",
+          "AFTER_UNREADABLE": "변경 뒤 환경을 읽지 못했습니다. 무엇이 바뀌었는지 알 수 없습니다.",
+          "HEALTH_NOT_CHECKED": "이 aelix가 아직 시작되는지 확인하지 않았습니다.",
+          "CLEANUP_FAILED": "변경의 임시 폴더가 남았습니다.",
+          "PROCESSES_REMAINING": "이 변경이 시작한 프로세스가 아직 실행 중이라({{processes}}) 결과가 더 바뀔 수 있습니다. 끝날 때까지 이 환경을 잠급니다. 목록에서 직접 풀 수도 있습니다.",
+          "ABNORMAL_EXIT": "이 aelix가 답한 뒤 오류로 끝났습니다. 답한 내용이 맞지 않을 수 있습니다."
+        },
+        "exitCode": "aelix 종료 코드: {{code}}",
+        "extensionProcesses": "확장이 시작한 프로세스가 aelix가 끝난 뒤에도 실행 중입니다({{processes}}). Studio는 건드리지 않습니다."
+      },
+      "unmanaged": "여기서는 바꿀 수 없습니다. Studio는 uv tool이나 pipx로 설치한 것처럼 자기 가상 환경이 있는 aelix만 바꿉니다.",
+      "globalHint": "이 항목은 여기서 제거할 수 없습니다. 끄거나 켜려면 위 aelix의 상태를 확인하세요.",
+      "errors": {
+        "AMBIGUOUS_NAME": "aelix가 어느 확장을 제거할지 확실하지 않아 아무것도 제거하지 않았습니다. 터미널에서 aelix extension remove로 제거하세요.",
+        "BUNDLE_OVERLAP": "aelix 자신의 파일을 덮어쓰는 패키지라 설치하지 않았습니다.",
+        "BUNDLE_VERSION_CONFLICT": "이 환경에 있는 aelix와 다른 버전이 필요한 확장이라 설치하지 않았습니다. 더 새로운 버전이 필요하면 터미널에서 aelix를 업데이트하세요(예: `uv tool upgrade aelix` 또는 `pipx upgrade aelix`).",
+        "INVALID_INPUT": "올바르지 않은 값이 있거나 aelix 자신의 패키지입니다. aelix 자신은 터미널에서 업데이트하세요.",
+        "INSTALLER_NOT_RUN": "이 환경의 설치 도구(pip 또는 uv)를 쓸 수 없습니다. 이유는 \"자세히\"에 있습니다.",
+        "REQUEST_MISMATCH": "결과가 요청과 다릅니다. 이미 바뀐 것은 이 환경에 남아 있습니다.",
+        "SHARED_DISTRIBUTION_FILES": "aelix 자신의 파일을 자기 것으로 적은 확장입니다. 제거하면 그 파일도 지워지므로 제거하지 않았습니다.",
+        "STARTUP_CODE": "이 환경의 Python이 시작할 때마다 실행되는 코드가 변경과 함께 들어왔습니다. 그래서 Studio는 이 aelix를 다시 시작하지 않았습니다. 그 코드는 남아 있습니다.",
+        "STATE_NOT_CONFIRMED": "이 aelix가 답한 뒤 오류로 끝나 상태를 믿을 수 없습니다. 다시 확인하세요.",
+        "EXTENSION_GONE": "이 확장은 더 이상 이 aelix에 없습니다. 상태를 다시 확인하세요."
+      },
+      "held": "잠김: 이전 설치나 제거가 여기서 시작한 프로세스가 아직 실행 중입니다({{processes}}). 끝나면 저절로 풀립니다.",
+      "unnamedProcess": "이름을 알 수 없는 프로세스"
     },
     "gitDiagnostic": {
       "authentication": "Git 인증에 실패했습니다. 이 저장소에 사용하는 계정, SSH 키 또는 인증 도우미를 확인하세요.",
@@ -731,7 +831,18 @@
       "UNAVAILABLE": "Studio가 응답하지 못했습니다. 다시 시도하세요.",
       "CONNECTION_LOST": "응답을 받기 전에 연결이 끊겼습니다. 다시 시도하기 전에 목록을 확인하세요.",
       "INSECURE_TRANSPORT": "암호화되지 않은 연결이라 프록시 인증 정보를 보내지 않았습니다.",
-      "UNKNOWN": "예상하지 못한 문제가 생겼습니다."
+      "UNKNOWN": "예상하지 못한 문제가 생겼습니다.",
+      "CONFIRMATION_REQUIRED": "변경을 확인하지 않아 아무것도 실행하지 않았습니다.",
+      "TERMINAL_ENVIRONMENT_UNAVAILABLE": "지금은 이 터미널 환경을 바꿀 수 없습니다. 이전과 같은 환경으로 찾지 못했거나 Studio의 환경입니다. 목록을 새로 고치세요.",
+      "SELECTIONS_UNSUPPORTED": "이 aelix는 켜진 확장을 알려 주거나 바꾸지 못합니다. aelix를 0.1.0 이상으로 업데이트한 뒤 다시 시도하세요.",
+      "SELECTIONS_NOT_ANSWERED": "이 aelix가 답하기 전에 끝났습니다. 바뀐 것은 없습니다. 설치된 확장 때문이거나 aelix가 0.1.0보다 오래된 버전일 수 있습니다. 터미널에서 aelix를 시작해 이유를 확인하세요.",
+      "SELECTION_REFUSED": "aelix가 이 확장의 변경을 거부했습니다.",
+      "SELECTION_NOT_CONFIRMED": "변경을 보냈지만 확인하지 못했습니다. 저장됐을 수 있으니 상태를 다시 확인하세요.",
+      "TERMINAL_STILL_RUNNING": "이전 설치나 제거가 이 환경에서 시작한 프로세스가 아직 실행 중입니다. 끝날 때까지 기다리거나 목록에서 잠금을 푸세요.",
+      "TERMINAL_LOCK_CHANGED": "묻는 동안 이 환경에서 다른 프로세스가 시작되어 잠금을 풀지 않았습니다. 지금 실행 중인 것은 목록에 있습니다.",
+      "TERMINAL_PACKAGE_CHANGED": "목록을 읽은 뒤 이 패키지가 바뀌었습니다. 지금은 보여 드린 것과 다른 확장이 들어 있습니다. 아무것도 제거하지 않았습니다. 목록을 확인하고 다시 시도하세요.",
+      "TERMINAL_GIT_SUBDIRECTORY": "Git 하위 경로는 아직 터미널 aelix에 설치할 수 없습니다. 하위 경로 없이 저장소를 설치하거나 wheel로 설치하세요.",
+      "TERMINAL_PRIVATE_GIT": "비공개 Git이 켜져 있는 동안에는 아직 터미널 aelix에 Git으로 설치할 수 없습니다. 설치 설정에서 비공개 Git을 끄고 공개 저장소를 설치하거나, wheel로 설치하세요."
     }
   },
   "modelDescription": "모든 어시스턴트에서 사용할 LLM 공급자와 API 키를 구성합니다. 사용자 지정 모델은 Aion CLI만 지원하며, 다른 에이전트는 각자의 내장 모델을 사용합니다.",

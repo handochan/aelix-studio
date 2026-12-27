@@ -429,7 +429,8 @@ async function keepSet(
   const check = await checkImport(
     path.join(staged, requested),
     (await readdir(staged)).toSorted().map((name) => path.join(staged, name)),
-    cli
+    cli,
+    'that aelix'
   );
   const wanted = check.target;
   if (wanted && CLI_DISTRIBUTIONS.has(wanted.name))
