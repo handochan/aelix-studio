@@ -245,7 +245,7 @@ The owner publishes in this order:
    arrive at once.
 7. Wait until the tag run has finished. A draft appears on the Releases page as soon as its upload starts,
    and until it is complete its title begins with **Uploading, do not publish**.
-   Then make sure that there is **exactly one draft** for the tag. Compare
+   Then make sure that there is **exactly one draft**, and that its tag is `v0.1.0-beta.1`. Compare
    its SHA-256 values with the table in the summary of the **tag run**. The rehearsal has other
    values, because the tag builds again. Download an installer with a browser and install it on a
    real computer.

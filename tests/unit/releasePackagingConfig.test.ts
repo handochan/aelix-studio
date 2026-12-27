@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   chmodSync,
   existsSync,
@@ -687,12 +687,13 @@ describe('release notes and guides', () => {
   });
 });
 
-// The fake `gh` is an executable script, which Windows does not run.
-describe.skipIf(process.platform === 'win32')('release draft', () => {
+// The fake `gh` is an executable script, which Windows does not run. Every case starts about ten processes.
+describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000 }, () => {
   const tag = 'v1.2.3-beta.4';
   const title = 'Aelix Studio 1.2.3-beta.4';
   const uploading = 'Uploading, do not publish (run 77.1)';
   const older = { id: 1, tag_name: 'v0.0.1', name: 'Aelix Studio 0.0.1', draft: false };
+  type Release = { id: number; tag_name: string; name: string; draft: boolean };
   const script = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseDraft.mjs');
   let directory: string;
   let clone: string;
@@ -702,9 +703,9 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     if (result.status !== 0) throw new Error(result.stderr);
   };
   const read = (file: string) => JSON.parse(readFileSync(resolve(directory, file), 'utf8'));
-  const releases = () => read('releases.json') as Array<{ id: number; name: string; draft: boolean }>;
+  const releases = () => read('releases.json') as Release[];
 
-  beforeEach(() => {
+  beforeAll(() => {
     directory = mkdtempSync(resolve(tmpdir(), 'studio-release-draft-'));
     clone = resolve(directory, 'clone');
     const origin = resolve(directory, 'origin');
@@ -715,8 +716,8 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     git(directory, 'clone', '-q', origin, clone);
     mkdirSync(resolve(directory, 'staged'));
     for (const name of ['a.dmg', 'b.json']) writeFileSync(resolve(directory, 'staged', name), name);
-    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older]));
-    // Like GitHub: a failed upload leaves the draft behind, and nothing stops a second one for the same tag.
+    // Like GitHub: a failed upload leaves the draft behind, nothing stops a second one for the same tag, and an
+    // update that does not repeat the tag takes it away from the draft.
     // FAKE lists what goes wrong during the upload, or what somebody else does in the meantime.
     writeFileSync(
       resolve(directory, 'gh'),
@@ -732,9 +733,12 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
         save(all.filter(({ id }) => id !== last));
       } else if (args[0] === 'api' && args.includes('PATCH')) {
         const id = Number(args[3].split('/').at(-1));
-        save(all.map((release) => (release.id === id ? { ...release, name: args.at(-1).slice('name='.length) } : release)));
+        const fields = Object.fromEntries(args.filter((_, index) => args[index - 1] === '-f').map((field) => field.split('=')));
+        if (!fields.tag_name || fake('tag-lost')) fields.tag_name = '';
+        save(all.map((release) => (release.id === id ? { ...release, ...fields } : release)));
         if (fake('answer-lost')) process.exit(1);
-      } else if (args[0] === 'api') console.log(JSON.stringify([all]));
+      } else if (args[0] === 'api' && last) console.log(JSON.stringify(all.find(({ id }) => id === last)));
+      else if (args[0] === 'api') console.log(JSON.stringify([all]));
       else {
         fs.writeFileSync(${JSON.stringify(resolve(directory, 'created.json'))}, JSON.stringify(args));
         const files = args.slice(args.lastIndexOf('--prerelease') + 1);
@@ -742,8 +746,11 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
           name: path.basename(file), size: fs.statSync(file).size,
           digest: 'sha256:' + (fake('corrupt') ? '0' : createHash('sha256').update(fs.readFileSync(file)).digest('hex')),
         }));
-        const add = (id, name, draft) => ({ id, tag_name: args[2], name, draft, html_url: 'https://release/' + id, assets });
-        all.push(add(2, args[args.indexOf('--title') + 1], args.includes('--draft') && !fake('published')));
+        const add = (id, name, draft) => ({
+          id, tag_name: args[2], name, draft, prerelease: args.includes('--prerelease'), html_url: 'https://release/' + id, assets,
+        });
+        const name = fake('renamed') ? 'Renamed by hand' : args[args.indexOf('--title') + 1];
+        all.push(add(2, name, args.includes('--draft') && !fake('published')));
         if (fake('other-draft')) all.push(add(3, ${JSON.stringify(title)}, true));
         if (fake('other-published')) all.push(add(3, ${JSON.stringify(title)}, false));
         save(all);
@@ -751,8 +758,9 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
       }`
     );
     chmodSync(resolve(directory, 'gh'), 0o755);
-  });
-  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+  }, 60_000);
+  beforeEach(() => writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older])));
+  afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
   const create = (fake = '') =>
     spawnSync(process.execPath, [script, resolve(directory, 'staged')], {
@@ -776,7 +784,8 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     expect(created).toContain(`--title ${uploading} --notes-file docs/releases/${tag}.md --prerelease`);
     expect(created).not.toMatch(/--latest|--generate-notes/);
     expect(releases()).toHaveLength(2);
-    expect(releases()[1]).toMatchObject({ name: title, draft: true, assets: [{ name: 'a.dmg' }, { name: 'b.json' }] });
+    const assets = [{ name: 'a.dmg' }, { name: 'b.json' }];
+    expect(releases()[1]).toMatchObject({ tag_name: tag, name: title, draft: true, prerelease: true, assets });
 
     const again = create();
     expect(again.status).toBe(1);
@@ -784,13 +793,16 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     expect(releases()).toHaveLength(2);
   });
 
-  it.each(['cut', 'corrupt', 'answer-lost'])('leaves no draft behind after "%s", so that a rerun works', (fake) => {
-    const failed = create(fake);
-    expect(failed.status).toBe(1);
-    expect(failed.stdout).toContain('The draft of this run is deleted');
-    expect(releases()).toEqual([older]);
-    expect(create().status).toBe(0);
-  });
+  it.each(['cut', 'corrupt', 'answer-lost', 'tag-lost'])(
+    'leaves no draft behind after "%s", so that a rerun works',
+    (fake) => {
+      const failed = create(fake);
+      expect(failed.status).toBe(1);
+      expect(failed.stdout).toContain('The draft of this run is deleted');
+      expect(releases()).toEqual([older]);
+      expect(create().status).toBe(0);
+    }
+  );
 
   it.each(['other-draft', 'cut other-draft', 'cut other-published'])(
     'keeps what somebody else made during the upload (%s)',
@@ -802,6 +814,13 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     }
   );
 
+  it('does not claim that nothing is left when it cannot find its draft', () => {
+    const failed = create('cut renamed');
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain('No draft of this run was found. Check the Releases page.');
+    expect(releases().map(({ id }) => id)).toEqual([1, 2]);
+  });
+
   it('never deletes a published release, and says that files can be missing', () => {
     const failed = create('cut published');
     expect(failed.status).toBe(1);
@@ -810,11 +829,32 @@ describe.skipIf(process.platform === 'win32')('release draft', () => {
     expect(failed.stdout).not.toContain('deleted');
   });
 
-  it('says how to find the draft when it cannot delete it', () => {
-    const failed = create('cut delete-fails');
+  it.each(['cut', 'corrupt'])('says how to find an unfinished draft that it cannot delete (%s)', (fake) => {
+    const failed = create(`${fake} delete-fails`);
     expect(failed.status).toBe(1);
+    // The draft gets its real title only after the comparison, so what is left never looks complete.
+    expect(releases()[1]).toMatchObject({ name: uploading, draft: true });
     expect(failed.stdout).toContain(`Look for the draft "${uploading}"`);
     expect(failed.stdout).not.toContain('is deleted');
+  });
+
+  it.each([
+    ['', title],
+    ['untagged-1a2b3c', 'Uploading, do not publish (run 76.1)'],
+  ])('finds an older draft that lost its tag ("%s", "%s")', (tag_name, name) => {
+    const left = { id: 9, tag_name, name, draft: true, html_url: 'https://release/9' };
+    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older, left]));
+    const refused = create();
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain('https://release/9');
+    expect(releases()).toEqual([older, left]);
+  });
+
+  it('is not disturbed by the upload of another version', () => {
+    const other = { id: 9, tag_name: 'v9.9.9', name: 'Uploading, do not publish (run 80.1)', draft: true };
+    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older, other]));
+    expect(create().status).toBe(0);
+    expect(releases().map(({ name }) => name)).toEqual([older.name, other.name, title]);
   });
 
   it('refuses a tag that moved after the build started', () => {
