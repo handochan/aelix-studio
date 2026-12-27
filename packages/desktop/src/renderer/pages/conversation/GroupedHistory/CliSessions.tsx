@@ -46,7 +46,7 @@ const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onS
   const [filter, setFilter] = useState('');
 
   // Only a section that was shown can be folded, so its header stays without a list.
-  if (!isCollapsed && !sessions.length && !hasFailed) return null;
+  if (!isCollapsed && !sessions.length && !hasFailed && !isPartial) return null;
 
   const untitled = t('conversation.history.cliSessions.untitled');
   const words = filter.trim().toLocaleLowerCase();
@@ -94,7 +94,8 @@ const CliSessions: React.FC<CliSessionsProps> = ({ isCollapsed, renderLabel, onS
       {!isCollapsed && (
         <div className='flex flex-col gap-2px min-w-0'>
           {hasFailed && <Note>{t('conversation.history.cliSessions.listFailed')}</Note>}
-          {sessions.length > PAGE_SIZE && (
+          {/* A short list needs no filter, but one that still hides sessions must stay in reach. */}
+          {(sessions.length > PAGE_SIZE || filter) && (
             <div className='px-8px pb-4px'>
               <Input
                 size='small'

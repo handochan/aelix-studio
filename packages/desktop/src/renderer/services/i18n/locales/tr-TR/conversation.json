@@ -99,7 +99,7 @@
       "showMore": "Daha fazla göster",
       "openFailed": "Oturum açılamadı. Yeniden deneyin.",
       "gone": "Bu oturum artık mevcut değil.",
-      "partial": "Bazı eski oturumlar listede yok.",
+      "partial": "Bazı oturumlar listelenemedi.",
       "listFailed": "Oturumlar okunamadı. Yeniden denemek için yenileyin.",
       "filter": "Başlığa veya klasöre göre filtrele",
       "noMatch": "Eşleşen oturum yok"

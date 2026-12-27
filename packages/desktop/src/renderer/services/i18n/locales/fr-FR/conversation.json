@@ -99,7 +99,7 @@
       "showMore": "Afficher plus",
       "openFailed": "Impossible d'ouvrir cette session. Réessayez.",
       "gone": "Cette session n'est plus disponible.",
-      "partial": "Certaines sessions anciennes ne sont pas affichées.",
+      "partial": "Certaines sessions n’ont pas pu être affichées.",
       "listFailed": "Impossible de lire les sessions. Actualisez pour réessayer.",
       "filter": "Filtrer par titre ou dossier",
       "noMatch": "Aucune session correspondante"

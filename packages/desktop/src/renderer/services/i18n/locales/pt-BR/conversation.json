@@ -99,7 +99,7 @@
       "showMore": "Mostrar mais",
       "openFailed": "Não foi possível abrir a sessão. Tente novamente.",
       "gone": "Esta sessão não está mais disponível.",
-      "partial": "Algumas sessões antigas não estão na lista.",
+      "partial": "Não foi possível listar algumas sessões.",
       "listFailed": "Não foi possível ler as sessões. Atualize para tentar novamente.",
       "filter": "Filtrar por título ou pasta",
       "noMatch": "Nenhuma sessão correspondente"

@@ -36,7 +36,12 @@ export function useCliSessions(isVisible: boolean) {
         const conversation = await ipcBridge.conversation.openNativeSession.invoke({ session_id });
         if (!conversation.name) {
           const updates = { name: untitled, name_source: 'auto' as const };
-          await ipcBridge.conversation.update.invoke({ id: conversation.id, updates });
+          try {
+            await ipcBridge.conversation.update.invoke({ id: conversation.id, updates });
+          } catch {
+            // The conversation exists by now, so it opens without a name, too.
+            console.error('[useCliSessions] Failed to name the conversation of an untitled session');
+          }
         }
         emitter.emit('chat.history.refresh');
         void mutate(

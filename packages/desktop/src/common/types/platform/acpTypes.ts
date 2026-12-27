@@ -238,7 +238,7 @@ export type NativeSession = {
 export type NativeSessionList = {
   /** False when no agent of this user can list its own sessions. */
   supported: boolean;
-  /** The list was cut off: older sessions are missing. */
+  /** Some sessions are missing: the list was cut off, or a folder or file could not be read. */
   partial?: boolean;
   sessions: NativeSession[];
 };

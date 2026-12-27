@@ -75,6 +75,7 @@ vi.mock('@/renderer/pages/conversation/GroupedHistory/hooks/useConversationActio
   useConversationActions: () => ({ renameModalName: '', archiveProjectTarget: null }),
 }));
 
+import SiderItem from '@/renderer/components/layout/Sider/SiderItem';
 import WorkspaceGroupedHistory from '@/renderer/pages/conversation/GroupedHistory';
 
 const session = (index: number, title = `Session ${index}`): NativeSession => ({
@@ -167,12 +168,23 @@ describe('Aelix CLI sessions in the sidebar', () => {
     expect(screen.queryByText('showMore')).toBeNull();
   });
 
-  it('says on the first page of a cut-off list that older sessions are missing', async () => {
+  it('says on the first page that sessions are missing', async () => {
     const sessions = Array.from({ length: 12 }, (_, index) => session(index));
     mocks.list.mockResolvedValue({ supported: true, partial: true, sessions });
     await renderSidebar();
     expect(screen.getByText('showMore')).toBeInTheDocument();
     expect(screen.getByText('partial')).toBeInTheDocument();
+  });
+
+  it('says so, too, when no session could be read at all', async () => {
+    mocks.list.mockResolvedValue({ supported: true, partial: true, sessions: [] });
+    await renderSidebar();
+    expect(section()).toHaveTextContent('partial');
+
+    listed([session(1)]);
+    fireEvent.click(screen.getByLabelText('refresh'));
+    expect(await screen.findByText('Session 1')).toBeInTheDocument();
+    expect(screen.queryByText('partial')).toBeNull();
   });
 
   it('finds a session in a long list by its title or folder', async () => {
@@ -190,6 +202,19 @@ describe('Aelix CLI sessions in the sidebar', () => {
     expect(section()).toHaveTextContent('noMatch');
     fireEvent.change(filter, { target: { value: '' } });
     expect(rows()).toHaveLength(10);
+  });
+
+  it('keeps the filter in reach when opening a found session leaves a list that fits', async () => {
+    listed(Array.from({ length: 11 }, (_, index) => session(index)));
+    mocks.open.mockResolvedValue({ id: 'conversation-10', name: 'Session 10' });
+    await renderSidebar();
+    fireEvent.change(screen.getByLabelText('filter'), { target: { value: 'session 10' } });
+    fireEvent.click(screen.getByText('Session 10'));
+    await waitFor(() => expect(section()).toHaveTextContent('noMatch'));
+
+    fireEvent.change(screen.getByLabelText('filter'), { target: { value: '' } });
+    expect(rows()).toHaveLength(10);
+    expect(screen.queryByLabelText('filter')).toBeNull();
   });
 
   it('offers no filter for a list that fits', async () => {
@@ -260,6 +285,12 @@ describe('Aelix CLI sessions in the sidebar', () => {
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/conversation/conversation-1'));
   });
 
+  it('does not turn rows with a menu, such as teams, into buttons', () => {
+    const menuItems = [{ key: 'rename', icon: null, label: 'Rename' }];
+    render(<SiderItem icon={null} name='Team' onClick={() => {}} menuItems={menuItems} />);
+    expect(screen.getByText('Team').closest('[role], [tabindex]')).toBeNull();
+  });
+
   it('does not pull back a user who went somewhere else while the session opened', async () => {
     listed([session(1)]);
     let finish!: (conversation: { id: string; name: string }) => void;
@@ -283,6 +314,19 @@ describe('Aelix CLI sessions in the sidebar', () => {
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalled());
     const updates = { name: 'untitled', name_source: 'auto' };
     expect(mocks.update).toHaveBeenCalledWith({ id: 'conversation-1', updates });
+  });
+
+  it('opens the conversation even when it cannot be named', async () => {
+    listed([session(1, '')]);
+    mocks.open.mockResolvedValue({ id: 'conversation-1', name: '' });
+    mocks.update.mockRejectedValueOnce(refused(500));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderSidebar();
+    fireEvent.click(screen.getByText('untitled'));
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/conversation/conversation-1'));
+    expect(mocks.emit).toHaveBeenCalledWith('chat.history.refresh');
+    expect(mocks.error).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it('explains a failed open and reads the list again when the session is gone', async () => {
