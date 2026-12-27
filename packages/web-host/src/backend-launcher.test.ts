@@ -682,6 +682,36 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     });
   });
 
+  it('reports a program that the OS refuses to run as a failed spawn, with the name of the call', async () => {
+    vi.mocked(spawn).mockImplementationOnce(() => {
+      throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', syscall: 'spawn' });
+    });
+
+    const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
+
+    await expect(mgr.start('/db/path')).rejects.toMatchObject({
+      details: { stage: 'spawn', isPackaged: true, causeMessage: 'spawn EPERM' },
+    });
+    expect(mgr.status).toBe('error');
+  });
+
+  it('names the startup folder that it could not prepare', async () => {
+    vi.mocked(mkdirSync).mockImplementation(((p: unknown) => {
+      if (p === '/Volumes/Gone/work') throw new Error("EACCES: permission denied, mkdir '/Volumes/Gone'");
+      return undefined;
+    }) as unknown as typeof mkdirSync);
+    try {
+      const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
+      const dirs = { cacheDir: '/cache', workDir: '/Volumes/Gone/work', logDir: '/log' };
+      await expect(mgr.start('/db/path', '/log/dir', dirs)).rejects.toMatchObject({
+        details: { stage: 'spawn', startupDirectory: '/Volumes/Gone/work' },
+      });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(mkdirSync).mockReset();
+    }
+  });
+
   it('kills child and reports listen_timeout when aioncore never reports a port', async () => {
     vi.useFakeTimers();
     const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');

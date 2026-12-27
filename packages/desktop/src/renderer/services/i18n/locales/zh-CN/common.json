@@ -120,6 +120,16 @@
     "startupDirectory": {
       "title": "启动目录不可用",
       "description": "Aelix Studio 已打开，但由于配置的工作目录或日志目录不存在、不可访问或权限受限，AionCore 无法启动。请确认这些目录存在且可写，然后重启 Aelix Studio。",
+      "descriptionWithFolder": "Aelix Studio 已打开，但 AionCore 无法启动，因为此文件夹不存在、不可访问或权限受限：{{folder}}。请确认它存在且可写，然后重启应用。",
+      "sendDiagnostics": "将报告保存到本地",
+      "diagnosticsSent": "已在本地生成报告，未发送任何信息。",
+      "diagnosticsReportSuccess": "已在本地生成报告，未发送任何信息。",
+      "diagnosticsReportFailed": "无法生成报告，请重试。"
+    },
+    "hostBlocked": {
+      "title": "macOS 可能阻止了 Aelix Studio 的部分组件",
+      "description": "Aelix Studio 已打开，但其中的程序 aelix-studio-host 没有启动。对于下载的未经代码签名的应用，macOS 可能会阻止其中的程序。请打开“系统设置 → 隐私与安全性”，允许 Aelix Studio 或 aelix-studio-host，然后重启应用。安装指南中有完整步骤。",
+      "openInstallGuide": "打开安装指南",
       "sendDiagnostics": "将报告保存到本地",
       "diagnosticsSent": "已在本地生成报告，未发送任何信息。",
       "diagnosticsReportSuccess": "已在本地生成报告，未发送任何信息。",
