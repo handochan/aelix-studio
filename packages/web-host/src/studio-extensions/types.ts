@@ -305,9 +305,10 @@ export type ExtensionOperation = {
   phase: ExtensionPhase;
   code?: ExtensionFailureCode;
   /**
-   * Reasons in plain English, for logs and support. The screen maps `code` to its own text. A
-   * change that switched can carry notes too, such as a temporary directory left for the next
-   * change to remove; it still succeeded.
+   * Reasons in plain English, for logs and support. The screen maps `code` to its own text. For
+   * `DIRECT_REFERENCE` and `PRIVATE_GIT_DEPENDENCY` it holds no sentence, only the package names,
+   * files and addresses in question, and the screen shows it. A change that switched can carry
+   * notes too, such as a temporary directory left for the next change to remove; it still succeeded.
    */
   detail?: string[];
   /** The end of the installer output, length-limited. */

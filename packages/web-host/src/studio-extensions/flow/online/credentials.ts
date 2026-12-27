@@ -736,8 +736,8 @@ export function publicGitCheck(
  * stops the installer, which `dependencyNeedingGitAccess` recognizes. With online installs off
  * (Studio's offline mode) no install gets here, so nothing is probed.
  *
- * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, naming each such dependency, never its
- * address, in `detail`; `CANCELLED` from a probe
+ * @throws ExtensionFailure `PRIVATE_GIT_DEPENDENCY`, with the name of each such dependency and where
+ * it is declared, never its address, in `detail`; `CANCELLED` from a probe
  */
 export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPublic: PublicGitCheck): Promise<void> {
   const needsAccess: GitDependency[] = [];
@@ -753,9 +753,10 @@ export async function decidePrivateGitDependencies(scan: GitDependencyScan, isPu
   if (needsAccess.length === 0) return;
   throw new ExtensionFailure(
     'PRIVATE_GIT_DEPENDENCY',
+    // The screen shows these as they are: names of the project's own file, nothing to translate.
     needsAccess.map(
-      ({ name, declaredIn, transport }) =>
-        `${name} in ${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'} is a Git dependency ${transport === 'ssh' ? 'over SSH' : 'on the same host that cannot be read without credentials'}`
+      ({ name, declaredIn }) =>
+        `${name} (${declaredIn === 'dependencies' ? '[project] dependencies' : '[build-system] requires'})`
     )
   );
 }

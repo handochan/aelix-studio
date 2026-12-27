@@ -888,7 +888,7 @@ describe('the agent extensions screen', () => {
   });
 
   it.each(['PRIVATE_GIT_DEPENDENCY', 'DIRECT_REFERENCE'] as const)('says which package %s is about', async (code) => {
-    const detail = ['helper-lib in [project] dependencies is a Git dependency over SSH'];
+    const detail = ['helper-lib ([project] dependencies)'];
     const operation: ExtensionOperation = {
       operationId: 'fixture-id',
       action: 'install',

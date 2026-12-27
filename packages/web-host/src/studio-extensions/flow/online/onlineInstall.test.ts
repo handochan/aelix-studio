@@ -970,12 +970,17 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
           '[build-system] requires',
           `[build-system]\nrequires = ["setuptools>=61", "${reference}"]\nbuild-backend = "setuptools.build_meta"\n`,
         ],
-      ])('refuses a private Git install that names one in %s, before anything is built', async (_where, text) => {
+      ])('refuses a private Git install that names one in %s, before anything is built', async (where, text) => {
         await project(text);
         data(await save({ privateGit: true }));
         failingInstaller();
         const state = await settle(await service.request(OWNER, request(undefined)));
-        expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_DEPENDENCY' });
+        // The screen shows the detail: the name and where it is declared, no sentence and no address.
+        expect(state).toMatchObject({
+          phase: 'failed',
+          code: 'PRIVATE_GIT_DEPENDENCY',
+          detail: [`helper-lib (${where})`],
+        });
         expect(JSON.stringify(state)).not.toContain('git.example.invalid');
         expect(installer()).toBeUndefined();
         expect(await readdir(path.join(root, 'artifacts'))).toEqual([]);
@@ -1044,7 +1049,7 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         expect(state).toMatchObject({
           phase: 'failed',
           code: 'PRIVATE_GIT_DEPENDENCY',
-          detail: [expect.stringMatching(/^helper-lib /)],
+          detail: ['helper-lib'],
         });
         expect(state.output).toContain('(from middle)');
         expect((await listing()).extensions).toEqual([]);

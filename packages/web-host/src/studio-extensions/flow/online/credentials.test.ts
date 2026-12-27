@@ -440,10 +440,7 @@ describe('Git dependencies of a private Git install (Studio #173)', () => {
     const failure = await decidePrivateGitDependencies(found, probe()).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       code: 'PRIVATE_GIT_DEPENDENCY',
-      detail: [
-        'runtime-dep in [project] dependencies is a Git dependency over SSH',
-        'build-dep in [build-system] requires is a Git dependency on the same host that cannot be read without credentials',
-      ],
+      detail: ['runtime-dep ([project] dependencies)', 'build-dep ([build-system] requires)'],
     });
     expect(JSON.stringify(failure)).not.toContain('example');
   });
