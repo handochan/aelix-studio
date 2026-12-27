@@ -370,7 +370,10 @@ elif mode == 'acp':
         if _LEASES:
             import atexit
             atexit.register(_release_leases)
-    sys.argv = ['aelix-acp', *prefix, *arguments]
+    # Studio marks the launches of its own Aelix, and that agent may delegate to subagents (#216). Without the
+    # option ACP starts native with --no-agents, whatever the user's native settings say.
+    delegation = ['--enable-agents'] if os.environ.get('AELIX_ACP_STUDIO_MANAGED') == '1' else []
+    sys.argv = ['aelix-acp', *prefix, *delegation, *arguments]
     from aelix_acp.server import main
     main()
 else:

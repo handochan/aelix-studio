@@ -123,10 +123,12 @@ const parentMarker = 'SYNTHETIC_HEAD_FORK_PARENT';
 const childMarker = 'SYNTHETIC_HEAD_FORK_CHILD';
 const restartMarker = 'SYNTHETIC_HEAD_FORK_RESTART';
 const providerReply = 'NATIVE_PROVIDER_FIRST_RESPONSE';
+const delegationMarker = 'SYNTHETIC_BUILTIN_DELEGATION';
 const turnNames = {
   [parentMarker]: 'parent',
   [childMarker]: 'child',
   [restartMarker]: 'restart',
+  [delegationMarker]: 'delegation',
   [providerReply]: 'reply',
 };
 let app;
@@ -440,6 +442,20 @@ async function qualifyHost() {
   await expect(marker(childMarker)).toHaveCount(1);
   await waitForIdle(page, childEndpoint);
 
+  // Built-in Aelix must be able to delegate as Studio really starts it (#216). The other smokes start an agent of
+  // their own and give it the option themselves. A subagent took over 30 seconds on slow runners (#179).
+  trace('builtin_delegation');
+  await input.fill(delegationMarker);
+  await page.getByTestId('sendbox-send-btn').click();
+  await page.getByTestId('message-acp-permission-option-allow-once').click({ timeout: 30000 });
+  const readSubagentStates = async () =>
+    (await httpGet(page, `${childEndpoint}/messages?limit=100`)).items
+      .flatMap(({ content }) => content?._meta?.['aelix/subagents']?.children ?? [])
+      .map(({ state }) => state);
+  await expect.poll(readSubagentStates, { timeout: 120000 }).toEqual(['done']);
+  await expect(marker(providerReply)).toHaveCount(4, { timeout: 30000 });
+  await waitForIdle(page, childEndpoint);
+
   await page.evaluate(() => {
     window.location.hash = '/settings/model';
   });
@@ -689,6 +705,7 @@ async function qualifyHost() {
           'first_response',
           'native_head_fork_desktop_authentication',
           'native_head_fork_ui_and_full_app_host_restart',
+          'builtin_agent_delegates_to_a_subagent',
           'explicit_cli_root',
           'aion_provider_db_separate',
           'secret_endpoint_rejected',
