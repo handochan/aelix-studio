@@ -1945,6 +1945,8 @@
       "detached": "Öffne zuerst diese Unterhaltung und kehre dann zurück, um die Projekteinstellungen zu verwalten.",
       "stale": "Die Unterhaltung wurde neu verbunden. Lade neu, um fortzufahren.",
       "busy": "Aelix ist beschäftigt. Versuche es erneut, wenn es inaktiv ist.",
+      "notSent": "Die Änderung wurde nicht an Aelix gesendet, daher wurde nichts gespeichert. Falls das öfter passiert, verbinde den Agent in der Unterhaltung neu und speichere erneut.",
+      "undisplayable": "Diese Änderung ist zu groß, um sie zur Freigabe anzuzeigen, daher wurde nichts gespeichert. Speichere weniger Einträge auf einmal.",
       "locked": "{{key}} ist gesperrt und wurde nicht geändert.",
       "missing": "{{key}} existiert nicht mehr. Lade neu und wähle erneut.",
       "readOnly": "Dieser Bereich ist schreibgeschützt.",

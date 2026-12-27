@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   createNativeResources,
@@ -8,7 +10,9 @@ import {
   type ResourceKind,
   type ResourceResult,
 } from './index';
+import manualApproval from './acp-manual-approval-v1.json';
 import fixtures from './studio-7-d16-v1.json';
+import { traces } from '../../../../../../../tests/fixtures/studio-93-s3';
 
 vi.mock('@/common/adapter/httpBridge', () => ({
   getBaseUrl: () => '',
@@ -120,6 +124,13 @@ beforeEach(() => {
 afterEach(() => {
   owner.dispose();
   vi.unstubAllGlobals();
+});
+
+it('keeps the pinned ACP manual approval examples byte for byte', async () => {
+  const body = await readFile(new URL('./acp-manual-approval-v1.json', import.meta.url));
+  expect(createHash('sha256').update(body).digest('hex')).toBe(
+    '5894faed0a80bd953e64ff753acf52c4f9b9412a148e34d549a83528fc26c6cf'
+  );
 });
 
 describe('D16 screens', () => {
@@ -279,6 +290,68 @@ describe('capabilities and snapshot isolation', () => {
     });
     expect(await session().listSelections('tool')).toMatchObject({ status: 'unsupported' });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  type Discovery = { bindingId: string; requests: string[]; notifications: string[] };
+  // Every discovery reply that the frozen S3 examples send to Studio.
+  const s3Discoveries = [...traces.values()].flatMap(({ id, frames }) =>
+    frames.flatMap(({ to, wire }) => {
+      const data = (wire as { body?: { data?: Discovery } }).body?.data;
+      return to === 'studio' && Array.isArray(data?.notifications) ? [[id, data] as const] : [];
+    })
+  );
+  const activity = '_aelix/session/children/activity';
+  const withNotifications = (notifications: unknown) =>
+    response({ success: true, data: { ...object(fixture('relay-discovery', '/response/body/data')), notifications } });
+
+  it.each(s3Discoveries)('keeps profiles, tools and selections on with the S3 discovery of %s', async (_id, data) => {
+    enqueue(response({ success: true, data }));
+    expect(await session().discover()).toEqual({
+      status: 'success',
+      data: {
+        bindingId: data.bindingId,
+        profilesList: true,
+        profilesShow: true,
+        profilesUse: true,
+        setActiveTools: true,
+        selectionsList: true,
+        selectionsSet: true,
+        lookup: true,
+      },
+    });
+  });
+
+  it.each([
+    ['an unknown name', [activity, '_aelix/session/profiles/changed']],
+    ['a name of 96 bytes', ['_aelix/session/' + 'a'.repeat(81)]],
+    ['32 names', Array.from({ length: 32 }, (_, index) => '_aelix/session/children/n' + index)],
+  ])('ignores well-formed notifications with %s', async (_case, notifications) => {
+    enqueue(withNotifications(notifications));
+    expect(valueOf(await session().discover())).toMatchObject({ profilesUse: true, selectionsSet: true });
+  });
+
+  it.each([
+    ['no notification list', undefined],
+    ['a list that is not an array', { [activity]: true }],
+    ['a name that is not a string', [activity, 1]],
+    ['an empty name', [activity, '']],
+    ['a control character in a name', [activity + '\n']],
+    ['a name outside the session prefix', ['session/update']],
+    ['a segment outside the relay grammar', ['_aelix/session/bad_method']],
+    ['a name over 96 bytes', ['_aelix/session/' + 'a'.repeat(82)]],
+    ['a repeated name', [activity, activity]],
+    ['more than 32 names', Array.from({ length: 33 }, (_, index) => '_aelix/session/children/n' + index)],
+    ['a request name in the other direction', [activity, '_aelix/session/input/state']],
+  ] as const)('stays off and sends no write after a discovery with %s', async (_case, notifications) => {
+    enqueue(withNotifications(notifications));
+    expect(await session().discover()).toEqual(fixture('renderer-errors', '/invalidReadReply/dto'));
+    expect((await session().setActiveTools('b-21', [])).outcome).toMatchObject({ status: 'stale' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the request list to the same limits', async () => {
+    enqueue(discovery('b-21', ['_aelix/session/profiles/list', '_aelix/session/bad_method']));
+    expect(await session().discover()).toEqual(fixture('renderer-errors', '/invalidReadReply/dto'));
   });
 
   it('rejects another tab’s page and a page of another conversation, even with the same binding', async () => {
@@ -724,6 +797,138 @@ describe('binding and revision changes during reconciliation', () => {
       status: 'success',
       data: { revision: 'g.tool.3', mismatches: [], items: [{ mismatches: [] }] },
     });
+  });
+});
+
+describe('writes around a manual approval', () => {
+  const profile = fixture('profile-ref', '/vectors/0/ref') as ProfileRef;
+  const unavailable = () => http(fixture('transport-ext_unavailable-409', '/http'));
+  type Operation = 'profiles/use' | 'tools/set-active' | 'selections/set';
+
+  /** Send one write, answer it with `reply`, then let the client read the lists again. */
+  async function write(operation: Operation, reply: Response) {
+    const { bindingId } = await attach();
+    if (operation === 'selections/set') {
+      sessionCase('selections-list-skill');
+      const before = valueOf(await session().listSelections('skill'));
+      enqueue(reply);
+      sessionCase('selections-list-skill');
+      return session().setProjectSelections(before, [{ key: 'review', on: false }]);
+    }
+    enqueue(reply);
+    if (operation === 'profiles/use') sessionCase('profiles-list-page-1');
+    sessionCase('selections-list-tool-first');
+    if (operation === 'profiles/use') sessionCase('selections-list-skill');
+    return operation === 'profiles/use'
+      ? session().useProfile(bindingId, profile)
+      : session().setActiveTools(bindingId, []);
+  }
+
+  const methodsSent = () =>
+    fetcher.mock.calls.flatMap(([, { body }]) =>
+      typeof body === 'string' ? [String(object(JSON.parse(body) as unknown).method)] : []
+    );
+
+  it.each(['profiles/use', 'tools/set-active', 'selections/set'] as const)(
+    'settles %s as not sent on EXT_UNAVAILABLE, without a lookup or a second write',
+    async (operation) => {
+      const report = await write(operation, unavailable());
+      expect(report.outcome).toEqual({
+        status: 'refused',
+        reason: 'EXT_UNAVAILABLE',
+        action: 'refresh',
+        retryWrite: false,
+      });
+      expect(report.receipt).toBeUndefined();
+      expect(report.refresh).toMatchObject({ status: 'success' });
+      expect(methodsSent().filter((method) => method.endsWith(operation))).toHaveLength(1);
+      expect(methodsSent()).not.toContain('_aelix/session/requests/lookup');
+    }
+  );
+
+  it.each(['profiles/use', 'tools/set-active', 'selections/set'] as const)(
+    'keeps EXT_STALE_BINDING for a replaced binding on %s',
+    async (operation) => {
+      const stale = http(fixture('transport-ext_stale_binding-409', '/http'));
+      const report = await write(operation, stale);
+      expect(report.outcome).toMatchObject({ status: 'stale', reason: 'EXT_STALE_BINDING', action: 'rediscover' });
+      expect(methodsSent()).not.toContain('_aelix/session/requests/lookup');
+    }
+  );
+
+  it('still reports a write as not sent when the binding is replaced before the lists are read', async () => {
+    const { bindingId } = await attach();
+    enqueue(unavailable());
+    let finish: ((reply: Response) => void) | undefined;
+    const reading = new Promise<void>((started) => {
+      fetcher.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+            started();
+          })
+      );
+    });
+    const pending = session().setActiveTools(bindingId, []);
+    await reading;
+    enqueue(discovery('b-22'));
+    valueOf(await session().discover());
+    finish?.(relay(fixture('selections-list-tool-first', '/result')));
+    expect((await pending).outcome).toMatchObject({ status: 'refused', reason: 'EXT_UNAVAILABLE' });
+  });
+
+  const undisplayable = 'undisplayable-change';
+  it('keeps why no card was shown for a changed profile, a new pick and a first project file', async () => {
+    expect((await write('profiles/use', relay(manualApproval.undisplayableUse))).outcome).toEqual({
+      status: 'recovery-required',
+      reason: 'unanswered',
+      detail: undisplayable,
+      ...manualApproval.undisplayableUse.recovery,
+      retryWrite: false,
+    });
+    session().invalidate();
+    expect((await write('profiles/use', relay(manualApproval.undisplayablePick))).outcome).toEqual({
+      status: 'refused',
+      reason: 'profile-refused',
+      detail: undisplayable,
+      action: 'refresh',
+      retryWrite: false,
+    });
+    session().invalidate();
+    expect((await write('selections/set', relay(manualApproval.undisplayableSelection))).outcome).toEqual({
+      status: 'refused',
+      reason: 'consent-required',
+      cause: 'unanswered',
+      detail: undisplayable,
+      scope: 'project',
+      written: [],
+      action: 'refresh',
+      retryWrite: false,
+    });
+  });
+
+  it('drops an unknown refusal detail instead of passing peer text on', async () => {
+    const reply = relay({ ...manualApproval.undisplayablePick, detail: 'open /fixture/private' });
+    expect((await write('profiles/use', reply)).outcome).not.toHaveProperty('detail');
+  });
+
+  it('reads why no card was shown while a session was opening', () => {
+    expect(parseProfileLoadRecovery(manualApproval.undisplayableLoad)).toEqual({
+      status: 'recovery-required',
+      reason: 'unanswered',
+      detail: undisplayable,
+      ...manualApproval.undisplayableLoad.data.recovery,
+      retryWrite: false,
+    });
+  });
+
+  it.each([
+    ['another detail', { detail: 'open /fixture/private' }],
+    ['a cause the user chose', { reason: 'declined' }],
+    ['an extra field', { hint: 'fixture' }],
+  ])('rejects an opening refusal that pairs the detail with %s', (_case, change) => {
+    const { code, data } = manualApproval.undisplayableLoad;
+    expect(parseProfileLoadRecovery({ code, data: { ...data, ...change } })).toBeUndefined();
   });
 });
 

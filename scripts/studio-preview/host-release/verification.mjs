@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { installProtocolDiagnostics } from './probes/protocolDiagnostics.mjs';
+import { isStudioHomeChange } from '../../local-run/studioHome.mjs';
 
 /** Atomically replace a complete verification receipt using a sibling temporary file. */
 function writeVerificationReceipt(file, value, { platform = process.platform } = {}) {
@@ -177,9 +178,15 @@ export async function closeElectron(app, { phase = 'cleanup-main-exit', backgrou
       await waitForExit(main, state, phase);
       void Promise.resolve()
         .then(() => app.close())
-        .catch(() =>
-          console.error(`Studio launch #${state?.observation.launch}: Playwright cleanup failed after OS exit`)
-        );
+        .catch((error) => {
+          if (!isStudioHomeChange(error)) {
+            console.error(`Studio launch #${state?.observation.launch}: Playwright cleanup failed after OS exit`);
+            return;
+          }
+          // Deferred cleanup has no caller left to throw to; fail the process instead.
+          console.error(`Studio launch #${state?.observation.launch}: ${error.message}`);
+          process.exitCode = 1;
+        });
       return;
     }
     await app.close();

@@ -420,7 +420,13 @@ export function useAgentExtensions(asks: Asks, owner: string) {
           .map((other) => other.name);
         const removes = { package: distribution, others };
         if (!id || !(await confirmTerminal(flow, { kind: 'remove', location, subject: name, removes }))) return;
-        await sendChange(flow, { action: 'terminal_remove', environmentId: id, name, confirmed: true });
+        await sendChange(flow, {
+          action: 'terminal_remove',
+          environmentId: id,
+          distribution,
+          extensions: [name, ...others],
+          confirmed: true,
+        });
       }),
     /**
      * Read which extensions a terminal CLI turns on: only when the user asks, after confirming,

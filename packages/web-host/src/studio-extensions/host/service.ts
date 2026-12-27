@@ -716,8 +716,12 @@ function parseTerminal(command: TerminalCommand): TerminalRequest | undefined {
   const { environmentId } = command;
   if (typeof environmentId !== 'string' || !ENVIRONMENT_ID.test(environmentId)) return undefined;
   if (command.action === 'terminal_state') return { action: 'terminal_state', environmentId };
-  if (command.action === 'terminal_remove')
-    return isName(command.name) ? { action: 'terminal_remove', environmentId, name: command.name } : undefined;
+  if (command.action === 'terminal_remove') {
+    const { distribution, extensions } = command;
+    if (!isName(distribution) || !Array.isArray(extensions) || extensions.length === 0 || !extensions.every(isName))
+      return undefined;
+    return { action: 'terminal_remove', environmentId, distribution, extensions };
+  }
   if (command.action === 'terminal_set_enabled') {
     const { key, enabled } = command;
     if (typeof key !== 'string' || key === '' || key.length > 8192 || typeof enabled !== 'boolean') return undefined;

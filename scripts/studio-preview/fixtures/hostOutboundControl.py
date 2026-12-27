@@ -16,6 +16,10 @@ import urllib.error
 import urllib.request
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from localHome import guard_studio_home, isolated_environment
+
+
 def wait_for_child_cleanup(pid, timeout=15):
     """Let the control host finish its own runtime probes before termination."""
     deadline, quiet_since = time.monotonic() + timeout, None
@@ -64,7 +68,7 @@ def run(core, native, receipt, parent_namespace):
     assert {name for _, name in socket.if_nameindex()} == {'lo'}, 'Only loopback may exist'
     assert json.loads(subprocess.check_output(['ip', '-j', 'route', 'show', 'default'])) == []
     assert json.loads(subprocess.check_output(['ip', '-j', '-6', 'route', 'show', 'default'])) == []
-    with tempfile.TemporaryDirectory(prefix='studio-host-outbound-control-') as directory:
+    with tempfile.TemporaryDirectory(prefix='studio-host-outbound-control-') as directory, guard_studio_home(roots=[directory]):
         root = Path(directory)
         (root / 'extensions').mkdir()
         env = dict(os.environ, HOME=str(root), USERPROFILE=str(root),
@@ -75,6 +79,7 @@ def run(core, native, receipt, parent_namespace):
                    AELIX_STUDIO_HOST_NPM_REGISTRY='', AELIX_STUDIO_HOST_REMOTE_IMAGES='')
         log = root / 'host.log'
         marker = root / 'child.json'
+        env = isolated_environment(root, env)
         with log.open('wb') as stream:
             host = subprocess.Popen([str(core), '--local', '--port', '0', '--data-dir', str(root / 'data'),
                                      '--managed-resources-mode', 'bundled', '--log-level', 'info'],

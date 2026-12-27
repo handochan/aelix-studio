@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ExtensionFailure } from '../../types.js';
 import { isWithin } from '../files.js';
 import { parseEntryPoints } from '../../inspect/metadata.js';
+import { isInterpreterSetting } from '../../inspect/wheel.js';
 import { knownEnvironment, listTerminalCli, venvIdentity, type TerminalListingOptions } from '../list.js';
 import { searchLocations } from '../locations.js';
 
@@ -235,19 +236,20 @@ async function placeOf(target: string): Promise<string> {
 
 /**
  * What the selected environment is made of, as one text: `pyvenv.cfg` (its identity and its
- * content; also whether one lies next to the interpreter, which `site` reads first), the real places of the environment, its `bin` directory, the interpreter that runs
- * (through every link, with its file identity), the site directory and the agent directory.
- * A venv recreated in place, a cfg edited in place, an interpreter or a site that now leads
- * elsewhere all change it.
+ * content), what Python reads before it next to the interpreter (`isInterpreterSetting`), the real
+ * places of the environment, its `bin` directory, the interpreter that runs (through every link,
+ * with its file identity), the site directory and the agent directory. A venv recreated in place, a
+ * cfg edited in place, an interpreter or a site that now leads elsewhere all change it.
  */
 async function fingerprint(
   target: Pick<TerminalTarget, 'root' | 'bin' | 'interpreter' | 'site' | 'agentDirectory'>
 ): Promise<string> {
   const cfg = path.join(target.root, 'pyvenv.cfg');
   const content = await readFile(cfg, 'utf8').catch(() => '');
+  const beside = (await readdir(target.bin).catch(() => [] as string[])).filter(isInterpreterSetting).toSorted();
   const parts = await Promise.all([
     placeOf(cfg),
-    placeOf(path.join(target.bin, 'pyvenv.cfg')),
+    ...beside.map((name) => placeOf(path.join(target.bin, name))),
     placeOf(target.root),
     placeOf(target.bin),
     placeOf(target.interpreter),

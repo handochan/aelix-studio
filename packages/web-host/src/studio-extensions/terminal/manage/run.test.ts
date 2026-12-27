@@ -84,6 +84,8 @@ type FakeCli = {
   removeNothing?: boolean;
   /** Run once `extension remove` removed the distribution (what native does to its records). */
   removed?: () => Promise<void>;
+  /** The distributions the installer says it would write, besides the wheel it is given. */
+  names: string[];
   /** pip keeps an installed distribution of the same version even when told to replace it. */
   pipKeeps?: boolean;
   /** Native's settings file, to record an install in as native does. */
@@ -126,11 +128,14 @@ type FakeCli = {
 const text = (spec: SpawnSpec): string => spec.args.join(' ');
 const isProbe = (spec: SpawnSpec): boolean => text(spec).includes('getsitepackages');
 const isView = (spec: SpawnSpec): boolean => text(spec).includes('metadata.distributions');
+/** The question what an install would write, asked of the installer itself. */
+const isPlan = (spec: SpawnSpec): boolean => spec.args.includes('--dry-run');
 /**
  * The native CLI's arguments of a run, in either form: the interpreter with the console script
  * entry (`-I -B -c <entry> <launcher> <module> <attribute> <site> …`), or the launcher itself.
  */
 const nativeArgs = (spec: SpawnSpec): string[] => {
+  if (isPlan(spec)) return [];
   const c = spec.args.indexOf('-c');
   if (c < 0) return spec.args;
   if (!spec.args[c + 1]?.includes('import_module')) return [];
@@ -156,6 +161,43 @@ async function viewOf(site: string): Promise<{ name: string; distribution: strin
   return rows;
 }
 
+/** Where a variable that holds a `file://` address points. */
+const placeIn = (value: string | undefined): string => decodeURIComponent(new URL(value ?? '').pathname);
+
+const sha256 = async (file: string): Promise<string> =>
+  createHash('sha256')
+    .update(await readFile(file))
+    .digest('hex');
+
+/**
+ * The answer to a dry run, as pip reports it and as uv prints it: the wheel given, which pip
+ * leaves out when that version is installed, and what is in `names`.
+ */
+async function plan(spec: SpawnSpec, names: string[], site: string, emit: (chunk: string) => void): Promise<number> {
+  const pip = spec.args.includes('--report');
+  // pip looks for itself first: exit code 95 says that there is none.
+  if (pip && !(await readdir(site)).includes('pip')) return 95;
+  const wheel = placeIn(spec.args.at(-1));
+  const folder = placeIn(pip ? spec.env.PIP_FIND_LINKS : spec.env.UV_FIND_LINKS);
+  const parts = (file: string): string[] => path.basename(file).split('-');
+  const others = (await readdir(folder)).filter((file) => names.includes(parts(file)[0].replaceAll('_', '-')));
+  if (!pip) {
+    emit(` + ${parts(wheel)[0]} @ ${String(spec.args.at(-1))}\n`);
+    for (const file of others) emit(` + ${parts(file)[0]}==${parts(file)[1]}\n`);
+    return 0;
+  }
+  const there = (await readdir(site)).includes(`${parts(wheel)[0]}-${parts(wheel)[1]}.dist-info`);
+  const install = [...(there ? [] : [wheel]), ...others.map((file) => path.join(folder, file))].map(async (file) => ({
+    metadata: { name: parts(file)[0], version: parts(file)[1] },
+    download_info: { url: `file://${file}`, archive_info: { hashes: { sha256: await sha256(file) } } },
+  }));
+  await writeFile(
+    spec.args[spec.args.indexOf('--report') + 1],
+    JSON.stringify({ install: await Promise.all(install) })
+  );
+  return 0;
+}
+
 /**
  * What pip leaves of a wheel: its hash is recorded, in RECORD too. An installed distribution of
  * the same version is kept, whatever the wheel holds, unless pip is told to replace it.
@@ -164,8 +206,7 @@ async function installedWheel(site: string, name: string, wheel: string, replace
   const info = path.join(site, `${name}-1.0.0.dist-info`);
   if (!replace && (await readdir(site)).includes(path.basename(info))) return;
   await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
-  const digest = createHash('sha256').update(await readFile(wheel));
-  const hash = `sha256=${digest.digest('hex')}`;
+  const hash = `sha256=${await sha256(wheel)}`;
   const record = { url: 'file:///tmp/aelix-verify-x/copy.whl', archive_info: { hash } };
   await writeFile(path.join(info, 'direct_url.json'), JSON.stringify(record));
   await writeFile(path.join(info, 'RECORD'), `${path.basename(info)}/direct_url.json,${hash},99\n`);
@@ -175,6 +216,7 @@ function fakeCli(environment: string, site: string): FakeCli {
   const fake: FakeCli = {
     calls: [],
     asked: [],
+    names: [],
     installExit: 0,
     rows: [{ key: 'ext:hello', label: 'hello', role: 'item', saved: true, inForce: true, refusal: null }],
     spawn: (spec) => {
@@ -206,6 +248,7 @@ function fakeCli(environment: string, site: string): FakeCli {
           await fake.afterView?.();
           return 0;
         }
+        if (isPlan(spec)) return plan(spec, fake.names, site, emit);
         if (entry && fake.elsewhere) return 97;
         if (args[0] === 'extension' && args[1] === 'install') {
           if (fake.output) emit(fake.output);
@@ -309,6 +352,9 @@ function fakeCli(environment: string, site: string): FakeCli {
   return fake;
 }
 
+/** What the list shows of the extension that is there from the start. */
+const HELLO = { distribution: 'aelix-hello', extensions: ['hello'] };
+
 describe('terminal CLI changes: requests', () => {
   it('runs nothing without the confirmation, or for an id that is not one, on every platform', async () => {
     const scratch = await mkdtemp(path.join(os.tmpdir(), 'studio-terminal-request-'));
@@ -325,7 +371,7 @@ describe('terminal CLI changes: requests', () => {
           await service.request('window:1', {
             action,
             environmentId: 'a'.repeat(32),
-            name: 'hello',
+            ...HELLO,
             key: 'k',
             enabled: false,
             source: { kind: 'index', name: 'aelix-hello' },
@@ -477,7 +523,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('refuses an interpreter that runs another environment, before anything changes', async () => {
       cli.prefix = path.join(scratch, 'other-venv');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -486,7 +532,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('refuses a CLI module imported from outside the environment, before the CLI runs', async () => {
       cli.elsewhere = true;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -568,7 +614,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         cli.afterProbe = replace;
         const id = await environmentId();
         // The removal first asks the interpreter for native's own view: that does not run either.
-        expect(await run({ action: 'terminal_remove', name: 'hello' }, id)).toMatchObject({
+        expect(await run({ action: 'terminal_remove', ...HELLO }, id)).toMatchObject({
           phase: 'failed',
           code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
         });
@@ -582,7 +628,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         await mkdir(other);
         await repoint(site, other);
       };
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -684,7 +730,13 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         await distribution(site, 'aelix-greet', '1.0.0', '[aelix.extensions]\ngreet = aelix_greet:setup\n');
       };
       await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } });
-      expect(pins.split('\n').filter(Boolean).toSorted()).toEqual(['aelix-ai===0.1.1', 'aelix===0.1.0b2']);
+      // Those the environment does not have are kept out: nothing is older than `0.dev0`.
+      expect(pins.split('\n').filter(Boolean).toSorted()).toEqual([
+        'aelix-agent-core<0.dev0',
+        'aelix-ai===0.1.1',
+        'aelix-coding-agent<0.dev0',
+        'aelix===0.1.0b2',
+      ]);
     });
 
     it('refuses an import that is not a wheel, brings a direct reference, or is the CLI itself', async () => {
@@ -901,10 +953,11 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         write(settings, JSON.stringify({ extensionSources: specs.map((spec) => ({ kind: 'path', spec })) }));
       await record([path.join(root, 'terminal-imports', kept, 'aelix_greet-1.0.0-py3-none-any.whl')]);
       // Another extension goes: the record stays, and so does the set.
-      expect((await run({ action: 'terminal_remove', name: 'hello' })).phase).toBe('completed');
+      expect((await run({ action: 'terminal_remove', ...HELLO })).phase).toBe('completed');
       expect(await imports()).toEqual([kept]);
       cli.removed = () => record([]);
-      expect((await run({ action: 'terminal_remove', name: 'aelix_greet' })).phase).toBe('completed');
+      const greeting = { distribution: 'aelix_greet', extensions: ['aelix_greet'] };
+      expect((await run({ action: 'terminal_remove', ...greeting })).phase).toBe('completed');
       expect(await imports()).toEqual([]);
     });
 
@@ -1052,7 +1105,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
       expect(await environmentId()).not.toBe(id);
       expect((await heldBy())?.processes).toHaveLength(1);
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject(REFUSED);
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject(REFUSED);
     });
 
     it('is not held by what the CLI’s own other runs leave in an install, which is told', async () => {
@@ -1162,6 +1215,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           'the pyvenv.cfg `site` reads first',
           () => writeFile(path.join(environment, 'bin', 'pyvenv.cfg'), 'home = /x\n'),
         ],
+        [
+          'the import path Python takes from a file next to its interpreter',
+          () => writeFile(path.join(environment, 'bin', 'python._pth'), '/x\n'),
+        ],
       ];
       for (const [what, replace] of replacing) {
         cli.install = async () => {
@@ -1179,56 +1236,60 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     describe('what the wheels of a set may bring', () => {
       const directory = (): string => path.join(scratch, 'set');
-      /** An extension whose set holds `dependency`, installed with the rest of its folder. */
-      const withDependency = async (
-        dependency: Parameters<typeof writeWheel>[1],
-        requirement = `${dependency.name} ; python_version >= "3"`
-      ) => {
-        const wheel = await writeWheel(directory(), {
-          name: 'aelix-top',
-          version: '1.0.0',
-          entry: 'top',
-          requires: ['middle>=1'],
-        });
-        await writeWheel(directory(), {
-          name: 'middle',
-          version: '1.0.0',
-          extension: false,
-          requires: [requirement],
-        });
+      /** An import of an extension with `dependency` in its folder, which the installer says it would write. */
+      const withDependency = async (dependency: Parameters<typeof writeWheel>[1]) => {
+        const wheel = await writeWheel(directory(), { name: 'aelix-top', version: '1.0.0', entry: 'top' });
         await writeWheel(directory(), { version: '1.0.0', extension: false, ...dependency });
+        cli.names = [dependency.name];
         return run({ action: 'terminal_install', source: { kind: 'file', path: wheel, folder: directory() } });
       };
       afterEach(() => rm(directory(), { recursive: true, force: true }));
 
       it.each<[string, Parameters<typeof writeWheel>[1], string]>([
-        ['a module of the CLI', { name: 'low', files: { 'aelix_coding_agent/extra.py': '' } }, 'BUNDLE_OVERLAP'],
-        ['its launcher', { name: 'low', scripts: ['aelix = low:main'] }, 'BUNDLE_OVERLAP'],
         [
-          'its interpreter',
+          'replaces a module of the CLI',
+          { name: 'low', files: { 'aelix_coding_agent/extra.py': '' } },
+          'BUNDLE_OVERLAP',
+        ],
+        ['replaces its launcher', { name: 'low', scripts: ['aelix = low:main'] }, 'BUNDLE_OVERLAP'],
+        [
+          'replaces its interpreter',
           { name: 'low', files: { 'low-1.0.0.data/scripts/python': '#!/bin/sh\n' } },
           'BUNDLE_OVERLAP',
         ],
-        ['pyvenv.cfg', { name: 'low', files: { 'low-1.0.0.data/data/pyvenv.cfg': 'home = /x\n' } }, 'BUNDLE_OVERLAP'],
         [
-          'pyvenv.cfg, as one next to the interpreter does',
+          'replaces pyvenv.cfg',
+          { name: 'low', files: { 'low-1.0.0.data/data/pyvenv.cfg': 'home = /x\n' } },
+          'BUNDLE_OVERLAP',
+        ],
+        [
+          'puts a pyvenv.cfg next to the interpreter, which is read first',
           { name: 'low', files: { 'low-1.0.0.data/scripts/pyvenv.cfg': 'home = /x\n' } },
           'BUNDLE_OVERLAP',
         ],
-        ['startup code', { name: 'low', files: { 'low.pth': 'import os\n' } }, 'STARTUP_CODE'],
-      ])(
-        'refuses, before it installs anything, a dependency of a dependency that replaces %s',
-        async (_what, low, code) => {
-          await cliRecord();
-          const state = await withDependency(low);
-          expect(state).toMatchObject({ phase: 'failed', code });
-          expect(state.detail?.join(' ')).toContain('low-1.0.0');
-          expect(callOf('install')).toBeUndefined();
-          expect(await imports()).toEqual([]);
-        }
-      );
+        [
+          'puts a python._pth next to the interpreter, which replaces its import path',
+          { name: 'low', files: { 'low-1.0.0.data/scripts/python._pth': '/x\n' } },
+          'BUNDLE_OVERLAP',
+        ],
+        [
+          'puts one there for another name of the interpreter',
+          { name: 'low', files: { 'low-1.0.0.data/data/bin/python3.12._PTH': '/x\n' } },
+          'BUNDLE_OVERLAP',
+        ],
+        ['is a package of the CLI the environment does not have', { name: 'aelix-coding-agent' }, 'BUNDLE_OVERLAP'],
+        ['brings startup code', { name: 'low', files: { 'low.pth': 'import os\n' } }, 'STARTUP_CODE'],
+      ])('refuses, before it installs anything, a dependency that %s', async (_what, dependency, code) => {
+        await cliRecord();
+        const state = await withDependency(dependency);
+        expect(state).toMatchObject({ phase: 'failed', code });
+        expect(state.detail?.join(' ')).toContain(`${dependency.name.replaceAll('-', '_')}-1.0.0`);
+        expect(state).not.toHaveProperty('terminal');
+        expect(callOf('install')).toBeUndefined();
+        expect(await imports()).toEqual([]);
+      });
 
-      it('judges only what the installer can reach: not another wheel in the folder, nor the CLI’s own', async () => {
+      it('asks with what the install gets, and gives the install only what was named and checked', async () => {
         await cliRecord();
         await writeWheel(directory(), {
           name: 'bystander',
@@ -1236,66 +1297,36 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           extension: false,
           files: { 'bystander.pth': 'import os\n', 'aelix_coding_agent/extra.py': '' },
         });
-        // The CLI's own wheel at the installed version, required by an extension: the pins hold it.
-        const own = { name: 'aelix-coding-agent', files: { 'aelix_coding_agent/__init__.py': '' } };
-        expect(await withDependency(own)).toMatchObject({ phase: 'completed' });
+        expect(await withDependency({ name: 'low' })).toMatchObject({ phase: 'completed' });
+        const [set] = await imports();
+        expect(await readdir(path.join(root, 'terminal-imports', set))).toEqual([
+          'aelix_top-1.0.0-py3-none-any.whl',
+          'low-1.0.0-py3-none-any.whl',
+        ]);
+        const [question, install] = [cli.calls.find(isPlan), callOf('install')];
+        expect(placeIn(install?.env.PIP_FIND_LINKS)).toBe(path.join(root, 'terminal-imports', set));
+        const { PIP_FIND_LINKS: _links, PIP_CONSTRAINT: _constraint, ...rest } = install?.env ?? {};
+        expect(question).toMatchObject({ command: install?.command, cwd: install?.cwd, env: rest });
       });
 
-      it('takes a folder of `pip download`, which brings what the CLI itself needs as well', async () => {
-        await cliRecord();
-        // As on Windows: the CLI needs mcp, and that pywin32, whose `.pth` runs with every start.
-        await writeWheel(directory(), { name: 'mcp', version: '1.9.0', extension: false, requires: ['pywin32>=310'] });
-        await writeWheel(directory(), {
-          name: 'pywin32',
-          version: '311',
-          extension: false,
-          files: { 'pywin32.pth': 'import os\n' },
-        });
-        const own = {
-          name: 'aelix-coding-agent',
-          files: { 'aelix_coding_agent/__init__.py': '' },
-          requires: ['mcp>=1.9'],
+      it('installs nothing in an environment that changed before the installer was asked', async () => {
+        cli.afterProbe = () => writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /elsewhere/bin\n');
+        expect(await withDependency({ name: 'low' })).toMatchObject({ code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE' });
+        expect(cli.calls.some(isPlan)).toBe(false);
+      });
+
+      it('fails an install after which something changed that the installer had not named', async () => {
+        cli.install = async () => {
+          await distribution(site, 'aelix-top', '1.0.0', '[aelix.extensions]\ntop = aelix_top:setup\n');
+          await distribution(site, 'low', '1.0.0');
+          await distribution(site, 'stranger', '1.0.0');
         };
-        expect(await withDependency(own)).toMatchObject({ phase: 'completed' });
-      });
-
-      it.each<[string, string, string | undefined, string]>([
-        ['is installed in that version', 'low', '1.0.0', 'completed'],
-        ['is installed in another version that fits', 'low>=0.5', '0.9', 'completed'],
-        ['is installed in a version that does not fit', 'low>=1', '0.9', 'STARTUP_CODE'],
-        ['is for another platform', 'low ; sys_platform == "win32"', undefined, 'completed'],
-        [
-          'is for this platform',
-          'low ; platform_system != "Windows" and python_version > "3"',
-          undefined,
-          'STARTUP_CODE',
-        ],
-        [
-          'may be for this platform',
-          'low ; sys_platform == "win32" and python_version > "3" or os_name == "posix"',
-          undefined,
-          'STARTUP_CODE',
-        ],
-        ['belongs to an extra nobody asked for', 'low ; extra == "dev"', undefined, 'completed'],
-      ])('looks at what the installer writes: a dependency that %s', async (_what, requirement, installed, ends) => {
-        await cliRecord();
-        if (installed) await distribution(site, 'low', installed);
-        const state = await withDependency({ name: 'low', files: { 'low.pth': 'import os\n' } }, requirement);
-        expect(state).toMatchObject(ends === 'completed' ? { phase: ends } : { phase: 'failed', code: ends });
-        expect(callOf('install') === undefined).toBe(ends !== 'completed');
-      });
-
-      it('follows an extra asked of something that is installed: that can still need more', async () => {
-        await cliRecord();
-        await distribution(site, 'known', '2.0');
-        const info = path.join(site, 'known-2.0.dist-info', 'METADATA');
-        await writeFile(
-          info,
-          'Metadata-Version: 2.1\nName: known\nVersion: 2.0\nRequires-Dist: low ; extra == "web"\n'
-        );
-        const low = { name: 'low', files: { 'low.pth': 'import os\n' } };
-        expect(await withDependency(low, 'known[web]')).toMatchObject({ phase: 'failed', code: 'STARTUP_CODE' });
-        expect(await withDependency(low, 'known')).toMatchObject({ phase: 'completed' });
+        expect(await withDependency({ name: 'low' })).toMatchObject({
+          phase: 'failed',
+          code: 'REQUEST_MISMATCH',
+          detail: ['the installer had not named what changed: stranger'],
+          terminal: { changes: [{ name: 'aelix-top' }, { name: 'low' }, { name: 'stranger' }] },
+        });
       });
     });
 
@@ -1468,7 +1499,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     it('refuses to remove a distribution that lists a file of the CLI (round 3, B3)', async () => {
       await cliRecord();
       await write(path.join(site, 'aelix_hello-1.0.0.dist-info', 'RECORD'), 'aelix_coding_agent/__init__.py,,\n');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'SHARED_DISTRIBUTION_FILES',
       });
@@ -1489,10 +1520,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('reads a long view of a normal environment whole, and tells one too long to read (round 3, S3)', async () => {
       cli.viewPadding = 64 * 1024;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({ phase: 'completed' });
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({ phase: 'completed' });
       await distribution(site, 'aelix-hello', '1.0.0', '[aelix.extensions]\nhello = aelix_hello:setup\n');
       cli.viewPadding = VIEW_LIMIT;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -1606,12 +1637,12 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
   describe('removals', () => {
     it('removes an extension by a name native resolves to it alone, and never the CLI itself', async () => {
-      const state = await run({ action: 'terminal_remove', name: 'hello' });
+      const state = await run({ action: 'terminal_remove', ...HELLO });
       expect(state.phase).toBe('completed');
       expect(nativeArgs(callOf('remove')!)).toEqual(['extension', 'remove', 'hello', '--yes']);
       expect(state.terminal?.changes).toEqual([{ name: 'aelix-hello', before: '1.0.0', after: null }]);
-      for (const name of ['nothing', 'aelix'])
-        expect(await run({ action: 'terminal_remove', name })).toMatchObject({
+      for (const distribution of ['nothing', 'aelix'])
+        expect(await run({ action: 'terminal_remove', distribution, extensions: ['hello'] })).toMatchObject({
           phase: 'failed',
           code: 'NOT_INSTALLED',
         });
@@ -1622,13 +1653,49 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       await distribution(site, 'aelix-notes', '1.0.0', '[aelix.extensions]\nnotes-tester = aelix_notes:setup\n');
       const reply = await service.request('window:1', { action: 'list_terminal' });
       expect(JSON.stringify(reply)).toContain('notes-<user>');
-      expect(await run({ action: 'terminal_remove', name: 'notes-<user>' })).toMatchObject({ phase: 'completed' });
+      const notes = { distribution: 'aelix-notes', extensions: ['notes-<user>'] };
+      expect(await run({ action: 'terminal_remove', ...notes })).toMatchObject({ phase: 'completed' });
       expect(nativeArgs(callOf('remove')!)).toContain('notes-tester');
+    });
+
+    it('removes nothing when the package has other extensions than the user was shown', async () => {
+      // Updated in the terminal since the list was read: `notes` would go with it, unasked.
+      const info = path.join(site, 'aelix_hello-1.0.0.dist-info');
+      const points = '[aelix.extensions]\nhello = aelix_hello:setup\nnotes = aelix_hello:setup\n';
+      await writeFile(path.join(info, 'entry_points.txt'), points);
+      const state = await run({ action: 'terminal_remove', ...HELLO });
+      expect(state).toMatchObject({
+        phase: 'failed',
+        code: 'TERMINAL_PACKAGE_CHANGED',
+        detail: ['aelix-hello was shown with the extensions hello; it provides hello, notes now'],
+      });
+      // One less than shown is another package too, and nothing at all is no removal.
+      const more = { distribution: 'aelix-hello', extensions: ['hello', 'notes', 'tasks'] };
+      expect(await run({ action: 'terminal_remove', ...more })).toMatchObject({ code: 'TERMINAL_PACKAGE_CHANGED' });
+      expect(await start({ action: 'terminal_remove', distribution: 'aelix-hello', extensions: [] })).toMatchObject({
+        code: 'INVALID_INPUT',
+      });
+      // Not even the interpreter there was started.
+      expect(cli.calls).toEqual([]);
+      const all = { distribution: 'aelix-hello', extensions: ['notes', 'hello'] };
+      expect(await run({ action: 'terminal_remove', ...all })).toMatchObject({ phase: 'completed' });
+    });
+
+    it('removes no other package that provides an extension of that name by now', async () => {
+      await rm(path.join(site, 'aelix_hello-1.0.0.dist-info'), { recursive: true });
+      await distribution(site, 'acme-suite', '1.0.0', '[aelix.extensions]\nhello = acme_suite:setup\n');
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
+        phase: 'failed',
+        code: 'NOT_INSTALLED',
+        detail: ['aelix-hello provides no extension there now'],
+      });
+      expect(cli.calls).toEqual([]);
+      expect(await readdir(site)).toContain('acme_suite-1.0.0.dist-info');
     });
 
     it('refuses a name two distributions provide, which native could take either of', async () => {
       await distribution(site, 'aelix-hello-fork', '2.0.0', '[aelix.extensions]\nhello = aelix_hello_fork:setup\n');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1639,7 +1706,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       cli.viewExtra = [
         { name: 'hello', distribution: 'aelix-hello-elsewhere', location: path.join(scratch, 'pth-dir') },
       ];
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1651,7 +1718,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         path.join(environment, 'pyvenv.cfg'),
         'home = /opt/python/bin\ninclude-system-site-packages = true\n'
       );
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1660,7 +1727,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('tells a removal that ended well but left the distribution installed', async () => {
       cli.removeNothing = true;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'REQUEST_MISMATCH',
         terminal: { exitCode: 0, changes: [] },
@@ -1671,7 +1738,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const info = path.join(site, 'aelix_hello_egg-1.0.0.egg-info');
       await write(path.join(info, 'PKG-INFO'), 'Metadata-Version: 2.1\nName: aelix-hello-egg\nVersion: 1.0.0\n');
       await write(path.join(info, 'entry_points.txt'), '[aelix.extensions]\nhello = aelix_hello_egg:setup\n');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1801,7 +1868,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const key = read.terminal?.selections?.[0].key ?? '';
       // Such an extension can still be turned off, and taken away.
       expect(await run({ action: 'terminal_set_enabled', key, enabled: false })).toMatchObject({ phase: 'completed' });
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({ phase: 'completed' });
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({ phase: 'completed' });
       // A read that failed reports it as well.
       cli.noSelections = true;
       expect(await run({ action: 'terminal_state' })).toMatchObject({

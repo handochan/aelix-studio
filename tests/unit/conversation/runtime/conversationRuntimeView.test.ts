@@ -23,6 +23,8 @@ import {
   localStopAcknowledgedConversationRuntimeView,
   localStopRequested,
   localStopRequestedConversationRuntimeView,
+  refusesPrompts,
+  requiresAgentRestart,
   resetConversationRuntimeViewStoreForTest,
   turnCompleted,
   turnCompletedConversationRuntimeView,
@@ -600,6 +602,49 @@ describe('conversationRuntimeViewStore', () => {
     );
 
     expect(view.canSendMessage).toBe(false);
+  });
+
+  it('asks for a restart only when the idle host refuses prompts', () => {
+    const view = (overrides: Partial<TConversationRuntimeSummary>) =>
+      hydrateSucceededConversationRuntimeView(undefined, conversation_id, runtime({ has_task: true, ...overrides }))
+        .view;
+    const refusing = view({ can_send_message: false });
+    expect(requiresAgentRestart(refusing)).toBe(true);
+
+    expect(requiresAgentRestart(view({}))).toBe(false);
+    for (const state of ['running', 'waiting_confirmation', 'restarting', 'cancelling'] as const) {
+      expect(requiresAgentRestart(view({ state, can_send_message: false, is_processing: true })), state).toBe(false);
+    }
+    expect(requiresAgentRestart(createDefaultConversationRuntimeView(conversation_id))).toBe(false);
+    expect(requiresAgentRestart(localRestartStartedConversationRuntimeView(refusing, conversation_id).view)).toBe(
+      false
+    );
+  });
+
+  it('follows the reason that the host gives for refusing prompts', () => {
+    const blocked = (send_blocked_reason?: string, overrides: Partial<TConversationRuntimeSummary> = {}) =>
+      runtime({ can_send_message: false, send_blocked_reason, ...overrides });
+    const opened = (summary: TConversationRuntimeSummary) =>
+      hydrateSucceededConversationRuntimeView(undefined, conversation_id, summary).view;
+
+    expect(requiresAgentRestart(opened(blocked('stop_unconfirmed')))).toBe(true);
+    const other = opened(blocked('something_new'));
+    expect(refusesPrompts(other)).toBe(true);
+    expect(requiresAgentRestart(other)).toBe(false);
+
+    // The reason comes with a completed turn too, and goes with the next summary.
+    const completed = turnCompletedConversationRuntimeView(
+      other,
+      conversation_id,
+      'turn-1',
+      blocked('stop_unconfirmed')
+    );
+    expect(requiresAgentRestart(completed.view)).toBe(true);
+    const free = hydrateSucceededConversationRuntimeView(completed.view, conversation_id, runtime({})).view;
+    expect(free).toMatchObject({ canSendMessage: true, sendBlockedReason: undefined });
+
+    // An idle host has no turn that a mid-turn message could join.
+    expect(opened(blocked('something_new', { supports_midturn_delivery: true })).canSendMessage).toBe(false);
   });
 
   it('defaults to an idle view before hydration', () => {

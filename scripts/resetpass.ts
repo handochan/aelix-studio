@@ -8,10 +8,9 @@
  */
 import { execSync, spawnSync } from 'child_process';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getStandaloneWebDataFolder } from '../packages/desktop/src/common/config/appIdentity';
+import { standaloneEnvironment } from './local-run/isolation.mjs';
 
 const BACKEND_BINARY = process.platform === 'win32' ? 'aelix-studio-host.exe' : 'aelix-studio-host';
 
@@ -23,26 +22,6 @@ function getFlag(name: string): string | undefined {
   if (idx === -1) return undefined;
   const next = process.argv[idx + 1];
   return next && !next.startsWith('--') ? next : undefined;
-}
-
-/**
- * Same resolution as scripts/webui.ts:resolveBackendDataDir — keep both in sync
- * so `bun run webui` and `bun run resetpass` always target the same SQLite DB.
- * See the comment there for why the default is `~/.aelix-studio-web*` (not `~/.aelix-studio*`).
- */
-function resolveWorkDir(): string {
-  const override = getFlag('--data-dir') ?? process.env.AIONUI_DATA_DIR;
-  if (override && override.trim().length > 0) {
-    const resolved = path.resolve(override);
-    fs.mkdirSync(resolved, { recursive: true });
-    return resolved;
-  }
-  const dir = path.join(
-    os.homedir(),
-    getStandaloneWebDataFolder(process.env.NODE_ENV === 'production', process.env.AIONUI_MULTI_INSTANCE === '1')
-  );
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
 }
 
 function resolveBackendBinary(): string {
@@ -66,9 +45,21 @@ function resolveBackendBinary(): string {
   );
 }
 
-const binary = resolveBackendBinary();
-const args = ['--data-dir', resolveWorkDir(), 'user', 'set-password', '--require-stopped'];
-if (process.argv.includes('--password-stdin')) args.push('--password-stdin');
-const result = spawnSync(binary, args, { stdio: 'inherit' });
-if (result.error) console.error(result.error.message);
-process.exitCode = result.status ?? 1;
+const data = getFlag('--data-dir') ?? process.env.AIONUI_DATA_DIR;
+if (!data) {
+  console.error('Usage: bun run resetpass --data-dir <WebUI data directory> [--password-stdin]');
+  console.error('Stop the WebUI first, then pass the data directory it was started with.');
+  process.exitCode = 2;
+} else {
+  const { env, finish } = standaloneEnvironment({ data });
+  try {
+    const binary = resolveBackendBinary();
+    const args = ['--data-dir', env.AIONUI_DATA_DIR, 'user', 'set-password', '--require-stopped'];
+    if (process.argv.includes('--password-stdin')) args.push('--password-stdin');
+    const result = spawnSync(binary, args, { stdio: 'inherit', env });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+  } finally {
+    finish();
+  }
+}

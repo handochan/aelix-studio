@@ -34,11 +34,12 @@
  * the CLI shows differs from what the step should have done, or when a look at the CLI itself
  * failed: a list or an RPC run that did not end with exit code 0, or an answer that was not a
  * success. What is changed and what is looked at is one environment: the only one listed, checked
- * to be the scratch one before anything changes. It also checks that a failed import changes
- * nothing and that the screen-facing reply never names the scratch home.
+ * to be the scratch one before anything changes. It also checks that a refused import, and a
+ * removal of what the user was not shown, change nothing, and that the screen-facing reply never
+ * names the scratch home.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -131,10 +132,11 @@ async function settings(): Promise<{ extensions: unknown; sources: number; keptS
 }
 
 const listing = await service.request('qualification', { action: 'list_terminal' });
-const candidates =
-  listing.ok === false
+const listed = (reply: ExtensionReply) =>
+  reply.ok === false
     ? []
-    : (listing.data as TerminalCliListing).environments.filter((entry) => entry.status === 'listed');
+    : (reply.data as TerminalCliListing).environments.filter((entry) => entry.status === 'listed');
+const candidates = listed(listing);
 // What that environment's own interpreter calls its prefix: the environment `observe` asks.
 const prefix = spawnSync(path.join(venv, 'bin', 'python'), ['-I', '-c', 'import sys; print(sys.prefix)'], {
   env,
@@ -166,6 +168,27 @@ const imported = async (file: string): Promise<ExtensionOperation> =>
       confirmed: true,
     })
   )) as ExtensionOperation;
+/** What the list shows of a package now: what a removal names. */
+const shown = async (distribution: string): Promise<{ distribution: string; extensions: string[] }> => {
+  const [now] = listed(await service.request('qualification', { action: 'list_terminal' }));
+  const rows = now.extensions.filter((extension) => extension.distribution === distribution);
+  return { distribution, extensions: rows.map((extension) => extension.name) };
+};
+/** The removal of what was shown, confirmed. */
+const removal = async (what: { distribution: string; extensions: string[] }): Promise<ExtensionOperation> =>
+  (await settle(
+    await service.request('qualification', { action: 'terminal_remove', environmentId, ...what, confirmed: true })
+  )) as ExtensionOperation;
+/** Every file of the environment but uv's own lock, with its place on the disk, size and time. */
+const everyFile = (): string =>
+  readdirSync(venv, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name !== '.lock')
+    .toSorted()
+    .map((name) => {
+      const { ino, size, mtimeMs } = lstatSync(path.join(venv, name));
+      return [name, ino, size, mtimeMs].join(' ');
+    })
+    .join('\n');
 
 const unconfirmed = await service.request('qualification', {
   action: 'terminal_install',
@@ -185,18 +208,46 @@ const lonely = await writeWheel(path.join(work, 'qualification-lonely'), {
   entry: 'q-lonely',
   requires: ['aelix-qualification-missing-dependency'],
 });
-const refused = (await settle(
-  await service.request('qualification', {
-    action: 'terminal_install',
-    environmentId,
-    source: { kind: 'file', path: lonely },
-    confirmed: true,
-  })
-)) as ExtensionOperation;
+const untouched = everyFile();
+const refused = await imported(lonely);
 report(
   'offline import with a missing dependency fails and changes nothing',
   { phase: refused.phase, code: refused.code, terminal: refused.terminal },
-  refused.phase === 'failed' && refused.terminal?.changes.length === 0
+  refused.code === 'INSTALLER_FAILED' && !refused.terminal && everyFile() === untouched
+);
+
+// Dependencies only the installer finds: one behind an extra that is asked for after the package was
+// reached without it, and one that writes over the CLI. Refused before the install, by name.
+const sly = path.join(work, 'qualification-sly');
+const extra = (name: string, requires: string): string =>
+  `Metadata-Version: 2.1\nName: ${name}\nVersion: 1.0.0\nProvides-Extra: web\nRequires-Dist: ${requires}\n`;
+await writeWheel(sly, {
+  name: 'aelix-qualification-middle',
+  version: '1.0.0',
+  extension: false,
+  metadata: extra('aelix-qualification-middle', 'aelix-qualification-low; extra == "web"'),
+});
+await writeWheel(sly, {
+  name: 'aelix-qualification-low',
+  version: '1.0.0',
+  extension: false,
+  files: { 'aelix_coding_agent/cli/entry.py': 'raise SystemExit("not the CLI any more")\n' },
+});
+const overwriting = await imported(
+  await writeWheel(sly, {
+    name: 'aelix-qualification-sly',
+    version: '1.0.0',
+    entry: 'q-sly',
+    requires: ['aelix-qualification-middle', 'aelix-qualification-middle[web]'],
+  })
+);
+report(
+  'an import whose dependency writes over the CLI is refused and changes nothing',
+  { phase: overwriting.phase, code: overwriting.code, detail: overwriting.detail },
+  overwriting.code === 'BUNDLE_OVERLAP' &&
+    overwriting.detail?.[0]?.startsWith('aelix_qualification_low-1.0.0') === true &&
+    !overwriting.terminal &&
+    everyFile() === untouched
 );
 
 const installed = (await settle(
@@ -241,9 +292,7 @@ for (const enabled of [false, true]) {
   );
 }
 
-const removed = (await settle(
-  await service.request('qualification', { action: 'terminal_remove', environmentId, name: 'q-hello', confirmed: true })
-)) as ExtensionOperation;
+const removed = await removal(await shown(name));
 seen = observe();
 report(
   'remove',
@@ -287,9 +336,38 @@ report(
     JSON.stringify(is.dependency) === JSON.stringify(was.dependency) &&
     observe().loaded.includes(twice)
 );
-await settle(
-  await service.request('qualification', { action: 'terminal_remove', environmentId, name: 'q-twice', confirmed: true })
+await removal(await shown(twice));
+
+// A removal holds for what the user was shown. Here the package is updated after the list was read
+// and brings another extension along; then another package has its place and the extension's name.
+const memory = { name: 'aelix-qualification-memory', entry: 'q-memory' };
+const suite = {
+  name: 'aelix-qualification-suite',
+  entry: 'q-memory',
+  aliases: { 'q-calendar': 'aelix_qualification_suite:setup' },
+};
+const memories = path.join(work, 'qualification-memory');
+await imported(await writeWheel(path.join(memories, '1'), { ...memory, version: '1.0.0' }));
+const old = await shown(memory.name);
+const notes = { 'q-notes': 'aelix_qualification_memory:setup' };
+await imported(await writeWheel(path.join(memories, '2'), { ...memory, version: '2.0.0', aliases: notes }));
+let present = everyFile();
+const updated = await removal(old);
+report(
+  'a package with other extensions than shown is not removed',
+  { shown: old, code: updated.code, detail: updated.detail },
+  old.extensions.join() === 'q-memory' && updated.code === 'TERMINAL_PACKAGE_CHANGED' && everyFile() === present
 );
+const both = await removal(await shown(memory.name));
+await imported(await writeWheel(path.join(memories, '3'), { ...suite, version: '1.0.0' }));
+present = everyFile();
+const taken = await removal(old);
+report(
+  'another package that took the name of the one shown is not removed',
+  { both: both.terminal?.changes, code: taken.code, detail: taken.detail },
+  both.phase === 'completed' && taken.code === 'NOT_INSTALLED' && everyFile() === present
+);
+await removal(await shown(suite.name));
 
 await service.dispose();
 process.exit(failed ? 1 : 0);
