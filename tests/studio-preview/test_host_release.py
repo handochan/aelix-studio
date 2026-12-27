@@ -347,7 +347,8 @@ class OutboundAuditTests(unittest.TestCase):
 
     def test_failed_tcp_and_udp_and_loopback_dns_count_as_outbound(self):
         result = self.analyze('connect(3, {sa_family=AF_INET, sin_port=htons(443), sin_addr=inet_addr("192.0.2.1")}, 16) = -1 ENETUNREACH (Network unreachable)\n'
-                              'sendto(3, "", 0, 0, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 ENETUNREACH (Network unreachable)\n')
+                              'socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, IPPROTO_UDP) = 4<UDP:[77]>\n'
+                              'sendto(4<UDP:[77]>, "", 0, 0, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 ENETUNREACH (Network unreachable)\n')
         self.assertEqual(result['externalAttempts'], 2)
         self.assertEqual(result['unparsedRecords'], 0)
 
