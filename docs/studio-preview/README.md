@@ -1,5 +1,8 @@
 # Studio #28 Beta candidate baseline — phase two
 
+> **Looking for how to install or use Aelix Studio?** Read the [install guide](../guides/studio/install.md)
+> ([한국어](../guides/studio/install.ko-KR.md)). This page records the build inputs for developers.
+
 Current executable pins are in [baseline.json](../../scripts/studio-preview/baseline.json).
 The historical Preview evidence below describes older commits and public beta.2 wheels.
 It does not establish acceptance for this candidate or for the public joint Beta.
