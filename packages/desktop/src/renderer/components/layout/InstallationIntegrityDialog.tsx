@@ -5,7 +5,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { notifyManualRestartRequired } from '@/renderer/utils/appRestart';
-import { openExternalUrl } from '@/renderer/utils/platform';
 import { type FeedbackEventTags, submitFeedbackReport } from '@/renderer/services/feedback/submitFeedbackReport';
 
 const AIONUI_DOWNLOAD_URL = 'https://github.com/handochan/aelix-studio/releases';
@@ -44,12 +43,13 @@ export function openDownloadLatest(): void {
 }
 
 /**
- * Open the macOS steps of the install guide, in Korean for a Korean app and in English otherwise. The
- * browser shows them also in offline mode, where a window of the app itself stays blank.
+ * Open the macOS steps of the install guide, in Korean for a Korean app and in English otherwise. Only
+ * the window for a Host that did not start offers them, so this must not use `openExternalUrl`: the
+ * desktop app sends that request to the Host.
  */
-export async function openInstallGuide(language = ''): Promise<void> {
+export function openInstallGuide(language = ''): void {
   const page = language.toLowerCase().startsWith('ko') ? 'install.ko-KR.md' : 'install.md';
-  await openExternalUrl(`${INSTALL_GUIDE_URL}/${page}#macos`);
+  window.open(`${INSTALL_GUIDE_URL}/${page}#macos`, '_blank', 'noopener,noreferrer');
 }
 
 /**
@@ -69,7 +69,10 @@ const DIALOG_KIND_CONFIG: Record<
     showDiagnosticsHint?: boolean;
     showDownloadLatest?: boolean;
     showInstallGuide?: boolean;
-    /** The user can remove the cause outside the app. Closing the window does not quit it on macOS. */
+    /**
+     * A new start can help. Closing the window does not quit the app on macOS, and the window has no close
+     * button on Windows and Linux.
+     */
     showRestart?: boolean;
     showRecover?: boolean;
   }
@@ -92,7 +95,7 @@ const DIALOG_KIND_CONFIG: Record<
   startup_directory: { i18nSection: 'startupDirectory', showDiagnostics: true, showRestart: true },
   host_blocked: { i18nSection: 'hostBlocked', showDiagnostics: true, showInstallGuide: true, showRestart: true },
   backend_exited: { i18nSection: 'exited', showDiagnostics: true },
-  port_report_timeout: { i18nSection: 'portReportTimeout', showDiagnostics: true },
+  port_report_timeout: { i18nSection: 'portReportTimeout', showDiagnostics: true, showRestart: true },
   startup_failed: { i18nSection: 'startupFailed', showDiagnostics: true },
 };
 
@@ -320,14 +323,6 @@ export const InstallationIntegrityFooter: React.FC<{
     }
   };
 
-  const handleOpenInstallGuide = async () => {
-    try {
-      await openInstallGuide(i18n?.language);
-    } catch {
-      Message.error(t('common.error'));
-    }
-  };
-
   const handleRecoverCorruptedDatabase = () => {
     if (recovering) return;
     // Rebuild is destructive (backs up the corrupted DB and creates an empty one),
@@ -367,7 +362,7 @@ export const InstallationIntegrityFooter: React.FC<{
         </Button>
       ) : null}
       {actions.installGuideText ? (
-        <Button data-testid='installation-integrity-guide' onClick={handleOpenInstallGuide}>
+        <Button data-testid='installation-integrity-guide' onClick={() => openInstallGuide(i18n?.language)}>
           {actions.installGuideText}
         </Button>
       ) : null}

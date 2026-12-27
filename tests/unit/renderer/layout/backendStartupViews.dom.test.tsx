@@ -37,9 +37,14 @@ vi.mock('@/renderer/services/feedback/submitFeedbackReport', () => ({
   submitFeedbackReport: vi.fn().mockResolvedValue(undefined),
 }));
 
-const { openExternalUrl, restart } = vi.hoisted(() => ({ openExternalUrl: vi.fn(), restart: vi.fn() }));
-vi.mock('@/renderer/utils/platform', () => ({ openExternalUrl }));
-vi.mock('@/common', () => ({ ipcBridge: { application: { restart: { invoke: restart } } } }));
+// Only the restart goes to Electron. Everything else keeps the real bridge, so that a request to the Host shows up.
+const { restart } = vi.hoisted(() => ({ restart: vi.fn() }));
+vi.mock('@/common', async (importOriginal) => {
+  const { ipcBridge } = await importOriginal<typeof import('@/common')>();
+  return {
+    ipcBridge: { ...ipcBridge, application: { ...ipcBridge.application, restart: { invoke: restart } } },
+  };
+});
 
 const FORBIDDEN_PHRASES = ['missing required local resources', 'reinstall', 'antivirus', 'quarantine'];
 
@@ -177,6 +182,7 @@ describe('a Host that macOS blocked, and an unusable folder (#187)', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     appLanguage.current = 'en';
   });
 
@@ -184,8 +190,14 @@ describe('a Host that macOS blocked, and an unusable folder (#187)', () => {
     ['en-US', 'install.md'],
     ['ko-KR', 'install.ko-KR.md'],
     ['ja-JP', 'install.md'],
-  ])('offers the local report and opens the macOS steps in the browser for %s', (language, page) => {
+  ])('offers the local report and opens the macOS steps without the Host for %s', async (language, page) => {
     appLanguage.current = language;
+    // The desktop app without a Host: that is when this window appears, and every request to the Host fails.
+    const openWindow = vi.fn();
+    const requestHost = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('electronAPI', {});
+    vi.stubGlobal('open', openWindow);
+    vi.stubGlobal('fetch', requestHost);
 
     render(<InstallationIntegrityFooter diagnosticsKind='host_blocked' />);
 
@@ -194,22 +206,29 @@ describe('a Host that macOS blocked, and an unusable folder (#187)', () => {
     );
     expect(screen.queryByTestId('installation-integrity-download')).toBeNull();
     fireEvent.click(screen.getByTestId('installation-integrity-guide'));
-    // A window of the app stays blank in offline mode.
-    expect(openExternalUrl).toHaveBeenCalledWith(
-      `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${page}#macos`
+    await vi.waitFor(() => expect(openWindow.mock.calls.length + requestHost.mock.calls.length).toBeGreaterThan(0));
+    expect(requestHost).not.toHaveBeenCalled();
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith(
+      `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${page}#macos`,
+      '_blank',
+      'noopener,noreferrer'
     );
   });
 
   // On macOS a closed window leaves the app running, and a new window shows the stored failure again.
-  it.each(['host_blocked', 'startup_directory'] as const)('restarts the app from the %s dialog', (kind) => {
-    restart.mockResolvedValue({ restarted: true, manualRestartRequired: false });
-    render(<InstallationIntegrityFooter diagnosticsKind={kind} />);
+  // On Windows and Linux this window has no close button at all.
+  it.each(['host_blocked', 'startup_directory', 'port_report_timeout'] as const)(
+    'restarts the app from the %s dialog',
+    (kind) => {
+      restart.mockResolvedValue({ restarted: true, manualRestartRequired: false });
+      render(<InstallationIntegrityFooter diagnosticsKind={kind} />);
 
-    const button = screen.getByTestId('installation-integrity-restart');
-    expect(button.textContent).toBe('common.tray.restart');
-    fireEvent.click(button);
-    expect(restart).toHaveBeenCalledOnce();
-  });
+      const button = screen.getByTestId('installation-integrity-restart');
+      expect(button.textContent).toBe('common.tray.restart');
+      fireEvent.click(button);
+      expect(restart).toHaveBeenCalledOnce();
+    }
+  );
 
   it('keeps the guide and the restart out of the other dialogs', () => {
     render(<InstallationIntegrityFooter diagnosticsKind='startup_failed' />);
