@@ -372,6 +372,18 @@ describe('Desktop WebUI network access', () => {
       expect(isOn(controls.network)).toBe(true);
     });
 
+    it('says so and stays on while the WebUI that was turned on is open', async () => {
+      savedChoices(false, false);
+      mocks.getStatus.mockResolvedValue(stopped);
+      mocks.start.mockResolvedValue(local);
+      render(<WebuiModalContent />);
+      const { enable } = await switches();
+      fireEvent.click(enable);
+      await waitFor(() => expect(mocks.message.error).toHaveBeenCalledExactlyOnceWith(saidNotSaved));
+      expect(mocks.message.success).not.toHaveBeenCalled();
+      expect(isOn(enable)).toBe(true);
+    });
+
     it('goes back to off if it was only for the next launch', async () => {
       savedChoices(false, false);
       mocks.getStatus.mockResolvedValue(stopped);
