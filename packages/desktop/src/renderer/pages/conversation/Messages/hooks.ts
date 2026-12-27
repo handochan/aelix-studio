@@ -17,7 +17,10 @@ import {
 } from '@/common/chat/chatLib';
 import { useCallback, useEffect, useRef } from 'react';
 import { createContext } from '@renderer/utils/ui/createContext';
-import { onConversationRuntimeStarted } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
+import {
+  onConversationRuntimeStarted,
+  pendingConversationRuntime,
+} from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import {
   DEFAULT_MESSAGE_PAGE_LIMIT,
   MAX_MESSAGE_PAGE_LIMIT,
@@ -1022,6 +1025,8 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     setLoading(true);
     setPagination({ ...EMPTY_MESSAGE_PAGINATION_STATE });
     void loadMessages()
+      // Without stored messages, the history can only come from the agent.
+      .then((messages) => (agentKeepsHistory && !messages.length ? pendingConversationRuntime(key) : undefined))
       .catch(() => {
         console.error('[useMessageLstCache] Failed to load messages from database');
       })
@@ -1034,7 +1039,7 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     return () => {
       cancelled = true;
     };
-  }, [key, loadMessages, setLoading, setPagination]);
+  }, [agentKeepsHistory, key, loadMessages, setLoading, setPagination]);
 
   useEffect(() => {
     if (!key || !agentKeepsHistory) return;

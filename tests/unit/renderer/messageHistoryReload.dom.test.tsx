@@ -69,10 +69,12 @@ const terminal = [text('native-3', 'right', 'Asked in a terminal'), text('native
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 };
 
 const wrapper = ({ children }: PropsWithChildren): JSX.Element => (
@@ -152,6 +154,37 @@ describe('messages that the agent rewrites when it starts', () => {
     act(() => chat.current.update((list) => [...list, text('steer', 'right', 'Sent while loading')]));
     await act(async () => reload.resolve(page([...replayed, question])));
     expect(shown(chat)).toEqual(['Question', 'Answer', 'Next question', 'A reply that is', 'Sent while loading']);
+  });
+
+  it('stays in the loading state while the agent still has to deliver the first messages', async () => {
+    const start = deferred<{ recovered: boolean }>();
+    mocks.ensure.mockReturnValueOnce(start.promise);
+    mocks.page.mockResolvedValueOnce(page([])).mockResolvedValueOnce(page(terminal));
+    const runtime = ensureConversationRuntime(CONVERSATION_ID);
+    const chat = openChat();
+    await flush();
+    expect(chat.current).toMatchObject({ messages: [], isLoading: true });
+
+    await act(async () => {
+      start.resolve({ recovered: true });
+      await runtime;
+    });
+    expect(shown(chat)).toEqual(['Asked in a terminal', 'Answered there']);
+    expect(chat.current.isLoading).toBe(false);
+  });
+
+  it('ends the loading state when the agent does not start', async () => {
+    const start = deferred<never>();
+    mocks.ensure.mockReturnValueOnce(start.promise);
+    mocks.page.mockResolvedValueOnce(page([]));
+    const runtime = ensureConversationRuntime(CONVERSATION_ID).catch(() => 'refused');
+    const chat = openChat();
+    await flush();
+    await act(async () => {
+      start.reject(new Error('The session is open in the CLI'));
+      await runtime;
+    });
+    expect(chat.current).toMatchObject({ messages: [], isLoading: false });
   });
 
   it('ignores a first page that arrives after the new one', async () => {

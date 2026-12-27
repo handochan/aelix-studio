@@ -15,6 +15,12 @@ export function onConversationRuntimeStarted(conversation_id: string, listener: 
   };
 }
 
+/** Settles when the requests that are waiting for this conversation's agent have ended. */
+export async function pendingConversationRuntime(conversation_id: string): Promise<void> {
+  const pending = [...ensureRuntimeByConversation].filter(([key]) => JSON.parse(key)[0] === conversation_id);
+  await Promise.allSettled(pending.map(([, runtime]) => runtime));
+}
+
 async function ensureRuntime(
   conversation_id: string,
   viewId?: string,
