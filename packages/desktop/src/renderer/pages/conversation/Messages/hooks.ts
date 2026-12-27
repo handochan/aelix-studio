@@ -24,8 +24,9 @@ import {
 import { getConversationRuntimeViewSnapshot } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import {
   countMissingMessages,
-  getMessageMergeKey,
+  findInList,
   getStoredRowKey,
+  isOpen,
   updateFromStoredMessages,
 } from './acp/storedMessages';
 import {
@@ -794,28 +795,60 @@ const preferPersistedOrLiveMessage = (persisted: TMessage, live: TMessage): TMes
   if (persisted.type === 'text' && live.type === 'text') {
     return preferTextMessageVersion(persisted, live);
   }
+  // A tool can have reported more since the page was read.
+  if (persisted.type === 'acp_tool_call' && live.type === 'acp_tool_call' && isOpen(persisted)) {
+    return { ...persisted, content: mergeAcpToolCallContent(persisted.content, live.content) };
+  }
   return persisted;
 };
 
-function mergeLoadedPageWithCurrent(conversationId: string, messages: TMessage[], currentList: TMessage[]): TMessage[] {
+/**
+ * Merge a loaded page into the list: the page comes first, and rows that only
+ * the list has follow. With `keepsOrder`, the rows of the list stay where they
+ * are and those of the page go between them. A running reply only grows while it
+ * is the last row, so a page around a search hit must not push it away.
+ */
+function mergeLoadedPageWithCurrent(
+  conversationId: string,
+  messages: TMessage[],
+  currentList: TMessage[],
+  keepsOrder = false
+): TMessage[] {
   if (!currentList.length) return foldSupersededTips(messages);
 
   const sameConversation = currentList.filter((message) => message.conversation_id === conversationId);
   if (!sameConversation.length) return foldSupersededTips(messages);
 
   const currentById = new Map(sameConversation.map((message) => [message.id, message]));
-  const currentByKey = new Map(sameConversation.map((message) => [getMessageMergeKey(message), message]));
+  const currentByKey = new Map(sameConversation.map((message) => [getStoredRowKey(message), message]));
   const loadedIds = new Set(messages.map((message) => message.id));
-  const loadedKeys = new Set(messages.map(getMessageMergeKey));
+  const loadedKeys = new Set(messages.map(getStoredRowKey));
 
+  // What takes the place of a row in the list: its version of the page, behind the rows that only the page has.
+  const replacements = new Map<TMessage, TMessage[]>();
+  let lastReplaced: TMessage | undefined;
+  let pageOnly: TMessage[] = [];
   const mergedMessages = messages.map((message) => {
-    const live = currentById.get(message.id) ?? currentByKey.get(getMessageMergeKey(message));
-    return live ? preferPersistedOrLiveMessage(message, live) : message;
+    const live = currentById.get(message.id) ?? currentByKey.get(getStoredRowKey(message));
+    const merged = live ? preferPersistedOrLiveMessage(message, live) : message;
+    pageOnly.push(merged);
+    if (live) {
+      replacements.set(live, (replacements.get(live) ?? []).concat(pageOnly));
+      lastReplaced = live;
+      pageOnly = [];
+    }
+    return merged;
   });
-  const liveOnly = sameConversation.filter(
-    (message) => !loadedIds.has(message.id) && !loadedKeys.has(getMessageMergeKey(message))
-  );
+  const isLiveOnly = (message: TMessage) => !loadedIds.has(message.id) && !loadedKeys.has(getStoredRowKey(message));
 
+  if (keepsOrder && lastReplaced) {
+    replacements.get(lastReplaced)?.push(...pageOnly);
+    return foldSupersededTips(
+      sameConversation.flatMap((message) => replacements.get(message) ?? (isLiveOnly(message) ? [message] : []))
+    );
+  }
+
+  const liveOnly = sameConversation.filter(isLiveOnly);
   // Fold after the concat, not before: the live card and the persisted rows of
   // the same retry run reach this point as separate entries (a persisted tip has
   // no msg_id, so neither merge key matches), and only a key-based fold sees
@@ -827,9 +860,9 @@ export function prependHistoryMessages(currentList: TMessage[], messages: TMessa
   if (!messages.length) return currentList;
 
   const currentIds = new Set(currentList.map((message) => message.id));
-  const currentKeys = new Set(currentList.map(getMessageMergeKey));
+  const currentKeys = new Set(currentList.map(getStoredRowKey));
   const uniqueHistory = messages.filter(
-    (message) => !currentIds.has(message.id) && !currentKeys.has(getMessageMergeKey(message))
+    (message) => !currentIds.has(message.id) && !currentKeys.has(getStoredRowKey(message))
   );
   // Folding the combined list (not the page alone) also covers a retry run whose
   // attempts straddle a page boundary.
@@ -850,7 +883,7 @@ export const useReplaceWithAnchorWindow = () => {
   const update = useUpdateMessageList();
   return useCallback(
     (conversationId: string, messages: TMessage[]) => {
-      update((list) => mergeLoadedPageWithCurrent(conversationId, messages, list));
+      update((list) => mergeLoadedPageWithCurrent(conversationId, messages, list, true));
     },
     [update]
   );
@@ -927,7 +960,7 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
         const messages = page.items.map(normalizeDbMessage);
         const last = messages.at(-1);
         // The window reaches into the list, so there is no gap behind it.
-        const joinsList = last && listRef.current.some((message) => getStoredRowKey(message) === getStoredRowKey(last));
+        const joinsList = last && findInList([last], listRef.current)[0] >= 0;
         replaceWithAnchorWindow(conversationId, messages);
         setPagination({
           oldestCursor: page.oldest_cursor ?? undefined,
@@ -1004,7 +1037,7 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   const refreshMessages = useCallback(async (): Promise<void> => {
     refreshRef.current += 1;
     const refresh = refreshRef.current;
-    let shownAtRequest: TMessage[] = [];
+    let shownAtRequest = listRef.current;
     // Runs in order with the other updates, so it also sees a page that just arrived.
     update((list) => (shownAtRequest = list));
     const newest = await loadLatestConversationMessages(key, {
@@ -1024,13 +1057,20 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       });
       stored = top.items.map(normalizeDbMessage).concat(stored);
     }
-    if (refresh !== refreshRef.current || !stored.length) return;
+    if (refresh !== refreshRef.current) return;
 
     stored = foldSupersededTips(stored);
     const { gapAfterId, hasMoreBefore } = paginationRef.current;
     const isRunning = getConversationRuntimeViewSnapshot(key).isProcessing;
+    const reachesStart = !top.has_more_before;
     const updateList = (messages: TMessage[]) =>
-      updateFromStoredMessages(messages, stored, { shownAtRequest, gapAfterId, hasMoreBefore, isRunning });
+      updateFromStoredMessages(messages, stored, {
+        shownAtRequest,
+        gapAfterId,
+        hasMoreBefore,
+        reachesStart,
+        isRunning,
+      });
     const result = updateList(listRef.current);
     if (!result) return;
     isIncompleteRef.current = result.isIncomplete;
