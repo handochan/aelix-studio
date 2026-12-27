@@ -115,14 +115,38 @@ function redactUrlSuffix(token: string): string {
  * the previous one, and each authority is read forwards once.
  */
 /**
- * `redactUrlCredentials`, after replacing each of `secrets` (non-empty, without whitespace)
- * wherever it appears with `***`.
+ * `redactUrlCredentials`, after masking each of `secrets` (non-empty, without whitespace)
+ * wherever it appears. Every occurrence of every secret is found in the text as given, and
+ * overlapping or adjacent occurrences are masked as one span (`***`), so one secret that runs
+ * into another leaves no part of either. One pass per secret over the text; nothing is
+ * replaced before every match is known.
  */
 export function masker(secrets: readonly string[]): (text: string) => string {
-  const literal = [...new Set(secrets.filter((secret) => secret.length > 0 && !/\s/.test(secret)))].sort(
-    (one, other) => other.length - one.length
-  );
-  return (text) => redactUrlCredentials(literal.reduce((masked, secret) => masked.replaceAll(secret, '***'), text));
+  const literal = [...new Set(secrets.filter((secret) => secret.length > 0 && !/\s/.test(secret)))];
+  if (literal.length === 0) return redactUrlCredentials;
+  return (text) => {
+    // Keep one furthest end per start, even for many overlapping matches. Walk the
+    // original offsets once, so masking one literal cannot expose part of another.
+    let ends: Uint32Array | undefined;
+    for (const secret of literal) {
+      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
+        ends ??= new Uint32Array(text.length);
+        ends[at] = Math.max(ends[at], at + secret.length);
+      }
+    }
+    if (!ends) return redactUrlCredentials(text);
+    let masked = '';
+    let cursor = 0;
+    for (let at = 0; at < ends.length; at++) {
+      if (!ends[at]) continue;
+      masked += text.slice(cursor, at) + '***';
+      let end = ends[at];
+      while (at + 1 < ends.length && at + 1 <= end) end = Math.max(end, ends[++at]);
+      cursor = end;
+    }
+    masked += text.slice(cursor);
+    return redactUrlCredentials(masked);
+  };
 }
 
 export function redactUrlCredentials(text: string): string {
@@ -267,7 +291,10 @@ export type RunOptions = {
   signal?: AbortSignal;
   /** How much of the combined output to keep. */
   tailLimit?: number;
-  /** Mask sensitive URL parts (`redactUrlCredentials`) before the output is cut to its tail. */
+  /**
+   * Mask sensitive URL parts (`redactUrlCredentials`) of `output` before it is cut to its tail.
+   * `stdout` stays as the child wrote it: it is read by the helper's logic, never shown.
+   */
   redact?: boolean;
   /**
    * With `redact`: texts masked wherever they appear, inside a URL or not (a relay token in its
@@ -289,7 +316,11 @@ export type RunResult = {
   code: number | null;
   /** The end of stdout and stderr, in arrival order. */
   output: string;
-  /** The end of stdout alone, for answers a warning on stderr must not change. */
+  /**
+   * The end of stdout alone, unmasked, for answers a warning on stderr must not change. Never
+   * part of a reply: a mask must not change what an answer says (a commit that holds a masked
+   * text, say).
+   */
   stdout: string;
   timedOut: boolean;
   cancelled: boolean;
@@ -303,7 +334,7 @@ export type RunResult = {
 export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptions): Promise<RunResult> {
   const redact = options.redact ? masker(options.secrets ?? []) : undefined;
   const tail = new OutputTail(options.tailLimit ?? 4096, redact);
-  const answer = new OutputTail(options.tailLimit ?? 4096, redact);
+  const answer = new OutputTail(options.tailLimit ?? 4096);
   const [stdout, stderr] = [tail.stream(), tail.stream()];
   if (options.signal?.aborted)
     return { code: null, output: '', stdout: '', timedOut: false, cancelled: true, failedToStart: false };

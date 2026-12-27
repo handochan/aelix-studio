@@ -399,9 +399,7 @@ describe('building and scanning a candidate generation', () => {
       path.join(candidate.paths.site, 'demo-0.1.0.dist-info', 'METADATA'),
       'Metadata-Version: 2.1\nName: demo\nVersion: 0.1.0\nRequires-Dist: hidden@git+ssh://example.invalid/hidden.git\n'
     );
-    expect(await problems(candidate)).toEqual([
-      'DIRECT_REFERENCE: demo requires hidden@git+ssh://example.invalid/hidden.git',
-    ]);
+    expect(await problems(candidate)).toEqual(['DIRECT_REFERENCE: demo: hidden@git+ssh://example.invalid/hidden.git']);
   });
 
   it('never builds into a generation directory that already exists', async () => {
