@@ -449,7 +449,9 @@ try {
   );
   await api(`${delegationRoute}/messages`, 'POST', { content: 'SYNTHETIC_CHILD_DELEGATION' });
   await expect
-    .poll(async () => (await api(`${delegationRoute}/runtime/ensure`, 'POST')).runtime.state, { timeout: 30000 })
+    // The parent and both children each start a worker. That takes 14 to 25 s on a fast Mac, and slow macOS runners
+    // needed more than 30 s three times (Studio #179). A turn that hangs still fails.
+    .poll(async () => (await api(`${delegationRoute}/runtime/ensure`, 'POST')).runtime.state, { timeout: 120000 })
     .toBe('idle');
   let delegated;
   try {
