@@ -783,7 +783,7 @@ describe('Aelix global defaults panel', () => {
   it.each([
     ['notSent', { kind: 'failure', failure: { status: 409, code: 'EXT_UNAVAILABLE' } }],
     ['undisplayable', { kind: 'success', data: { result: manualApproval.undisplayableSelection } }],
-  ])('explains a %s project save and keeps the choice for an explicit retry', async (key, reply) => {
+  ])('explains a project save that is %s and keeps the choice for an explicit retry', async (key, reply) => {
     fake.relay.mockImplementation(async (path, body) =>
       body?.includes('selections/set') ? reply : relayReply(path, body)
     );
