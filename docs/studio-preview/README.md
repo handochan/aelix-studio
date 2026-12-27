@@ -271,7 +271,26 @@ recorded profile changed, shows a one-shot card in the existing permission panel
 carries only lines that ACP writes and two choices; Studio offers no Always allow.
 [Host #87](https://github.com/handochan/aelix-studio-host/pull/87) · [ACP #78](https://github.com/handochan/aelix-acp/pull/78)
 
-Studio’s D16 vectors are byte-identical to the
-[ACP main fixture at `319284971d5d0320bfd5a4cb79faa99e8221736c`](https://github.com/handochan/aelix-acp/blob/319284971d5d0320bfd5a4cb79faa99e8221736c/tests/fixtures/studio-7-d16-v1.json).
-In the pinned ACP, that fixture no longer carries card frames; `acp-manual-approval-v1.json`
-defines them.
+A card can wait while no turn runs. The composer then counts as busy and offers Stop, which
+the Host takes with an empty turn ID: it withdraws the card and cancels the write behind it.
+The Draft box holds its queue meanwhile, also after the user leaves the conversation.
+
+- If the Host cannot confirm the cancellation, it answers 409 and refuses prompts and writes
+  until the agent restarts or a late confirmation arrives. Studio reads the runtime state
+  again and shows a notice with the restart action. From aelix.15 the Host gives the reason in
+  `send_blocked_reason`: Studio offers the restart for `stop_unconfirmed` only, and any other
+  value just blocks sending. aelix.14 gives no reason and refuses for this one only.
+- The Host pushes no update when a card, a refusal or a restart from another window ends.
+  Studio reads such a state again after 2 seconds, then less often, up to every 30 seconds.
+- A `profiles/use`, `tools/set-active` or `selections/set` that ends in 409 `EXT_UNAVAILABLE`
+  never reached ACP. Studio says that nothing was sent and does not send it again.
+  `EXT_STALE_BINDING` still means that the conversation reconnected.
+- When a card could not show the whole change, ACP sends none and refuses with
+  `detail:"undisplayable-change"`. Studio names that reason. For a refused session open this
+  needs Host aelix.15: aelix.14 drops the refusal data that carries the field, and Studio then
+  shows the general refusal text.
+
+Studio’s D16 and manual approval vectors are byte-identical to the fixtures of the pinned
+[ACP commit `2fca8d21b7b02635164274da3bb7e0aa159dc5cc`](https://github.com/handochan/aelix-acp/tree/2fca8d21b7b02635164274da3bb7e0aa159dc5cc/tests/fixtures):
+`studio-7-d16-v1.json` for decisions and refusals, and `acp-manual-approval-v1.json` for the
+card, reply and no-card refusals.

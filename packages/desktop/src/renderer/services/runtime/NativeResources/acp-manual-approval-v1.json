@@ -1,0 +1,107 @@
+{
+  "offer": {"version": 1},
+  "ack": {"version": 1},
+  "open": {
+    "method": "session/load",
+    "params": {"sessionId": "s-42", "_meta": {"aelix/sessionRelay": {"bindingId": "b-22"}}}
+  },
+  "loadCard": {
+    "bindingId": "b-22",
+    "operation": "load",
+    "purpose": "profile-reselection"
+  },
+  "liveSelection": {
+    "method": "_aelix/session/selections/set",
+    "params": {
+      "sessionId": "s-42",
+      "bindingId": "b-21",
+      "_meta": {"aelix/manualApproval": {"operation": "5ed85a3c-48b1-4ed7-82af-582635fc00bf"}}
+    }
+  },
+  "projectCard": {
+    "bindingId": "b-21",
+    "operation": "5ed85a3c-48b1-4ed7-82af-582635fc00bf",
+    "purpose": "project-file-create"
+  },
+  "profileCardConsent": {
+    "permissionMode": {"before": "default", "after": "default"},
+    "writesNeedApproval": {"before": true, "after": true},
+    "approvalMode": {"before": "inherit", "after": "inherit"},
+    "scope": {"before": "user", "after": "project"},
+    "tools": "changed",
+    "skills": "unchanged",
+    "extensions": "unchanged",
+    "delegation": "unchanged",
+    "model": "unchanged",
+    "prompt": "unchanged",
+    "description": "unchanged",
+    "characters": {"prompt": {"before": 12, "after": 12}, "description": {"before": 11, "after": 11}}
+  },
+  "profileCardDescription": [
+    "Profile: \"quiet\"",
+    "Revision: sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a → sha256:53756f46a1de84b564fe8b4a0e9c7e00c78c5d73ffe60775264324363aeb73d7",
+    "Scope: user → project.",
+    "Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).",
+    "Delegation approval mode: inherit (unchanged).",
+    "Changed: tools. Unchanged: skills, extensions, delegation, model, prompt, description.",
+    "Use this version of the profile?"
+  ],
+  "projectCardConsent": {
+    "permissionMode": {"before": "default", "after": "default"},
+    "writesNeedApproval": {"before": true, "after": true},
+    "projectFile": ".aelix/settings.json",
+    "creates": true,
+    "kind": "skill",
+    "turnOn": [],
+    "turnOff": ["review"]
+  },
+  "undisplayableLoad": {
+    "code": -32004,
+    "message": "Restore the original profile, then reopen this session.",
+    "data": {
+      "kind": "profile_reselection_required",
+      "reason": "unanswered",
+      "detail": "undisplayable-change",
+      "recovery": {
+        "action": "restore-original-and-reopen",
+        "original": {"name": "quiet", "scope": "user", "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"}
+      }
+    }
+  },
+  "undisplayableUse": {
+    "accepted": false,
+    "reason": "consent-required",
+    "cause": "unanswered",
+    "detail": "undisplayable-change",
+    "recovery": {
+      "action": "restore-original-and-reopen",
+      "original": {"name": "quiet", "scope": "user", "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"}
+    }
+  },
+  "undisplayablePick": {
+    "accepted": false,
+    "reason": "profile-refused",
+    "detail": "undisplayable-change"
+  },
+  "undisplayableSelection": {
+    "accepted": false,
+    "reason": "consent-required",
+    "cause": "unanswered",
+    "detail": "undisplayable-change",
+    "scope": "project",
+    "written": []
+  },
+  "choices": [
+    {"optionId": "allow-once", "kind": "allow_once"},
+    {"optionId": "reject-once", "kind": "reject_once"}
+  ],
+  "withdraw": {
+    "jsonrpc": "2.0",
+    "method": "$/cancel_request",
+    "params": {"requestId": "perm-02"}
+  },
+  "reply": {
+    "outcome": {"outcome": "selected", "optionId": "allow-once"},
+    "_meta": {"aelix/manualApproval": {"nonce": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+  }
+}
