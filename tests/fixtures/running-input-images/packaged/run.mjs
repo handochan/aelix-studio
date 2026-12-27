@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import httpBridge from '../../../e2e/helpers/httpBridge.ts';
 import { closeElectron } from '../../../../scripts/studio-preview/host-release/verification.mjs';
 import { attach, clickTimed, observeRenderer, takeAck } from './browser.mjs';
 import { caption, digest, holdMessage, model, providerId, startProvider } from './provider.mjs';
+import { prepareRuntime } from './runtime.mjs';
 import { startWebUI, webuiApi } from './webui.mjs';
 
 const scenarios = [
@@ -68,13 +69,14 @@ process.on('uncaughtExceptionMonitor', (error) => {
 const config = (dir, name, data) => fs.writeFileSync(path.join(dir, name), JSON.stringify(data), { mode: 0o600 });
 const options = { timeout: 25000 };
 const driver = process.env.IMAGE_PYTHON ?? 'python3';
-const runtimeFixture = path.join(import.meta.dirname, 'acceptanceRuntime.py');
 const stoppedNotice = /Not confirmed whether they were handled after Stop/;
+const withdrawnNotice = /Stop took them back/;
 const empty = () => ({ bytes: null, sha256: null });
 
 let app;
 let webui;
 let root;
+let runtime;
 let provider;
 let sampler;
 let sampleTask;
@@ -160,7 +162,7 @@ async function newHostConversation(page, name, workspace) {
   const conversation = await httpPost(page, '/api/conversations', {
     type: 'acp',
     name,
-    extra: { agent_id: 'fixture-images', backend: 'aelix', workspace, custom_workspace: true },
+    extra: { agent_id: 'builtin-aelix', backend: 'aelix', workspace, custom_workspace: true },
   });
   assert.ok(conversation?.id);
   return conversation;
@@ -184,6 +186,22 @@ async function persistedUserRows(page, scope) {
   const result = await httpGet(page, scope + '/messages?limit=100&content_mode=full');
   assert.ok(Array.isArray(result.items) && result.has_more_before === false && result.has_more_after === false);
   return result.items.filter((item) => item.position === 'right');
+}
+
+/** The pixels that the conversation shows for the one image of a scenario. */
+async function shownImage(page) {
+  const image = page.getByTestId('history-image');
+  await expect(image).toHaveCount(1, options);
+  return image.locator('img').evaluate(async (element) => {
+    const blob = await (await fetch(element.src)).blob();
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    return window.__fixtureHash(data.slice(data.indexOf(',') + 1));
+  });
 }
 
 async function hostIdle(page, scope) {
@@ -254,6 +272,7 @@ async function runScenario(page, scenario, row) {
   assert.equal(row.userRowsInitial, 0);
   let startingRows = [];
   let originalTurn;
+  let keepsImages = false;
   const input = page.getByTestId('sendbox-input');
   const send = page.getByTestId('sendbox-send-btn');
   const stop = page.locator('.sendbox-stop-button');
@@ -306,6 +325,10 @@ async function runScenario(page, scenario, row) {
       .filter({ has: page.locator('input[type="radio"][value="' + value + '"]') })
       .click();
     await expect(radio).toBeChecked(options);
+    check('image-records');
+    // Such an ACP reports what became of each image and puts the ones that the model read into the history (#105).
+    const relay = await httpGet(page, scope + '/acp-extensions');
+    keepsImages = relay.requests.includes('_aelix/session/input/image-read');
   }
   row.userRowsBeforeSend = startingRows.length;
   check('attach');
@@ -431,11 +454,11 @@ async function runScenario(page, scenario, row) {
       window.__runningImageFixture.releaseImageAck();
     });
     check('stop-notice');
-    await expect(pixel).toContainText(stoppedNotice, options);
+    await expect(pixel).toContainText(keepsImages ? withdrawnNotice : stoppedNotice, options);
     row.noticeAckMs = Math.round(await page.evaluate((started) => performance.now() - started, start));
   }
   if (busy && !pathCase) {
-    await expect(pixel).toHaveAttribute('data-kind', 'queued', options);
+    await expect(pixel).toHaveAttribute('data-kind', stopCase && keepsImages ? 'withdrawn' : 'queued', options);
     await expect(pixel.getByTestId('running-image-tile')).toHaveCount(1, options);
     await expect(pixel.getByTestId('running-image-caption')).toHaveCount(
       scenario.notice === 'caption' ? 1 : 0,
@@ -505,8 +528,9 @@ async function runScenario(page, scenario, row) {
   const finalRows = await persistedUserRows(page, scope);
   row.userRowsAfterSend = finalRows.length;
   row.userRowsAdded = finalRows.length - startingRows.length;
-  assert.equal(row.userRowsAdded, busy ? 0 : 1);
-  assert.equal(finalRows.length, 1);
+  const inHistory = keepsImages && !pathCase && !stopCase;
+  assert.equal(row.userRowsAdded, busy && !inHistory ? 0 : 1);
+  assert.equal(finalRows.length, inHistory ? 2 : 1);
   if (busy) assert.equal(finalRows[0].id === startingRows[0].id, true);
   if (scenario.notice === 'caption') {
     row.captionStoredAsUserMessage = finalRows.some(({ content }) => JSON.stringify(content).includes(caption));
@@ -537,6 +561,15 @@ async function runScenario(page, scenario, row) {
   if (scenario.mixedReferences) {
     check('mixed-grants-after-provider');
     await verifyMixedGrants(page, studio, row);
+  }
+  if (inHistory) {
+    check('history-image');
+    assert.deepEqual(await shownImage(page), studio);
+    check('history-image-after-reload');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    row.historyImage = await shownImage(page);
+    assert.deepEqual(row.historyImage, studio);
+    await expect(pixel).toHaveCount(0, options);
   }
   row.status = 'passed';
 }
@@ -595,7 +628,6 @@ try {
   assert.equal(manifest.native.sourceTag.commit, result.native);
   assert.equal(manifest.baselineSha256, digest(fs.readFileSync('scripts/studio-preview/baseline.json')).sha256);
   assert.equal(path.basename(await app.evaluate(({ app }) => app.getAppPath())), 'app.asar');
-  const python = path.join(bundle, 'python', ...(process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3']));
   const initial = await app.firstWindow();
   await initial.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
   let password;
@@ -609,44 +641,22 @@ try {
   await closeElectron(app);
   app = undefined;
 
-  // Like the #113 integration, seed only the sandbox catalog. The released
-  // Host negotiates H1 exclusively with an unoverridden builtin Aelix entry.
-  result.stage = 'seed-builtin';
+  result.stage = 'acceptance-runtime';
   save();
-  const database = path.join(env.AIONUI_E2E_USER_DATA_DIR, 'aionui', 'aionui-backend.db');
-  assert.ok(fs.existsSync(database));
-  const seeded = spawnSync(driver, ['-I', '-B', runtimeFixture, 'seed', database], {
-    input: JSON.stringify([
-      python,
-      [
-        '-I',
-        '-S',
-        '-B',
-        '-Xutf8',
-        runtimeFixture,
-        bundle,
-        'acp',
-        '--profile',
-        'coding',
-        '--provider=' + providerId,
-        '--model=' + model,
-        '--permission-mode',
-        'yolo',
-        '--state-dir',
-        path.join(root, 'acp'),
-      ],
-      Object.entries({
-        AELIX_CODING_AGENT_DIR: agent,
-        AELIX_ACP_STUDIO_MANAGED: '1',
-        STUDIO_FIXTURE_WRITES: frameFile,
-        STUDIO_FIXTURE_PROVIDER: provider.url,
-      }).map(([name, value]) => ({ name, value })),
-    ]),
-    stdio: ['pipe', 'ignore', 'ignore'],
-    windowsHide: true,
-    timeout: 10000,
+  env.AELIX_STUDIO_RUNTIME = path.join(root, 'runtime');
+  runtime = prepareRuntime({
+    bundle,
+    directory: env.AELIX_STUDIO_RUNTIME,
+    acpArguments: [
+      '--provider=' + providerId,
+      '--model=' + model,
+      '--permission-mode',
+      'yolo',
+      '--state-dir',
+      path.join(root, 'acp'),
+    ],
+    environment: fixtureEnv,
   });
-  assert.equal(seeded.status, 0);
 
   result.stage = 'application-restart';
   save();
@@ -726,6 +736,7 @@ try {
       native: empty(),
       studio: empty(),
       provider: empty(),
+      historyImage: empty(),
     };
     result.scenarios.push(row);
     try {
@@ -790,6 +801,7 @@ try {
     cleanup = 'cleanup-electron';
     if (app) await closeElectron(app);
     cleanup = 'cleanup-profile';
+    runtime?.detach();
     if (root) fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   } catch (error) {
     result.status = 'failed';
