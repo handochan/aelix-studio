@@ -145,6 +145,8 @@ export type ResourceFailure = {
   key?: string;
   name?: string;
   cause?: string;
+  /** ACP showed no approval card because the card could not describe the whole change. */
+  detail?: 'undisplayable-change';
   methods?: readonly string[];
   scope?: 'project';
   written?: readonly string[];

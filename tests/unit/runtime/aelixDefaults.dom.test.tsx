@@ -9,9 +9,11 @@
 
 import React from 'react';
 import type { IResponseMessage } from '@/common/adapter/ipcBridge';
+import manualApproval from '@/renderer/services/runtime/NativeResources/acp-manual-approval-v1.json';
 import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { hostManualCard } from '../_helpers/manualApprovalCard';
 
 type Row = { saved: boolean; lock: { kind: string; value: boolean; reason: string } | null };
 type Kind = 'tool' | 'skill' | 'mcp';
@@ -735,7 +737,6 @@ describe('Aelix global defaults panel', () => {
   );
 
   it('answers a first-file approval through the existing card from project settings', async () => {
-    const params = d16.find((row) => row.id === 'project-file-consent')!.acpToClient!.params!;
     const id = 'studio-manual-project-fixture';
     let finishWrite!: () => void;
     const waiting = new Promise<void>((resolve) => {
@@ -757,13 +758,7 @@ describe('Aelix global defaults panel', () => {
           msg_id: id,
           turn_id: '',
           conversation_id: 'c-17',
-          data: {
-            id,
-            call_id: id,
-            title: params.toolCall!.title,
-            description: params.toolCall!.rawInput!.description,
-            options: params.options!.map((option) => ({ label: option.name, value: option.optionId })),
-          },
+          data: hostManualCard('project', id),
         })
       )
     );
@@ -783,6 +778,23 @@ describe('Aelix global defaults panel', () => {
     });
     await screen.findByTestId('aelix-save-notice');
     expect(screen.queryByTestId('message-permission-option-allow-once')).toBeNull();
+  });
+
+  it.each([
+    ['notSent', { kind: 'failure', failure: { status: 409, code: 'EXT_UNAVAILABLE' } }],
+    ['undisplayable', { kind: 'success', data: { result: manualApproval.undisplayableSelection } }],
+  ])('explains a project save that is %s and keeps the choice for an explicit retry', async (key, reply) => {
+    fake.relay.mockImplementation(async (path, body) =>
+      body?.includes('selections/set') ? reply : relayReply(path, body)
+    );
+    render(<AelixDefaultsPanel kinds={['skill']} conversationId='c-17' />);
+    fireEvent.click(await waitFor(() => switchOf('review')));
+    fireEvent.click(screen.getByTestId('aelix-save'));
+
+    expect(await screen.findByTestId('aelix-save-failure')).toHaveTextContent(`settings.aelixNative.failure.${key}`);
+    expect(switchOf('review')).not.toBeChecked();
+    expect(screen.getByTestId('aelix-save')).toBeEnabled();
+    expect(relayWrites()).toHaveLength(1);
   });
 
   it('attaches a reported mismatch to the saved row after a project save', async () => {

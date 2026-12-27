@@ -517,6 +517,7 @@ export const conversation = {
       supports_midturn_delivery: (rawRuntime.supports_midturn_delivery ??
         rawRuntime.supportsMidturnDelivery ??
         false) as boolean,
+      send_blocked_reason: (rawRuntime.send_blocked_reason ?? rawRuntime.sendBlockedReason) as string | undefined,
     };
     const rawModel = (r.model ?? {}) as Record<string, unknown>;
     const model: IConversationTurnCompletedEvent['model'] = {
@@ -2028,6 +2029,8 @@ export interface IConversationTurnCompletedEvent {
      * the current turn to end. The ONLY capability bit the frontend may gate
      * mid-turn UI on. */
     supports_midturn_delivery: boolean;
+    /** See `TConversationRuntimeSummary`. */
+    send_blocked_reason?: string;
   };
   workspace: string;
   model: {

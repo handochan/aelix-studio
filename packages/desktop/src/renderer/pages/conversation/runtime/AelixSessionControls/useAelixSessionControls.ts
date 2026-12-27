@@ -230,7 +230,9 @@ function refusalNotice(failure: ResourceFailure, target: WriteTarget, tools?: Se
     case 'profile-unavailable':
       return { tone: 'error', key: 'profileUnavailable', values: { name: failure.name ?? '' } };
     case 'profile-refused':
-      return { tone: 'error', key: 'profileRefused' };
+      return { tone: 'error', key: failure.detail ? 'profileUndisplayable' : 'profileRefused' };
+    case 'EXT_UNAVAILABLE':
+      return { tone: 'warning', key: 'notSent' };
     case 'write-failed':
       return { tone: 'error', key: 'writeFailed' };
     default:
@@ -779,6 +781,7 @@ export function useAelixSessionControls({
       patch(target, { writing: 'restore', notice: undefined });
       let failure: ResourceFailure | undefined;
       let mismatch: ProfileRef | undefined;
+      let profileRestored = false;
       try {
         if (profileStep) {
           const checked = profileStep.ref ? await verifyRef(target, profileStep.ref) : { status: 'match' as const };
@@ -787,7 +790,10 @@ export function useAelixSessionControls({
           else {
             const report = await target.resources.useProfile(bindingId, profileStep.ref);
             if (report.outcome.status !== 'success') failure = report.outcome;
-            else appliedRef.current?.();
+            else {
+              profileRestored = true;
+              appliedRef.current?.();
+            }
           }
         }
         if (!failure && !mismatch && toolStep?.names) {
@@ -806,9 +812,11 @@ export function useAelixSessionControls({
         changedAgain(target, { ...recovery.failure, candidate: mismatch }, recovery.baseline, plan.profile.ref);
         return;
       }
+      // "Nothing changed" would be wrong once the profile is restored and only its tools were not sent.
+      const toolsNotSent = profileRestored && failure?.reason === 'EXT_UNAVAILABLE';
       patch(target, (previous) =>
         failure
-          ? { notice: refusalNotice(failure, 'restore', tools) }
+          ? { notice: toolsNotSent ? { tone: 'error', key: 'toolsFailed' } : refusalNotice(failure, 'restore', tools) }
           : {
               notice: { tone: 'success', key: 'restored' },
               recovery: undefined,

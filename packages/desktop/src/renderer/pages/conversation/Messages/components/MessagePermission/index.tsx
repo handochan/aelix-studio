@@ -44,8 +44,11 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
     : manual
       ? t('messages.permissionRequest')
       : title || description || t('messages.permissionRequest');
+  // Only ACP's own lines name the selections that the new file will hold, so they stay under the localized one.
   const displayDescription =
-    purpose === 'project' ? t('conversation.aelixControls.manualApproval.project.description') : description;
+    purpose === 'project'
+      ? [t('conversation.aelixControls.manualApproval.project.description'), description].filter(Boolean).join('\n')
+      : description;
 
   const panelOptions = useMemo<PermissionPanelOption[]>(
     () =>
@@ -94,7 +97,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
       testIdPrefix='message-permission'
       title={displayTitle}
       description={displayDescription && displayDescription !== displayTitle ? displayDescription : undefined}
-      operationKind={normalizePermissionOperationKind(action)}
+      operationKind={manual ? undefined : normalizePermissionOperationKind(action)}
       detail={manual ? undefined : command_type}
       options={panelOptions}
       onConfirm={handleConfirm}

@@ -405,6 +405,7 @@
         "runtimeControlRequired": "런타임 제어가 필요한 작업입니다. 세션의 런타임 제어를 사용하세요.",
         "clientActionRequired": "클라이언트 동작이 필요한 작업입니다. Studio에서 요청된 동작을 완료하세요.",
         "profileReselectionRequired": "원래 프로필을 복원한 뒤 이 대화를 다시 여세요.",
+        "profileUndisplayable": "저장된 프로필이 바뀌었지만 바뀐 내용을 승인 화면에 보여 줄 수 없었습니다. 원래 프로필을 복원한 뒤 이 대화를 다시 여세요.",
         "managedExtensionConflict": "확장이 이 대화의 관리형 구성과 충돌합니다. 충돌을 해결한 뒤 대화를 다시 여세요.",
         "managedExtensionNotApplied": "꺼진 관리형 확장이 로드되었습니다. 실행 설정을 확인한 뒤 이 대화를 다시 여세요.",
         "modelSelectionRequired": {
@@ -597,7 +598,8 @@
     "midturnBlocked": "이 에이전트가 응답하는 동안에는 끼어들기를 지원하지 않습니다. Draft box에 추가를 사용하세요.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "에이전트가 아직 작업 중이라 메시지를 바로 보낼 수 없습니다. Draft box에 추가해 두었다가 나중에 보내세요.",
+    "approvalBlocked": "승인 요청이 답을 기다리고 있습니다. 먼저 답하거나, 이 메시지를 Draft box에 추가하세요.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {
@@ -1067,7 +1069,9 @@
       "toolUnavailable": "{{name}}은(는) 이 대화에 로드되지 않았습니다.",
       "profileUnavailable": "{{name}} 프로필을 더 이상 사용할 수 없습니다.",
       "profileRefused": "Aelix가 이 프로필을 거부했습니다.",
+      "profileUndisplayable": "프로필이 너무 커서 전체를 보여 줄 수 없어 적용하지 않았습니다.",
       "writeFailed": "변경 사항을 저장하지 못했습니다.",
+      "notSent": "변경 사항을 Aelix에 보내지 않아 바뀐 것이 없습니다. 계속되면 에이전트를 다시 연결한 뒤 다시 고르세요.",
       "profileFailed": "프로필을 적용하지 못했습니다.",
       "toolsFailed": "도구를 저장하지 못했습니다.",
       "toolsInherited": "이 대화는 이제 상속된 도구를 사용합니다.",
@@ -1092,6 +1096,7 @@
         "declined": "프로필 변경을 거부했습니다",
         "cancelled": "프로필 변경이 취소되었습니다",
         "unanswered": "승인 요청에 응답하지 않았습니다",
+        "undisplayable": "바뀐 프로필을 승인 화면에 다 보여 줄 수 없어 적용하지 않았습니다",
         "changedAgain": "적용 전에 프로필이 다시 바뀌었습니다",
         "profileUnavailable": "프로필을 더 이상 사용할 수 없습니다",
         "guardUnavailable": "현재 Aelix 런타임은 확인된 프로필을 적용할 수 없습니다",
