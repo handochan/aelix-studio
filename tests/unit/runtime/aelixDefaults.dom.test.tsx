@@ -12,6 +12,7 @@ import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { hostManualCard } from '../_helpers/manualApprovalCard';
 
 type Row = { saved: boolean; lock: { kind: string; value: boolean; reason: string } | null };
 type Kind = 'tool' | 'skill' | 'mcp';
@@ -735,7 +736,6 @@ describe('Aelix global defaults panel', () => {
   );
 
   it('answers a first-file approval through the existing card from project settings', async () => {
-    const params = d16.find((row) => row.id === 'project-file-consent')!.acpToClient!.params!;
     const id = 'studio-manual-project-fixture';
     let finishWrite!: () => void;
     const waiting = new Promise<void>((resolve) => {
@@ -757,13 +757,7 @@ describe('Aelix global defaults panel', () => {
           msg_id: id,
           turn_id: '',
           conversation_id: 'c-17',
-          data: {
-            id,
-            call_id: id,
-            title: params.toolCall!.title,
-            description: params.toolCall!.rawInput!.description,
-            options: params.options!.map((option) => ({ label: option.name, value: option.optionId })),
-          },
+          data: hostManualCard('project', id),
         })
       )
     );
