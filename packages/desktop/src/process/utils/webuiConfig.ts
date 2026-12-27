@@ -11,14 +11,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { networkInterfaces } from 'os';
 import { getSystemDir, readOfflineMode } from './initStorage';
+import { ipcBridge } from '@/common';
 import { httpRequest } from '@/common/adapter/httpBridge';
-import { startWebHost, type WebHostHandle } from '@aionui/web-host';
+import { fetchStudioBackend, startWebHost, type WebHostHandle } from '@aionui/web-host';
 import { getDataPath } from './utils';
 
 const WEBUI_CONFIG_FILE = 'webui.config.json';
 const DESKTOP_WEBUI_ENABLED_KEY = 'webui.desktop.enabled';
 const DESKTOP_WEBUI_ALLOW_REMOTE_KEY = 'webui.desktop.allowRemote';
 const DESKTOP_WEBUI_PORT_KEY = 'webui.desktop.port';
+
+/** A backend that never answers must not hold up later WebUI starts and stops. */
+const BACKEND_TIMEOUT_MS = 60_000;
 
 /**
  * Read WebUI preferences from the backend's /api/settings/client store.
@@ -37,7 +41,9 @@ async function readWebUIDesktopPreferences(): Promise<{
   port: number | undefined;
 }> {
   try {
-    const settings = await httpRequest<Record<string, unknown>>('GET', '/api/settings/client');
+    const settings = await httpRequest<Record<string, unknown>>('GET', '/api/settings/client', undefined, {
+      timeoutMs: BACKEND_TIMEOUT_MS,
+    });
     const enabled = settings?.[DESKTOP_WEBUI_ENABLED_KEY] === true;
     const allowRemote = settings?.[DESKTOP_WEBUI_ALLOW_REMOTE_KEY] === true;
     const rawPort = settings?.[DESKTOP_WEBUI_PORT_KEY];
@@ -51,7 +57,12 @@ async function readWebUIDesktopPreferences(): Promise<{
 
 async function writeWebUIDesktopEnabled(enabled: boolean): Promise<void> {
   try {
-    await httpRequest<void>('PUT', '/api/settings/client', { [DESKTOP_WEBUI_ENABLED_KEY]: enabled });
+    await httpRequest<void>(
+      'PUT',
+      '/api/settings/client',
+      { [DESKTOP_WEBUI_ENABLED_KEY]: enabled },
+      { timeoutMs: BACKEND_TIMEOUT_MS }
+    );
   } catch (error) {
     console.error('[WebUI] Failed to reconcile webui.desktop.enabled on backend:', error);
   }
@@ -167,17 +178,49 @@ export type DesktopWebUIHandle = {
 };
 
 let currentHandle: (WebHostHandle & { allowRemote: boolean }) | null = null;
-// First-use plaintext password for the active handle. Set by webui.start IPC
-// handler before startDesktopWebUI() when the backend reports needs_setup=true,
-// so Settings can display the generated password exactly once. Cleared on stop.
-let currentInitialPassword: string | undefined;
+/** The password generated for a new operator. Settings shows it until it is replaced or the app quits. */
+let initialPassword: string | undefined;
 
 /**
- * Stash the plaintext password to surface on the next `getDesktopWebUIStatus()`
- * or IPC start response. Call with `undefined` to clear.
+ * Starts, stops and the restore at launch run one at a time, in the order they were asked for.
+ * Overlapping ones could leave a listener open that nothing tracks, or show a state that is not real.
  */
-export function setDesktopWebUIInitialPassword(password: string | undefined): void {
-  currentInitialPassword = password;
+let lastChange: Promise<void> = Promise.resolve();
+const settled = (): void => {};
+function inOrder<T>(change: () => Promise<T>): Promise<T> {
+  const result = lastChange.then(change);
+  lastChange = result.then(settled, settled);
+  return result;
+}
+
+/** The operator replaced the generated password: stop showing it. */
+export function forgetInitialPassword(): void {
+  initialPassword = undefined;
+}
+
+async function askBackend<T>(backendPort: number, route: string, options?: RequestInit): Promise<T> {
+  const response = await fetchStudioBackend(`http://127.0.0.1:${backendPort}${route}`, {
+    ...options,
+    signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`[WebUI] ${route} returned ${response.status}`);
+  return (await response.json()) as T;
+}
+
+/**
+ * Give the operator account a password if it has none: on a fresh install the backend's users table
+ * holds the seeded `system_default_user` row with an empty password_hash. An account that already
+ * has one (an earlier start, or the upgrade path in ensureAdminUser) is left alone.
+ */
+async function ensureOperatorPassword(backendPort: number): Promise<void> {
+  const status = await askBackend<{ needs_setup?: boolean }>(backendPort, '/api/auth/status');
+  if (status.needs_setup === false) return;
+  if (status.needs_setup !== true) throw new Error('[WebUI] /api/auth/status did not report the operator account');
+  const reset = await askBackend<{ data?: { new_password?: string } }>(backendPort, '/api/webui/reset-password', {
+    method: 'POST',
+  });
+  if (!reset.data?.new_password) throw new Error('[WebUI] /api/webui/reset-password returned no new_password');
+  initialPassword = reset.data.new_password;
 }
 
 const getLanIP = (): string | null => {
@@ -199,22 +242,15 @@ const toDesktopHandle = (handle: WebHostHandle, allowRemote: boolean): DesktopWe
   localUrl: handle.localUrl,
   networkUrl: handle.networkUrl,
   lanIP: handle.lanIP,
-  initialPassword: currentInitialPassword,
+  initialPassword,
 });
 
 /**
- * Spawn a WebUI instance (static server + backend) and remember the handle so
- * callers can later stop it or query its status.
- *
- * Shared by the boot-time auto-restore path and the interactive
- * Settings → "Enable WebUI" IPC handler.
+ * Open the WebUI and remember the handle so it can later be stopped or queried. Every desktop path
+ * comes through here (Settings, the restore at launch and `--webui`), so the operator account always
+ * has a password before anything can connect.
  */
-export async function startDesktopWebUI(opts: { port?: number; allowRemote?: boolean }): Promise<DesktopWebUIHandle> {
-  // If already running, tear down first so we honour the new port / allowRemote.
-  if (currentHandle) {
-    await stopDesktopWebUI();
-  }
-
+async function openDesktopWebUI(opts: { port?: number; allowRemote?: boolean }): Promise<DesktopWebUIHandle> {
   const allowRemote = opts.allowRemote === true;
   const preferredPort = parsePortValue(opts.port) ?? WEBUI_DEFAULT_PORT;
   const sysDir = getSystemDir();
@@ -225,6 +261,10 @@ export async function startDesktopWebUI(opts: { port?: number; allowRemote?: boo
   if (!backendPort) {
     throw new Error('[WebUI] Cannot start: aioncore is not running (globalThis.__backendPort unset)');
   }
+
+  // Close a running instance first: whatever fails below, its old port and network access are gone.
+  await closeDesktopWebUI();
+  await ensureOperatorPassword(backendPort);
 
   const handle = await startWebHost({
     app: {
@@ -254,29 +294,63 @@ export async function startDesktopWebUI(opts: { port?: number; allowRemote?: boo
   });
 
   currentHandle = Object.assign(handle, { allowRemote });
-  return toDesktopHandle(handle, allowRemote);
+  const opened = toDesktopHandle(handle, allowRemote);
+  ipcBridge.webui.statusChanged.emit({ running: true, ...opened });
+  return opened;
 }
 
-/**
- * Stop the currently running WebUI instance, if any. No-op when nothing is running.
- */
-export async function stopDesktopWebUI(): Promise<void> {
+async function closeDesktopWebUI(): Promise<void> {
   const handle = currentHandle;
   if (!handle) return;
   currentHandle = null;
-  currentInitialPassword = undefined;
   try {
     await handle.stop();
   } catch (err) {
     console.error('[WebUI] stop error:', err);
   }
+  ipcBridge.webui.statusChanged.emit({ running: false });
+}
+
+/** Open the WebUI, or reopen it with another port or network access. */
+export function startDesktopWebUI(opts: { port?: number; allowRemote?: boolean }): Promise<DesktopWebUIHandle> {
+  return inOrder(() => openDesktopWebUI(opts));
+}
+
+/** Stop the currently running WebUI instance, if any. No-op when nothing is running. */
+export function stopDesktopWebUI(): Promise<void> {
+  return inOrder(closeDesktopWebUI);
 }
 
 /**
- * Snapshot of the currently running WebUI. Returns a stopped-state descriptor
- * when nothing is running, so callers don't need to branch on null.
+ * Open the WebUI for `--webui`, without a window. A generated password goes to the terminal only:
+ * console output is also written to the log files that users share.
  */
-export function getDesktopWebUIStatus(): {
+export async function startHeadlessWebUI(opts: { port: number; allowRemote: boolean }): Promise<DesktopWebUIHandle> {
+  const handle = await startDesktopWebUI(opts);
+  if (handle.initialPassword) {
+    const username = await fetchAdminUsername();
+    process.stdout.write(`Generated initial admin password: ${handle.initialPassword}\n`);
+    process.stdout.write(`Log in with username "${username}". To replace it, stop the WebUI and run --resetpass.\n`);
+  }
+  return handle;
+}
+
+export async function fetchAdminUsername(): Promise<string> {
+  const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+  if (!port) return 'admin';
+  try {
+    const user = await askBackend<{ data?: { username?: string } | null }>(port, '/api/auth/internal/users/system');
+    return user.data?.username ?? 'admin';
+  } catch {
+    return 'admin';
+  }
+}
+
+/**
+ * Snapshot of the WebUI once pending starts, stops and the restore at launch are done. Returns a
+ * stopped-state descriptor when nothing is running, so callers don't need to branch on null.
+ */
+export async function getDesktopWebUIStatus(): Promise<{
   running: boolean;
   port: number;
   allowRemote: boolean;
@@ -284,7 +358,8 @@ export function getDesktopWebUIStatus(): {
   networkUrl?: string;
   lanIP?: string;
   initialPassword?: string;
-} {
+}> {
+  await lastChange;
   if (!currentHandle) {
     const lanIP = getLanIP();
     return {
@@ -293,27 +368,20 @@ export function getDesktopWebUIStatus(): {
       allowRemote: false,
       localUrl: getStudioWebUILocalUrl(WEBUI_DEFAULT_PORT),
       lanIP: lanIP ?? undefined,
+      initialPassword,
     };
   }
-  return {
-    running: true,
-    port: currentHandle.port,
-    allowRemote: currentHandle.allowRemote,
-    localUrl: currentHandle.localUrl,
-    networkUrl: currentHandle.networkUrl,
-    lanIP: currentHandle.lanIP,
-    initialPassword: currentInitialPassword,
-  };
+  return { running: true, ...toDesktopHandle(currentHandle, currentHandle.allowRemote) };
 }
 
-export const restoreDesktopWebUIFromPreferences = async (): Promise<void> => {
+async function restoreDesktopWebUI(): Promise<void> {
   const { enabled, allowRemote, port } = await readWebUIDesktopPreferences();
   if (!enabled) return;
 
   const preferredPort = port ?? WEBUI_DEFAULT_PORT;
 
   try {
-    const handle = await startDesktopWebUI({ port: preferredPort, allowRemote });
+    const handle = await openDesktopWebUI({ port: preferredPort, allowRemote });
     console.log(
       `[WebUI] Auto-restored from desktop preferences (port=${handle.port}, allowRemote=${handle.allowRemote})`
     );
@@ -324,4 +392,7 @@ export const restoreDesktopWebUIFromPreferences = async (): Promise<void> => {
     console.error('[WebUI] Failed to auto-restore from desktop preferences:', error);
     await writeWebUIDesktopEnabled(false);
   }
-};
+}
+
+/** Reopen the WebUI at launch as Settings last left it. */
+export const restoreDesktopWebUIFromPreferences = (): Promise<void> => inOrder(restoreDesktopWebUI);

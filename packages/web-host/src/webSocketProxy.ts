@@ -84,6 +84,11 @@ export function proxyWebSocket(
     rejectSocket(client, 403);
     return;
   }
+  if (!backendPort) {
+    // Port 0 would become the default port 80.
+    rejectSocket(client, 502);
+    return;
+  }
 
   client.pause();
   const host = '127.0.0.1:' + backendPort;

@@ -31,11 +31,25 @@ profiles, temporary data, and URL registration independent.
 The preferred browser address is `http://[::1]:25982`. Development uses
 port `25983`, and a second development instance uses `25984`. The IPv6
 listener binds only to loopback and requires no DNS resolution in Safari.
-The existing IPv4 listener binds to loopback unless remote access is enabled.
+The existing IPv4 listener binds to loopback unless LAN/VPN access is enabled.
 If the IPv6 endpoint is unavailable, Studio advertises `127.0.0.1` instead.
 Explicit ports and saved preferences take priority. Desktop settings display,
 copy, and open the address returned by the running listener. A proxy configured
 through `AELIX_STUDIO_ORIGIN` retains its scheme, hostname, and public port.
+
+The WebUI is for one operator, on this computer or on the operator's own devices
+in the same LAN or VPN. Other devices can connect only after the operator turns
+on **Allow LAN/VPN Access** in the desktop settings, or starts the standalone
+WebUI or `--webui` with `--remote`. Studio then listens on every IPv4 interface.
+Use it on a LAN you trust or over a VPN, and keep the port off the internet: on
+a machine with a public address, block it with a firewall. Over a VPN, open the
+computer's VPN address with the same port.
+
+The operator account always gets its password before that listener opens. If it
+has none, Studio generates one first. The desktop settings show it, and the
+standalone WebUI and `--webui` print it once in the terminal. If the host cannot
+confirm a password, the WebUI stays closed to other devices. The same rule
+applies to a reverse proxy configured through `AELIX_STUDIO_ORIGIN`.
 
 Studio publishes host-only `aelix-studio-session`, `aelix-studio-refresh`, and
 `aelix-studio-csrf-token` cookies. Session and refresh cookies use `HttpOnly`.

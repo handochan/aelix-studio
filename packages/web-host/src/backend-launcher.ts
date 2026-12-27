@@ -36,6 +36,35 @@ export function fetchStudioBackend(url: string, options?: RequestInit): Promise<
   return fetch(url, { ...options, headers, redirect: 'error' });
 }
 
+/** The WebUI stays off the network: its operator account has no password, or the host could not say. */
+export class OperatorPasswordRequiredError extends Error {
+  constructor(reason: string, options?: ErrorOptions) {
+    super(`WebUI network access needs an operator password first: ${reason}`, options);
+    this.name = 'OperatorPasswordRequiredError';
+  }
+}
+
+/**
+ * Resolve only once the host confirms that its operator account has a password. Anything else, an
+ * unanswered or unclear reply included, counts as "no": call this before other devices can connect.
+ */
+export async function requireOperatorPassword(
+  backendPort: number,
+  fetchBackend: typeof fetchStudioBackend = fetchStudioBackend
+): Promise<void> {
+  let status: { needs_setup?: unknown };
+  try {
+    const response = await fetchBackend(`http://127.0.0.1:${backendPort}/api/auth/status`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`/api/auth/status returned ${response.status}`);
+    status = (await response.json()) as typeof status;
+  } catch (error) {
+    throw new OperatorPasswordRequiredError('the host could not confirm one', { cause: error });
+  }
+  if (status.needs_setup !== false) throw new OperatorPasswordRequiredError('none is set');
+}
+
 type BackendStatus = 'stopped' | 'starting' | 'running' | 'error';
 type BackendStartupStage =
   | 'resolve_binary'

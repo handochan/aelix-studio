@@ -1648,16 +1648,15 @@ export interface IWebUIStartResult {
 
 export const webui = {
   getStatus: bridge.buildProvider<IWebUIStatus, void>('webui.get-status'),
-  start: bridge.buildProvider<IWebUIStartResult, { port?: number; allowRemote?: boolean }>('webui.start'),
+  /** Opens the WebUI, or reopens it with other network access. Null when it could not open. */
+  start: bridge.buildProvider<IWebUIStartResult | null, { port?: number; allowRemote?: boolean }>('webui.start'),
   stop: bridge.buildProvider<void, void>('webui.stop'),
-  statusChanged: bridge.buildEmitter<{
-    running: boolean;
-    port?: number;
-    localUrl?: string;
-    networkUrl?: string;
-    lanIP?: string;
-    initialPassword?: string;
-  }>('webui.status-changed'),
+  /** Tell the main process that changePassword replaced the generated initial password. */
+  passwordChanged: bridge.buildProvider<void, void>('webui.password-changed'),
+  /** Every start, stop and restore at launch, with the network access that is really open. */
+  statusChanged: bridge.buildEmitter<{ running: false } | ({ running: true } & IWebUIStartResult)>(
+    'webui.status-changed'
+  ),
   changePassword: httpPost<void, { newPassword: string }>('/api/webui/change-password', (p) => ({
     new_password: p.newPassword,
   })),

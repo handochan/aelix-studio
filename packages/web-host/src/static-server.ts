@@ -16,6 +16,7 @@ import http, { type IncomingMessage, type Server, type ServerResponse } from 'no
 import { networkInterfaces } from 'node:os';
 import net, { type Socket } from 'node:net';
 import serveHandler from 'serve-handler';
+import { type fetchStudioBackend, requireOperatorPassword } from './backend-launcher.js';
 import {
   createRequestOriginPolicy,
   getStudioWebUIDefaultPort,
@@ -30,7 +31,7 @@ import { respondStudio } from './studio-auth/request.js';
 import { handleNativeResources, NATIVE_RESOURCES_ROUTE } from './studio-auth/resources/facade.js';
 import { getNativeAuthService } from './studio-auth/service.js';
 import { handleStudioExtensions, STUDIO_EXTENSIONS_ROUTE } from './studio-extensions/host/facade.js';
-import { createRelayVerdicts, isLoopbackAddress } from './studio-extensions/host/transport.js';
+import { createRelayVerdicts, isLoopbackAddress, isLoopbackHostname } from './studio-extensions/host/transport.js';
 import { getStudioExtensionService } from './studio-extensions/host/shared.js';
 import {
   MAX_UPGRADE_HEADER_BYTES,
@@ -41,10 +42,14 @@ import {
 
 export type StaticServerOptions = {
   staticDir: string;
+  /** 0 when there is no backend: every route it would answer replies 502. */
   backendPort: number;
   userDataPath?: string;
   port?: number;
+  /** Listen on every IPv4 interface, for devices on the same LAN or VPN. Needs an operator password. */
   allowRemote?: boolean;
+  /** How to ask the host about its operator account; by default with this process's launch credential. */
+  fetchBackend?: typeof fetchStudioBackend;
   /** The owning desktop process supplies its live offline policy. */
   readOfflineMode?: () => boolean;
 };
@@ -224,6 +229,10 @@ function spliceToTcpEndpoint(
   client.on('close', tearDown);
 }
 
+/**
+ * Start the WebUI listener. If other devices could reach it, directly or through a configured
+ * reverse proxy, no socket opens until the host confirms that the operator account has a password.
+ */
 export async function startStaticServer(opts: StaticServerOptions): Promise<StaticServerHandle> {
   const port = opts.port ?? DEFAULT_PORT;
   const allowRemote = opts.allowRemote === true;
@@ -245,6 +254,9 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Stat
     );
   const configuredOrigin = process.env.AELIX_STUDIO_ORIGIN;
   const publicOrigin = configuredOrigin ? parseOrigin(configuredOrigin) : undefined;
+  if (allowRemote || (publicOrigin && !isLoopbackHostname(publicOrigin.hostname))) {
+    await requireOperatorPassword(opts.backendPort, opts.fetchBackend);
+  }
   const isConfiguredAuthority = (authority: string | undefined): boolean =>
     publicOrigin !== undefined && matchesOriginAuthority(publicOrigin, authority);
   const isSecureOrigin = (authority: string | undefined): boolean =>
@@ -293,6 +305,17 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Stat
         res.writeHead(307, { location: localOrigin.origin + req.url, 'cache-control': 'no-store' }).end();
         return;
       }
+      // /api/* — answered by the backend or by a Studio facade in front of it (includes /api/auth/*).
+      // /login and /logout are aionui-auth's top-level auth endpoints: proxy them too
+      // so WebUI browser clients reach the backend without a path-rewrite.
+      const pathname = req.url.split('?', 1)[0];
+      const backendRoute =
+        pathname.startsWith('/api/') || ['/login', '/logout', '/qr-login', '/api'].includes(pathname);
+      if (backendRoute && !opts.backendPort) {
+        // Node and Bun read port 0 as the default port 80: never hand a request to what listens there.
+        respondStudio(res, 502, { error: 'BACKEND_UNREACHABLE' });
+        return;
+      }
       if (expectContinue) res.writeContinue();
       const cookieAuthority = browserCookieAuthority(req.headers.host);
 
@@ -325,11 +348,7 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Stat
         return;
       }
 
-      // /api/* — reverse proxy to backend (includes /api/auth/*).
-      // /login and /logout are aionui-auth's top-level auth endpoints: proxy them too
-      // so WebUI browser clients reach the backend without a path-rewrite.
-      const pathname = req.url.split('?', 1)[0];
-      if (pathname.startsWith('/api/') || ['/login', '/logout', '/qr-login', '/api'].includes(pathname)) {
+      if (backendRoute) {
         const blockedRelay = opts.readOfflineMode?.() && studioNetworkRelayBlockCode(pathname);
         if (blockedRelay) {
           respondStudio(res, 503, { success: false, code: blockedRelay });

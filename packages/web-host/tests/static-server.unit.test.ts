@@ -72,11 +72,19 @@ async function mkRendererFixture(): Promise<string> {
   return dir;
 }
 
+/** The listener asks for the operator's password before other devices can connect: here there is one. */
+function withOperator(handler: http.RequestListener): http.RequestListener {
+  return (req, res) => {
+    if (req.url === '/api/auth/status') res.end(JSON.stringify({ success: true, needs_setup: false }));
+    else handler(req, res);
+  };
+}
+
 async function startMockBackend(
-  handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  handler: http.RequestListener,
   port = 0
 ): Promise<{ port: number; close: () => Promise<void> }> {
-  const server = http.createServer(handler);
+  const server = http.createServer(withOperator(handler));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => resolve());
@@ -864,7 +872,7 @@ describe('static-server', () => {
     beforeEach(async () => {
       backendUpgrades = 0;
       upgradeCredential = undefined;
-      const server = http.createServer();
+      const server = http.createServer(withOperator((_req, res) => res.writeHead(404).end()));
       const upstreamSockets = new Set<Duplex>();
       server.on('upgrade', (req, socket) => {
         backendUpgrades += 1;

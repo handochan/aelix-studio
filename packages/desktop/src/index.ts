@@ -61,7 +61,6 @@ import { wasLaunchedAtLogin } from '@process/bridge/applicationBridge';
 import { onLanguageChanged } from './process/bridge/systemSettingsBridge';
 import { getRecoveryNoticeTranslator, i18nReady, setInitialLanguage } from '@process/services/i18n';
 import { setupApplicationMenu } from './process/utils/appMenu';
-import { startWebHost } from '@aionui/web-host';
 import { initializeZoomFactor, setupZoomForWindow } from './process/utils/zoom';
 import { hydrateWindowsProcessPath } from './process/startup/windowsPath';
 import { registerWindowsAppUserModelId } from './process/startup/windowsAppUserModelId';
@@ -89,6 +88,7 @@ import {
   resolveRemoteAccess,
   resolveWebUIPort,
   restoreDesktopWebUIFromPreferences,
+  startHeadlessWebUI,
 } from './process/utils/webuiConfig';
 import {
   createOrUpdateTray,
@@ -995,49 +995,10 @@ const handleAppReady = async (): Promise<void> => {
     const resolvedPort = resolveWebUIPort(userConfigInfo.config, getSwitchValue);
     const allowRemote = resolveRemoteAccess(userConfigInfo.config, isRemoteMode);
     try {
-      // Inside Electron (`AionUi --webui` or packaged `aionui-web` mode that
-      // launches via the Electron shell), reuse the desktop app's data-dir so
-      // that conversations / cron jobs created in any path show up everywhere.
-      // Matches the desktop IPC path at line 493 above.
-      const { getDataPath } = await import('./process/utils/utils');
-      const { getSystemDir } = await import('./process/utils/initStorage');
-      const sysDirWebUI = getSystemDir();
-      // M6: Switch to @aionui/web-host
-      const handle = await startWebHost({
-        app: {
-          version: app.getVersion(),
-          isPackaged: app.isPackaged,
-          resourcesPath: app.getAppPath(),
-          userDataPath: app.getPath('userData'),
-        },
-        staticDir: path.join(__dirname, '../renderer'),
-        port: resolvedPort,
-        allowRemote,
-        readOfflineMode,
-        dataDir: getDataPath(),
-        logDir: sysDirWebUI.logDir,
-        // Expose the same AIONUI_{CACHE,WORK,LOG}_DIR env the desktop IPC path
-        // passes at line 493, so /api/system/info reports the symlink workDir
-        // instead of the path-with-spaces userData root.
-        dirs: {
-          cacheDir: sysDirWebUI.cacheDir,
-          workDir: sysDirWebUI.workDir,
-          logDir: sysDirWebUI.logDir,
-        },
-        backend: {
-          kind: 'useExistingBackend',
-          port: (() => {
-            // Reuse the backend already spawned by backendManager.start() above.
-            // Spawning a second backend here would race the first on SQLite.
-            const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
-            if (!port) {
-              throw new Error('[WebUI] Cannot start: aioncore is not running (globalThis.__backendPort unset)');
-            }
-            return port;
-          })(),
-        },
-      });
-      console.log(`[WebUI] Headless server started (port=${handle.port}, backendPort=${handle.backendPort})`);
+      // Same data-dir, backend and operator password rule as the desktop WebUI, so that
+      // conversations / cron jobs created in any path show up everywhere.
+      const handle = await startHeadlessWebUI({ port: resolvedPort, allowRemote });
+      console.log(`[WebUI] Headless server started (port=${handle.port}, allowRemote=${handle.allowRemote})`);
     } catch (err) {
       console.error(`[WebUI] Failed to start server on port ${resolvedPort}:`, err);
       app.exit(1);

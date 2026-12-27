@@ -9,9 +9,9 @@
  * persist a random password via POST /api/webui/reset-password and print it to
  * stdout so the user can log in.
  *
- * Mirrors Electron's maybeSeedInitialPassword in
- * packages/desktop/src/process/bridge/webuiBridge.ts:52-77 and the Bun dev
- * helper in scripts/webui.ts — when either changes, keep this in sync.
+ * Runs before the WebUI listener opens (see beforeListen in @aionui/web-host).
+ * scripts/webui.ts uses it too. Mirrors Electron's ensureOperatorPassword in
+ * packages/desktop/src/process/utils/webuiConfig.ts — when it changes, keep this in sync.
  *
  * The printed format is load-bearing: scripts/smoke-test-web-cli.sh greps for
  * "Generated initial admin password: <pw>". Do not change it without updating
@@ -92,8 +92,9 @@ async function fetchAdminUsername(deps: EnsureAdminPasswordDeps, backendPort: nu
 /**
  * Probe backend auth state. On fresh install, POST reset-password and print the
  * generated credentials. Never throws — any failure is warned and the caller
- * continues starting the server (user can still see the login page, they just
- * need to run resetpass manually).
+ * continues. On this computer the server still starts (user can still see the
+ * login page, they just need to run resetpass manually); network access stays
+ * refused until the account has a password.
  */
 export async function ensureAdminPassword(
   opts: EnsureAdminPasswordOptions,
