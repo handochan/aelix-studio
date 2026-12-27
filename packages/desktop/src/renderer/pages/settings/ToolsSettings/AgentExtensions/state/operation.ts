@@ -23,7 +23,7 @@ export type { Sender } from './flow';
 export const POLL_INTERVAL_MS = 1000;
 
 /** Phases after which an operation does not change. */
-const FINISHED = new Set<ExtensionPhase>(['switched', 'already_latest', 'failed', 'cancelled']);
+const FINISHED = new Set<ExtensionPhase>(['switched', 'already_latest', 'completed', 'failed', 'cancelled']);
 
 export const isFinished = (operation: ExtensionOperation): boolean => FINISHED.has(operation.phase);
 
@@ -34,7 +34,9 @@ export const isOperation = (data: ExtensionData): data is ExtensionOperation =>
 /** An online change as the user asked for it, kept to be sent again; it never holds proxy credentials. */
 export type Change =
   | { action: 'install'; source: ExtensionSource; replaceIncompatible?: boolean }
-  | { action: 'upgrade'; entry: ExtensionEntry; allowUnpin?: boolean };
+  | { action: 'upgrade'; entry: ExtensionEntry; allowUnpin?: boolean }
+  /** An install into an environment of the user's terminal CLI, by its id and masked location (Studio #165). */
+  | { action: 'terminal_install'; environment: { id: string; location: string }; source: ExtensionSource };
 
 /** What the screen keeps of the change it started, across visits. */
 export type Kept = {
@@ -56,7 +58,7 @@ export type Started = Sender & { request: number; change?: Change; retried: bool
 
 /** Whether a change holds something secret: a URL that may carry a user part. */
 export const changeHasSecret = (change: Change): boolean =>
-  change.action === 'install' && sourceHasUserPart(change.source);
+  (change.action === 'install' || change.action === 'terminal_install') && sourceHasUserPart(change.source);
 
 /** The change, unless it holds something secret (it is then sent once and kept nowhere). */
 const keepable = (change: Change | undefined): Change | undefined =>

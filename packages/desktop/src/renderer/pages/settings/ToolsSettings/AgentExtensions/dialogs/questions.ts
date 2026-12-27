@@ -21,12 +21,25 @@ export type CredentialsQuestion = {
 };
 export type EntryQuestion = { id: number; entry: ExtensionEntry; answer: (yes: boolean) => void };
 
+/**
+ * A change to the user's terminal CLI, as the confirmation shows it (Studio #165): what is done,
+ * to which extension or source, in which environment (its masked location).
+ */
+export type TerminalAsk = {
+  kind: 'install' | 'remove' | 'disable' | 'enable' | 'state';
+  location: string;
+  /** The extension, or what is installed (a package, a wheel, a repository). */
+  subject?: string;
+};
+export type TerminalQuestion = { id: number; change: TerminalAsk; answer: (yes: boolean) => void };
+
 /** The question open on the screen, if any: at most one of these is set. */
 export type OpenQuestions = {
   insecure?: InsecureQuestion;
   credentials?: CredentialsQuestion;
   unpin?: EntryQuestion;
   pinned?: EntryQuestion;
+  terminal?: TerminalQuestion;
 };
 
 type Kind = keyof OpenQuestions;
@@ -104,6 +117,17 @@ export function useQuestions() {
           };
           show('credentials', question);
         }),
+      confirmTerminal: (change: TerminalAsk): Promise<boolean> =>
+        new Promise<boolean>((resolve) => {
+          const question: TerminalQuestion = {
+            id: (nextId += 1),
+            change,
+            answer: (yes) => {
+              if (settle(question)) resolve(yes);
+            },
+          };
+          show('terminal', question);
+        }),
       confirmUnpin: (entry: ExtensionEntry): Promise<boolean> => entryQuestion('unpin', entry),
       pinned: (entry: ExtensionEntry): Promise<boolean> => entryQuestion('pinned', entry),
     };
@@ -115,5 +139,5 @@ export function useQuestions() {
 /** End an open question with its "no": stopped, or not confirmed. */
 function endWithNo({ kind, question }: Pending): void {
   if (kind === 'credentials') (question as CredentialsQuestion).answer(undefined);
-  else (question as InsecureQuestion | EntryQuestion).answer(false);
+  else (question as InsecureQuestion | EntryQuestion | TerminalQuestion).answer(false);
 }

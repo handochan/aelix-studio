@@ -33,6 +33,12 @@ type Props = {
   proxy: string | null;
   /** Choose a wheel on the host: the OS dialog in the app, the host file picker in the WebUI. */
   pickWheel: () => Promise<string | undefined>;
+  /**
+   * Installing into the user's terminal CLI (Studio #165): the masked location of that
+   * environment, and whether private Git is on. Git subdirectories, and any Git install while
+   * private Git is on, are not offered there yet and say so.
+   */
+  terminal?: { location: string; privateGit: boolean };
   onCancel: () => void;
   onSubmit: (source: ExtensionSource) => void;
 };
@@ -49,6 +55,7 @@ const InstallModal: React.FC<Props> = ({
   windows,
   proxy,
   pickWheel,
+  terminal,
   onCancel,
   onSubmit,
 }) => {
@@ -98,7 +105,8 @@ const InstallModal: React.FC<Props> = ({
     forgetUserParts();
     onCancel();
   };
-  const gitBlocked = gitOff || !onlineAllowed;
+  const privateGitBlocks = terminal?.privateGit === true;
+  const gitBlocked = gitOff || !onlineAllowed || privateGitBlocks;
   const source = ((): ExtensionSource | undefined => {
     const index = indexUrl.trim() ? { indexUrl: indexUrl.trim() } : {};
     if (tab === 'index' && onlineAllowed && name.trim())
@@ -107,7 +115,7 @@ const InstallModal: React.FC<Props> = ({
       return {
         kind: 'git',
         url: gitUrl.trim(),
-        ...(subdirectory.trim() ? { subdirectory: subdirectory.trim() } : {}),
+        ...(subdirectory.trim() && !terminal ? { subdirectory: subdirectory.trim() } : {}),
         ...index,
       };
     if (tab === 'file' && wheel.trim())
@@ -148,7 +156,7 @@ const InstallModal: React.FC<Props> = ({
   return (
     <Modal
       visible={visible}
-      title={t('settings.agentExtensions.install.title')}
+      title={t(terminal ? 'settings.agentExtensions.terminal.installTitle' : 'settings.agentExtensions.install.title')}
       onCancel={close}
       unmountOnExit
       footer={
@@ -169,6 +177,11 @@ const InstallModal: React.FC<Props> = ({
         </>
       }
     >
+      {terminal && (
+        <div className='pb-8px text-12px font-mono text-t-secondary break-all' data-testid='install-terminal-location'>
+          {terminal.location}
+        </div>
+      )}
       <Tabs activeTab={tab} onChange={(key) => setTab(key as InstallTab)}>
         <Tabs.TabPane key='index' title={t('settings.agentExtensions.install.tabs.index')}>
           <div className='flex flex-col gap-12px pt-8px'>
@@ -215,10 +228,21 @@ const InstallModal: React.FC<Props> = ({
               aria-label={t('settings.agentExtensions.install.gitUrl')}
               data-testid='install-git-url'
             />
+            {terminal && (
+              <Alert
+                type={privateGitBlocks ? 'warning' : 'info'}
+                content={t(
+                  privateGitBlocks
+                    ? 'settings.agentExtensions.terminal.privateGitUnavailable'
+                    : 'settings.agentExtensions.terminal.subdirectoryUnavailable'
+                )}
+                data-testid='install-terminal-git'
+              />
+            )}
             <Input
-              value={subdirectory}
+              value={terminal ? '' : subdirectory}
               onChange={setSubdirectory}
-              disabled={gitBlocked}
+              disabled={gitBlocked || terminal !== undefined}
               placeholder={t('settings.agentExtensions.install.subdirectoryPlaceholder')}
               aria-label={t('settings.agentExtensions.install.subdirectory')}
             />

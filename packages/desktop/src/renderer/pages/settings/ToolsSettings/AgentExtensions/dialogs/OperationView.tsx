@@ -8,11 +8,19 @@ import type { ExtensionOperation } from '@aionui/web-host';
 import { Alert, Button, Collapse, Modal, Steps } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { failureKey } from '../messages';
+import { operationFailureKey } from '../messages';
 import { isFinished } from '../state/operation';
+import TerminalResult from './TerminalResult';
 
 /** The stages a change goes through, in order; progress shows the stage only (no R8, A10). */
 const STAGES = ['checking', 'preparing', 'installing', 'verifying', 'switched'] as const;
+/** A terminal CLI change has no generation to prepare or switch to (Studio #165). */
+const TERMINAL_STAGES = ['checking', 'installing', 'verifying', 'completed'] as const;
+/** Reading the terminal state changes nothing. */
+const STATE_STAGES = ['checking', 'verifying', 'completed'] as const;
+
+const stagesOf = (action: ExtensionOperation['action']): readonly string[] =>
+  action === 'terminal_state' ? STATE_STAGES : action.startsWith('terminal_') ? TERMINAL_STAGES : STAGES;
 
 type Props = {
   operation?: ExtensionOperation;
@@ -31,9 +39,11 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
   if (!operation) return null;
   const finished = isFinished(operation);
   const { phase } = operation;
-  const succeeded = phase === 'switched' || phase === 'already_latest';
+  const succeeded = phase === 'switched' || phase === 'already_latest' || phase === 'completed';
+  const terminal = operation.action.startsWith('terminal_');
+  const stages = stagesOf(operation.action);
   // Arco counts steps from 1: the stage in progress, or one past the last when all are done.
-  const step = succeeded ? STAGES.length + 1 : STAGES.indexOf(operation.phase as (typeof STAGES)[number]) + 1;
+  const step = succeeded ? stages.length + 1 : stages.indexOf(operation.phase) + 1;
   return (
     <Modal
       visible
@@ -59,7 +69,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
       <div className='flex flex-col gap-16px' data-testid='operation-view'>
         {(!finished || succeeded) && (
           <Steps size='small' current={Math.max(step, 1)} data-testid='operation-steps'>
-            {STAGES.map((stage) => (
+            {stages.map((stage) => (
               <Steps.Step key={stage} title={t(`settings.agentExtensions.progress.phases.${stage}`)} />
             ))}
           </Steps>
@@ -71,7 +81,14 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
           <Alert type='info' content={t('settings.agentExtensions.progress.alreadyLatest')} />
         )}
         {operation.phase === 'cancelled' && (
-          <Alert type='info' content={t('settings.agentExtensions.progress.cancelled')} />
+          <Alert
+            type='info'
+            content={t(
+              terminal
+                ? 'settings.agentExtensions.terminal.result.cancelled'
+                : 'settings.agentExtensions.progress.cancelled'
+            )}
+          />
         )}
         {operation.phase === 'failed' && (
           <Alert
@@ -82,7 +99,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
                   {t(
                     operation.gitDiagnostic
                       ? `settings.agentExtensions.gitDiagnostic.${operation.gitDiagnostic}`
-                      : failureKey(operation.code)
+                      : operationFailureKey(operation)
                   )}
                 </span>
                 {operation.gitDiagnostic && operation.gitStep && (
@@ -95,6 +112,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
             data-testid='operation-failure'
           />
         )}
+        {finished && terminal && <TerminalResult operation={operation} />}
         {finished && !operation.gitDiagnostic && operation.output && (
           <Collapse bordered={false}>
             <Collapse.Item name='output' header={t('settings.agentExtensions.progress.output')}>

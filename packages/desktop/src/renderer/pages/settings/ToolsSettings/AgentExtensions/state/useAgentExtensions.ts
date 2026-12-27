@@ -13,12 +13,16 @@ import type {
   ProxyCredentials,
   StudioExtensionsReply,
   StudioExtensionsRequest,
+  TerminalCliEnvironment,
   TerminalCliListing,
+  TerminalSelection,
 } from '@aionui/web-host';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CredentialsReason } from '../dialogs/CredentialsPrompt';
+import type { TerminalAsk } from '../dialogs/questions';
 import { failureCode, useExtensionsChannel, type SendResult } from './channel';
 import { createFlow, runFlow, type Flow, type Sender } from './flow';
+import { repositoryName } from './secrets';
 import {
   isCurrent,
   isLatestChange,
@@ -45,7 +49,24 @@ export type Asks = {
   failure: (code: string) => void;
   /** Open the install dialog on the name tab, prefilled (after a pinned upgrade). */
   installByName: (name: string) => void;
+  /**
+   * A change to the user's terminal CLI, or reading its state (Studio #165), asked before each
+   * one: it runs that CLI, and Studio cannot check or undo what it does there.
+   */
+  confirmTerminal: (change: TerminalAsk) => Promise<boolean>;
 };
+
+/** What a terminal source is called in its confirmation. */
+const subjectOf = (source: ExtensionSource): string =>
+  source.kind === 'file'
+    ? (source.path.split(/[\\/]/).pop() ?? source.path)
+    : source.kind === 'git'
+      ? repositoryName(source.url)
+      : 'requirement' in source
+        ? source.requirement
+        : source.version
+          ? `${source.name}==${source.version}`
+          : source.name;
 
 export type Load<T> = { data?: T; failure?: { code: string; detail?: string[] }; loading: boolean };
 
@@ -88,6 +109,10 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   const [settings, setSettings] = useState<Load<ExtensionSettingsState>>({ loading: true });
   const [terminal, setTerminal] = useState<Load<TerminalCliListing>>({ loading: true });
   const [savingSettings, setSavingSettings] = useState(false);
+  /** Which extensions each terminal environment turns on, as its last completed read or change said. */
+  const [selections, setSelections] = useState<Record<string, TerminalSelection[]>>({});
+  /** The terminal environment of each change this screen started, by operation. */
+  const environmentOf = useRef(new Map<string, string>());
   const settingsRef = useRef<ExtensionSettingsState | undefined>(undefined);
   /** The screen was left: its flows go no further. */
   const left = useRef(false);
@@ -169,7 +194,21 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   // What sends an operation again is kept with that operation (`retryOf`), never shared.
   const { operation, start, cancel, dismiss, retryOf } = useOperation(
     send,
-    () => void runFlow(() => refreshList(startFlow())),
+    (finished) => {
+      if (finished.action.startsWith('terminal_')) {
+        // What was read before a change says nothing about after it: rows come from a change or a
+        // read that ended well, and any other end takes those of its environment away.
+        const environment = finished.terminal?.environmentId ?? environmentOf.current.get(finished.operationId);
+        const rows = finished.phase === 'completed' ? finished.terminal?.selections : undefined;
+        if (environment !== undefined)
+          setSelections(({ [environment]: _before, ...others }) =>
+            rows ? { ...others, [environment]: rows } : others
+          );
+        void runFlow(() => refreshTerminal(startFlow()));
+        return;
+      }
+      void runFlow(() => refreshList(startFlow()));
+    },
     owner
   );
 
@@ -220,26 +259,37 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     if (credentials === undefined) return;
     const extra = credentials ? { proxyCredentials: credentials } : {};
     const command: StudioExtensionsRequest =
-      change.action === 'install'
+      change.action === 'terminal_install'
         ? {
-            action: 'install',
+            action: 'terminal_install',
+            environmentId: change.environment.id,
             source: change.source,
-            ...(change.replaceIncompatible ? { replaceIncompatible: true } : {}),
+            confirmed: true,
             ...extra,
           }
-        : {
-            action: 'upgrade',
-            name: change.entry.name,
-            ...(change.allowUnpin ? { allowUnpin: true } : {}),
-            ...extra,
-          };
+        : change.action === 'install'
+          ? {
+              action: 'install',
+              source: change.source,
+              ...(change.replaceIncompatible ? { replaceIncompatible: true } : {}),
+              ...extra,
+            }
+          : {
+              action: 'upgrade',
+              name: change.entry.name,
+              ...(change.allowUnpin ? { allowUnpin: true } : {}),
+              ...extra,
+            };
     // The channel decides from the request whether it carries a secret.
     const reply = await flow.answer(send(command, flow));
     if (reply === 'declined') return;
     const code = failureCode(reply);
     if (code !== undefined) await followUp(flow, code, change, retried);
-    else if (reply.ok && isOperation(reply.data))
+    else if (reply.ok && isOperation(reply.data)) {
+      if (change.action === 'terminal_install')
+        environmentOf.current.set(reply.data.operationId, change.environment.id);
       start(reply.data, { ...flow.sender, request: flow.request, change, retried });
+    }
   };
 
   /**
@@ -274,8 +324,10 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     if (reply === 'declined') return;
     const code = failureCode(reply);
     if (code !== undefined) asksRef.current.failure(code);
-    else if (reply.ok && isOperation(reply.data))
+    else if (reply.ok && isOperation(reply.data)) {
+      if ('environmentId' in command) environmentOf.current.set(reply.data.operationId, command.environmentId);
       start(reply.data, { ...flow.sender, request: flow.request, retried: false });
+    }
   };
 
   /** A change answered at once (rollback, reconcile): its code told, the list read again. */
@@ -289,8 +341,56 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       await refreshList(flow);
     });
 
+  /** Ask before a terminal change; whether the user went on. */
+  const confirmTerminal = (flow: Flow, change: TerminalAsk): Promise<boolean> =>
+    flow.ask(() => asksRef.current.confirmTerminal(change));
+  const confirmTerminalInstall = (flow: Flow, location: string, source: ExtensionSource): Promise<boolean> =>
+    confirmTerminal(flow, { kind: 'install', location, subject: subjectOf(source) });
+
   const actions = {
     install: (source: ExtensionSource) => runFlow(() => sendOnline(startFlow(true), { action: 'install', source })),
+    /** Install into a terminal CLI environment, after the user confirmed this one change. */
+    terminalInstall: (environment: TerminalCliEnvironment, source: ExtensionSource) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        const { id, location } = environment;
+        if (!id || !(await confirmTerminalInstall(flow, location, source))) return;
+        await sendOnline(flow, { action: 'terminal_install', environment: { id, location }, source });
+      }),
+    /** Remove an extension from a terminal CLI environment, after the user confirmed it. */
+    terminalRemove: (environment: TerminalCliEnvironment, name: string) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        if (!environment.id) return;
+        if (!(await confirmTerminal(flow, { kind: 'remove', location: environment.location, subject: name }))) return;
+        await sendChange(flow, { action: 'terminal_remove', environmentId: environment.id, name, confirmed: true });
+      }),
+    /**
+     * Read which extensions a terminal CLI turns on: only when the user asks, after confirming,
+     * since it starts that CLI with its extensions. Opening the screen reads files only.
+     */
+    terminalState: (environment: TerminalCliEnvironment) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        if (!environment.id) return;
+        if (!(await confirmTerminal(flow, { kind: 'state', location: environment.location }))) return;
+        await sendChange(flow, { action: 'terminal_state', environmentId: environment.id, confirmed: true });
+      }),
+    /** Turn an extension of a terminal CLI off or on, through native's own selection. */
+    terminalSetEnabled: (environment: TerminalCliEnvironment, row: TerminalSelection, enabled: boolean) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        if (!environment.id) return;
+        const kind = enabled ? 'enable' : 'disable';
+        if (!(await confirmTerminal(flow, { kind, location: environment.location, subject: row.label }))) return;
+        await sendChange(flow, {
+          action: 'terminal_set_enabled',
+          environmentId: environment.id,
+          key: row.key,
+          enabled,
+          confirmed: true,
+        });
+      }),
     /** What sends operation `operationId` again, if anything (see `retryOf`). */
     retryOf,
     /**
@@ -316,7 +416,15 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         const again = retryOf(operationId);
         if (!again) return;
         dismiss(operationId);
-        await followUp(startFlow(true), code, again.change, again.retried);
+        const flow = startFlow(true);
+        const { change } = again;
+        // A terminal install that ran once runs again: another press, so another confirmation.
+        if (
+          change.action === 'terminal_install' &&
+          !(await confirmTerminalInstall(flow, change.environment.location, change.source))
+        )
+          return;
+        await followUp(flow, code, change, again.retried);
       }),
     upgrade: (entry: ExtensionEntry) =>
       runFlow(async () => {
@@ -388,5 +496,5 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     dismiss,
   };
 
-  return { transport, list, settings, terminal, operation, savingSettings, actions };
+  return { transport, list, settings, terminal, selections, operation, savingSettings, actions };
 }

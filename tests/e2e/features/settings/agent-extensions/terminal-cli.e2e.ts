@@ -1,0 +1,124 @@
+/**
+ * Agent Extensions: terminal CLI changes (Studio #165, D04 stage 2)
+ *
+ * The main flow against a real terminal aelix: install a wheel into it, read which extensions
+ * it turns on, turn the new one off and on, and remove it, all through the screen with a
+ * confirmation each time. After each step the CLI itself is asked (`aelix extension list`,
+ * its settings file) whether it really changed.
+ *
+ * It changes the terminal CLI it finds, so it runs only against a throwaway one: set
+ * `E2E_TERMINAL_CLI_HOME` to a scratch HOME that holds a uv tool aelix, run the app with that
+ * same HOME, and `E2E_TERMINAL_CLI_WHEEL` to an extension wheel. Without them it is skipped.
+ * The confirmation texts and the screen opening without running anything are covered by the DOM
+ * tests.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test, expect } from '../../../fixtures';
+import { goToSettings, waitForSettle } from '../../../helpers/navigation';
+import { takeScreenshot } from '../../../helpers/screenshots';
+
+const scratchHome = process.env.E2E_TERMINAL_CLI_HOME;
+const wheel = process.env.E2E_TERMINAL_CLI_WHEEL;
+const usable = Boolean(scratchHome && wheel && process.env.HOME === scratchHome);
+
+/** What the scratch CLI says, asked directly. */
+const cliList = (): string => {
+  const cli = path.join(scratchHome ?? '', '.local/share/uv/tools/aelix/bin/aelix');
+  const run = spawnSync(cli, ['extension', 'list'], {
+    env: { PATH: '/usr/bin:/bin', HOME: scratchHome },
+    encoding: 'utf8',
+  });
+  return run.stdout;
+};
+const cliSettings = (): string => {
+  try {
+    return readFileSync(path.join(scratchHome ?? '', '.aelix/agent/settings.json'), 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+test.describe('Agent Extensions: terminal CLI', () => {
+  test.describe.configure({ timeout: 600_000 });
+
+  test('TC-AEXT-04: install, check, turn off and on, and remove in the terminal CLI', async ({ page, electronApp }) => {
+    await goToSettings(page, 'agentExtensions');
+    await waitForSettle(page);
+    const section = page.getByTestId('terminal-section');
+    await expect(section).toBeVisible({ timeout: 15_000 });
+    await section.locator('.arco-collapse-item-header').first().click();
+    const environment = section
+      .getByTestId('terminal-environment')
+      .filter({ has: page.getByTestId('terminal-install') })
+      .first();
+    if (!usable || (await environment.count()) === 0) {
+      test.skip(true, 'No throwaway terminal CLI (E2E_TERMINAL_CLI_HOME, E2E_TERMINAL_CLI_WHEEL, HOME)');
+      return;
+    }
+    await expect(environment).toContainText('~/.local/share/uv/tools/aelix');
+    const confirm = page.locator('[data-testid="terminal-confirm"][data-open="true"]');
+    const close = page.getByTestId('operation-close');
+    const accept = async () => {
+      await expect(confirm).toBeVisible();
+      await confirm.locator('.arco-btn-primary, .arco-btn-status-danger').last().click();
+    };
+
+    // Install a wheel picked on the host.
+    await electronApp.evaluate(({ dialog }, file) => {
+      const original = dialog.showOpenDialog;
+      dialog.showOpenDialog = () => {
+        dialog.showOpenDialog = original;
+        return Promise.resolve({ canceled: false, filePaths: [file] });
+      };
+    }, wheel);
+    await environment.getByTestId('terminal-install').click();
+    const install = page.locator('.arco-modal').filter({ has: page.getByTestId('install-submit') });
+    await install.locator('.arco-tabs-header-title').last().click();
+    await page.getByTestId('install-pick-wheel').click();
+    await expect(page.getByTestId('install-submit')).toBeEnabled();
+    await page.getByTestId('install-submit').click();
+    await expect(confirm.getByTestId('terminal-confirm-runs')).toBeVisible();
+    await takeScreenshot(page, 'agent-extensions/tc-aext-04/01-confirm-install.png');
+    await accept();
+    await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
+    await takeScreenshot(page, 'agent-extensions/tc-aext-04/02-installed.png');
+    await close.click();
+    expect(cliList()).toContain('aelix-proof-hello');
+
+    // Read the state, then turn the new extension off.
+    await environment.getByTestId('terminal-check-state').click();
+    await accept();
+    await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
+    await close.click();
+    const row = environment.getByTestId('terminal-selection').filter({ hasText: 'aelix-proof-hello' });
+    await expect(row).toBeVisible();
+    await takeScreenshot(page, 'agent-extensions/tc-aext-04/03-state.png');
+    await row.getByTestId('terminal-selection-switch').click();
+    await accept();
+    await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
+    await close.click();
+    expect(cliSettings()).toContain('-aelix-proof-hello');
+
+    // On again.
+    await row.getByTestId('terminal-selection-switch').click();
+    await accept();
+    await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
+    await close.click();
+    expect(cliSettings()).not.toContain('-aelix-proof-hello');
+
+    // Remove it.
+    await environment
+      .getByTestId('terminal-extension')
+      .filter({ hasText: 'proof-hello' })
+      .getByTestId('terminal-remove')
+      .click();
+    await accept();
+    await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
+    await takeScreenshot(page, 'agent-extensions/tc-aext-04/04-removed.png');
+    await close.click();
+    expect(cliList()).not.toContain('aelix-proof-hello');
+  });
+});

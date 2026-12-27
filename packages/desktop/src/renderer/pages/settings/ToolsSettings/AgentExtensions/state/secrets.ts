@@ -25,6 +25,17 @@ export const withoutUserPart = (url: string): string => {
   return stripped.includes('@') ? '' : stripped;
 };
 
+/**
+ * A repository as a confirmation names it, without a user part. An `@ref` after its path stays
+ * (`https://host/owner/repo.git@v1`); an address written another way shows its last name only.
+ */
+export const repositoryName = (url: string): string => {
+  const stripped = url.trim().replace(USER_PART, '$1');
+  return /^[^:/?#@]*:\/\/[^/?#@]+\/[^@]*(?:@[^@]*)?$/.test(stripped)
+    ? stripped
+    : (stripped.split(/[/:@]/).findLast((part) => part !== '') ?? '');
+};
+
 /** Whether an install source names a URL that may carry a user part (Git, or a package index). */
 export function sourceHasUserPart(source: ExtensionSource): boolean {
   if (source.kind === 'file') return false;
@@ -44,7 +55,8 @@ export function carriesSecret(command: StudioExtensionsRequest): boolean {
     settings?: { proxy?: string | null };
   };
   if (request.proxyCredentials !== undefined || request.credentials !== undefined) return true;
-  if (request.action === 'install' && request.source) return sourceHasUserPart(request.source);
+  if ((request.action === 'install' || request.action === 'terminal_install') && request.source)
+    return sourceHasUserPart(request.source);
   if (request.action === 'set_settings') return hasUserPart(request.settings?.proxy);
   return false;
 }

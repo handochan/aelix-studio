@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { ExtensionOperation } from '@aionui/web-host';
+
 /**
  * Every code the helper or its channel answers, mapped to the screen's own text. The helper's
  * `detail` is plain English for logs and support; the screen shows the text for the code.
@@ -60,6 +62,13 @@ const CODES = [
   'UPGRADE_RESPONSE_TOO_LARGE',
   'PINNED',
   'PIN_UNKNOWN',
+  // Terminal CLI changes (Studio #165).
+  'CONFIRMATION_REQUIRED',
+  'TERMINAL_ENVIRONMENT_UNAVAILABLE',
+  'TERMINAL_STILL_RUNNING',
+  'SELECTIONS_UNSUPPORTED',
+  'SELECTION_REFUSED',
+  'SELECTION_NOT_CONFIRMED',
   // The channel's own answers.
   'FORBIDDEN',
   'UNAUTHENTICATED',
@@ -78,3 +87,43 @@ export function failureKey(code: string | undefined): string {
 
 /** For tests: every code that has its own text. */
 export const KNOWN_CODES: readonly string[] = CODES;
+
+/**
+ * The codes whose text above speaks of Studio's own runtime, where a change that fails leaves
+ * nothing. In the user's terminal CLI (Studio #165) what a change did before it failed is
+ * there, and what overlaps is a file of `aelix`: these have a text of their own there.
+ */
+const TERMINAL_CODES = new Set([
+  'AMBIGUOUS_NAME',
+  'BUNDLE_OVERLAP',
+  'INVALID_INPUT',
+  'REQUEST_MISMATCH',
+  'SHARED_DISTRIBUTION_FILES',
+  'UNSUPPORTED',
+]);
+
+/** The key of a terminal change's text, in place of the general one, by code and by action. */
+function terminalText({ action, code, terminal }: ExtensionOperation): string | undefined {
+  if (!code) return undefined;
+  if (TERMINAL_CODES.has(code)) return code;
+  // Refused before the install, startup code is told as for Studio; found after it, it is there.
+  if (code === 'STARTUP_CODE') return terminal ? code : undefined;
+  // Reading the state saves nothing: only that the answer cannot be relied on.
+  if (code === 'SELECTION_NOT_CONFIRMED') return action === 'terminal_state' ? 'STATE_NOT_CONFIRMED' : undefined;
+  if (code === 'NOT_FOUND') return action === 'terminal_set_enabled' ? 'EXTENSION_GONE' : undefined;
+  return undefined;
+}
+
+/** For tests: every text only a terminal change has. */
+export const TERMINAL_TEXTS: readonly string[] = [
+  ...TERMINAL_CODES,
+  'STARTUP_CODE',
+  'STATE_NOT_CONFIRMED',
+  'EXTENSION_GONE',
+];
+
+/** The i18n key of the text for a change that failed. */
+export function operationFailureKey(operation: ExtensionOperation): string {
+  const terminal = operation.action.startsWith('terminal_') ? terminalText(operation) : undefined;
+  return terminal ? `settings.agentExtensions.terminal.errors.${terminal}` : failureKey(operation.code);
+}

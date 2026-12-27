@@ -44,6 +44,7 @@ describe('flows of the screen', () => {
       pinned: vi.fn(async () => false),
       failure: vi.fn(),
       installByName: vi.fn(),
+      confirmTerminal: vi.fn(async () => false),
     };
     const { result } = renderHook(() => useAgentExtensions(asks, 'local'));
     await waitFor(() => expect(result.current.settings.data).toBeDefined());
@@ -95,6 +96,7 @@ describe('flows of the screen', () => {
       pinned: vi.fn(async () => false),
       failure: vi.fn(),
       installByName: vi.fn(),
+      confirmTerminal: vi.fn(async () => false),
     };
     const { result, unmount } = renderHook(() => useAgentExtensions(asks, 'local'));
     await waitFor(() => expect(result.current.settings.data).toBeDefined());
@@ -158,6 +160,7 @@ describe('flows of the screen', () => {
         pinned: vi.fn(async () => false),
         failure: vi.fn(),
         installByName: vi.fn(),
+        confirmTerminal: vi.fn(async () => false),
       };
       const { result } = renderHook(() => useAgentExtensions(asks, 'local'));
       await waitFor(() => expect(result.current.settings.data).toBeDefined());

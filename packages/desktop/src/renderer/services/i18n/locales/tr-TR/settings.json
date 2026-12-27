@@ -556,14 +556,19 @@
         "install": "Kuruluyor",
         "update": "Güncelleniyor",
         "upgrade": "En son sürüme güncelleniyor",
-        "remove": "Kaldırılıyor"
+        "remove": "Kaldırılıyor",
+        "terminal_install": "Terminaldeki aelix'e kuruluyor",
+        "terminal_remove": "Terminaldeki aelix'ten kaldırılıyor",
+        "terminal_set_enabled": "Terminaldeki aelix değiştiriliyor",
+        "terminal_state": "Terminaldeki aelix okunuyor"
       },
       "phases": {
         "checking": "Kontrol",
         "preparing": "Hazırlık",
         "installing": "Uygulama",
         "verifying": "Doğrulama",
-        "switched": "Bitti"
+        "switched": "Bitti",
+        "completed": "Bitti"
       },
       "cancel": "Durdur",
       "switched": "Bitti. Bir sonraki ajan başlangıcından itibaren geçerli.",
@@ -619,8 +624,8 @@
       "onlineDisabled": "Güncelleme paket dizininden veya Git deposundan indirir ve çevrimiçi kurulum kapalı."
     },
     "terminal": {
-      "title": "Terminaldeki aelix (salt okunur)",
-      "description": "Terminalinizdeki aelix için kurulan uzantılar. Studio sohbetleri bunları kullanmaz. Terminalde aelix ile kurun ve kaldırın.",
+      "title": "Terminaldeki aelix",
+      "description": "Terminalinizdeki aelix'in uzantıları. Studio konuşmaları bunları kullanmaz. Burada kurabilir, kaldırabilir, kapatıp açabilirsiniz: her değişiklik onayınızdan sonra o aelix'i çalıştırır ve Studio değişikliği denetleyemez ya da geri alamaz.",
       "summary": "Ortamlar: {{environments}} · Genel öğeler: {{global}}",
       "reading": "Okunuyor…",
       "status": {
@@ -659,7 +664,85 @@
         "unknown": "bilinmeyen biçim"
       },
       "truncatedGlobal": "Tüm öğeler okunmadı.",
-      "searched": "Bakılan konumlar"
+      "searched": "Bakılan konumlar",
+      "actions": {
+        "install": "Buraya kur",
+        "checkState": "Durumu gör"
+      },
+      "selectionsHint": "Bu aelix'in ayarlarına göre açık ya da kapalı. Bir değişiklik aelix bir sonraki başladığında uygulanır.",
+      "noSelections": "Bu aelix açılıp kapatılacak bir uzantı listelemiyor.",
+      "subdirectoryUnavailable": "Bir Git alt dizinini terminaldeki aelix'e kurmak henüz mümkün değil. Depoyu alt dizin olmadan ya da bir wheel kurun.",
+      "installTitle": "Terminaldeki aelix'e kur",
+      "confirm": {
+        "title": {
+          "install": "Terminaldeki aelix'e kurulsun mu?",
+          "remove": "Terminaldeki aelix'ten kaldırılsın mı?",
+          "disable": "Terminaldeki aelix'te kapatılsın mı?",
+          "enable": "Terminaldeki aelix'te açılsın mı?",
+          "state": "Terminaldeki aelix'in durumu görülsün mü?"
+        },
+        "ok": {
+          "install": "Kur",
+          "remove": "Kaldır",
+          "disable": "Kapat",
+          "enable": "Aç",
+          "state": "Gör"
+        },
+        "body": {
+          "install": "Studio, {{subject}} öğesini bu ortamın kendi aelix'i ile kurar:",
+          "remove": "Studio, {{subject}} öğesini bu ortamın kendi aelix'i ile kaldırır:",
+          "disable": "Studio, {{subject}} öğesini bu aelix'in ayarlarında kapatır:",
+          "enable": "Studio, {{subject}} öğesini bu aelix'in ayarlarında açar:",
+          "state": "Studio bu aelix'e hangi uzantıların açık olduğunu sorar:"
+        },
+        "runs": {
+          "install": "Bu, terminal CLI'sini (aelix) ve kurulum aracını (pip veya uv) çalıştırır. Araç paketi ve gerekenleri kurar; kaynak paketi ise derleme kodunu da çalıştırır.",
+          "remove": "Bu, paketi kaldırmak için terminal CLI'sini (aelix) ve kurulum aracını (pip veya uv) çalıştırır. Onunla kurulan bağımlılıklar kalır.",
+          "change": "Bu, değişikliği uygulamak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır.",
+          "state": "Bu, durumu okumak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır. Yalnızca bu ekranı açmak hiçbir şey çalıştırmaz."
+        },
+        "noUndo": "Bu ortam Studio’ya ait değil: Studio oradaki değişikliği denetleyemez ya da geri alamaz."
+      },
+      "result": {
+        "done": {
+          "terminal_install": "Kuruldu. Terminaldeki aelix bir sonraki başlangıçtan itibaren kullanır.",
+          "terminal_remove": "Kaldırıldı.",
+          "terminal_set_enabled": "Kaydedildi. aelix bir sonraki başladığında uygulanır.",
+          "terminal_state": "Okundu. Aşağıdaki liste bu aelix'in neleri açtığını gösterir."
+        },
+        "manifestUnbound": "Kuruldu, ancak aelix eklenti bildirimini bağlamadı ya da yüklemeyi reddetti: yalnızca kodu yükleyebilir ya da hiç yüklemeyebilir.",
+        "cliBroken": "Değişiklikten sonra bu aelix artık başlamıyor. Aşağıdaki değişiklikleri kontrol edin ve terminalde onarın; örneğin `uv tool install --reinstall aelix` veya `pipx reinstall aelix` ile.",
+        "changes": "Bu ortamda değişenler:",
+        "noChanges": "Hiçbir paket değişmedi.",
+        "added": "eklendi ({{version}})",
+        "removed": "kaldırıldı ({{version}})",
+        "changed": "{{before}} → {{after}}",
+        "noRollback": "Bu değişiklikler kalır: Studio terminaldeki aelix'teki değişiklikleri geri almaz.",
+        "cancelled": "Durduruldu. Kurulum aracının zaten değiştirdikleri kalır; aşağıdaki listeye bakın.",
+        "unverified": {
+          "METADATA_PROBLEMS": "Oradaki bazı paket meta verileri okunamadı ya da yineleniyor: değişiklik listesi eksik olabilir.",
+          "AFTER_UNREADABLE": "Değişiklikten sonra ortam okunamadı: neyin değiştiği bilinmiyor.",
+          "HEALTH_NOT_CHECKED": "Bu aelix in hâlâ başlayıp başlamadığı denetlenmedi.",
+          "CLEANUP_FAILED": "Değişikliğin geçici klasörü geride kaldı.",
+          "PROCESSES_REMAINING": "Bu değişikliğin başlattığı bir şey hâlâ çalışıyor, bu yüzden sonuç daha da değişebilir. Studio ona dokunmaz. Tamamı bittiğinde bu ortam burada yeniden değiştirilebilir.",
+          "ABNORMAL_EXIT": "Bu aelix yanıt verdi, ardından hatayla sona erdi: söyledikleri geçerli olmayabilir."
+        },
+        "exitCode": "aelix çıkış kodu: {{code}}"
+      },
+      "unmanaged": "Burada değiştirilemez. Studio yalnızca uv tool veya pipx'in oluşturduğu gibi kendi sanal ortamı olan bir aelix'i değiştirir.",
+      "globalHint": "Bunlar buradan kaldırılamaz. Kapatmak veya açmak için yukarıdaki bir aelix'in durumunu görün.",
+      "privateGitUnavailable": "Özel Git açıkken terminaldeki aelix'e Git'ten kurulum henüz yapılamıyor. Herkese açık bir depo kurmak için kurulum ayarlarından kapatın ya da bir wheel kurun.",
+      "errors": {
+        "AMBIGUOUS_NAME": "aelix'in hangi uzantıyı kaldıracağı kesin olmadığından hiçbir şey kaldırılmadı. Terminalde aelix extension remove ile kaldırın.",
+        "BUNDLE_OVERLAP": "Bu paket aelix'in kendi dosyalarını değiştireceği için kurulmadı.",
+        "INVALID_INPUT": "Bazı değerler geçersiz ya da bu, aelix'in kendi paketi. aelix'in kendisini terminalde güncelleyin.",
+        "REQUEST_MISMATCH": "Sonuç istenenden farklı. Şimdiye kadar değişenler bu ortamda kalır.",
+        "SHARED_DISTRIBUTION_FILES": "Bu uzantı aelix'in kendi dosyalarını kendisininmiş gibi kaydediyor. Kaldırılırsa onlar da silineceği için kaldırılmadı.",
+        "UNSUPPORTED": "Bu henüz terminaldeki aelix'e kurulamaz: bir Git alt dizini ya da özel Git açıkken bir Git deposu.",
+        "STARTUP_CODE": "Değişiklik bu ortama, Python'u her başladığında çalışan kod getirdi; bu yüzden Studio bu aelix'i yeniden başlatmadı. Kod hâlâ orada.",
+        "STATE_NOT_CONFIRMED": "Bu aelix yanıt verdikten sonra hatayla sonlandı; durumuna güvenilemez. Yeniden görün.",
+        "EXTENSION_GONE": "Bu uzantı artık bu aelix'te yok. Durumu yeniden görün."
+      }
     },
     "gitDiagnostic": {
       "authentication": "Git kimlik doğrulaması başarısız oldu. Bu depo için hesabı, SSH anahtarını veya kimlik bilgisi yardımcısını kontrol edin.",
@@ -730,7 +813,13 @@
       "UNAVAILABLE": "Studio yanıt veremedi. Yeniden deneyin.",
       "CONNECTION_LOST": "Yanıt gelmeden bağlantı koptu. Yeniden denemeden önce listeyi kontrol edin.",
       "INSECURE_TRANSPORT": "Proxy kimlik bilgileri bu şifrelenmemiş bağlantı üzerinden gönderilmedi.",
-      "UNKNOWN": "Beklenmeyen bir şey oldu."
+      "UNKNOWN": "Beklenmeyen bir şey oldu.",
+      "CONFIRMATION_REQUIRED": "Değişiklik onaylanmadı, bu yüzden hiçbir şey çalıştırılmadı.",
+      "TERMINAL_ENVIRONMENT_UNAVAILABLE": "Bu terminal ortamı şu anda değiştirilemez: artık eskisi gibi bulunamıyor ya da Studio'ya ait. Listeyi yenileyin.",
+      "SELECTIONS_UNSUPPORTED": "Bu aelix hangi uzantıların açık olduğunu bildiremiyor ya da değiştiremiyor. aelix'i (0.1.0 veya üstü) güncelleyip yeniden deneyin.",
+      "SELECTION_REFUSED": "aelix bu uzantıyı değiştirmeyi reddetti.",
+      "SELECTION_NOT_CONFIRMED": "Değişiklik gönderildi ancak doğrulanamadı. Kaydedilmiş olabilir: durumu yeniden görün.",
+      "TERMINAL_STILL_RUNNING": "Önceki bir değişikliğin bu ortamda başlattığı bir şey hâlâ çalışıyor. Bittiğinde yeniden deneyin."
     }
   },
   "modelDescription": "Tüm asistanlarda kullanmak için LLM sağlayıcılarını ve API anahtarlarını yapılandırın. Özel modelleri yalnızca Aion CLI destekler; diğer aracılar kendi yerleşik modellerini kullanır.",
