@@ -1663,8 +1663,11 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         detail: ['aelix-hello was shown with the extensions hello; it provides hello, notes now'],
       });
       // One less than shown is another package too, and nothing at all is no removal.
-      const more = { distribution: 'aelix-hello', extensions: ['hello', 'notes', 'tasks'] };
-      expect(await run({ action: 'terminal_remove', ...more })).toMatchObject({ code: 'TERMINAL_PACKAGE_CHANGED' });
+      for (const extensions of [['hello', 'notes', 'tasks'], ['hello, notes']])
+        // oxlint-disable-next-line no-await-in-loop -- one request at a time
+        expect(await run({ action: 'terminal_remove', distribution: 'aelix-hello', extensions })).toMatchObject({
+          code: 'TERMINAL_PACKAGE_CHANGED',
+        });
       expect(await start({ action: 'terminal_remove', distribution: 'aelix-hello', extensions: [] })).toMatchObject({
         code: 'INVALID_INPUT',
       });

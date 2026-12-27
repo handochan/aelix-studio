@@ -256,7 +256,7 @@ describe('an installer that cannot be asked', () => {
       requested: requested as WheelFacts,
       wheels: new Map([[requested as WheelFacts, 'a'.repeat(64)]]),
       env: {},
-      work: os.tmpdir(),
+      work: scratch,
       run: async () => ({ ...ENDED, ...ends.shift() }),
       mask: (text) => text.replaceAll('secret', '***'),
     });
