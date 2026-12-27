@@ -898,6 +898,13 @@
         "allow": "Einmal erstellen",
         "reject": "Ablehnen",
         "description": "In diesem Projekt wird .aelix/settings.json erstellt."
+      },
+      "extension": {
+        "title": "Diese Erweiterung für diese Unterhaltung ändern?",
+        "allow": "Ändern",
+        "reject": "Aktuelle Einstellung behalten",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "Das gilt sofort: Aelix startet den Agenten dieser Unterhaltung neu, und seine Hintergrundbefehle werden beendet. Andere Unterhaltungen behalten ihre Einstellung."
       }
     },
     "profile": {
@@ -944,6 +951,30 @@
       "projectTools": "Projekt-Werkzeugstandards in den Einstellungen",
       "projectSkills": "Projekt-Skills in den Einstellungen",
       "settingsDirty": "Speichere oder verwirf deine Werkzeugänderungen, bevor du die Einstellungen öffnest."
+    },
+    "extensions": {
+      "label": "Erweiterungen",
+      "title": "Erweiterungen dieser Unterhaltung",
+      "followsApp": "App-Standards",
+      "count": "Hier festgelegt: {{count}}",
+      "effect": "Eine Änderung gilt ab deiner nächsten Nachricht. Nach deiner Zustimmung startet Aelix den Agenten dieser Unterhaltung neu.",
+      "profileLimits": "Das Profil dieser Unterhaltung lässt einige Werkzeuge ausgeschaltet. Das kann auch Werkzeuge einer Erweiterung betreffen.",
+      "changing": "Wird geändert zu: {{value}}...",
+      "inherit": "App-Standard ({{value}})",
+      "inheritUnknown": "App-Standard",
+      "on": "An",
+      "off": "Aus",
+      "state": {
+        "active": "Geladen",
+        "deferred": "Wird beim ersten Befehl geladen",
+        "disabled": "Nicht geladen",
+        "unavailable": "Nicht installiert",
+        "error": "Konnte nicht geladen werden ({{code}})",
+        "unexpected": "Geladen, obwohl sie aus ist"
+      },
+      "outdated": "Erweiterungen oder App-Standards wurden in den Einstellungen geändert, nachdem der Agent dieser Unterhaltung gestartet wurde. Verbinde den Agenten neu, um sie hier zu verwenden.",
+      "empty": "Es sind keine Erweiterungen installiert.",
+      "settings": "App-Standards in den Einstellungen"
     },
     "scope": {
       "bundled": "Mitgeliefert",
@@ -1019,6 +1050,21 @@
       "profileCleared": "Diese Unterhaltung verwendet kein Profil mehr.",
       "toolsSaved": "{{count}} Werkzeuge für diese Unterhaltung gespeichert.",
       "toolsSavedEmpty": "Gespeichert: Diese Unterhaltung verwendet keine Werkzeuge.",
+      "extensionOn": "{{name}} ist in dieser Unterhaltung an. Das gilt ab deiner nächsten Nachricht.",
+      "extensionOff": "{{name}} ist in dieser Unterhaltung aus. Das gilt ab deiner nächsten Nachricht.",
+      "extensionInherited": "{{name}} folgt wieder dem App-Standard. Das gilt ab deiner nächsten Nachricht.",
+      "extensionAgentsRunning": "In dieser Unterhaltung laufen noch Hintergrundagenten. Warte auf sie oder stoppe sie und versuche es dann erneut.",
+      "extensionProfileChanged": "Die Profildatei dieser Unterhaltung hat sich geändert. Wähle zuerst das Profil erneut und ändere dann {{name}}.",
+      "extensionNotAvailable": "Der Agent dieser Unterhaltung hat {{name}} nicht. Verbinde den Agenten neu und versuche es dann erneut.",
+      "extensionDeclined": "Nicht freigegeben. {{name}} behält seine Einstellung.",
+      "extensionCancelled": "Abgebrochen. {{name}} behält seine Einstellung.",
+      "extensionUnanswered": "Die Freigabe wurde nicht beantwortet. {{name}} behält seine Einstellung.",
+      "extensionNotLoaded": "{{name}} konnte nicht angewendet werden ({{code}}). Diese Unterhaltung behält ihre bisherigen Erweiterungen.",
+      "extensionFailed": "{{name}} konnte nicht geändert werden.",
+      "extensionAgentStopped": "Der Agent ist nach der Änderung nicht wieder gestartet. Verbinde ihn neu, bevor du eine Nachricht sendest.",
+      "extensionToolsLocked": "{{name}} ist ab deiner nächsten Nachricht an, aber das Profil dieser Unterhaltung lässt einige ihrer Werkzeuge ausgeschaltet.",
+      "extensionStillApplying": "Die Änderung an {{name}} läuft noch. Öffne später erneut die Erweiterungen dieser Unterhaltung, um das Ergebnis zu sehen.",
+      "extensionOutcomeUnread": "Das Ergebnis der Änderung an {{name}} ist unbekannt, und die aktuelle Einstellung konnte nicht gelesen werden. Prüfe sie, bevor du eine Nachricht sendest.",
       "restored": "Die ausgewählten Elemente wurden wiederhergestellt.",
       "outcomeUnknown": "Das Ergebnis ist unbekannt. Der aktuelle Zustand wurde neu gelesen; wähle bei Bedarf erneut.",
       "openFirst": "Verwende dies, nachdem die Unterhaltung geöffnet ist.",

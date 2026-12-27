@@ -10,6 +10,7 @@ import { parseError } from '@/common/utils';
 import { revalidateAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import { useConversationRuntimeView } from '@/renderer/pages/conversation/runtime/useConversationRuntimeView';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
+import { notifyConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { iconColors } from '@/renderer/styles/colors';
 import { Button, Message, Popconfirm, Tooltip } from '@arco-design/web-react';
 import { Refresh } from '@icon-park/react';
@@ -42,6 +43,7 @@ export const useAcpRuntimeRestart = ({
         const response = await ipcBridge.conversation.restartRuntime.invoke({ conversation_id });
         runtimeView.markRestartSucceeded(response.runtime);
       }
+      notifyConversationRuntimeReady(conversation_id);
       await revalidateAcpConfigOptions(conversation_id);
       Message.success(t('agent.runtimeRestart.success'));
     } catch (error) {

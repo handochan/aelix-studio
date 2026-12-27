@@ -897,6 +897,13 @@
         "allow": "今回だけ作成する",
         "reject": "拒否",
         "description": "このプロジェクトに .aelix/settings.json を作成します。"
+      },
+      "extension": {
+        "title": "この会話でこの拡張の設定を変更しますか？",
+        "allow": "変更する",
+        "reject": "現在の設定のまま",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "この変更はすぐに適用されます。Aelix がこの会話のエージェントを再起動し、バックグラウンドのコマンドは停止します。ほかの会話の設定は変わりません。"
       }
     },
     "profile": {
@@ -943,6 +950,30 @@
       "projectTools": "設定でプロジェクトのツール既定値",
       "projectSkills": "設定でプロジェクトのスキル",
       "settingsDirty": "設定を開く前に、ツールの変更を保存するか破棄してください。"
+    },
+    "extensions": {
+      "label": "拡張",
+      "title": "この会話の拡張",
+      "followsApp": "アプリの既定値",
+      "count": "この会話で設定: {{count}}",
+      "effect": "変更は次のメッセージから適用されます。承認すると、Aelix がこの会話のエージェントを再起動します。",
+      "profileLimits": "この会話のプロファイルは一部のツールをオフにしています。拡張のツールが含まれることもあります。",
+      "changing": "{{value}} に変更しています...",
+      "inherit": "アプリの既定値（{{value}}）",
+      "inheritUnknown": "アプリの既定値",
+      "on": "オン",
+      "off": "オフ",
+      "state": {
+        "active": "読み込み済み",
+        "deferred": "最初のコマンドで読み込み",
+        "disabled": "未読み込み",
+        "unavailable": "未インストール",
+        "error": "読み込めませんでした（{{code}}）",
+        "unexpected": "オフなのに読み込まれています"
+      },
+      "outdated": "この会話のエージェントの起動後に、設定で拡張またはアプリの既定値が変更されました。ここで使うには、エージェントに再接続してください。",
+      "empty": "インストール済みの拡張はありません。",
+      "settings": "設定のアプリ既定値"
     },
     "scope": {
       "bundled": "同梱",
@@ -1018,6 +1049,21 @@
       "profileCleared": "この会話ではプロファイルを使用しなくなりました。",
       "toolsSaved": "この会話にツールを {{count}} 個保存しました。",
       "toolsSavedEmpty": "保存しました。この会話ではツールを使いません。",
+      "extensionOn": "この会話で {{name}} をオンにしました。次のメッセージから適用されます。",
+      "extensionOff": "この会話で {{name}} をオフにしました。次のメッセージから適用されます。",
+      "extensionInherited": "{{name}} は再びアプリの既定値に従います。次のメッセージから適用されます。",
+      "extensionAgentsRunning": "この会話でバックグラウンドのエージェントがまだ実行中です。完了を待つか停止してから、もう一度お試しください。",
+      "extensionProfileChanged": "この会話のプロファイルのファイルが変更されました。先にプロファイルを選び直してから、{{name}} を変更してください。",
+      "extensionNotAvailable": "この会話のエージェントには {{name}} がありません。エージェントに再接続してから、もう一度お試しください。",
+      "extensionDeclined": "承認されませんでした。{{name}} の設定はそのままです。",
+      "extensionCancelled": "キャンセルしました。{{name}} の設定はそのままです。",
+      "extensionUnanswered": "承認に応答がありませんでした。{{name}} の設定はそのままです。",
+      "extensionNotLoaded": "{{name}} を適用できませんでした（{{code}}）。この会話は以前の拡張のままです。",
+      "extensionFailed": "{{name}} を変更できませんでした。",
+      "extensionAgentStopped": "変更後にエージェントが再起動しませんでした。メッセージを送る前に、エージェントに再接続してください。",
+      "extensionToolsLocked": "{{name}} は次のメッセージからオンになりますが、この会話のプロファイルが一部のツールをオフにしています。",
+      "extensionStillApplying": "{{name}} の変更はまだ実行中です。結果を確認するには、あとでこの会話の拡張をもう一度開いてください。",
+      "extensionOutcomeUnread": "{{name}} の変更結果が不明で、現在の設定も読み込めませんでした。メッセージを送る前に確認してください。",
       "restored": "選択した項目を復元しました。",
       "outcomeUnknown": "結果が不明です。現在の状態を再読み込みしたので、必要なら選び直してください。",
       "openFirst": "会話を開いた後に使用してください。",

@@ -8,10 +8,11 @@ import RuntimeSelectorPill from '@/renderer/components/agent/RuntimeSelectorPill
 import type { MobileActionSheetEntry } from '@/renderer/components/chat/MobileActionSheet';
 import { iconColors } from '@/renderer/styles/colors';
 import { Drawer, Popover } from '@arco-design/web-react';
-import { Down, Tool, User } from '@icon-park/react';
+import { Down, Puzzle, Tool, User } from '@icon-park/react';
 import type { TFunction } from 'i18next';
 import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ExtensionsPanel, extensionsSummary, offersExtensions } from '../AelixExtensions';
 import { KEY } from './labels';
 import ProfilePanel from './ProfilePanel';
 import ToolsPanel from './ToolsPanel';
@@ -31,6 +32,7 @@ export function controlSummary(t: TFunction, controls: Controls, panel: Controls
     const profiles = controls.profiles;
     return profiles?.activeRef?.name ?? profiles?.activeAgent ?? t(`${KEY}.profile.none`);
   }
+  if (panel === 'extensions') return extensionsSummary(t, controls);
   if (!capabilities.selectionsList || !capabilities.setActiveTools) return t(`${KEY}.summary.updateRequired`);
   if (controls.toolsFailure) return t(`${KEY}.summary.readFailed`);
   const override = controls.tools?.toolOverride;
@@ -43,10 +45,16 @@ export function controlSummary(t: TFunction, controls: Controls, panel: Controls
 const PANEL_TITLES: Record<ControlsPanel, string> = {
   profile: `${KEY}.profile.title`,
   tools: `${KEY}.tools.title`,
+  extensions: `${KEY}.extensions.title`,
 };
 
-const PanelBody: React.FC<{ controls: Controls; panel: ControlsPanel }> = ({ controls, panel }) =>
-  panel === 'profile' ? <ProfilePanel controls={controls} /> : <ToolsPanel controls={controls} />;
+const PANELS = { profile: ProfilePanel, tools: ToolsPanel, extensions: ExtensionsPanel };
+const ICONS = { profile: User, tools: Tool, extensions: Puzzle };
+
+const PanelBody: React.FC<{ controls: Controls; panel: ControlsPanel }> = ({ controls, panel }) => {
+  const Panel = PANELS[panel];
+  return <Panel controls={controls} />;
+};
 
 /** The panel as a labelled dialog that takes focus when it opens, so keyboard users land inside it. */
 const FocusPanel: React.FC<{
@@ -88,12 +96,8 @@ const ControlPill: React.FC<{ controls: Controls; panel: ControlsPanel }> = ({ c
     controls.openPanel(null);
     trigger.current?.querySelector('button')?.focus();
   };
-  const icon =
-    panel === 'profile' ? (
-      <User theme='outline' size='14' fill={iconColors.secondary} />
-    ) : (
-      <Tool theme='outline' size='14' fill={iconColors.secondary} />
-    );
+  const Icon = ICONS[panel];
+  const icon = <Icon theme='outline' size='14' fill={iconColors.secondary} />;
   return (
     <Popover
       trigger='click'
@@ -107,7 +111,8 @@ const ControlPill: React.FC<{ controls: Controls; panel: ControlsPanel }> = ({ c
           label={t(PANEL_TITLES[panel])}
           testId={`aelix-${panel}-popover`}
           onEscape={close}
-          className='w-340px max-w-[80vw] max-h-[60vh] overflow-auto outline-none'
+          // What fits in Arco's 350px popover, inside its padding and border.
+          className='w-316px max-w-[80vw] max-h-[60vh] overflow-auto outline-none'
         >
           <PanelBody controls={controls} panel={panel} />
         </FocusPanel>
@@ -129,13 +134,14 @@ const ControlPill: React.FC<{ controls: Controls; panel: ControlsPanel }> = ({ c
   );
 };
 
-/** Desktop: "Profile" and "This conversation's tools" pills next to the permission selector. */
+/** Desktop: "Profile", "Tools", and "Extensions" pills next to the permission selector. */
 export const AelixSessionPills: React.FC<{ controls: Controls }> = ({ controls }) => {
   if (!controls.enabled) return null;
   return (
     <>
       <ControlPill controls={controls} panel='profile' />
       <ControlPill controls={controls} panel='tools' />
+      {offersExtensions(controls) && <ControlPill controls={controls} panel='extensions' />}
     </>
   );
 };
@@ -182,5 +188,16 @@ export function aelixSheetEntries(t: TFunction, controls: Controls): MobileActio
       meta: controlSummary(t, controls, 'tools'),
       onClick: () => controls.openPanel('tools'),
     },
+    ...(offersExtensions(controls)
+      ? [
+          {
+            key: 'aelix-extensions',
+            icon: <Puzzle theme='outline' size='16' />,
+            label: t(`${KEY}.extensions.title`),
+            meta: controlSummary(t, controls, 'extensions'),
+            onClick: () => controls.openPanel('extensions'),
+          },
+        ]
+      : []),
   ];
 }
