@@ -961,6 +961,34 @@ describe('Aelix conversation controls: decision 2 and recovery', () => {
 });
 
 describe('Aelix conversation controls: writes around a manual approval', () => {
+  it('does not say that nothing changed when only the tools of a restore were not sent', async () => {
+    state.activeRef = QUIET;
+    state.activeAgent = 'quiet';
+    state.toolOverride = ['read'];
+    replies.set(USE, ({ profile }) => {
+      const ref = profile as Ref;
+      state.activeRef = ref;
+      state.activeAgent = ref.name;
+      state.toolOverride = null;
+      if (ref.name === 'writer') return failure(502, 'EXT_OUTCOME_UNKNOWN');
+      return relay({ accepted: true, activeAgent: ref.name, activeRef: ref, toolOverride: null });
+    });
+    replies.set(LOOKUP, () => relay({ status: 'unknown' }));
+    replies.set(SET_TOOLS, () => failure(409, 'EXT_UNAVAILABLE'));
+    await applyWriter();
+
+    const card = screen.getByTestId('aelix-recovery-card');
+    for (const pick of ['aelix-recovery-pick-profile', 'aelix-recovery-pick-tools']) {
+      fireEvent.click(within(within(card).getByTestId(pick)).getByRole('checkbox'));
+    }
+    fireEvent.click(within(card).getByTestId('aelix-recovery-restore'));
+    await settle();
+
+    expect(postsOf(USE).map((post) => post.payload.profile)).toEqual([WRITER, QUIET]);
+    expect(postsOf(SET_TOOLS).map((post) => post.payload.names)).toEqual([['read']]);
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.toolsFailed`);
+  });
+
   const applyWriter = async () => {
     render(<Routed />);
     await settle();
