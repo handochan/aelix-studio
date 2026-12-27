@@ -15,6 +15,8 @@ type RuntimeSelectorPillProps = Omit<
   testId?: string;
   className: string;
   label?: string;
+  /** The name that `label` starts with. It is shortened or left out first when space is tight. */
+  labelPrefix?: string;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
   loading?: boolean;
@@ -42,10 +44,25 @@ export const RuntimeSelectorLoadingIndicator: React.FC = () => (
 
 const RuntimeSelectorPill = React.forwardRef<React.ElementRef<typeof Button>, RuntimeSelectorPillProps>(
   (
-    { testId, className, label, leading, trailing, loading = false, disabled = false, onClick, style, ...buttonProps },
+    {
+      testId,
+      className,
+      label,
+      labelPrefix,
+      leading,
+      trailing,
+      loading = false,
+      disabled = false,
+      onClick,
+      style,
+      ...buttonProps
+    },
     ref
   ) => (
     <Button
+      // The visible label can lose its name, so the full one stays for screen readers and as a tooltip.
+      aria-label={labelPrefix ? label : undefined}
+      title={labelPrefix ? label : undefined}
       {...buttonProps}
       ref={ref}
       data-testid={testId}
@@ -58,7 +75,7 @@ const RuntimeSelectorPill = React.forwardRef<React.ElementRef<typeof Button>, Ru
     >
       <span className='flex items-center gap-6px min-w-0 leading-none'>
         {leading}
-        {label && <MarqueePillLabel>{label}</MarqueePillLabel>}
+        {label && <MarqueePillLabel prefix={labelPrefix}>{label}</MarqueePillLabel>}
         {loading ? <RuntimeSelectorLoadingIndicator /> : trailing}
       </span>
     </Button>
