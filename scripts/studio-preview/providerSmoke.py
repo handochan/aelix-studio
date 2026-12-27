@@ -25,6 +25,11 @@ from localHome import environment_roots, guard_studio_home, isolated_environment
 FORK_PARENT = 'SYNTHETIC_HEAD_FORK_PARENT'
 FORK_CHILD = 'SYNTHETIC_HEAD_FORK_CHILD'
 FORK_RESTART = 'SYNTHETIC_HEAD_FORK_RESTART'
+PROVIDER_REPLY = 'NATIVE_PROVIDER_FIRST_RESPONSE'
+TURN_NAMES = {FORK_PARENT: 'parent', FORK_CHILD: 'child', FORK_RESTART: 'restart', PROVIDER_REPLY: 'reply'}
+# Host log fields that say what happened to a turn. Prompts, replies and paths stay out.
+HOST_LOG_FIELDS = ('message', 'error', 'event_type', 'elapsed_ms', 'text_len', 'persisted_assistant_output', 'write_kind',
+                   'lifecycle_state', 'phase', 'displayed', 'archived', 'deleting')
 # The UI flow's provider calls: fork parent, fork child, restarted child and the LAN
 # WebUI reply succeed; the first wrong key is the only rejection. The unreachable
 # endpoint must not reach the fixture at all, so any other count is an unrelated failure.
@@ -94,6 +99,60 @@ def read_fork_identity(root, parent_id, child_id):
                 nativeChildFile=child_file.relative_to(root).as_posix())
 
 
+def name_turn(text):
+    """Name a synthetic turn without its text; a text that was stored twice keeps the count."""
+    return '+'.join(name if text.count(marker) == 1 else f'{name}*{text.count(marker)}'
+                    for marker, name in TURN_NAMES.items() if marker in text) or 'other'
+
+
+def read_host_log(root, conversation, limit=60):
+    """What the host logged about one conversation, and every warning from the code that stores turns."""
+    lines = []
+    for file in sorted(root.rglob('*.aioncore.log')):
+        for line in file.read_text(encoding='utf-8', errors='replace').splitlines():
+            try:
+                record = json.loads(line)
+                fields, level, target = record['fields'], record['level'], record['target']
+            except (ValueError, TypeError, KeyError):
+                continue
+            about = conversation in line and target.startswith(('aionui_ai_agent', 'aionui_conversation', 'aionui_feedback'))
+            if about or (level in ('WARN', 'ERROR') and target.startswith(('aionui_conversation', 'aionui_db'))):
+                kept = {name: str(fields[name])[:160] for name in HOST_LOG_FIELDS if name in fields}
+                lines.append([record.get('timestamp'), level, target, kept])
+    return lines[-limit:]
+
+
+def name_host_row(kind, position, status, hidden, content):
+    """A stored text by turn name, or a tool card by its status and its subagents' states."""
+    name = [position, name_turn(content)]
+    if kind == 'acp_tool_call':
+        card = json.loads(content)
+        children = card.get('_meta', {}).get('aelix/subagents', {}).get('children', [])
+        name = ['tool', card.get('update', {}).get('status'), *([[child.get('state') for child in children]] if children else [])]
+    return [*name, status, *(['hidden'] if hidden else [])]
+
+
+def read_turn_history(root, conversations=None):
+    """Name the turns that the host and native hold for a failed check, to tell a lost turn from a hidden one (#177)."""
+    root = root.resolve()
+    database, = {file.resolve() for file in root.rglob('aionui-backend.db')}
+    with contextlib.closing(sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True)) as db:
+        sessions = dict(db.execute('SELECT conversation_id, session_id FROM acp_session'))
+        rows = db.execute("SELECT conversation_id, type, position, status, hidden, content FROM messages "
+                          "WHERE type IN ('text', 'acp_tool_call') ORDER BY created_at, id").fetchall()
+    with contextlib.closing(sqlite3.connect(f"{(root / 'acp/sessions.sqlite3').as_uri()}?mode=ro", uri=True)) as db:
+        files = dict(db.execute('SELECT id, file FROM sessions'))
+    history = []
+    for conversation in conversations or sessions:
+        file, native = files.get(sessions.get(conversation)), None
+        if file and Path(file).is_file():
+            entries = [(json.loads(line), line) for line in Path(file).read_text(encoding='utf-8').splitlines()]
+            native = [[entry['message'].get('role'), name_turn(line)] for entry, line in entries if entry.get('type') == 'message']
+        host = [name_host_row(*row) for owner, *row in rows if owner == conversation]
+        history.append(dict(conversation=conversation, host=host, native=native, hostLog=read_host_log(root, conversation)))
+    return history
+
+
 def verify_restarted_fork(root, parent_id, child_id, before):
     observed = read_fork_identity(root, parent_id, child_id)
     if observed != before:
@@ -153,7 +212,7 @@ class ProviderFixture:
                 self.observe_fork_context(body.get('messages'))
                 chunks = [{'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0,
                            'model': body['model'], 'choices': [{'index': 0, 'delta': delta, 'finish_reason': finish}]}
-                          for delta, finish in (({'role': 'assistant', 'content': 'NATIVE_PROVIDER_FIRST_RESPONSE'}, None), ({}, 'stop'))]
+                          for delta, finish in (({'role': 'assistant', 'content': PROVIDER_REPLY}, None), ({}, 'stop'))]
                 response = (''.join('data: ' + json.dumps(item) + '\n\n' for item in chunks) + 'data: [DONE]\n\n').encode()
                 writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: '
                              + str(len(response)).encode() + b'\r\n\r\n' + response)
@@ -396,11 +455,16 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--runtime')
     mode.add_argument('--read-fork-identity', nargs=3, metavar=('PROFILE', 'PARENT', 'CHILD'))
+    mode.add_argument('--read-turn-history', nargs='+', metavar='PROFILE CONVERSATION')
     parser.add_argument('--helper-runtime', help='Installed bundled payload; the prepared runtime still supplies provenance')
     args = parser.parse_args()
     if args.read_fork_identity:
         root, parent_id, child_id = args.read_fork_identity
         print(json.dumps(read_fork_identity(Path(root), parent_id, child_id)))
+        sys.exit(0)
+    if args.read_turn_history:
+        root, *conversations = args.read_turn_history
+        print(json.dumps(read_turn_history(Path(root), conversations)))
         sys.exit(0)
     try:
         asyncio.run(main(args))
