@@ -198,14 +198,17 @@ export function profilePreview(value: unknown, name: string, global: boolean): P
   const source = sourceDisplay(profile.source);
   requireValid(source.startsWith(ref.scope + ':'));
   const prompt = boundedPrompt(profile.promptPreview);
+  // ACP describes a profile to a chat with 512 scalars. The helper sends the whole prompt, which the
+  // user has to be able to read before accepting a profile.
+  const shown = global ? prompt.length : 512;
   const policy = record(profile.policy);
   return {
     ref,
     source,
     description: text(profile.description),
     promptMode: oneOf(profile.promptMode, 'append', 'replace'),
-    promptPreview: prompt.slice(0, 512).join(''),
-    promptTruncated: boolean(profile.promptTruncated) || prompt.length > 512,
+    promptPreview: prompt.slice(0, shown).join(''),
+    promptTruncated: boolean(profile.promptTruncated) || prompt.length > shown,
     provider: nullable(profile.provider, token),
     model: nullable(profile.model, token),
     tools: profileTools(profile.tools),

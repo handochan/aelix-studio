@@ -832,6 +832,22 @@ describe('wire compatibility and limits', () => {
     expect(await session().showProfile('quiet')).toMatchObject({ status: 'invalid-response' });
   });
 
+  it('keeps the whole prompt of a global profile, which the user reads before accepting it', async () => {
+    const profile = object(fixture('helper-profile-show', '/reply/data/profile'));
+    const promptPreview = '😀'.repeat(20_000);
+    window.__studioNativeResources = {
+      request: async () => ({ ok: true, data: { profile: { ...profile, promptPreview } } }),
+    };
+    try {
+      expect(valueOf(await createNativeResources().global.showProfile('quiet'))).toMatchObject({
+        promptPreview,
+        promptTruncated: false,
+      });
+    } finally {
+      delete window.__studioNativeResources;
+    }
+  });
+
   const preview = object(fixture('profiles-show', '/result/profile'));
   it.each([
     ['signed legacy timeout', { policy: { ...object(preview.policy), timeoutMs: -5 } }],
