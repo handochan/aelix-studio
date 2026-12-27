@@ -28,6 +28,9 @@ const args = bundled
       '--aelix-arg=-m',
       '--aelix-arg=aelix_coding_agent',
     ];
+// Studio marks the launches of its own Aelix, and that agent may delegate to subagents (#216).
+// In a bundle, launch.py adds the option.
+if (!bundled && process.env.AELIX_ACP_STUDIO_MANAGED === '1') args.push('--enable-agents');
 // Only this launcher holds the ACP input write end. Its death produces ACP EOF
 // even when the backend still holds the launcher's own stdin pipe open.
 const child = spawn(python, [...args, ...process.argv.slice(2)], {
