@@ -1,5 +1,15 @@
 import { createRequestId, isRecord, requestRelay } from '../RunningInput/transport';
 import {
+  extensionApplied,
+  extensionId,
+  extensionOverride,
+  extensionPage,
+  extensionRefusal,
+  readExtensions,
+  type ExtensionOverride,
+  type SessionExtensions,
+} from './ExtensionOverrides';
+import {
   decode,
   names,
   pageLimit,
@@ -55,12 +65,18 @@ const methods = {
   setActiveTools: '_aelix/session/tools/set-active',
   selectionsList: '_aelix/session/selections/list',
   selectionsSet: '_aelix/session/selections/set',
+  extensionsList: '_aelix/session/extensions/overrides/list',
+  extensionsSet: '_aelix/session/extensions/overrides/set',
   lookup: '_aelix/session/requests/lookup',
 } as const;
 
+/** Two minutes of receipt reads, on top of the two minutes that the Host waits for the reply itself. */
+const RECEIPT_READS = 60;
+const RECEIPT_INTERVAL_MS = 2_000;
+
 const kinds = ['tool', 'skill', 'mcp'] as const;
 type Method = keyof typeof methods;
-type WriteMethod = 'profilesUse' | 'setActiveTools' | 'selectionsSet';
+type WriteMethod = 'profilesUse' | 'setActiveTools' | 'selectionsSet' | 'extensionsSet';
 type Binding = {
   source: SessionSource;
   capabilities: SessionCapabilities;
@@ -83,6 +99,8 @@ function capabilities(value: unknown): SessionCapabilities | undefined {
     setActiveTools: requests.includes(methods.setActiveTools),
     selectionsList: requests.includes(methods.selectionsList),
     selectionsSet: requests.includes(methods.selectionsSet),
+    extensionsList: requests.includes(methods.extensionsList),
+    extensionsSet: requests.includes(methods.extensionsSet),
     lookup: requests.includes(methods.lookup),
   });
 }
@@ -94,7 +112,13 @@ function result<T>(
   writing: boolean
 ): ResourceResult<T> | undefined {
   if (isRecord(value) && value.accepted === false) {
-    return decode((reply) => relayRefusal(reply, method, writing), value);
+    return decode(
+      (reply) =>
+        method === 'extensionsList' || method === 'extensionsSet'
+          ? extensionRefusal(reply, writing)
+          : relayRefusal(reply, method, writing),
+      value
+    );
   }
   const data = decode(parse, value);
   return data === undefined ? undefined : success(data);
@@ -162,7 +186,9 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
       !next.profilesUse &&
       !next.setActiveTools &&
       !next.selectionsList &&
-      !next.selectionsSet
+      !next.selectionsSet &&
+      !next.extensionsList &&
+      !next.extensionsSet
     )
       return unsupported();
     return success(next);
@@ -258,6 +284,12 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
     );
   }
 
+  async function listExtensions(): Promise<ResourceResult<SessionExtensions>> {
+    const context = binding;
+    if (!context) return check(context, 'extensionsList') ?? unsupported();
+    return readExtensions(context.source, (page) => call(context, 'extensionsList', page, extensionPage));
+  }
+
   async function lookup<T>(
     context: Binding,
     requestId: string,
@@ -281,6 +313,21 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
       return { status: 'unavailable' };
     });
     return reply.status === 'success' ? reply.data : { status: 'unavailable' };
+  }
+
+  /**
+   * An approved extension change restarts the agent, which can outlast the request. Its receipt then says how it
+   * ended. Reading a receipt never sends the change again.
+   */
+  async function settledReceipt<T>(read: () => Promise<Receipt<T>>): Promise<Receipt<T>> {
+    let receipt = await read();
+    for (let reads = 1; receipt.status === 'pending' && reads < RECEIPT_READS && !owner.aborted; reads++) {
+      // oxlint-disable-next-line no-await-in-loop -- wait for the change to end before asking again
+      await new Promise((resolve) => setTimeout(resolve, RECEIPT_INTERVAL_MS));
+      // oxlint-disable-next-line no-await-in-loop -- one read at a time
+      receipt = await read();
+    }
+    return receipt;
   }
 
   async function mutate<T, State>(
@@ -307,7 +354,10 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
         outcome,
         requestId,
         binding === context && context.capabilities.lookup
-          ? () => lookup(context, requestId, method, parse)
+          ? () => {
+              const read = () => lookup(context, requestId, method, parse);
+              return method === 'extensionsSet' ? settledReceipt(read) : read();
+            }
           : undefined,
         async (settled) => {
           if (owner.aborted) return staleBinding();
@@ -377,6 +427,19 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
         { names: selected },
         (value) => toolsApplied(value, selected),
         () => listSelections('tool')
+      );
+    },
+    listExtensions,
+    /** Restarts the conversation's agent after its approval, so tool and profile lists are stale afterwards. */
+    async setExtension(bindingId: string, id: string, value: ExtensionOverride) {
+      if (!decode(extensionId, id) || !decode(extensionOverride, value)) return { outcome: invalidInput() };
+      return mutate(
+        binding,
+        'extensionsSet',
+        bindingId,
+        { extensionId: id, value },
+        (reply) => extensionApplied(reply, id, value),
+        listExtensions
       );
     },
     async setProjectSelections(snapshot: SessionSelections, changes: readonly ResourceChange[]) {

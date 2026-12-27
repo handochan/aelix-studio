@@ -898,6 +898,13 @@
         "allow": "Crear una vez",
         "reject": "Rechazar",
         "description": "Se creará .aelix/settings.json en este proyecto."
+      },
+      "extension": {
+        "title": "¿Cambiar esta extensión en esta conversación?",
+        "allow": "Cambiar",
+        "reject": "Mantener la configuración actual",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "Se aplica ahora: Aelix reinicia el agente de esta conversación y sus comandos en segundo plano se detienen. Las demás conversaciones mantienen su configuración."
       }
     },
     "profile": {
@@ -944,6 +951,30 @@
       "projectTools": "Herramientas predeterminadas del proyecto en Ajustes",
       "projectSkills": "Habilidades del proyecto en Ajustes",
       "settingsDirty": "Guarda o descarta los cambios de herramientas antes de abrir Ajustes."
+    },
+    "extensions": {
+      "label": "Extensiones",
+      "title": "Extensiones de esta conversación",
+      "followsApp": "Valores de la aplicación",
+      "count": "Definidas aquí: {{count}}",
+      "effect": "Un cambio se aplica desde tu próximo mensaje. Cuando lo apruebes, Aelix reiniciará el agente de esta conversación.",
+      "profileLimits": "El perfil de esta conversación mantiene algunas herramientas desactivadas. Puede incluir herramientas de una extensión.",
+      "changing": "Cambiando a {{value}}...",
+      "inherit": "Valor de la aplicación ({{value}})",
+      "inheritUnknown": "Valor de la aplicación",
+      "on": "Activada",
+      "off": "Desactivada",
+      "state": {
+        "active": "Cargada",
+        "deferred": "Se carga con su primer comando",
+        "disabled": "No cargada",
+        "unavailable": "No instalada",
+        "error": "No se pudo cargar ({{code}})",
+        "unexpected": "Cargada aunque está desactivada"
+      },
+      "outdated": "Las extensiones o los valores de la aplicación cambiaron en Ajustes después de iniciarse el agente de esta conversación. Reconecta el agente para usarlos aquí.",
+      "empty": "No hay extensiones instaladas.",
+      "settings": "Valores de la aplicación en Ajustes"
     },
     "scope": {
       "bundled": "Incluido",
@@ -1019,6 +1050,21 @@
       "profileCleared": "Esta conversación ya no usa ningún perfil.",
       "toolsSaved": "Se guardaron {{count}} herramientas para esta conversación.",
       "toolsSavedEmpty": "Guardado: esta conversación no usa herramientas.",
+      "extensionOn": "{{name}} está activada en esta conversación. Se aplica desde tu próximo mensaje.",
+      "extensionOff": "{{name}} está desactivada en esta conversación. Se aplica desde tu próximo mensaje.",
+      "extensionInherited": "{{name}} vuelve a seguir el valor de la aplicación. Se aplica desde tu próximo mensaje.",
+      "extensionAgentsRunning": "Todavía hay agentes en segundo plano en esta conversación. Espera a que terminen o detenlos y vuelve a intentarlo.",
+      "extensionProfileChanged": "El archivo del perfil de esta conversación cambió. Elige primero el perfil de nuevo y después cambia {{name}}.",
+      "extensionNotAvailable": "El agente de esta conversación no tiene {{name}}. Reconecta el agente y vuelve a intentarlo.",
+      "extensionDeclined": "No aprobado. {{name}} mantiene su configuración.",
+      "extensionCancelled": "Cancelado. {{name}} mantiene su configuración.",
+      "extensionUnanswered": "No se respondió a la aprobación. {{name}} mantiene su configuración.",
+      "extensionNotLoaded": "No se pudo aplicar {{name}} ({{code}}). Esta conversación mantiene sus extensiones anteriores.",
+      "extensionFailed": "No se pudo cambiar {{name}}.",
+      "extensionAgentStopped": "El agente no volvió a iniciarse después del cambio. Reconéctalo antes de enviar un mensaje.",
+      "extensionToolsLocked": "{{name}} está activada desde tu próximo mensaje, pero el perfil de esta conversación mantiene desactivadas algunas de sus herramientas.",
+      "extensionStillApplying": "El cambio de {{name}} sigue en curso. Vuelve a abrir más tarde las extensiones de esta conversación para ver el resultado.",
+      "extensionOutcomeUnread": "No se conoce el resultado del cambio de {{name}} y no se pudo leer la configuración actual. Compruébala antes de enviar un mensaje.",
       "restored": "Se restauraron los elementos seleccionados.",
       "outcomeUnknown": "El resultado es desconocido. Se volvió a leer el estado actual; elige de nuevo si hace falta.",
       "openFirst": "Úsalo cuando la conversación esté abierta.",

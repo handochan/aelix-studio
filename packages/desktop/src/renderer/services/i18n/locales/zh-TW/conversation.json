@@ -897,6 +897,13 @@
         "allow": "僅建立一次",
         "reject": "拒絕",
         "description": "在此專案中建立 .aelix/settings.json。"
+      },
+      "extension": {
+        "title": "在此對話中變更此擴充？",
+        "allow": "變更",
+        "reject": "維持目前設定",
+        "change": "{{extension}}: {{before}} → {{after}}",
+        "effect": "此變更立即生效：Aelix 會重新啟動此對話的代理，其背景命令會停止。其他對話維持各自的設定。"
       }
     },
     "profile": {
@@ -943,6 +950,30 @@
       "projectTools": "在設定中查看專案工具預設值",
       "projectSkills": "在設定中查看專案技能",
       "settingsDirty": "開啟設定前，請先儲存或捨棄工具變更。"
+    },
+    "extensions": {
+      "label": "擴充",
+      "title": "此對話的擴充",
+      "followsApp": "應用程式預設值",
+      "count": "在此設定：{{count}}",
+      "effect": "變更從您的下一則訊息開始生效。您核准後，Aelix 會重新啟動此對話的代理。",
+      "profileLimits": "此對話的設定檔關閉了部分工具，其中可能包含擴充的工具。",
+      "changing": "正在變更為{{value}}...",
+      "inherit": "應用程式預設值（{{value}}）",
+      "inheritUnknown": "應用程式預設值",
+      "on": "開",
+      "off": "關",
+      "state": {
+        "active": "已載入",
+        "deferred": "首次使用其指令時載入",
+        "disabled": "未載入",
+        "unavailable": "未安裝",
+        "error": "無法載入（{{code}}）",
+        "unexpected": "已關閉但仍被載入"
+      },
+      "outdated": "此對話的代理啟動後，設定中的擴充或應用程式預設值有變更。若要在此使用，請重新連接代理。",
+      "empty": "沒有已安裝的擴充。",
+      "settings": "設定中的應用程式預設值"
     },
     "scope": {
       "bundled": "內建",
@@ -1018,6 +1049,21 @@
       "profileCleared": "此對話不再使用設定檔。",
       "toolsSaved": "已為此對話儲存 {{count}} 個工具。",
       "toolsSavedEmpty": "已儲存：此對話不使用工具。",
+      "extensionOn": "已在此對話中開啟 {{name}}。從您的下一則訊息開始生效。",
+      "extensionOff": "已在此對話中關閉 {{name}}。從您的下一則訊息開始生效。",
+      "extensionInherited": "{{name}} 重新依照應用程式預設值。從您的下一則訊息開始生效。",
+      "extensionAgentsRunning": "此對話中仍有背景代理在執行。請等待完成或停止它們，然後再試一次。",
+      "extensionProfileChanged": "此對話的設定檔檔案已變更。請先重新選擇設定檔，再變更 {{name}}。",
+      "extensionNotAvailable": "此對話的代理沒有 {{name}}。請重新連接代理後再試一次。",
+      "extensionDeclined": "未核准。{{name}} 維持原設定。",
+      "extensionCancelled": "已取消。{{name}} 維持原設定。",
+      "extensionUnanswered": "未回應核准要求。{{name}} 維持原設定。",
+      "extensionNotLoaded": "無法套用 {{name}}（{{code}}）。此對話維持先前的擴充。",
+      "extensionFailed": "無法變更 {{name}}。",
+      "extensionAgentStopped": "變更後代理未能重新啟動。傳送訊息前請重新連接代理。",
+      "extensionToolsLocked": "{{name}} 從您的下一則訊息開始開啟，但此對話的設定檔關閉了它的部分工具。",
+      "extensionStillApplying": "{{name}} 的變更仍在進行。請稍後重新開啟此對話的擴充查看結果。",
+      "extensionOutcomeUnread": "{{name}} 的變更結果未知，也無法讀取目前設定。傳送訊息前請先確認。",
       "restored": "已還原所選項目。",
       "outcomeUnknown": "結果未知。已重新讀取目前狀態，如有需要請重新選擇。",
       "openFirst": "請在對話開啟後使用。",
