@@ -405,6 +405,43 @@ describe('the state, and turning extensions off and on', () => {
     LONG
   );
 
+  it(
+    'shows no state from before the extensions changed, once a removal has read the list again',
+    async () => {
+      host.listing.environments.push(other());
+      await open();
+      await readState([row('k1', 'memory')], 1);
+      await readState([row('k1', 'memory')]);
+      // Replaced in the terminal meanwhile, in the first environment only.
+      const [memory] = environment().extensions;
+      const now = environment({ extensions: [{ ...memory, version: '0.5.0' }] });
+      host.listing = { ...host.listing, environments: [now, other()] };
+      fireEvent.click(within(listed(0)).getByTestId('terminal-remove'));
+      await answer(false);
+      expect(listed(0)).toHaveTextContent('0.5.0');
+      expect(within(listed(0)).queryByTestId('terminal-selections')).toBeNull();
+      expect(within(listed(1)).getByTestId('terminal-selections')).toBeInTheDocument();
+    },
+    LONG
+  );
+
+  it(
+    'shows the state just read, also when the extensions had changed since the list was',
+    async () => {
+      host.listing.environments.push(other());
+      await open();
+      await readState([row('k1', 'memory')], 1);
+      host.listing = {
+        ...host.listing,
+        environments: [environment({ extensions: [] }), other({ extensions: [] })],
+      };
+      await readState([row('k2', 'guardrail')]);
+      expect(within(listed(0)).getByRole('switch', { name: 'guardrail' })).toBeInTheDocument();
+      expect(within(listed(1)).queryByTestId('terminal-selections')).toBeNull();
+    },
+    LONG
+  );
+
   it.each(['CONNECTION_LOST', 'UNAVAILABLE'])(
     'reads the list again, and drops the state, when the answer to a change was lost (%s)',
     async (code) => {
@@ -492,6 +529,23 @@ describe('an environment something still runs in', () => {
       await waitFor(() => expect(Message.error).toHaveBeenCalledWith(failureKey('TERMINAL_LOCK_CHANGED')));
       expect(screen.getByTestId('terminal-held')).toHaveTextContent('uv (5151)');
       expect(sent()).toEqual([{ action: 'terminal_release', lock: LOCK, confirmed: true }]);
+    },
+    LONG
+  );
+
+  it(
+    'shows no state from before the extensions changed, once an environment was unlocked',
+    async () => {
+      host.listing.environments = [environment(held), other()];
+      await open();
+      await readState([row('k1', 'memory')], 1);
+      fireEvent.click(screen.getByTestId('terminal-release'));
+      await asking();
+      expect(within(listed(1)).getByTestId('terminal-selections')).toBeInTheDocument();
+      host.listing = { ...host.listing, environments: [environment(held), other({ extensions: [] })] };
+      await answer(true);
+      await waitFor(() => expect(screen.queryByTestId('terminal-held')).toBeNull());
+      expect(within(listed(1)).queryByTestId('terminal-selections')).toBeNull();
     },
     LONG
   );
@@ -1168,6 +1222,24 @@ describe('naming a repository or an index in a confirmation', () => {
     ['https://git.example/x@s3cret@v1', 'v1'],
     ['https://pkgs.example/simple/?token=s3cret', 'https://pkgs.example/simple/'],
     ['git+file:///srv/repositories/pack@main', 'git+file:///srv/repositories/pack@main'],
+    ['git+file:///srv/repositories/pack@feature/x', 'git+file:///srv/repositories/pack@feature/x'],
+    ['https://git.example/owner/pack.git@feature/x', 'https://git.example/owner/pack.git@feature/x'],
+    ['https://gitserver:8443/owner/pack.git@v1.2', 'https://gitserver:8443/owner/pack.git@v1.2'],
+    ['ssh://git@git.example:22/owner/pack.git@v1', 'ssh://git.example:22/owner/pack.git@v1'],
+    // Written wrong: a slash too many, or a password with a `/`, `#` or `?` that is not escaped.
+    ['https:///ops:s3cret@git.example/pack.git', 'pack.git'],
+    ['https:////ops:s3cret@git.example/pack.git@v1', 'v1'],
+    ['https:/ops:s3cret@git.example/pack.git', 'pack.git'],
+    ['git+ssh:///ops:s3cret@git.example/pack.git', 'pack.git'],
+    ['git+file:///ops:s3cret@git.example/pack.git', 'pack.git'],
+    ['https://ops:s3cret/1@git.example/pack.git', 'pack.git'],
+    ['https://ops:1/s3cret@git.example/pack.git', 'pack.git'],
+    ['https://ops:1@2/s3cret@git.example/pack.git', 'pack.git'],
+    ['https://s3cret/1@git.example/pack.git', 'pack.git'],
+    ['https://ops:s3cret#1@git.example/pack.git', '…'],
+    ['https://ops:1?s3cret@git.example/pack.git', '…'],
+    ['https://s3cret/1#2@git.example/pack.git', '…'],
+    ['https:///ops:s3cret@', '…'],
   ])('shows %s as %s', (url, shown) => {
     expect(shownAddress(url)).toBe(shown);
     expect(shownAddress(url)).not.toContain('s3cret');
