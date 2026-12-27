@@ -1469,7 +1469,10 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   - **Git 하위 경로와 비공개 Git.** 아직 `TERMINAL_GIT_SUBDIRECTORY`와 `TERMINAL_PRIVATE_GIT`으로 답하고 아무것도 실행하지 않는다. 설치 도구에는 사용자의 Git 인증을
     넘기지 않으므로(5.10), 둘 다 Studio가 먼저 확인한 checkout에서 설치해야 한다. 비공개 Git을 켜 둔 동안은 공개 저장소의
     Git 설치도 같은 답이다. #165 후속 PR이 1b의 checkout을 터미널 경로로 넓힌다(완료 조건에 남아 있다).
-- **제거.** native가 그 배포판으로만 읽는 이름으로 `aelix extension remove <이름> --yes`를 실행한다. 판단 근거는 목록이 그
+- **제거.** native는 패키지를 통째로 지우고, 되돌릴 방법이 없다. 그래서 요청은 확장 이름 하나가 아니라 사용자가 본 것을 댄다:
+  패키지(`distribution`)와 목록이 보여 준 그 패키지의 모든 확장(`extensions`). 지금 그 환경에 그 패키지의 확장이 없으면
+  `NOT_INSTALLED`, 확장이 다르면 `TERMINAL_PACKAGE_CHANGED`로 답하고 아무것도 실행하지 않는다. 그사이 같은 확장 이름을 차지한 다른
+  패키지는 건드리지 않는다. 맞으면 native가 그 배포판으로만 읽는 이름으로 `aelix extension remove <이름> --yes`를 실행한다. 판단 근거는 목록이 그
   환경에서 읽은 모든 확장 행이다. 같은 entry 이름의 중복과 `.egg-info`도 포함한다. 이름이 둘 이상의 배포판에 맞거나,
   같은 배포판이 두 벌이거나, 변경용 site 읽기와 목록이 다르거나, 목록에 issue·잘림이 있으면 실행 전에
   `AMBIGUOUS_NAME`이다. `pyvenv.cfg`가 `include-system-site-packages = true`인 환경도 거부한다. 실행 전에 그 interpreter에

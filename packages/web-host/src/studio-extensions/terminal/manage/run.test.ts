@@ -309,6 +309,9 @@ function fakeCli(environment: string, site: string): FakeCli {
   return fake;
 }
 
+/** What the list shows of the extension that is there from the start. */
+const HELLO = { distribution: 'aelix-hello', extensions: ['hello'] };
+
 describe('terminal CLI changes: requests', () => {
   it('runs nothing without the confirmation, or for an id that is not one, on every platform', async () => {
     const scratch = await mkdtemp(path.join(os.tmpdir(), 'studio-terminal-request-'));
@@ -325,7 +328,7 @@ describe('terminal CLI changes: requests', () => {
           await service.request('window:1', {
             action,
             environmentId: 'a'.repeat(32),
-            name: 'hello',
+            ...HELLO,
             key: 'k',
             enabled: false,
             source: { kind: 'index', name: 'aelix-hello' },
@@ -477,7 +480,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('refuses an interpreter that runs another environment, before anything changes', async () => {
       cli.prefix = path.join(scratch, 'other-venv');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -486,7 +489,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('refuses a CLI module imported from outside the environment, before the CLI runs', async () => {
       cli.elsewhere = true;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -568,7 +571,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         cli.afterProbe = replace;
         const id = await environmentId();
         // The removal first asks the interpreter for native's own view: that does not run either.
-        expect(await run({ action: 'terminal_remove', name: 'hello' }, id)).toMatchObject({
+        expect(await run({ action: 'terminal_remove', ...HELLO }, id)).toMatchObject({
           phase: 'failed',
           code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
         });
@@ -582,7 +585,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         await mkdir(other);
         await repoint(site, other);
       };
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -894,10 +897,11 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         write(settings, JSON.stringify({ extensionSources: specs.map((spec) => ({ kind: 'path', spec })) }));
       await record([path.join(root, 'terminal-imports', kept, 'aelix_greet-1.0.0-py3-none-any.whl')]);
       // Another extension goes: the record stays, and so does the set.
-      expect((await run({ action: 'terminal_remove', name: 'hello' })).phase).toBe('completed');
+      expect((await run({ action: 'terminal_remove', ...HELLO })).phase).toBe('completed');
       expect(await imports()).toEqual([kept]);
       cli.removed = () => record([]);
-      expect((await run({ action: 'terminal_remove', name: 'aelix_greet' })).phase).toBe('completed');
+      const greeting = { distribution: 'aelix_greet', extensions: ['aelix_greet'] };
+      expect((await run({ action: 'terminal_remove', ...greeting })).phase).toBe('completed');
       expect(await imports()).toEqual([]);
     });
 
@@ -1045,7 +1049,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
       expect(await environmentId()).not.toBe(id);
       expect((await heldBy())?.processes).toHaveLength(1);
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject(REFUSED);
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject(REFUSED);
     });
 
     it('is not held by what the CLI’s own other runs leave in an install, which is told', async () => {
@@ -1461,7 +1465,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     it('refuses to remove a distribution that lists a file of the CLI (round 3, B3)', async () => {
       await cliRecord();
       await write(path.join(site, 'aelix_hello-1.0.0.dist-info', 'RECORD'), 'aelix_coding_agent/__init__.py,,\n');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'SHARED_DISTRIBUTION_FILES',
       });
@@ -1482,10 +1486,10 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('reads a long view of a normal environment whole, and tells one too long to read (round 3, S3)', async () => {
       cli.viewPadding = 64 * 1024;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({ phase: 'completed' });
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({ phase: 'completed' });
       await distribution(site, 'aelix-hello', '1.0.0', '[aelix.extensions]\nhello = aelix_hello:setup\n');
       cli.viewPadding = VIEW_LIMIT;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
       });
@@ -1599,12 +1603,12 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
   describe('removals', () => {
     it('removes an extension by a name native resolves to it alone, and never the CLI itself', async () => {
-      const state = await run({ action: 'terminal_remove', name: 'hello' });
+      const state = await run({ action: 'terminal_remove', ...HELLO });
       expect(state.phase).toBe('completed');
       expect(nativeArgs(callOf('remove')!)).toEqual(['extension', 'remove', 'hello', '--yes']);
       expect(state.terminal?.changes).toEqual([{ name: 'aelix-hello', before: '1.0.0', after: null }]);
-      for (const name of ['nothing', 'aelix'])
-        expect(await run({ action: 'terminal_remove', name })).toMatchObject({
+      for (const distribution of ['nothing', 'aelix'])
+        expect(await run({ action: 'terminal_remove', distribution, extensions: ['hello'] })).toMatchObject({
           phase: 'failed',
           code: 'NOT_INSTALLED',
         });
@@ -1615,13 +1619,49 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       await distribution(site, 'aelix-notes', '1.0.0', '[aelix.extensions]\nnotes-tester = aelix_notes:setup\n');
       const reply = await service.request('window:1', { action: 'list_terminal' });
       expect(JSON.stringify(reply)).toContain('notes-<user>');
-      expect(await run({ action: 'terminal_remove', name: 'notes-<user>' })).toMatchObject({ phase: 'completed' });
+      const notes = { distribution: 'aelix-notes', extensions: ['notes-<user>'] };
+      expect(await run({ action: 'terminal_remove', ...notes })).toMatchObject({ phase: 'completed' });
       expect(nativeArgs(callOf('remove')!)).toContain('notes-tester');
+    });
+
+    it('removes nothing when the package has other extensions than the user was shown', async () => {
+      // Updated in the terminal since the list was read: `notes` would go with it, unasked.
+      const info = path.join(site, 'aelix_hello-1.0.0.dist-info');
+      const points = '[aelix.extensions]\nhello = aelix_hello:setup\nnotes = aelix_hello:setup\n';
+      await writeFile(path.join(info, 'entry_points.txt'), points);
+      const state = await run({ action: 'terminal_remove', ...HELLO });
+      expect(state).toMatchObject({
+        phase: 'failed',
+        code: 'TERMINAL_PACKAGE_CHANGED',
+        detail: ['aelix-hello was shown with the extensions hello; it provides hello, notes now'],
+      });
+      // One less than shown is another package too, and nothing at all is no removal.
+      const more = { distribution: 'aelix-hello', extensions: ['hello', 'notes', 'tasks'] };
+      expect(await run({ action: 'terminal_remove', ...more })).toMatchObject({ code: 'TERMINAL_PACKAGE_CHANGED' });
+      expect(await start({ action: 'terminal_remove', distribution: 'aelix-hello', extensions: [] })).toMatchObject({
+        code: 'INVALID_INPUT',
+      });
+      // Not even the interpreter there was started.
+      expect(cli.calls).toEqual([]);
+      const all = { distribution: 'aelix-hello', extensions: ['notes', 'hello'] };
+      expect(await run({ action: 'terminal_remove', ...all })).toMatchObject({ phase: 'completed' });
+    });
+
+    it('removes no other package that provides an extension of that name by now', async () => {
+      await rm(path.join(site, 'aelix_hello-1.0.0.dist-info'), { recursive: true });
+      await distribution(site, 'acme-suite', '1.0.0', '[aelix.extensions]\nhello = acme_suite:setup\n');
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
+        phase: 'failed',
+        code: 'NOT_INSTALLED',
+        detail: ['aelix-hello provides no extension there now'],
+      });
+      expect(cli.calls).toEqual([]);
+      expect(await readdir(site)).toContain('acme_suite-1.0.0.dist-info');
     });
 
     it('refuses a name two distributions provide, which native could take either of', async () => {
       await distribution(site, 'aelix-hello-fork', '2.0.0', '[aelix.extensions]\nhello = aelix_hello_fork:setup\n');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1632,7 +1672,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       cli.viewExtra = [
         { name: 'hello', distribution: 'aelix-hello-elsewhere', location: path.join(scratch, 'pth-dir') },
       ];
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1644,7 +1684,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         path.join(environment, 'pyvenv.cfg'),
         'home = /opt/python/bin\ninclude-system-site-packages = true\n'
       );
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1653,7 +1693,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
 
     it('tells a removal that ended well but left the distribution installed', async () => {
       cli.removeNothing = true;
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'REQUEST_MISMATCH',
         terminal: { exitCode: 0, changes: [] },
@@ -1664,7 +1704,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const info = path.join(site, 'aelix_hello_egg-1.0.0.egg-info');
       await write(path.join(info, 'PKG-INFO'), 'Metadata-Version: 2.1\nName: aelix-hello-egg\nVersion: 1.0.0\n');
       await write(path.join(info, 'entry_points.txt'), '[aelix.extensions]\nhello = aelix_hello_egg:setup\n');
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({
         phase: 'failed',
         code: 'AMBIGUOUS_NAME',
       });
@@ -1794,7 +1834,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const key = read.terminal?.selections?.[0].key ?? '';
       // Such an extension can still be turned off, and taken away.
       expect(await run({ action: 'terminal_set_enabled', key, enabled: false })).toMatchObject({ phase: 'completed' });
-      expect(await run({ action: 'terminal_remove', name: 'hello' })).toMatchObject({ phase: 'completed' });
+      expect(await run({ action: 'terminal_remove', ...HELLO })).toMatchObject({ phase: 'completed' });
       // A read that failed reports it as well.
       cli.noSelections = true;
       expect(await run({ action: 'terminal_state' })).toMatchObject({

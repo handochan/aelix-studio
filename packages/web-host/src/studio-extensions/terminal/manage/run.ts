@@ -64,7 +64,7 @@ export type TerminalRequest =
       /** The proxy the request's credentials were checked against. */
       proxyCredentialsFor?: string;
     }
-  | { action: 'terminal_remove'; environmentId: string; name: string }
+  | { action: 'terminal_remove'; environmentId: string; distribution: string; extensions: string[] }
   | { action: 'terminal_set_enabled'; environmentId: string; key: string; enabled: boolean }
   | { action: 'terminal_state'; environmentId: string };
 
@@ -902,34 +902,49 @@ async function nativeView(context: TerminalContext, target: TerminalTarget, work
     ]);
 }
 
+const namesOf = (all: string[]): string => [...new Set(all)].toSorted().join(', ');
+
 /**
- * The name to hand to `aelix extension remove`: one native resolves to the chosen distribution
- * whatever order it lists extensions in, judged against every extension row the listing read
- * in that environment (duplicates and `.egg-info` included), and the distribution it means.
+ * The distribution a removal takes away, as the user was shown it. Native removes a whole package,
+ * with every extension it provides, and nothing brings it back. So the request names the package
+ * and all extensions the list showed of it, and holds for that alone: not for a package that took
+ * over one of the names since, nor for this one once it provides others.
  *
- * @throws ExtensionFailure `NOT_INSTALLED`, `AMBIGUOUS_NAME`, `INVALID_INPUT` for the CLI's own
- * distributions
+ * @throws ExtensionFailure `NOT_INSTALLED`, `TERMINAL_PACKAGE_CHANGED`, `AMBIGUOUS_NAME`,
+ * `INVALID_INPUT` for the CLI's own distributions
  */
-function removalHandle(
+function shownPackage(
   target: TerminalTarget,
-  before: SiteSnapshot,
-  name: string,
+  { distribution: shown, extensions }: Extract<TerminalRequest, { action: 'terminal_remove' }>,
   masks: Masks
-): { handle: string; distribution: string } {
-  const rows = target.extensions.map((row) => ({ ...row, distribution: canonicalName(row.distribution) }));
-  const wanted = nativeName(name);
-  const named = rows.filter((row) => row.name === name);
-  // The listing hides the user name, in an extension's name too: the request names what it showed.
-  const exact = named.length > 0 ? named : rows.filter((row) => maskText(row.name, masks) === name);
-  const fits = exact.length > 0 ? exact : rows.filter((row) => nativeName(row.name) === wanted);
-  const byDistribution = fits.length > 0 ? fits : rows.filter((row) => nativeName(row.distribution) === wanted);
-  const owners = new Set(byDistribution.map((row) => row.distribution));
-  if (owners.size === 0) throw new ExtensionFailure('NOT_INSTALLED', [`no installed extension provides ${name}`]);
+): string {
+  // The listing hides the user name, in these names too: the request gives them as it showed them.
+  const rows = target.extensions.filter((row) => maskText(row.distribution, masks) === shown);
+  const owners = new Set(rows.map((row) => canonicalName(row.distribution)));
+  if (owners.size === 0) throw new ExtensionFailure('NOT_INSTALLED', [`${shown} provides no extension there now`]);
   if (owners.size > 1)
-    throw new ExtensionFailure('AMBIGUOUS_NAME', [`${name} fits more than one extension: ${[...owners].join(', ')}`]);
+    throw new ExtensionFailure('AMBIGUOUS_NAME', [`${shown} names more than one package: ${[...owners].join(', ')}`]);
   const [distribution] = owners;
   if (CLI_DISTRIBUTIONS.has(distribution))
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not an extension to remove']);
+  const now = target.extensions.filter((row) => canonicalName(row.distribution) === distribution);
+  const [then, there] = [namesOf(extensions), namesOf(now.map((row) => maskText(row.name, masks)))];
+  if (then !== there)
+    throw new ExtensionFailure('TERMINAL_PACKAGE_CHANGED', [
+      `${shown} was shown with the extensions ${then}; it provides ${there} now`,
+    ]);
+  return distribution;
+}
+
+/**
+ * The name to hand to `aelix extension remove`: one native resolves to that distribution
+ * whatever order it lists extensions in, judged against every extension row the listing read
+ * in that environment (duplicates and `.egg-info` included).
+ *
+ * @throws ExtensionFailure `AMBIGUOUS_NAME`
+ */
+function removalHandle(target: TerminalTarget, before: SiteSnapshot, distribution: string): string {
+  const rows = target.extensions.map((row) => ({ ...row, distribution: canonicalName(row.distribution) }));
   // Two copies of one distribution, or one the change's own read does not see the same way:
   // which one native would take cannot be told.
   const copies = rows.filter((row) => row.distribution === distribution);
@@ -950,8 +965,8 @@ function removalHandle(
       .every((row) => row.distribution === distribution);
   const handle = [...new Set(copies.map((row) => row.name)), distribution].find(only);
   if (handle === undefined)
-    throw new ExtensionFailure('AMBIGUOUS_NAME', [`native cannot tell ${name} from another extension`]);
-  return { handle, distribution };
+    throw new ExtensionFailure('AMBIGUOUS_NAME', [`native cannot tell ${distribution} from another extension`]);
+  return handle;
 }
 
 /** Whether `distribution` provides an extension in `site`. */
@@ -1072,7 +1087,8 @@ async function installOrRemove(
     // native also sees the system site packages.
     if (!target.complete || before.problems.length > 0 || (await includesSystemSite(target)))
       throw new ExtensionFailure('AMBIGUOUS_NAME', ['the extensions there could not all be read unambiguously']);
-    const { handle, distribution } = removalHandle(target, before, request.name, context.masks);
+    const distribution = shownPackage(target, request, context.masks);
+    const handle = removalHandle(target, before, distribution);
     // A distribution that lists a file of the CLI would take it away with it.
     const shared = (before.distributions.get(distribution)?.files ?? []).filter((file) =>
       guarded.includes(path.resolve(target.site, file))
@@ -1418,6 +1434,8 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
   let outcome: TerminalOutcome | undefined;
   let thrown: unknown;
   try {
+    // Before anything runs there: is this still the package the user was asked about?
+    if (request.action === 'terminal_remove') shownPackage(target, request, change.masks);
     await bindTarget(change, target, work);
     outcome = installs
       ? await installOrRemove(change, request, target, work)

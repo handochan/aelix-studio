@@ -150,6 +150,11 @@ export type ExtensionCommand =
  * this one change; without it nothing runs (`CONFIRMATION_REQUIRED`). `terminal_state` needs it
  * too: reading the state starts that CLI with its extensions, whose code runs.
  *
+ * A removal takes a whole package and cannot be undone. It names what the user was shown and
+ * confirmed: the package (`distribution`, as listed) and every extension the list showed of it
+ * (`extensions`, their names as listed). When that environment has something else now, nothing
+ * runs (`NOT_INSTALLED`, `TERMINAL_PACKAGE_CHANGED`).
+ *
  * Installs take the sources and settings of Studio installs: online ones the proxy and its
  * credentials (`proxyCredentials`, as for `install`); a file import runs offline. A Git
  * subdirectory (`TERMINAL_GIT_SUBDIRECTORY`), and any Git source while private Git is on
@@ -163,7 +168,13 @@ export type TerminalCommand =
       proxyCredentials?: ProxyCredentials;
       confirmed: true;
     }
-  | { action: 'terminal_remove'; environmentId: string; name: string; confirmed: true }
+  | {
+      action: 'terminal_remove';
+      environmentId: string;
+      distribution: string;
+      extensions: string[];
+      confirmed: true;
+    }
   | { action: 'terminal_set_enabled'; environmentId: string; key: string; enabled: boolean; confirmed: true }
   | { action: 'terminal_state'; environmentId: string; confirmed: true };
 
@@ -348,6 +359,11 @@ export type ExtensionFailureCode =
    * that ended, or until the user lets it (`terminal_release`).
    */
   | 'TERMINAL_STILL_RUNNING'
+  /**
+   * The package to remove provides other extensions than the user was shown: it changed since the
+   * list was read. Nothing ran. The screen reads the list again, and asks again.
+   */
+  | 'TERMINAL_PACKAGE_CHANGED'
   /** A Git subdirectory cannot be installed into the terminal CLI yet. Nothing ran. */
   | 'TERMINAL_GIT_SUBDIRECTORY'
   /** Nothing can be installed from Git into the terminal CLI yet while private Git is on. Nothing ran. */
