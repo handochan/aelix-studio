@@ -7,10 +7,10 @@
  * its settings file) whether it really changed.
  *
  * It changes the terminal CLI it finds, so it runs only against a throwaway one: set
- * `E2E_TERMINAL_CLI_HOME` to a scratch HOME that holds a uv tool aelix, run the app with that
- * same HOME (and `CFFIXED_USER_HOME`, which is what macOS goes by), and `E2E_TERMINAL_CLI_WHEEL`
- * to an extension wheel named `aelix-proof-hello`. Without them it is skipped; with them, a
- * screen that does not list that CLI is a failure.
+ * `E2E_TERMINAL_CLI_HOME` to the `home` of a scratch directory, which holds a uv tool aelix and
+ * which the app then runs in, and `E2E_TERMINAL_CLI_WHEEL` to an extension wheel named
+ * `aelix-proof-hello`. Without them it is skipped; with them, a screen that does not list that CLI
+ * is a failure.
  * The confirmation texts and the screen opening without running anything are covered by the DOM
  * tests.
  */
@@ -18,13 +18,24 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { test, expect } from '../../../fixtures';
+import { test as base, expect } from '../../../fixtures';
 import { goToSettings, waitForSettle } from '../../../helpers/navigation';
 import { takeScreenshot } from '../../../helpers/screenshots';
 
 const scratchHome = process.env.E2E_TERMINAL_CLI_HOME;
 const wheel = process.env.E2E_TERMINAL_CLI_WHEEL;
-const usable = Boolean(scratchHome && wheel && process.env.HOME === scratchHome);
+
+/** The app's scratch directory is that of the CLI, not a new one: the app's home is the `home` in it. */
+const test = base.extend<object, { studioWorker: string }>({
+  studioWorker: [
+    async ({ studioWorker }, use) => {
+      if (scratchHome && path.basename(scratchHome) !== 'home')
+        throw new Error('E2E_TERMINAL_CLI_HOME is not the `home` of a scratch directory');
+      await use(scratchHome ? path.dirname(scratchHome) : studioWorker);
+    },
+    { scope: 'worker' },
+  ],
+});
 
 /** What the scratch CLI says, asked directly. */
 const cliList = (): string => {
@@ -45,7 +56,7 @@ const cliSettings = (): string => {
 
 test.describe('Agent Extensions: terminal CLI', () => {
   test.describe.configure({ timeout: 900_000 });
-  test.skip(!usable, 'No throwaway terminal CLI (E2E_TERMINAL_CLI_HOME, E2E_TERMINAL_CLI_WHEEL, HOME)');
+  test.skip(!scratchHome || !wheel, 'No throwaway terminal CLI (E2E_TERMINAL_CLI_HOME, E2E_TERMINAL_CLI_WHEEL)');
 
   test('TC-AEXT-04: install, check, turn off and on, and remove in the terminal CLI', async ({ page, electronApp }) => {
     await goToSettings(page, 'agentExtensions');
