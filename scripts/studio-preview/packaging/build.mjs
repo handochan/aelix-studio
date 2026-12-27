@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { writeBuildReceipt } from './releaseReceipt.mjs';
+import { isUnsignedRelease, writeBuildReceipt } from './releaseReceipt.mjs';
 
 const require = createRequire(import.meta.url);
 const { build, Platform, Arch } = require('electron-builder');
@@ -25,18 +25,21 @@ const run = (command, args) => {
 };
 const receiptPath = option('--receipt', null);
 const signingMode = process.env.STUDIO_RELEASE_SIGNING ?? 'internal';
-if (!['internal', 'required'].includes(signingMode)) throw new Error('Invalid Studio release signing mode');
+if (!['internal', 'unsigned', 'required'].includes(signingMode)) throw new Error('Invalid Studio release signing mode');
+if (signingMode === 'unsigned' && !isUnsignedRelease())
+  throw new Error('This product version has no approval for an unsigned public release');
+const publicRelease = signingMode !== 'internal';
 const signedRelease = signingMode === 'required';
 const signMac = signedRelease && process.platform === 'darwin';
 const signWindows = signedRelease && process.platform === 'win32';
-if (signedRelease && !receiptPath) throw new Error('Release signing requires a build receipt');
+if (publicRelease && !receiptPath) throw new Error('A public release requires a build receipt');
 const requireEnv = (...names) => {
   const missing = names.filter((name) => !process.env[name]?.trim());
   if (missing.length) throw new Error(`Missing release signing configuration: ${missing.join(', ')}`);
 };
 
 if (!signedRelease) {
-  // Even on a developer machine with a signing identity, the internal recipe uses ad-hoc or unsigned output.
+  // Even on a machine with a signing identity, internal and unsigned builds stay ad-hoc or unsigned.
   process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   process.env.CSC_FOR_PULL_REQUEST = 'true';
   delete process.env.CSC_LINK;
@@ -271,13 +274,13 @@ if (signWindows) {
     app: verifyAuthenticode(path.join(config.directories.output, 'win-unpacked', 'Aelix Studio.exe')),
   });
 }
-if (signedRelease && process.platform === 'linux') signing.status = 'not-applicable';
+if (publicRelease && process.platform === 'linux') signing.status = 'not-applicable';
 if (receiptPath)
   writeBuildReceipt({
     directory: config.directories.output,
     target,
     signing,
-    mode: signedRelease ? 'release' : 'internal',
+    mode: publicRelease ? 'release' : 'internal',
     receiptPath,
     parseYaml: yaml.load,
   });

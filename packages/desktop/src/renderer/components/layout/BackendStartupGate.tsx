@@ -8,26 +8,13 @@ import type { BackendStartupFailureInfo } from '@/common/types/platform/electron
 import type { ReactNode } from 'react';
 import React, { useEffect, useState } from 'react';
 
-// Fatal reasons that render the blocking failure dialog (instead of the App).
-// backend_startup_pending_slow is handled separately (benign "starting" view),
-// and backend_startup_directory_unavailable intentionally stays out of this set
-// to preserve existing behavior.
+// Every failure reason blocks the App: without a Host nothing in it can work, and a reason left
+// out of a list here would open an empty window that explains nothing (#187). Only a Host that is
+// still starting gets the benign "starting" view instead.
 export function shouldShowBackendStartupFailureDialog(
   reason: BackendStartupFailureInfo['reason'] | undefined
 ): boolean {
-  return (
-    reason === 'backend_incompatible_runtime' ||
-    reason === 'backend_incomplete_installation' ||
-    reason === 'backend_package_architecture_mismatch' ||
-    reason === 'backend_data_migration_failed' ||
-    reason === 'backend_database_newer_than_app' ||
-    reason === 'backend_local_data_repair_failed' ||
-    reason === 'backend_recoverable_database_corruption' ||
-    reason === 'backend_transient_concurrent_startup' ||
-    reason === 'backend_startup_exited' ||
-    reason === 'backend_startup_port_report_timeout' ||
-    reason === 'backend_startup_failed'
-  );
+  return reason !== undefined && reason !== 'backend_startup_pending_slow';
 }
 
 export type BackendStartupGateProps = {

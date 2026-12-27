@@ -1,5 +1,5 @@
 name: 🐛 Bug Report
-description: Report a bug or unexpected behavior in AionUi
+description: Report a bug or unexpected behavior in Aelix Studio
 title: '[Bug]: '
 labels: ['bug']
 body:
@@ -43,9 +43,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: AionUi Version
-      description: What version of AionUi are you using?
-      placeholder: e.g., 1.2.2
+      label: Aelix Studio Version
+      description: What version of Aelix Studio are you using? See Settings → About.
+      placeholder: e.g., 0.1.0-beta.1
     validations:
       required: true
 

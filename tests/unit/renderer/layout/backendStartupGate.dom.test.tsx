@@ -4,12 +4,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { BackendStartupFailureInfo } from '@/common/types/platform/electron';
+import type { BackendStartupFailureInfo, BackendStartupFailureReason } from '@/common/types/platform/electron';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
+}));
+vi.mock('@/renderer/services/feedback/submitFeedbackReport', () => ({ submitFeedbackReport: vi.fn() }));
 
 import BackendStartupGate from '@/renderer/components/layout/BackendStartupGate';
+import { BackendStartupFailureDialog } from '@/renderer/components/layout/InstallationIntegrityDialog';
 
 type Bridge = NonNullable<Window['__backendStartupBridge']>;
 
@@ -117,5 +123,41 @@ describe('BackendStartupGate — database newer than app is fatal (Sentry ELECTR
     expect(screen.getByTestId('view-failure').textContent).toBe('backend_database_newer_than_app');
     expect(screen.queryByTestId('view-app')).toBeNull();
     expect(screen.queryByTestId('view-starting')).toBeNull();
+  });
+});
+
+// Without a Host nothing in the App works, so it must not open for any failure (#187). This renders the
+// real dialog, as main.tsx does.
+describe('BackendStartupGate — every failure is explained', () => {
+  // `satisfies` makes a new reason a type error here until it is listed with its text.
+  const sections = {
+    backend_incompatible_runtime: 'incompatibleRuntime',
+    backend_incomplete_installation: 'incompleteInstallation',
+    backend_package_architecture_mismatch: 'packageArchitectureMismatch',
+    backend_data_migration_failed: 'dataMigration',
+    backend_database_newer_than_app: 'databaseNewerThanApp',
+    backend_local_data_repair_failed: 'localDataRepair',
+    backend_recoverable_database_corruption: 'recoverableDatabaseCorruption',
+    backend_transient_concurrent_startup: 'transientConcurrentStartup',
+    backend_startup_directory_unavailable: 'startupDirectory',
+    backend_host_blocked: 'hostBlocked',
+    backend_startup_exited: 'exited',
+    backend_startup_port_report_timeout: 'portReportTimeout',
+    backend_startup_failed: 'startupFailed',
+  } satisfies Record<Exclude<BackendStartupFailureReason, 'backend_startup_pending_slow'>, string>;
+
+  it.each(Object.entries(sections))('shows its own text instead of the App for %s', (reason, section) => {
+    installBridge({ reason: reason as BackendStartupFailureReason });
+
+    render(
+      <BackendStartupGate
+        {...gateProps}
+        renderFailure={(failure) => <BackendStartupFailureDialog failure={failure} />}
+      />
+    );
+
+    expect(document.body.textContent).toContain(`common.backendStartup.${section}.title`);
+    expect(document.body.textContent).toContain(`common.backendStartup.${section}.description`);
+    expect(screen.queryByTestId('view-app')).toBeNull();
   });
 });

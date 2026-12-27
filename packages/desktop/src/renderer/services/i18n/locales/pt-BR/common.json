@@ -93,8 +93,8 @@
       "runtimeComponentDescription": "Esta instalação não tem os componentes de runtime integrados necessários, portanto {{resource}} não pode iniciar. Reinstale o pacote mais recente do Aelix Studio. Se isso continuar após a reinstalação, verifique se algum software de segurança ou antivírus colocou componentes do Aelix Studio em quarentena."
     },
     "packageArchitectureMismatch": {
-      "title": "Aelix Studio package architecture mismatch",
-      "description": "This Aelix Studio package is for {{packageArch}}, but this Mac is {{deviceArch}}. You may have downloaded the wrong package. Please download and install the {{expectedArch}} package."
+      "title": "Este pacote do Aelix Studio não é para este Mac",
+      "description": "Este pacote do Aelix Studio é para {{packageArch}}, mas este Mac é {{deviceArch}}. Talvez você tenha baixado o pacote errado. Baixe e instale o pacote para {{expectedArch}}."
     },
     "dataMigration": {
       "title": "Local data migration failed",
@@ -120,6 +120,16 @@
     "startupDirectory": {
       "title": "Diretório de inicialização indisponível",
       "description": "O Aelix Studio abriu, mas o AionCore não pôde iniciar porque o diretório de trabalho ou de logs configurado não existe, está indisponível ou foi bloqueado por permissões. Verifique se os diretórios existem e permitem escrita, depois reinicie o Aelix Studio.",
+      "descriptionWithFolder": "O Aelix Studio abriu, mas o AionCore não pôde iniciar porque esta pasta não existe, está indisponível ou foi bloqueada por permissões: {{folder}}. Verifique se ela existe e permite escrita e reinicie o aplicativo.",
+      "sendDiagnostics": "Salvar relatório localmente",
+      "diagnosticsSent": "Relatório preparado localmente. Nada foi enviado.",
+      "diagnosticsReportSuccess": "Relatório preparado localmente. Nada foi enviado.",
+      "diagnosticsReportFailed": "Não foi possível preparar o relatório. Tente novamente."
+    },
+    "hostBlocked": {
+      "title": "O macOS pode ter bloqueado parte do Aelix Studio",
+      "description": "O Aelix Studio abriu, mas o programa aelix-studio-host dentro dele não iniciou. O macOS pode bloquear os programas de um app baixado que não tem assinatura de código. Abra Ajustes do Sistema → Privacidade e Segurança, permita Aelix Studio ou aelix-studio-host e reinicie o aplicativo. O guia de instalação mostra todas as etapas.",
+      "openInstallGuide": "Abrir o guia de instalação",
       "sendDiagnostics": "Salvar relatório localmente",
       "diagnosticsSent": "Relatório preparado localmente. Nada foi enviado.",
       "diagnosticsReportSuccess": "Relatório preparado localmente. Nada foi enviado.",

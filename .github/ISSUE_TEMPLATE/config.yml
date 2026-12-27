@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 💬 Community Discussions
-    url: https://github.com/iOfficeAI/AionUi/discussions
-    about: Ask questions, share ideas, and discuss AionUi with the community
-  - name: 📖 Documentation
-    url: https://github.com/iOfficeAI/AionUi/wiki
-    about: Check our documentation for setup guides, configuration, and troubleshooting
+  - name: 📖 Install guide
+    url: https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/install.md
+    about: Install, update and uninstall Aelix Studio
+  - name: ⚠️ Known limitations
+    url: https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/limitations.md
+    about: Check whether your problem is already listed
   - name: 🔒 Security Issues
-    url: mailto:security@aionui.com
+    url: https://github.com/handochan/aelix-studio/security/advisories/new
     about: Report security vulnerabilities privately (DO NOT create public issues)

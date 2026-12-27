@@ -3,10 +3,12 @@ name: Studio installer build and qualification
 on:
   workflow_call:
     inputs:
-      release:
-        description: Require platform release signatures and notarization
-        type: boolean
-        default: false
+      signing:
+        description: >-
+          internal, unsigned (a public release of a version approved for it) or required
+          (platform release signatures and notarization)
+        type: string
+        default: internal
       commit_sha:
         description: Resolved source commit supplied by PR Checks
         type: string
@@ -91,7 +93,7 @@ jobs:
           - { os: windows-2022, target: win32-x64 }
     env:
       NODE_OPTIONS: --max-old-space-size=8192
-      STUDIO_RELEASE_SIGNING: ${{ inputs.release && 'required' || 'internal' }}
+      STUDIO_RELEASE_SIGNING: ${{ inputs.signing }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,10 +102,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
-      - uses: astral-sh/setup-uv@v6
+          bun-version-file: .bun-version
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: '0.13.5'
       - uses: actions/setup-python@v5
@@ -162,25 +164,25 @@ jobs:
           JS
       - name: Build the installer without publication
         env:
-          STUDIO_APPROVED_UPDATE_VERSION: ${{ inputs.release && vars.STUDIO_APPROVED_UPDATE_VERSION || '' }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.release && runner.os == 'macOS' && 'true' || 'false' }}
-          CSC_LINK: ${{ inputs.release && runner.os == 'macOS' && secrets.BUILD_CERTIFICATE_BASE64 || '' }}
-          CSC_KEY_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.P12_PASSWORD || '' }}
-          APPLE_ID: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.release && runner.os == 'macOS' && secrets.APPLE_ID_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ inputs.release && runner.os == 'macOS' && vars.APPLE_TEAM_ID || '' }}
-          AZURE_TENANT_ID: ${{ inputs.release && runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
-          AZURE_CLIENT_ID: ${{ inputs.release && runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ inputs.release && runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
-          WINDOWS_SIGNING_ENDPOINT: ${{ inputs.release && runner.os == 'Windows' && vars.WINDOWS_SIGNING_ENDPOINT || '' }}
-          WINDOWS_SIGNING_ACCOUNT: ${{ inputs.release && runner.os == 'Windows' && vars.WINDOWS_SIGNING_ACCOUNT || '' }}
-          WINDOWS_SIGNING_PROFILE: ${{ inputs.release && runner.os == 'Windows' && vars.WINDOWS_SIGNING_PROFILE || '' }}
-          WINDOWS_SIGNING_PUBLISHER: ${{ inputs.release && runner.os == 'Windows' && vars.WINDOWS_SIGNING_PUBLISHER || '' }}
+          STUDIO_APPROVED_UPDATE_VERSION: ${{ inputs.signing != 'internal' && vars.STUDIO_APPROVED_UPDATE_VERSION || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.signing == 'required' && runner.os == 'macOS' && 'true' || 'false' }}
+          CSC_LINK: ${{ inputs.signing == 'required' && runner.os == 'macOS' && secrets.BUILD_CERTIFICATE_BASE64 || '' }}
+          CSC_KEY_PASSWORD: ${{ inputs.signing == 'required' && runner.os == 'macOS' && secrets.P12_PASSWORD || '' }}
+          APPLE_ID: ${{ inputs.signing == 'required' && runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.signing == 'required' && runner.os == 'macOS' && secrets.APPLE_ID_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.signing == 'required' && runner.os == 'macOS' && vars.APPLE_TEAM_ID || '' }}
+          AZURE_TENANT_ID: ${{ inputs.signing == 'required' && runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ inputs.signing == 'required' && runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ inputs.signing == 'required' && runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ inputs.signing == 'required' && runner.os == 'Windows' && vars.WINDOWS_SIGNING_ENDPOINT || '' }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ inputs.signing == 'required' && runner.os == 'Windows' && vars.WINDOWS_SIGNING_ACCOUNT || '' }}
+          WINDOWS_SIGNING_PROFILE: ${{ inputs.signing == 'required' && runner.os == 'Windows' && vars.WINDOWS_SIGNING_PROFILE || '' }}
+          WINDOWS_SIGNING_PUBLISHER: ${{ inputs.signing == 'required' && runner.os == 'Windows' && vars.WINDOWS_SIGNING_PUBLISHER || '' }}
         run: node scripts/studio-preview/packaging/build.mjs --runtime .local/studio-preview --receipt .local/provider-installer/build.json
       - name: Install and verify the actual Provider UI with offline mode on
         env:
           STUDIO_PROVIDER_OFFLINE_MODE: '1'
-          APPLE_TEAM_ID: ${{ inputs.release && runner.os == 'macOS' && vars.APPLE_TEAM_ID || '' }}
+          APPLE_TEAM_ID: ${{ inputs.signing == 'required' && runner.os == 'macOS' && vars.APPLE_TEAM_ID || '' }}
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a python -B scripts/studio-preview/packaging/acceptance.py --runtime .local/studio-preview

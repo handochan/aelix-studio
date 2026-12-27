@@ -137,10 +137,10 @@ detect_platform_arch() {
             PLATFORM="linux"
             ;;
         MINGW*|MSYS*|CYGWIN*)
-            PLATFORM="win"
+            die "There is no standalone WebUI package for Windows. Install the Aelix Studio desktop app instead."
             ;;
         *)
-            die "Unsupported OS: $os_type (only Darwin, Linux, Windows supported)"
+            die "Unsupported OS: $os_type (only macOS and Linux are supported)"
             ;;
     esac
 
@@ -159,13 +159,7 @@ detect_platform_arch() {
 
     info "Detected platform: ${BOLD}${PLATFORM}-${ARCH}${NC}"
 
-    if [[ "$PLATFORM" == win && "$ARCH" != x86_64 ]]; then
-        die "Only Windows x86_64 is packaged"
-    fi
     EXECUTABLE="aelix-studio-web"
-    if [[ "$PLATFORM" == win ]]; then
-        EXECUTABLE="${EXECUTABLE}.exe"
-    fi
 }
 
 fetch_https() {
@@ -349,10 +343,6 @@ validate_payload() {
     local host_platform="$PLATFORM"
     local host_arch="$ARCH"
     local host="aelix-studio-host"
-    if [[ "$PLATFORM" == win ]]; then
-        host_platform="win32"
-        host="${host}.exe"
-    fi
     if [[ "$ARCH" == x86_64 ]]; then host_arch="x64"; fi
     local host_path="$payload/bundled-aioncore/${host_platform}-${host_arch}/$host"
     [[ -f "$host_path" && -x "$host_path" ]] || die "Tarball structure is invalid (missing executable Studio host)"

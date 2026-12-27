@@ -95,8 +95,8 @@
       "runtimeComponentDescription": "У цій інсталяції бракує потрібних вбудованих компонентів середовища виконання, тому {{resource}} не може запуститися. Перевстановіть найновіший пакет Aelix Studio. Якщо проблема повториться після перевстановлення, перевірте, чи не помістило програмне забезпечення безпеки або антивірус компоненти Aelix Studio у карантин."
     },
     "packageArchitectureMismatch": {
-      "title": "Aelix Studio package architecture mismatch",
-      "description": "This Aelix Studio package is for {{packageArch}}, but this Mac is {{deviceArch}}. You may have downloaded the wrong package. Please download and install the {{expectedArch}} package."
+      "title": "Цей пакет Aelix Studio не для цього Mac",
+      "description": "Цей пакет Aelix Studio призначено для {{packageArch}}, а цей Mac — {{deviceArch}}. Можливо, ви завантажили не той пакет. Завантажте та встановіть пакет для {{expectedArch}}."
     },
     "dataMigration": {
       "title": "Local data migration failed",
@@ -120,8 +120,18 @@
       "diagnosticsReportFailed": "Не вдалося підготувати звіт. Спробуйте ще раз."
     },
     "startupDirectory": {
-      "title": "Startup directory is unavailable",
-      "description": "Aelix Studio opened, but AionCore could not start because the configured work or log directory is missing, unavailable, or blocked by permissions. Check that the configured directories exist and are writable, then restart Aelix Studio.",
+      "title": "Тека запуску недоступна",
+      "description": "Aelix Studio відкрився, але AionCore не зміг запуститися: налаштованої робочої теки або теки журналів немає, вона недоступна чи заблокована дозволами. Переконайтеся, що ці теки існують і доступні для запису, та перезапустіть Aelix Studio.",
+      "descriptionWithFolder": "Aelix Studio відкрився, але AionCore не зміг запуститися, бо цієї теки немає, вона недоступна або заблокована дозволами: {{folder}}. Переконайтеся, що вона існує і доступна для запису, та перезапустіть програму.",
+      "sendDiagnostics": "Зберегти звіт локально",
+      "diagnosticsSent": "Звіт підготовлено локально. Нічого не надіслано.",
+      "diagnosticsReportSuccess": "Звіт підготовлено локально. Нічого не надіслано.",
+      "diagnosticsReportFailed": "Не вдалося підготувати звіт. Спробуйте ще раз."
+    },
+    "hostBlocked": {
+      "title": "Можливо, macOS заблокувала частину Aelix Studio",
+      "description": "Aelix Studio відкрився, але програма aelix-studio-host усередині нього не запустилася. macOS може блокувати програми всередині завантаженого застосунку без підпису коду. Відкрийте «Системні параметри» → «Приватність і безпека», дозвольте Aelix Studio або aelix-studio-host і перезапустіть програму. Усі кроки описано в посібнику зі встановлення.",
+      "openInstallGuide": "Відкрити посібник зі встановлення",
       "sendDiagnostics": "Зберегти звіт локально",
       "diagnosticsSent": "Звіт підготовлено локально. Нічого не надіслано.",
       "diagnosticsReportSuccess": "Звіт підготовлено локально. Нічого не надіслано.",
