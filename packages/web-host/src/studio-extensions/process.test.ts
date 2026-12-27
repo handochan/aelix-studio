@@ -1,8 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scriptedSpawn } from '../../tests/fixtures/extensionRuntime';
-import { masker, OutputTail, redactUrlCredentials, runToExit, spawnChild } from './process';
+import { masker, OutputTail, redactUrlCredentials, runToExit, spawnChild, type Child, type Spawn } from './process';
+
+/** What `/proc/uptime` says instead: that of an LXC container tells another time than the starts of processes. */
+const uptime = vi.hoisted(() => ({ text: undefined as string | undefined }));
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const read = (...args: Parameters<typeof actual.readFileSync>) =>
+    (args[0] === '/proc/uptime' ? uptime.text : undefined) ?? actual.readFileSync(...args);
+  return { ...actual, readFileSync: read };
+});
+
+/** A `/bin/ps` that does not end. */
+const ps = vi.hoisted(() => ({ hangs: false }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const { promisify } = await import('node:util');
+  const run = promisify(actual.execFile);
+  const listing = (file: string, args: string[], options: object) =>
+    ps.hangs && file === '/bin/ps' ? run('/bin/sleep', ['60'], options) : run(file, args, options);
+  return { ...actual, execFile: Object.assign(() => {}, { [promisify.custom]: listing }) };
+});
 
 const SPEC = { command: 'python', args: ['-I'], env: {} };
 
@@ -383,6 +405,24 @@ describe('running a child to its end', () => {
     expect(spawn.children[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
   });
 
+  it('ends a stopped run a fixed time after its grace, also when nothing of it ends', async () => {
+    vi.useFakeTimers();
+    try {
+      const spawn = scriptedSpawn((_spec, child) => {
+        child.onKill = () => {};
+      });
+      const ended = vi.fn();
+      void runToExit(spawn, SPEC, { timeoutMs: 1000, graceMs: 2000 }).then(ended);
+      await vi.advanceTimersByTimeAsync(5900);
+      expect(spawn.children[0].signals).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(ended).toHaveBeenCalledWith(expect.objectContaining({ code: null, timedOut: true }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stops the child when the caller aborts', async () => {
     const controller = new AbortController();
     const spawn = scriptedSpawn(() => controller.abort());
@@ -433,6 +473,34 @@ describe('running a child to its end', () => {
     expect(spawn.children[0].signals).toEqual(['SIGTERM']);
   });
 
+  it('ends the conversation and stops the child when a line listener throws', async () => {
+    const spawn = scriptedSpawn((_spec, child) => {
+      child.onInput = () => child.print('null\n');
+    });
+    const result = await runToExit(spawn, SPEC, {
+      timeoutMs: 1000,
+      input: 'question\n',
+      closeInput: (line) => (JSON.parse(line) as { id: string }).id === 'x',
+    });
+    expect(result).toMatchObject({ timedOut: false, cancelled: false, listenerFailed: true });
+    expect(spawn.children[0].signals[0]).toBe('SIGTERM');
+    expect(spawn.children[0].ended).toBe(true);
+  });
+
+  it('masks with the caller mask before the output is cut to its tail', async () => {
+    const spawn = scriptedSpawn((_spec, child) => {
+      child.print(`/home/alice/${'b'.repeat(20)}\n`);
+      child.exit(1);
+    });
+    const result = await runToExit(spawn, SPEC, {
+      timeoutMs: 1000,
+      tailLimit: 23,
+      redact: true,
+      mask: (text) => text.replaceAll('/home/alice', '~'),
+    });
+    expect(result.output).toBe(`~/${'b'.repeat(20)}\n`);
+  });
+
   it('reports a command that could not be started', async () => {
     const spawn = scriptedSpawn((_spec, child) => child.exit(null, null, true));
     expect(await runToExit(spawn, SPEC, { timeoutMs: 1000 })).toMatchObject({ code: null, failedToStart: true });
@@ -451,6 +519,313 @@ describe('starting a real process', () => {
     command: process.execPath,
     args: ['-e', script, ...rest],
     env: SYSTEM,
+  });
+
+  /** `spawnChild`, keeping the child so a test can ask it what is left of it. */
+  const keeping = (): { spawn: Spawn; child: () => Child } => {
+    let kept: Child | undefined;
+    return {
+      spawn: (spec) => (kept = spawnChild(spec)),
+      child: () => {
+        if (!kept) throw new Error('nothing was started');
+        return kept;
+      },
+    };
+  };
+  const until = async (done: () => Promise<boolean>, ms = 10_000): Promise<void> => {
+    for (const end = performance.now() + ms; !(await done()) && performance.now() < end; )
+      await new Promise((resolve) => setTimeout(resolve, 25));
+  };
+  /** Whether a process runs. One that ended and was not reaped yet does not, though signal 0 reaches it. */
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return process.platform !== 'linux' || !/\) [ZX] /.test(readFileSync(`/proc/${String(pid)}/stat`, 'utf8'));
+    } catch {
+      return false;
+    }
+  };
+  /** Starts a process of its own group that ignores SIGTERM and holds no output, then stays or ends. */
+  const STUBBORN =
+    "const {spawn} = require('child_process');" +
+    "const g = spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); process.send('up')\"], {stdio: ['ignore', 'ignore', 'ignore', 'ipc']});" +
+    "g.on('message', () => { console.log('grandchild ' + g.pid); g.disconnect(); g.unref(); });";
+  const grandchildOf = (output: string): number => Number(/grandchild (\d+)/.exec(output)?.[1]);
+
+  describe.skipIf(process.platform === 'win32')('and what it leaves running', () => {
+    it('names a process of its group that outlived a stop, and signals nothing after the child ended', async () => {
+      const controller = new AbortController();
+      const { spawn, child } = keeping();
+      let up: () => void = () => {};
+      const ready = new Promise<void>((resolve) => (up = resolve));
+      const run = runToExit(spawn, node(STUBBORN + 'setInterval(() => {}, 1000);'), {
+        timeoutMs: 20_000,
+        signal: controller.signal,
+        graceMs: 60_000,
+        closeInput: () => (up(), true),
+      });
+      await ready;
+      controller.abort();
+      const grandchild = grandchildOf((await run).output);
+      try {
+        expect(await child().leftovers?.()).toEqual({
+          processes: [{ pid: grandchild, name: expect.stringMatching(/node/i) }],
+        });
+        expect(alive(grandchild)).toBe(true);
+      } finally {
+        if (grandchild) process.kill(grandchild, 'SIGKILL');
+      }
+      await until(async () => (await child().leftovers?.()) === undefined);
+      expect(await child().leftovers?.()).toBeUndefined();
+    }, 30_000);
+
+    it('ends its whole group after a stop when asked, also what ignores SIGTERM and outlives the child', async () => {
+      const controller = new AbortController();
+      const { spawn, child } = keeping();
+      let up: () => void = () => {};
+      const ready = new Promise<void>((resolve) => (up = resolve));
+      const run = runToExit(spawn, node(STUBBORN + 'setInterval(() => {}, 1000);'), {
+        timeoutMs: 20_000,
+        signal: controller.signal,
+        graceMs: 400,
+        endGroup: true,
+        closeInput: () => (up(), true),
+      });
+      await ready;
+      const stopped = Date.now();
+      controller.abort();
+      const result = await run;
+      const grandchild = grandchildOf(result.output);
+      try {
+        expect(result.cancelled).toBe(true);
+        expect(grandchild).toBeGreaterThan(0);
+        // It had its grace before the SIGKILL.
+        expect(Date.now() - stopped).toBeGreaterThanOrEqual(400);
+        // macOS says nothing of a process that waits to be reaped: it is gone a moment later.
+        await until(async () => !alive(grandchild), 5000);
+        expect(alive(grandchild)).toBe(false);
+        expect(await child().leftovers?.()).toBeUndefined();
+      } finally {
+        if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL');
+      }
+    }, 30_000);
+
+    it('leaves what a child that ended by itself started alone, even when asked to end the group', async () => {
+      const { spawn, child } = keeping();
+      const result = await runToExit(spawn, node(STUBBORN), { timeoutMs: 20_000, graceMs: 100, endGroup: true });
+      const grandchild = grandchildOf(result.output);
+      try {
+        expect(result).toMatchObject({ code: 0, timedOut: false, cancelled: false });
+        expect(alive(grandchild)).toBe(true);
+        expect((await child().leftovers?.())?.processes.map(({ pid }) => pid)).toEqual([grandchild]);
+      } finally {
+        if (grandchild) process.kill(grandchild, 'SIGKILL');
+      }
+    }, 30_000);
+
+    it('knows its own whatever a clock says, as in an LXC container that has an uptime of its own', async () => {
+      // By these clocks everything there started long after the child ended.
+      uptime.text = '1.00 1.00\n';
+      vi.useFakeTimers({ toFake: ['Date'], now: 1000 });
+      const { spawn, child } = keeping();
+      const result = await runToExit(spawn, node(STUBBORN), { timeoutMs: 20_000 });
+      const grandchild = grandchildOf(result.output);
+      try {
+        expect((await child().leftovers?.())?.processes.map(({ pid }) => pid)).toEqual([grandchild]);
+        child().kill('SIGKILL');
+        await until(async () => !alive(grandchild));
+        expect(alive(grandchild)).toBe(false);
+      } finally {
+        vi.useRealTimers();
+        uptime.text = undefined;
+        if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL');
+      }
+    }, 30_000);
+
+    it.runIf(process.platform === 'darwin')(
+      'does not wait for a `ps` that hangs, and says that something runs',
+      async () => {
+        const limits: number[] = [];
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const limited = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (limits.push(ms), timeout(100)));
+        ps.hangs = true;
+        const { spawn, child } = keeping();
+        const result = await runToExit(spawn, node(STUBBORN), { timeoutMs: 20_000 });
+        const grandchild = grandchildOf(result.output);
+        try {
+          expect(await child().leftovers?.()).toEqual({ processes: [] });
+          expect(Math.max(...limits)).toBeLessThanOrEqual(5000);
+        } finally {
+          ps.hangs = false;
+          limited.mockRestore();
+          if (grandchild) process.kill(grandchild, 'SIGKILL');
+        }
+      },
+      30_000
+    );
+
+    it.each([
+      ['stopped', 'setInterval(() => {}, 1000);'],
+      ['ended by itself', 'setTimeout(() => process.exit(0), 100);'],
+    ])(
+      'does not wait for output something outside the group holds once the child %s, and says that it runs',
+      async (how, then) => {
+        // The process it starts leads a session of its own and inherits its output.
+        const script =
+          "const {spawn} = require('child_process');" +
+          "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'inherit', detached: true});" +
+          "g.unref(); console.log('grandchild ' + g.pid);" +
+          then;
+        const controller = new AbortController();
+        const { spawn, child } = keeping();
+        let up: () => void = () => {};
+        const ready = new Promise<void>((resolve) => (up = resolve));
+        const run = runToExit(spawn, node(script), {
+          timeoutMs: 20_000,
+          signal: controller.signal,
+          graceMs: 200,
+          closeMs: 200,
+          closeInput: () => (up(), true),
+        });
+        await ready;
+        if (how === 'stopped') controller.abort();
+        const result = await run;
+        const daemon = grandchildOf(result.output);
+        try {
+          expect(result).toMatchObject({ cancelled: how === 'stopped', timedOut: false });
+          // It left the group, so it has no name here.
+          expect(await child().leftovers?.()).toEqual({ processes: [] });
+          expect(alive(daemon)).toBe(true);
+        } finally {
+          if (daemon) process.kill(daemon, 'SIGKILL');
+        }
+        await until(async () => (await child().leftovers?.()) === undefined);
+        expect(await child().leftovers?.()).toBeUndefined();
+      },
+      30_000
+    );
+
+    it('reports nothing left once a stopped child and its own are gone', async () => {
+      const controller = new AbortController();
+      const { spawn, child } = keeping();
+      const run = runToExit(spawn, node('setInterval(() => {}, 1000)'), {
+        timeoutMs: 20_000,
+        signal: controller.signal,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      controller.abort();
+      expect((await run).cancelled).toBe(true);
+      expect(await child().leftovers?.()).toBeUndefined();
+    });
+
+    describe('once its ID may be another’s', () => {
+      let scratch = '';
+      beforeEach(async () => {
+        scratch = await mkdtemp(path.join(os.tmpdir(), 'studio-group-'));
+      });
+      afterEach(async () => {
+        await rm(scratch, { recursive: true, force: true });
+      });
+      const file = (name: string): string => path.join(scratch, name);
+      const there = async (name: string): Promise<string> =>
+        (await readFile(file(name), 'utf8').catch(() => '')).trim();
+      /**
+       * A child that starts `first` in its group and ends. `first` starts `second` there when it
+       * finds the file `go`, after the child's end, and ends itself when it finds `leave`. With
+       * `output` both hold the output of the child, and the run goes on until it is stopped.
+       */
+      const relay = async (output = false) => {
+        const wait = (name: string) => `\nwhile not os.path.exists(${JSON.stringify(file(name))}): time.sleep(0.02)\n`;
+        const say = (name: string, value: string) =>
+          `open(${JSON.stringify(file(`${name}.part`))}, 'w').write(str(${value})); os.rename(${JSON.stringify(file(`${name}.part`))}, ${JSON.stringify(file(name))})\n`;
+        const streams = output ? 'stdin=-3' : 'stdin=-3, stdout=-3, stderr=-3';
+        const first =
+          'import os, subprocess, sys, time\n' +
+          say('first', 'os.getpid()') +
+          wait('go') +
+          `second = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], ${streams})\n` +
+          say('second', 'second.pid') +
+          wait('leave');
+        const script = `import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', ${JSON.stringify(first)}], ${streams})\n`;
+        const { spawn, child } = keeping();
+        const spec = { command: 'python3', args: ['-c', script], env: { ...SYSTEM, PATH: process.env.PATH ?? '' } };
+        const controller = new AbortController();
+        const run = runToExit(spawn, spec, { timeoutMs: 60_000, graceMs: 200, signal: controller.signal });
+        expect((await child().ownExit)?.code).toBe(0);
+        await until(async () => (await there('first')) !== '');
+        await writeFile(file('go'), '');
+        await until(async () => (await there('second')) !== '');
+        const [firstId, second] = [Number(await there('first')), Number(await there('second'))];
+        return { child: child(), run, stop: () => controller.abort(), first: firstId, second };
+      };
+
+      it('neither names nor signals a group that nothing shows to be the child’s', async () => {
+        const { child, first, second } = await relay();
+        await writeFile(file('leave'), '');
+        await until(async () => !alive(first));
+        try {
+          expect(alive(second)).toBe(true);
+          expect(await child.leftovers?.()).toBeUndefined();
+          child.kill('SIGKILL');
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          expect(alive(second)).toBe(true);
+        } finally {
+          process.kill(second, 'SIGKILL');
+        }
+      }, 30_000);
+
+      it('ends a stopped run although such a process holds its output, and leaves that one alone', async () => {
+        const { run, stop, first, second } = await relay(true);
+        await writeFile(file('leave'), '');
+        await until(async () => !alive(first));
+        try {
+          const stopped = performance.now();
+          stop();
+          expect(await run).toMatchObject({ code: 0, cancelled: true });
+          expect(performance.now() - stopped).toBeLessThan(10_000);
+          expect(alive(second)).toBe(true);
+        } finally {
+          process.kill(second, 'SIGKILL');
+        }
+      }, 30_000);
+
+      it('keeps to a process it saw there while the group was the child’s', async () => {
+        const { child, first, second } = await relay();
+        expect((await child.leftovers?.())?.processes.map(({ pid }) => pid).toSorted()).toEqual(
+          [first, second].toSorted()
+        );
+        await writeFile(file('leave'), '');
+        await until(async () => !alive(first));
+        expect((await child.leftovers?.())?.processes.map(({ pid }) => pid)).toEqual([second]);
+        child.kill('SIGKILL');
+        await until(async () => !alive(second));
+        expect(alive(second)).toBe(false);
+      }, 30_000);
+    });
+
+    it('takes a process nobody reaped for ended, as a web host that is PID 1 of a container sees them', async () => {
+      // A holder outside the group starts a process, puts it into the group and never waits for it.
+      const holder =
+        'import os, sys, time\nos.setpgid(0, 0)\nif os.fork() == 0:\n    os.setpgid(0, int(sys.argv[1]))\n    os._exit(0)\ntime.sleep(60)\n';
+      const script =
+        'import os, subprocess, sys, time\n' +
+        `held = subprocess.Popen([sys.executable, '-c', ${JSON.stringify(holder)}, str(os.getpgid(0))], stdin=-3, stdout=-3, stderr=-3)\n` +
+        "time.sleep(1)\nprint('grandchild', held.pid, flush=True)\n";
+      const { spawn, child } = keeping();
+      const result = await runToExit(
+        spawn,
+        { command: 'python3', args: ['-c', script], env: { ...SYSTEM, PATH: process.env.PATH ?? '' } },
+        { timeoutMs: 20_000 }
+      );
+      const parent = grandchildOf(result.output);
+      try {
+        expect(result.code).toBe(0);
+        expect(alive(parent)).toBe(true);
+        expect(await child().leftovers?.()).toBeUndefined();
+      } finally {
+        if (parent) process.kill(parent, 'SIGKILL');
+      }
+    }, 30_000);
   });
 
   it('passes arguments without a shell and returns output and exit code', async () => {

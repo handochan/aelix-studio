@@ -129,6 +129,7 @@ describe.runIf(posix)('the terminal CLI list', () => {
     ).toEqual([
       {
         status: 'listed',
+        id: expect.stringMatching(/^[0-9a-f]{32}$/),
         location: '~/.local/share/uv/tools/aelix',
         foundBy: ['uv_tool', 'launcher'],
         launchers: ['~/.local/bin/aelix'],
@@ -142,6 +143,7 @@ describe.runIf(posix)('the terminal CLI list', () => {
       },
       {
         status: 'listed',
+        id: expect.stringMatching(/^[0-9a-f]{32}$/),
         location: '~/.local/share/pipx/venvs/aelix',
         foundBy: ['pipx'],
         launchers: [],
@@ -168,6 +170,16 @@ describe.runIf(posix)('the terminal CLI list', () => {
       truncated: false,
     });
     expect(listing.searched).toContain('~/.local/share/uv/tools');
+    // Only listed environments get an id, one each, telling nothing of the path.
+    const ids = listing.environments.map((environment) => environment.id);
+    expect(ids.filter(Boolean)).toHaveLength(3);
+    expect(new Set(ids.filter(Boolean)).size).toBe(3);
+    expect(listing.environments.filter((environment) => environment.status !== 'listed').map((e) => e.id)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
     expect(listing).toMatchObject({ truncated: false, timedOut: false });
     expect(ranAnything(scratch)).toBe(false);
     expect((await readdir(path.join(uvTool, 'bin'))).toSorted()).toEqual(['aelix']);
