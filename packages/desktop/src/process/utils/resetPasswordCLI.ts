@@ -20,12 +20,16 @@ const colors = {
   cyan: '\x1b[36m',
 };
 
+// The new password belongs in the operator's terminal only. `console` also writes to the log files
+// that users share, and in a packaged app to nothing else.
+const print = (line: string): void => void process.stdout.write(`${line}\n`);
+
 const log = {
-  info: (msg: string) => console.log(`${colors.blue}i${colors.reset} ${msg}`),
-  success: (msg: string) => console.log(`${colors.green}OK${colors.reset} ${msg}`),
-  error: (msg: string) => console.log(`${colors.red}ERR${colors.reset} ${msg}`),
-  warning: (msg: string) => console.log(`${colors.yellow}WARN${colors.reset} ${msg}`),
-  highlight: (msg: string) => console.log(`${colors.cyan}${colors.bright}${msg}${colors.reset}`),
+  info: (msg: string) => print(`${colors.blue}i${colors.reset} ${msg}`),
+  success: (msg: string) => print(`${colors.green}OK${colors.reset} ${msg}`),
+  error: (msg: string) => print(`${colors.red}ERR${colors.reset} ${msg}`),
+  warning: (msg: string) => print(`${colors.yellow}WARN${colors.reset} ${msg}`),
+  highlight: (msg: string) => print(`${colors.cyan}${colors.bright}${msg}${colors.reset}`),
 };
 
 export function resolveResetPasswordUsername(argv: string[]): string {

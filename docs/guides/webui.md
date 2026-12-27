@@ -2,6 +2,8 @@
 
 AionUi supports WebUI mode, allowing you to access the application through a web browser. This guide covers how to start WebUI mode on all supported platforms.
 
+> **Aelix Studio**: this guide comes from AionUi and keeps its program names, paths and ports. To download and install Studio, follow the [install guide](studio/install.md).
+
 ## Table of Contents
 
 - [What is WebUI Mode?](#what-is-webui-mode)
@@ -9,7 +11,7 @@ AionUi supports WebUI mode, allowing you to access the application through a web
 - [macOS](#macos)
 - [Linux](#linux)
 - [Android (Termux)](#android-termux)
-- [Remote Access](#remote-access)
+- [LAN and VPN Access](#lan-and-vpn-access)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -19,7 +21,7 @@ AionUi supports WebUI mode, allowing you to access the application through a web
 WebUI mode starts AionUi with an embedded web server, allowing you to:
 
 - Access the application through any modern web browser
-- Use AionUi from remote devices on the same network (with `--remote` flag)
+- Use AionUi from your own devices on the same LAN or VPN (with `--remote` flag)
 - Run the application headless on servers
 
 Default access URL: `http://localhost:3000` (port may vary, check the application output)
@@ -218,214 +220,13 @@ sudo systemctl status aionui-webui.service
 
 ## Android (Termux)
 
-**Important Note**: Electron desktop mode is **not supported** on Android. However, you can run AionUi in WebUI mode using Termux with a prooted Linux environment.
-
-> **Community Contribution**: This guide is contributed by [@Manamama](https://github.com/Manamama). Special thanks for making AionUi accessible on Android devices! 🙏
->
-> **Original Tutorial**: [Running AionUi WebUI on Android via Termux + Proot Ubuntu](https://gist.github.com/Manamama/b4f903c279b5e73bdad4c2c0a58d5ddd)
->
-> **Related Issues**: [#217 - Android Support Discussion](https://github.com/iOfficeAI/AionUi/issues/217)
-
-### Prerequisites
-
-- **Termux** from [F-Droid](https://f-droid.org/en/packages/com.termux/) (Google Play version is outdated and not recommended)
-- **~5 GB free storage**
-- **Internet connection**
-- **Android 7.0+** (tested on Android 14)
-
-### Installation Steps
-
-#### 1. Install Termux and Update Packages
-
-```bash
-# Update package list
-pkg update -y
-
-# Install proot-distro
-pkg install proot-distro -y
-```
-
-#### 2. Install Ubuntu via Proot
-
-```bash
-# Install Ubuntu rootfs
-proot-distro install ubuntu
-
-# Login to Ubuntu environment
-proot-distro login ubuntu
-```
-
-#### 3. Install System Dependencies
-
-```bash
-# Update Ubuntu package list
-apt update
-
-# Install required dependencies
-apt install -y \
-    wget \
-    libgtk-3-0 \
-    libnss3 \
-    libasound2 \
-    libgbm1 \
-    libxshmfence1 \
-    ca-certificates
-
-# Optional: Install additional libraries if needed
-apt install -y \
-    libx11-xcb1 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxrandr2 \
-    libatk1.0-0 \
-    libcups2
-```
-
-#### 4. Download and Install AionUi
-
-```bash
-# Download the ARM64 .deb package (replace VERSION with the actual version)
-# Check latest version at: https://github.com/iOfficeAI/AionUi/releases
-wget https://github.com/iOfficeAI/AionUi/releases/download/vVERSION/AionUi_VERSION_arm64.deb
-
-# Example (replace VERSION with the release tag, e.g. v1.5.2):
-wget https://github.com/iOfficeAI/AionUi/releases/download/vVERSION/AionUi_VERSION_arm64.deb
-
-# Install the package
-apt install -y ./AionUi_*.deb
-
-# Verify installation
-which AionUi
-```
-
-#### 5. Launch AionUi WebUI
-
-```bash
-# Start AionUi in WebUI mode with no-sandbox flag
-AionUi --no-sandbox --webui
-```
-
-**Important**: The `--no-sandbox` flag is required in Termux/proot environments.
-
-#### 6. Access the WebUI
-
-Once started, open your browser and navigate to:
-
-```
-http://localhost:25808
-```
-
-**Note**: The default port is 25808. Check the terminal output if a different port is used.
-
-### Expected Warnings (Non-Fatal)
-
-You may see the following warnings in the terminal - these are normal and can be ignored:
-
-```
-[WARNING] Could not connect to session bus: Using X11 for dbus-daemon autolaunch was disabled at compile time
-[ERROR] Failed to connect to the bus: Failed to connect to socket: No such file or directory
-[WARNING] Multiple instances of the app detected, but not running on display server
-```
-
-These errors are related to D-Bus and X server, which are not needed for WebUI mode.
-
-### Remote Access on LAN
-
-To access AionUi from other devices on your local network:
-
-```bash
-# Start with --remote flag
-AionUi --no-sandbox --webui --remote
-
-# Find your Android device's IP address
-# In Termux (outside proot):
-# ifconfig or ip addr show
-```
-
-Access from other devices: `http://YOUR_ANDROID_IP:25808`
-
-### Troubleshooting
-
-#### Port Already in Use
-
-If port 25808 is occupied:
-
-```bash
-# Specify a different port
-AionUi --no-sandbox --webui --port 8080
-```
-
-#### Permission Denied Errors
-
-```bash
-# Ensure the binary has execute permissions
-chmod +x /opt/AionUi/aionui
-```
-
-#### Out of Memory
-
-AionUi requires sufficient RAM. Close other apps if you encounter memory issues.
-
-#### Cannot Access from Browser
-
-1. Check if AionUi is running: look for "Server started" message
-2. Try using Termux's built-in browser or Chrome
-3. Clear browser cache
-
-### Performance Tips
-
-1. **Use a lightweight browser** - Chrome or Firefox Focus recommended
-2. **Close background apps** - Free up RAM for better performance
-3. **Use WiFi** - More stable than mobile data for remote access
-4. **Keep device charged** - Running AionUi consumes battery
-
-### Tested Environment
-
-- **Device**: Android 14
-- **Termux Version**: 0.118.0
-- **AionUi Version**: Latest release (e.g. 1.5.2)
-- **Proot-distro**: Ubuntu (latest)
-
-### Creating a Startup Script
-
-For convenience, create a script to launch AionUi quickly:
-
-```bash
-# Create script in Ubuntu (proot)
-cat > ~/start-aionui.sh << 'EOF'
-#!/bin/bash
-echo "Starting AionUi WebUI..."
-AionUi --no-sandbox --webui --remote
-EOF
-
-# Make executable
-chmod +x ~/start-aionui.sh
-
-# Run anytime
-./start-aionui.sh
-```
-
-### Quick Start Command (One-liner)
-
-From Termux main shell:
-
-```bash
-proot-distro login ubuntu -- bash -c "AionUi --no-sandbox --webui --remote"
-```
-
-### Feedback and Improvements
-
-If you encounter issues or have suggestions for improving Android support:
-
-1. Check the [original community guide](https://gist.github.com/Manamama/b4f903c279b5e73bdad4c2c0a58d5ddd)
-2. Report issues at [GitHub Issues #217](https://github.com/iOfficeAI/AionUi/issues/217)
-3. Share your experience to help other Android users!
+Aelix Studio has no Android app, and its Linux package has not been tested in Termux. To use Studio on a phone or tablet, run it on your computer and open its WebUI in the browser of the device: see [LAN and VPN Access](#lan-and-vpn-access).
 
 ---
 
-## Remote Access
+## LAN and VPN Access
 
-To allow access from other devices on your network, use the `--remote` flag:
+By default the WebUI opens on this computer only. To use it from your own devices on the same LAN or VPN, turn on **Allow LAN/VPN Access** in the desktop settings or use the `--remote` flag:
 
 ### Windows
 
@@ -445,7 +246,9 @@ AionUi.exe --webui --remote
 aionui --webui --remote
 ```
 
-**Security Note**: Remote mode allows network access. Use only on trusted networks. Consider setting up authentication and firewall rules for production use.
+The operator account gets its password before other devices can connect. If it has none yet, one is generated: the desktop settings show it, and `--webui` prints it once in the terminal. If that fails, the WebUI does not open. Each device then signs in with this password, or with the QR code from the desktop settings.
+
+**Security Note**: `--remote` listens on every IPv4 interface of this computer. Use it only on a LAN you trust or over a VPN, and do not expose the port to the internet. On a machine with a public address, block the port with a firewall.
 
 ### Finding Your Local IP Address
 
@@ -467,7 +270,7 @@ ip addr show
 
 Look for `inet` address (e.g., `192.168.1.100`).
 
-Access from other devices: `http://YOUR_IP_ADDRESS:3000`
+Access from other devices: `http://YOUR_IP_ADDRESS:3000`. Over a VPN, use this computer's VPN address.
 
 ---
 
@@ -475,7 +278,7 @@ Access from other devices: `http://YOUR_IP_ADDRESS:3000`
 
 ### Port Already in Use
 
-If port 3000 is already in use, the application will automatically try the next available port. Check the console output for the actual port number.
+If the port is already in use, the WebUI stays closed and says why: the desktop settings show the port, and `--webui` prints it in the terminal. Stop the program that uses the port and try again, or give `--webui` another port with `--port <number>`.
 
 ### Cannot Access from Browser
 
@@ -554,7 +357,7 @@ You can customize WebUI behavior with environment variables:
 # Override the listening port
 export AIONUI_PORT=8080
 
-# Allow remote access without passing --remote
+# Allow LAN/VPN access without passing --remote
 export AIONUI_ALLOW_REMOTE=true
 
 # Optional host hint (0.0.0.0 behaves the same as AIONUI_ALLOW_REMOTE=true)
@@ -594,11 +397,11 @@ Settings from CLI flags take priority, followed by environment variables, then t
 
 ## Command Line Options Summary
 
-| Option             | Description                 |
-| ------------------ | --------------------------- |
-| `--webui`          | Start in WebUI mode         |
-| `--remote`         | Allow remote network access |
-| `--webui --remote` | Combine both flags          |
+| Option             | Description                        |
+| ------------------ | ---------------------------------- |
+| `--webui`          | Start in WebUI mode                |
+| `--remote`         | Allow access from your LAN and VPN |
+| `--webui --remote` | Combine both flags                 |
 
 ---
 
@@ -681,10 +484,10 @@ reset revokes the previous WebUI sessions.
 
 ## Additional Resources
 
-- [Main README](../readme.md)
-- [中文说明](./readme/readme_ch.md)
-- [日本語ドキュメント](./readme/readme_jp.md)
-- [GitHub Issues](https://github.com/iOfficeAI/AionUi/issues)
+- [Main README](../../readme.md)
+- [中文说明](../readme/readme_ch.md)
+- [日本語ドキュメント](../readme/readme_jp.md)
+- [GitHub Issues](https://github.com/handochan/aelix-studio/issues)
 
 ---
 
@@ -693,10 +496,10 @@ reset revokes the previous WebUI sessions.
 If you encounter any issues:
 
 1. Check the [Troubleshooting](#troubleshooting) section
-2. Search [existing issues](https://github.com/iOfficeAI/AionUi/issues)
-3. Create a [new issue](https://github.com/iOfficeAI/AionUi/issues/new) with:
+2. Search [existing issues](https://github.com/handochan/aelix-studio/issues)
+3. Create a [new issue](https://github.com/handochan/aelix-studio/issues/new) with:
    - Your OS and version
-   - AionUi version
+   - Aelix Studio version
    - Steps to reproduce
    - Error messages or logs
 

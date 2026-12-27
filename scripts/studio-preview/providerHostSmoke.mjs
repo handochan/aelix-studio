@@ -495,7 +495,12 @@ async function qualifyHost() {
     },
     staticDir: path.resolve('out/renderer'),
     dataDir: sharedDb,
-    backend: { kind: 'useExistingBackend', port },
+    backend: {
+      kind: 'useExistingBackend',
+      port,
+      // The app launched this host and holds its credential: ask about the operator through the app.
+      fetch: async (url) => Response.json(await httpGet(page, new URL(url).pathname)),
+    },
     port: 0,
     allowRemote: true,
   });

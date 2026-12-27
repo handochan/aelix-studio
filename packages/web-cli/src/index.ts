@@ -154,9 +154,17 @@ async function runStart(flags: Map<string, string | true>): Promise<void> {
 
   const backendAvailable = fs.existsSync(backendBin);
 
+  if (!backendAvailable && allowRemote) {
+    // Without a backend there is no operator account to protect the WebUI with.
+    throw new Error(
+      `network access needs the backend and its operator password, but there is no backend at ${backendBin}. ` +
+        'Start without --remote, or provide aelix-studio-host and set AIONUI_BACKEND_BIN.'
+    );
+  }
+
   if (!backendAvailable) {
     // Graceful degradation: serve the SPA shell without spawning backend.
-    // API calls from the browser will 502/ECONNREFUSED — frontend is expected
+    // API calls from the browser will 502 — frontend is expected
     // to surface this to the user (e.g. "backend missing" banner).
     console.warn('');
     console.warn('⚠️  Backend binary not found — starting in FRONTEND-ONLY mode.');
@@ -167,16 +175,14 @@ async function runStart(flags: Map<string, string | true>): Promise<void> {
 
     const handle = await startStaticServer({
       staticDir,
-      backendPort: 0, // invalid port → API proxy will fail cleanly
+      backendPort: 0, // no backend: the listener answers its routes with 502
       port,
-      allowRemote,
     });
     currentHandle = handle;
 
     console.log('');
     console.log('Aelix Studio WebUI (frontend only) is ready');
     console.log(`  Local  : ${handle.localUrl}`);
-    if (handle.networkUrl) console.log(`  Network: ${handle.networkUrl}`);
     if (autoOpenBrowser) {
       const openResult = openBrowserUrl(handle.localUrl);
       if (openResult.ok) {
@@ -208,6 +214,20 @@ async function runStart(flags: Map<string, string | true>): Promise<void> {
         workDir: dataDir,
         logDir,
       },
+      // First-launch bootstrap: if SQLite has no admin password yet, seed one via backend and
+      // print plaintext credentials before anything can connect. A failure leaves network
+      // access refused; on this computer the user can still run resetpass and start again.
+      beforeListen: (backendPort) =>
+        ensureAdminPassword(
+          { backendPort, resetCommand: RESET_COMMAND },
+          {
+            fetch: fetchStudioBackend,
+            log: (msg) => console.log(msg),
+            warn: (msg) => console.warn(msg),
+            sleep: (ms) => delay(ms),
+            now: () => Date.now(),
+          }
+        ),
       backend: {
         kind: 'ownBackend',
         resolveBackend: () => backendBin,
@@ -220,20 +240,6 @@ async function runStart(flags: Map<string, string | true>): Promise<void> {
     console.log('Aelix Studio WebUI is ready');
     console.log(`  Local  : ${handle.localUrl}`);
     if (handle.networkUrl) console.log(`  Network: ${handle.networkUrl}`);
-
-    // First-launch bootstrap: if SQLite has no admin password yet, seed one via
-    // backend and print plaintext credentials. Failure must not abort startup —
-    // the user can always fall back to running resetpass manually.
-    await ensureAdminPassword(
-      { backendPort: handle.backendPort, resetCommand: RESET_COMMAND },
-      {
-        fetch: fetchStudioBackend,
-        log: (msg) => console.log(msg),
-        warn: (msg) => console.warn(msg),
-        sleep: (ms) => delay(ms),
-        now: () => Date.now(),
-      }
-    );
 
     if (autoOpenBrowser) {
       const openResult = openBrowserUrl(handle.localUrl);
@@ -294,7 +300,7 @@ Commands:
 
 Options for start:
   --port <n>              Listen port (default: ${DEFAULT_PORT})
-  --remote                Allow network access (default: loopback only)
+  --remote                Allow access from the same LAN or VPN (default: this computer only)
   --open                  Force opening the local URL in a browser
   --no-open               Disable automatic browser opening
   --data-dir <path>       Override data dir (default: ~/.aelix-studio-web)

@@ -70,6 +70,7 @@ export {
   buildSpawnArgs,
   buildSpawnEnv,
   findAvailablePort,
+  OperatorPasswordRequiredError,
   startBackend,
   stopBackend,
 } from './backend-launcher.js';
@@ -106,13 +107,15 @@ export async function startWebHost(opts: WebHostOptions): Promise<WebHostHandle>
 
   let staticHandle;
   try {
-    // 2. Start static-server (M5)
+    // 2. Start static-server (M5). It refuses network access until the operator has a password.
+    await opts.beforeListen?.(backendHandle.port);
     staticHandle = await startStaticServer({
       staticDir: opts.staticDir,
       backendPort: backendHandle.port,
       userDataPath: opts.app.userDataPath,
       port: opts.port,
       allowRemote: opts.allowRemote ?? false,
+      fetchBackend: opts.backend.kind === 'useExistingBackend' ? opts.backend.fetch : undefined,
       readOfflineMode: opts.readOfflineMode,
     });
   } catch (err) {
