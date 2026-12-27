@@ -1,34 +1,67 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
+import { syncOpenQuestions } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
+import {
+  getConversationRuntimeViewSnapshot,
+  subscribeConversationRuntimeView,
+  type ConversationRuntimeView,
+} from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import {
   createHostChildRecordsTransport,
+  questionsListed,
   startChildRecords,
+  type ChildRecordsCommands,
   type ChildRecordsDriver,
   type ChildRecordsState,
   type ChildRecordsTransport,
 } from '@/renderer/services/runtime/ChildRecords';
 import { EMPTY_CARD_RECORDS, presentCardChildren, type CardRecords } from './cardChildren';
 
-/** What a record view may ask of the model: reads follow what the user opens. */
-export type ChildRecordsActions = {
-  expand: (epoch: string, childId: string, open: boolean) => void;
-  retryRead: (epoch: string, childId: string) => void;
-};
-
 const ChildRecordsContext = createContext<ChildRecordsState | null>(null);
-const ChildRecordsActionsContext = createContext<ChildRecordsActions | null>(null);
+const ChildRecordsActionsContext = createContext<ChildRecordsCommands | null>(null);
+
+/** The Host confirms that the parent runs no turn; an unknown runtime is not idle. */
+const isParentIdle = (view: ConversationRuntimeView): boolean =>
+  view.hydrated &&
+  view.hasBackendRuntime &&
+  view.state === 'idle' &&
+  view.activeTurnId === null &&
+  !view.isProcessing &&
+  view.canSendMessage;
+
+/** Whether a question waits for the user; null without S3, undefined while that is not known. */
+function hasOpenQuestion(state: ChildRecordsState | null): boolean | null | undefined {
+  if (!state) return undefined;
+  if (state.phase === 'unsupported') return null;
+  return state.questions.some(({ status }) => status !== 'settled') || (questionsListed(state) ? false : undefined);
+}
 
 /**
- * Reads one conversation's S3 children (Studio #93) while its chat is open.
- * Without the provider, or for a runtime without S3, cards render as before.
+ * Runs one conversation's S3 children (Studio #93) while its chat is open. Without the
+ * provider, or for a runtime without S3, cards render as before.
  */
 export const ChildRecordsProvider: React.FC<{
   conversationId: string;
   enabled: boolean;
+  /** Resolves once the chat's runtime is up. A discovery sent before that finds no task. */
+  prepareRuntime?: () => Promise<unknown>;
   transport?: ChildRecordsTransport;
   children: React.ReactNode;
-}> = ({ conversationId, enabled, transport, children }) => {
-  const [state, setState] = useState<ChildRecordsState | null>(null);
+}> = ({ conversationId, enabled, prepareRuntime, transport, children }) => {
+  const [latest, setState] = useState<ChildRecordsState | null>(null);
+  // Never the previous chat's, not even for the render in which the chat changes.
+  const state = latest?.conversationId === conversationId ? latest : null;
   const driver = useRef<ChildRecordsDriver | null>(null);
+  const prepare = useLatestRef(prepareRuntime);
   useEffect(() => {
     setState(null);
     if (!enabled) return undefined;
@@ -38,15 +71,38 @@ export const ChildRecordsProvider: React.FC<{
       onChange: setState,
     });
     driver.current = started;
+    void prepare.current?.().then(started.runtimeReady, () => {});
     return () => {
       driver.current = null;
       started.dispose();
     };
-  }, [conversationId, enabled, transport]);
-  const actions = useMemo<ChildRecordsActions>(
+  }, [conversationId, enabled, prepare, transport]);
+
+  const readIdle = useCallback(
+    () => isParentIdle(getConversationRuntimeViewSnapshot(conversationId)),
+    [conversationId]
+  );
+  const idle = useSyncExternalStore(subscribeConversationRuntimeView, readIdle, readIdle);
+  // After the effect above, so a new driver learns the current state too.
+  useEffect(() => driver.current?.observeParent(idle), [conversationId, enabled, idle, transport]);
+
+  // The sidebar marks the chat while a question waits, and keeps the last state once it is left.
+  const open = hasOpenQuestion(state);
+  useEffect(() => {
+    if (open !== undefined) syncOpenQuestions(conversationId, open);
+  }, [conversationId, open]);
+
+  const actions = useMemo<ChildRecordsCommands>(
     () => ({
-      expand: (epoch, childId, open) => driver.current?.expand(epoch, childId, open),
-      retryRead: (epoch, childId) => driver.current?.retryRead(epoch, childId),
+      expand: (...args) => driver.current?.expand(...args),
+      retryRead: (...args) => driver.current?.retryRead(...args),
+      steer: (...args) => driver.current?.steer(...args) ?? { problem: 'unavailable' },
+      stop: (...args) => driver.current?.stop(...args),
+      lookUp: (...args) => driver.current?.lookUp(...args),
+      dismiss: (...args) => driver.current?.dismiss(...args),
+      answer: (...args) => driver.current?.answer(...args),
+      checkQuestions: () => driver.current?.checkQuestions(),
+      wakeNow: () => driver.current?.wakeNow(),
     }),
     []
   );
@@ -57,9 +113,14 @@ export const ChildRecordsProvider: React.FC<{
   );
 };
 
+/** The conversation's S3 model, or null where it does not run. */
+export const useChildRecordsState = (): ChildRecordsState | null => useContext(ChildRecordsContext);
+
+export const useChildRecordsActions = (): ChildRecordsCommands | null => useContext(ChildRecordsActionsContext);
+
 /** The S3 records bound to one parent card, matched to its progress rows. */
 export function useCardChildRecords(cardId: string, rowIds: readonly string[], cardEpoch?: string): CardRecords {
-  const state = useContext(ChildRecordsContext);
+  const state = useChildRecordsState();
   // Child IDs are printable ASCII tokens, so the joined key is unambiguous and stable across renders.
   const rows = rowIds.join('\u0000');
   return useMemo(
@@ -70,6 +131,4 @@ export function useCardChildRecords(cardId: string, rowIds: readonly string[], c
 }
 
 /** Whether this conversation's runtime offers S3 child reads. */
-export const useChildRecordsSupported = (): boolean => useContext(ChildRecordsContext)?.supported === true;
-
-export const useChildRecordsActions = (): ChildRecordsActions | null => useContext(ChildRecordsActionsContext);
+export const useChildRecordsSupported = (): boolean => useChildRecordsState()?.supported === true;

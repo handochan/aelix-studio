@@ -274,6 +274,8 @@ export const useAcpMessage = (
 
       // Bound cards have their own ordered stream/list reconciliation, independent of turns.
       if (message.type === 'permission' && isStudioManualCallId(message.msg_id)) return;
+      // So do the scoped questions of an S3 session, which a background child also asks between turns.
+      if (message.type === 'acp_permission' && message.bindingId) return;
 
       if (isErrorTipMessage(message)) {
         turnFinishedRef.current = true;

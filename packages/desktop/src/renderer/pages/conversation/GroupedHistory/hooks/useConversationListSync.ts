@@ -261,6 +261,9 @@ let generatingConversationIdsState = new Set<string>();
 // multiple concurrent confirmations clear correctly one at a time.
 let waitingConfirmationIdsByConversationState = new Map<string, Set<string>>();
 let waitingConfirmationConversationIdsState = new Set<string>();
+// Chats whose S3 model holds an open question (Studio #93). A turn's end does not
+// settle a background child's question, so stream frames never change this set.
+const openQuestionConversationIds = new Set<string>();
 let completionUnreadConversationIdsState = new Set<string>();
 let manualUnreadConversationIdsState = readStoredManualUnread();
 let completedConversationIdsState = new Set<string>();
@@ -444,8 +447,6 @@ export const reconcileGeneratingFromRuntime = (conversation_id: string, isProces
 const applyWaitingConfirmation = (conversation_id: string, transition: WaitingConfirmationTransition) => {
   const current = waitingConfirmationIdsByConversationState.get(conversation_id) ?? new Set<string>();
   const next = applyWaitingConfirmationTransition(current, transition);
-  const wasWaiting = current.size > 0;
-  const isWaiting = next.size > 0;
 
   const nextMap = new Map(waitingConfirmationIdsByConversationState);
   if (next.size === 0) {
@@ -454,8 +455,13 @@ const applyWaitingConfirmation = (conversation_id: string, transition: WaitingCo
     nextMap.set(conversation_id, next);
   }
   waitingConfirmationIdsByConversationState = nextMap;
+  publishWaiting(conversation_id);
+};
 
-  if (wasWaiting === isWaiting) {
+const publishWaiting = (conversation_id: string) => {
+  const isWaiting =
+    waitingConfirmationIdsByConversationState.has(conversation_id) || openQuestionConversationIds.has(conversation_id);
+  if (waitingConfirmationConversationIdsState.has(conversation_id) === isWaiting) {
     return;
   }
 
@@ -499,6 +505,20 @@ export const reconcileWaitingConfirmationFromRuntime = (
   if (shouldReconcileMarkWaiting(pendingConfirmations)) {
     markWaitingConfirmation(conversation_id, RUNTIME_PENDING_CONFIRMATION_ID);
   }
+};
+
+/**
+ * What the S3 model of an open chat knows about its scoped questions (Studio #93). The Host
+ * sends their frames, and their removal, only to windows subscribed to that chat, so the model
+ * reports them instead of the stream.
+ * @param open - whether one waits for the user, or null when the chat has no S3 model (any more)
+ */
+export const syncOpenQuestions = (conversation_id: string, open: boolean | null): void => {
+  if (open) openQuestionConversationIds.add(conversation_id);
+  else openQuestionConversationIds.delete(conversation_id);
+  // The model has read the pending list itself, so the runtime summary's count adds nothing.
+  if (open !== null) clearWaitingConfirmationById(conversation_id, RUNTIME_PENDING_CONFIRMATION_ID);
+  publishWaiting(conversation_id);
 };
 
 const markCompletionUnread = (conversation_id: string) => {
@@ -593,6 +613,7 @@ const initializeConversationListSyncStore = () => {
   ipcBridge.conversation.listChanged.on((event) => {
     if (event.action === 'deleted') {
       clearGenerating(event.conversation_id, 'deleted');
+      openQuestionConversationIds.delete(event.conversation_id);
       clearAllWaitingConfirmation(event.conversation_id);
       clearCompletionUnreadState(event.conversation_id);
       clearManualUnreadState(event.conversation_id);
@@ -623,6 +644,12 @@ const initializeConversationListSyncStore = () => {
       }
       clearGenerating(conversation_id, 'terminal');
       clearAllWaitingConfirmation(conversation_id);
+      return;
+    }
+
+    // The chat's S3 model reports its scoped questions (see `syncOpenQuestions`), and output
+    // outside any turn, such as a background child's, does not mean the parent is running.
+    if (message.bindingId && (message.type === 'acp_permission' || message.turn_id === '')) {
       return;
     }
 

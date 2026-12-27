@@ -24,6 +24,11 @@ const record = (events: ChildEvent[], extra: Partial<ChildRecord> = {}): ChildRe
   gaps: [],
   recovering: false,
   trimmed: false,
+  expanded: false,
+  probing: false,
+  readFailures: 0,
+  retryScheduled: false,
+  retryAfterMs: null,
   read: 'open',
   live: true,
   ...extra,
@@ -60,14 +65,12 @@ describe('S3 child record presentation', () => {
     expect(view.items[1]).toMatchObject({ from: 2, through: 3 });
   });
 
-  it('marks an approval open only while asked', () => {
+  it('shows each approval step as native recorded it, and an unknown one only as closed', () => {
+    const steps = ['asked', 'withdrawn', 'asked', 'allowed', 'asked', 'denied', 'expired'];
     const view = presentChildRecord(
-      record([
-        { kind: 'approval', seq: 1, callId: 't9', toolName: 'bash', step: 'asked' },
-        { kind: 'approval', seq: 2, callId: 't9', toolName: 'bash', step: 'withdrawn' },
-      ])
+      record(steps.map((step, index) => ({ kind: 'approval', seq: index + 1, callId: 't9', toolName: 'bash', step })))
     );
-    expect(view.items.map((item) => item.kind === 'approval' && item.open)).toEqual([true, false]);
+    expect(view.items.map((item) => item.kind === 'approval' && item.step)).toEqual([...steps.slice(0, 6), 'closed']);
   });
 
   it('binds records to agent cards and per-child cards, never to a nested child tool', () => {

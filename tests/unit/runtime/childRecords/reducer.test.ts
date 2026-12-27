@@ -99,13 +99,13 @@ describe('S3 discovery', () => {
   it('ignores projections without a binding while unsupported, and probes a new binding once', () => {
     const harness = new Harness('c-17').replay(trace('h1-request-only'));
     const card = structuredClone(wire('late-original-parent', 2).data) as Record<string, unknown>;
-    harness.dispatch({ type: 'projection', data: { ...card, bindingId: undefined } });
+    harness.dispatch({ type: 'stream', data: { ...card, bindingId: undefined } });
     expect(harness.state.phase).toBe('unsupported');
-    harness.dispatch({ type: 'projection', data: { ...card, bindingId: 'b-30' } });
+    harness.dispatch({ type: 'stream', data: { ...card, bindingId: 'b-30' } });
     expect(harness.state.phase).toBe('discovering');
     const discover = harness.start('discover')!;
     harness.dispatch({ type: 'discovered', tag: discover, reply: hostReply(wire('h1-request-only', 7)) });
-    harness.dispatch({ type: 'projection', data: { ...card, bindingId: 'b-30' } });
+    harness.dispatch({ type: 'stream', data: { ...card, bindingId: 'b-30' } });
     expect(harness.state.phase).toBe('unsupported');
   });
 });
@@ -835,9 +835,9 @@ describe('S3 scoping and identity', () => {
       list: { epoch: EPOCH, children: row, nextPage: null, childApprovals: true, notice: null },
     });
     const card = structuredClone(wire('late-original-parent', 2).data) as Record<string, unknown>;
-    harness.dispatch({ type: 'projection', data: { ...card, conversation_id: 'c-18', bindingId: 'b-22' } });
+    harness.dispatch({ type: 'stream', data: { ...card, conversation_id: 'c-18', bindingId: 'b-22' } });
     expect(harness.state.children['sub-a'].knownSeq).toBe(2);
-    harness.dispatch({ type: 'projection', data: card });
+    harness.dispatch({ type: 'stream', data: card });
     expect(harness.state.children['sub-a'].knownSeq).toBe(5);
   });
 

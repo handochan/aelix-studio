@@ -119,6 +119,24 @@ export function hostReply(wire: Wire): HostReply {
 }
 
 const deepEqual = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
+/** Same members and values, whatever their order; a steer may leave its default `mode` out. */
+const samePayload = (sent: Record<string, unknown>, traced: Record<string, unknown>): boolean => {
+  const { mode = 'steer', ...rest } = traced;
+  const expected: Record<string, unknown> = 'text' in traced ? { ...rest, mode } : traced;
+  const keys = Object.keys(expected);
+  return keys.length === Object.keys(sent).length && keys.every((key) => deepEqual(sent[key], expected[key]));
+};
+
+/** The action each request kind reports its reply with, as in the driver. */
+const REPLIES = {
+  discover: 'discovered',
+  list: 'listed',
+  events: 'eventsRead',
+  write: 'written',
+  lookup: 'lookedUp',
+  questions: 'questionsRead',
+  answer: 'answered',
+} as const satisfies Record<RequestTag['kind'], ChildRecordsAction['type']>;
 
 export type ReplayResult = {
   state: ChildRecordsState;
@@ -130,7 +148,8 @@ export type ReplayResult = {
 
 /**
  * Emulates the driver: consumes release/backoff needs like its timers, matches each
- * fixture request against the reducer's needs, and feeds each Host frame back.
+ * fixture request against the reducer's needs, and feeds each Host frame back. A write,
+ * lookup or answer in a trace is the user's click: the model decides whether it is sent.
  */
 export class Harness {
   state: ChildRecordsState;
@@ -149,8 +168,16 @@ export class Harness {
     return this.state;
   }
 
+  /**
+   * What the model asks for, without its confirmations read: most traces leave that
+   * GET out, so `questionsDue` reports it separately.
+   */
   needs(): ChildRecordsNeed[] {
-    return selectChildRecordsNeeds(this.state);
+    return selectChildRecordsNeeds(this.state).filter((need) => need.kind !== 'questions');
+  }
+
+  questionsDue(): boolean {
+    return selectChildRecordsNeeds(this.state).some((need) => need.kind === 'questions');
   }
 
   /**
@@ -168,6 +195,9 @@ export class Harness {
         const { epoch, childId, failures } = need;
         this.dispatch({ type: 'readBackoffScheduled', epoch, childId });
         this.dispatch({ type: 'readRetry', epoch, childId, failures });
+      } else if (need?.kind === 'questionsBackoff') {
+        this.dispatch({ type: 'questionsBackoffScheduled' });
+        this.dispatch({ type: 'questionsRetry' });
       } else return;
     }
   }
@@ -182,8 +212,47 @@ export class Harness {
   answer(exchange: string, reply: HostReply): void {
     const tag = this.exchanges.get(exchange);
     if (!tag) throw new Error('unknown exchange ' + exchange);
-    const type = tag.kind === 'discover' ? 'discovered' : tag.kind === 'list' ? 'listed' : 'eventsRead';
-    this.dispatch({ type, tag, reply });
+    this.dispatch({ type: REPLIES[tag.kind], tag, reply });
+  }
+
+  /** Take the model's own request of `kind` that `matches`, as the driver would. */
+  private take(
+    kind: RequestTag['kind'],
+    matches: (need: ChildRecordsNeed) => boolean = () => true
+  ): RequestTag | undefined {
+    const need = selectChildRecordsNeeds(this.state).find((candidate) => candidate.kind === kind && matches(candidate));
+    if (!need || !('tag' in need)) return undefined;
+    this.dispatch({ type: 'requestStarted', tag: need.tag });
+    return need.tag;
+  }
+
+  /** Read the open questions, asking first when the model has no read due (a reload or a second look). */
+  readQuestions(): RequestTag {
+    if (!this.questionsDue()) this.dispatch({ type: 'checkQuestions' });
+    return this.take('questions')!;
+  }
+
+  /** The user's click on one option of a question; undefined when the model does not send it. */
+  answerQuestion(questionId: string, optionId: string): RequestTag | undefined {
+    this.dispatch({ type: 'answer', questionId, optionId });
+    return this.take('answer', (need) => need.kind === 'answer' && need.body.msg_id === questionId);
+  }
+
+  /** The user's steer, stop or lookup, or the parent's wake; undefined when the model does not send it. */
+  write(method: string, payload: Record<string, unknown>): RequestTag | undefined {
+    const { requestId, epoch, childId, text } = payload as Record<string, string>;
+    const kind = method.endsWith('/children/steer') ? 'steer' : method.endsWith('/children/stop') ? 'stop' : undefined;
+    if (kind) {
+      this.dispatch({ type: 'write', kind, requestId, epoch, childId, ...(kind === 'steer' ? { text } : {}) });
+    } else if (method.endsWith('/requests/lookup')) {
+      this.dispatch({ type: 'lookup', requestId });
+      return this.take('lookup', (need) => need.kind === 'lookup' && samePayload(need.payload, payload));
+    } else if (!method.endsWith('/children/notices')) return undefined;
+    const write = kind ?? 'wake';
+    return this.take(
+      'write',
+      (need) => need.kind === 'write' && need.write === write && samePayload(need.payload, payload)
+    );
   }
 
   /**
@@ -208,18 +277,25 @@ export class Harness {
     const path = String(wire.path ?? '');
     const label = frame.exchange ?? '';
     if (wire.http === 'GET') {
-      if (!path.endsWith('/acp-extensions')) return; // confirmations and history: outside slice 1
-      const tag = this.start('discover');
+      if (path.endsWith('/messages')) return; // the ordinary history reads its own rows
+      const tag = path.endsWith('/confirmations') ? this.readQuestions() : this.start('discover');
       if (tag) this.exchanges.set(label, tag);
       else this.unsolicited.push(label);
       return;
     }
     const body = isObject(wire.body) ? wire.body : {};
+    if (path.endsWith('/confirm')) {
+      const callId = decodeURIComponent(path.split('/').at(-2) ?? '');
+      const asked = this.state.questions.find((question) => question.id === body.msg_id);
+      const answer = asked?.callId === callId ? this.answerQuestion(asked.id, String(body.data)) : undefined;
+      if (answer) this.exchanges.set(label, answer);
+      else this.unsolicited.push(label);
+      return;
+    }
     const method = String(body.method ?? '');
     const kind = method.endsWith('/children/list') ? 'list' : method.endsWith('/children/events') ? 'events' : null;
-    if (!kind) return; // writes and wakes belong to slice 2
     const payload = isObject(body.payload) ? body.payload : {};
-    const tag = this.start(kind, payload);
+    const tag = kind ? this.start(kind, payload) : this.write(method, payload);
     if (tag && tag.bindingId === body.bindingId) {
       this.exchanges.set(label, tag);
       return;
@@ -249,10 +325,7 @@ export class Harness {
     const wire = frame.wire;
     if (frame.exchange !== undefined && 'status' in wire) {
       const tag = this.exchanges.get(frame.exchange);
-      if (!tag) return;
-      const reply = hostReply(wire);
-      const type = tag.kind === 'discover' ? 'discovered' : tag.kind === 'list' ? 'listed' : 'eventsRead';
-      this.dispatch({ type, tag, reply });
+      if (tag) this.dispatch({ type: REPLIES[tag.kind], tag, reply: hostReply(wire) });
       return;
     }
     const data = wire.data;
@@ -267,7 +340,10 @@ export class Harness {
         this.dispatch({ type: 'relayError', data });
         return;
       case 'message.stream':
-        this.dispatch({ type: 'projection', data });
+        this.dispatch({ type: 'stream', data });
+        return;
+      case 'confirmation.remove':
+        this.dispatch({ type: 'questionRemoved', data });
         return;
       default:
     }
@@ -302,6 +378,8 @@ type SeedOptions = {
   conversationId?: string;
   bindingId?: string;
   relaySeq?: number;
+  /** The discovery reply to start from; every S3 operation by default. */
+  discovery?: Wire;
   /** One complete `children/list` result. */
   list: Record<string, unknown>;
   /** Native-shaped `{event, data}` records per child, delivered as one page each. */
@@ -314,9 +392,13 @@ export function seedReady(options: SeedOptions): Harness {
   const bindingId = options.bindingId ?? 'b-21';
   const harness = new Harness(conversationId);
   const discover = harness.start('discover')!;
-  harness.dispatch({ type: 'discovered', tag: discover, reply: hostReply(discoveryFor(bindingId)) });
+  const discovery = options.discovery ?? discoveryFor(bindingId);
+  harness.dispatch({ type: 'discovered', tag: discover, reply: hostReply(discovery) });
   harness.dispatch({ type: 'subscribeSent', attempt: harness.state.attempt, sent: true });
   harness.dispatch({ type: 'ack', data: { conversationId, bindingId, relaySeq: options.relaySeq ?? 0 } });
+  // Nothing is pending yet: the read that follows every ACK.
+  const none: HostReply = { kind: 'success', data: [] };
+  harness.dispatch({ type: 'questionsRead', tag: harness.readQuestions(), reply: none });
   const list = harness.start('list', {})!;
   harness.dispatch({ type: 'listed', tag: list, reply: { kind: 'success', data: { result: options.list } } });
   for (const [childId, events] of Object.entries(options.events ?? {})) {

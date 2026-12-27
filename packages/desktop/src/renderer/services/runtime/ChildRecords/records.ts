@@ -38,6 +38,7 @@ export function createChild(row: ChildListRow, epoch: string): ChildRecord {
     read: 'open',
     live: true,
     expanded: false,
+    probing: false,
     readFailures: 0,
     retryScheduled: false,
     retryAfterMs: null,

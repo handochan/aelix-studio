@@ -109,7 +109,87 @@
       "loading": "Chargement des entrées…",
       "retrying": "Impossible de charger les entrées. Nouvelle tentative…",
       "failed": "Certaines entrées n’ont pas pu être chargées.",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "approvalAllowed": "Approuvé : {{name}}",
+      "approvalDenied": "Non approuvé : {{name}}",
+      "approvalWithdrawn": "Demande d’approbation retirée : {{name}}"
+    },
+    "controls": {
+      "reconnecting": "Reconnexion en cours. Les commandes reviendront une fois la session confirmée.",
+      "starting": "L’agent pourra recevoir des messages une fois démarré.",
+      "gone": "Cet agent ne peut plus recevoir de messages.",
+      "invalid": "Ce message ne peut pas être envoyé. Vérifiez qu’il n’est ni vide ni corrompu.",
+      "tooLarge": "Le message dépasse 64 Kio. Raccourcissez-le pour l’envoyer.",
+      "dismiss": "Fermer",
+      "steer": {
+        "open": "Message",
+        "label": "Envoyer un message à {{name}}",
+        "placeholder": "Dites à cet agent ce qu’il doit faire autrement",
+        "sending": "Envoi du message…",
+        "accepted": "Message en file d’attente. L’agent le lit à sa prochaine étape.",
+        "refused": "Message non envoyé : {{reason}}.",
+        "unknown": "Rien ne confirme que le message est arrivé. Il n’a pas été renvoyé."
+      },
+      "stop": {
+        "open": "Arrêter",
+        "label": "Arrêter {{name}}",
+        "sending": "Demande d’arrêt en cours…",
+        "accepted": "Arrêt demandé. L’état change lorsque l’agent se termine.",
+        "refused": "Non arrêté : {{reason}}.",
+        "unknown": "Rien ne confirme la demande d’arrêt. Elle n’a pas été renvoyée."
+      },
+      "reasons": {
+        "ended": "l’agent était déjà terminé",
+        "stale": "la session a changé",
+        "unavailable": "ce n’est plus disponible pour cet agent",
+        "busy": "trop de demandes sont en attente, réessayez dans un instant",
+        "notSent": "l’agent ne l’a pas reçu",
+        "failed": "la demande a été refusée",
+        "interrupted": "la connexion a été interrompue"
+      },
+      "lookup": {
+        "check": "Vérifier",
+        "pending": "Toujours en cours de traitement.",
+        "failed": "La vérification a échoué. Réessayez.",
+        "unconfirmed": "Le résultat ne peut pas être confirmé. Consultez les entrées de l’agent pour voir ce qu’il a fait."
+      }
+    },
+    "approval": {
+      "waiting": "En attente de votre approbation",
+      "show": "Afficher la demande",
+      "from": "Demande du sous-agent {{child}}, lancé par « {{parent}} »",
+      "fromConversation": "Demande du sous-agent {{child}} de cette conversation",
+      "target": "Cible :",
+      "reconnecting": "Reconnexion en cours. Vous pourrez répondre une fois cette demande confirmée.",
+      "ended": "L’agent à l’origine de la demande est terminé.",
+      "off": "Cette session n’accepte pas d’approbations pour ses sous-agents.",
+      "notSent": "Votre réponse n’a pas été acceptée. Choisissez à nouveau.",
+      "unconfirmed": "Votre réponse n’est pas arrivée. Choisissez à nouveau.",
+      "checking": "Vérification que cette demande est toujours ouverte…",
+      "checkFailed": "Impossible de vérifier si cette demande est toujours ouverte.",
+      "options": {
+        "allowOnce": "Autoriser une fois",
+        "allowAgent": "Autoriser pour cet agent",
+        "reject": "Refuser"
+      },
+      "result": {
+        "answered": "Votre réponse : {{choice}}",
+        "allowed": "Autorisé",
+        "denied": "Non autorisé",
+        "withdrawn": "Demande retirée. Aucune réponse n’est parvenue à l’agent.",
+        "closed": "Cette demande n’est plus ouverte. Une réponse a été donnée ailleurs ou elle a été retirée.",
+        "replaced": "Demande fermée, car la session de l’agent a été remplacée."
+      }
+    },
+    "notice": {
+      "running": "Ajout des résultats des agents en arrière-plan…",
+      "waiting": "Des résultats d’agents en arrière-plan sont en attente. Ils sont ajoutés à la fin de ce tour.",
+      "held": "Des résultats d’agents en arrière-plan sont en attente.",
+      "addNow": "Ajouter maintenant",
+      "kept": "Les résultats en attente n’ont pas été ajoutés. Ils accompagneront votre prochain message.",
+      "cancelled": "L’ajout des résultats a été arrêté. Ceux qui restent accompagneront votre prochain message.",
+      "unknown": "Rien ne confirme que les résultats en attente ont été ajoutés.",
+      "stopFailed": "Impossible d’arrêter. Réessayez."
     }
   },
   "runningInput": {

@@ -19,4 +19,10 @@ ACP PR #79, from ACP main
 
 `index.ts` loads the file, expands `$fixture`, `$textRun` and `$utf8Fill` the way
 ACP's structural test does, and replays a trace's Host-to-Studio frames through
-the renderer reducer (`tests/unit/runtime/childRecords/`).
+the renderer reducer (`tests/unit/runtime/childRecords/`). A steer, stop, lookup or
+answer in a trace stands for the user's click: the reducer decides whether it is
+sent, and a request it does not send is listed in `unsolicited`.
+
+`host.ts` is a fake Host for the DOM tests (`tests/unit/runtime/childRecords/ui/`). It
+answers at once with rows and events taken from the same examples, and a test changes
+what it lists, replies and delivers.

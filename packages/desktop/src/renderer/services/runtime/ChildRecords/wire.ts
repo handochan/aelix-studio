@@ -6,6 +6,7 @@ import type {
   ChildIdentity,
   ChildListPage,
   ChildListRow,
+  ChildMethods,
   ChildRefusal,
   ChildState,
 } from './types';
@@ -13,6 +14,11 @@ import type {
 export const S3_METHODS = {
   list: '_aelix/session/children/list',
   events: '_aelix/session/children/events',
+  steer: '_aelix/session/children/steer',
+  stop: '_aelix/session/children/stop',
+  /** The parent's notice turn, by wake key. */
+  wake: '_aelix/session/children/notices',
+  lookup: '_aelix/session/requests/lookup',
   activity: '_aelix/session/children/activity',
   notice: '_aelix/session/children/notice',
 } as const;
@@ -47,7 +53,7 @@ const seqOf = (value: unknown, min: number): number | undefined =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min ? value : undefined;
 
 /** Control-strip and bound display text the way native already does: by code point, never splitting a pair. */
-function text(value: unknown, limit: number): string | undefined {
+export function text(value: unknown, limit: number): string | undefined {
   if (typeof value !== 'string') return undefined;
   let bounded = '';
   let count = 0;
@@ -76,7 +82,16 @@ export const childEnd = (value: unknown): ChildEnd | undefined =>
 
 export const isWakeKey = (value: unknown): value is string => typeof value === 'string' && WAKE_KEY.test(value);
 
-export type Discovery = { bindingId: string; list: boolean; events: boolean; activity: boolean; notice: boolean };
+export const NO_METHODS: ChildMethods = Object.freeze({ steer: false, stop: false, notices: false, lookup: false });
+
+export type Discovery = {
+  bindingId: string;
+  list: boolean;
+  events: boolean;
+  activity: boolean;
+  /** Individual operations; each needs its own advertisement. */
+  methods: ChildMethods;
+};
 
 /** Protected discovery `{version:1, bindingId, requests, notifications}`. */
 export function parseDiscovery(value: unknown): Discovery | undefined {
@@ -91,12 +106,18 @@ export function parseDiscovery(value: unknown): Discovery | undefined {
     list: requests.has(S3_METHODS.list),
     events: requests.has(S3_METHODS.events),
     activity: notices.has(S3_METHODS.activity),
-    notice: notices.has(S3_METHODS.notice),
+    methods: {
+      steer: requests.has(S3_METHODS.steer),
+      stop: requests.has(S3_METHODS.stop),
+      // The notice and its wake are one pair; half of it is no offer.
+      notices: requests.has(S3_METHODS.wake) && notices.has(S3_METHODS.notice),
+      lookup: requests.has(S3_METHODS.lookup),
+    },
   };
 }
 
 /** The relay POST result, or a typed refusal. */
-function relayResult(data: unknown): unknown {
+export function relayResult(data: unknown): unknown {
   return isRecord(data) && 'result' in data ? data.result : undefined;
 }
 

@@ -109,7 +109,87 @@
       "loading": "正在載入記錄…",
       "retrying": "記錄載入失敗，正在重試…",
       "failed": "部分記錄無法載入。",
-      "retry": "重試"
+      "retry": "重試",
+      "approvalAllowed": "已核准：{{name}}",
+      "approvalDenied": "未核准：{{name}}",
+      "approvalWithdrawn": "核准要求已撤回：{{name}}"
+    },
+    "controls": {
+      "reconnecting": "正在重新連線。確認工作階段後即可操作。",
+      "starting": "代理啟動後才能接收訊息。",
+      "gone": "此代理已無法接收訊息。",
+      "invalid": "無法傳送此訊息。請檢查是否為空白或含有損壞的字元。",
+      "tooLarge": "訊息超過 64 KiB。請縮短後再傳送。",
+      "dismiss": "關閉",
+      "steer": {
+        "open": "傳訊息",
+        "label": "傳訊息給 {{name}}",
+        "placeholder": "告訴此代理需要調整什麼",
+        "sending": "正在傳送訊息…",
+        "accepted": "訊息已排入佇列。代理會在下一步讀取。",
+        "refused": "訊息未傳送：{{reason}}。",
+        "unknown": "無法確認訊息是否送達。未重新傳送。"
+      },
+      "stop": {
+        "open": "停止",
+        "label": "停止 {{name}}",
+        "sending": "正在要求停止…",
+        "accepted": "已要求停止。結束後狀態會更新。",
+        "refused": "未停止：{{reason}}。",
+        "unknown": "無法確認停止要求是否送達。未重新傳送。"
+      },
+      "reasons": {
+        "ended": "代理已結束",
+        "stale": "工作階段已變更",
+        "unavailable": "此代理已不支援該操作",
+        "busy": "等待中的要求過多，請稍後再試",
+        "notSent": "代理未接收",
+        "failed": "要求遭拒",
+        "interrupted": "連線已中斷"
+      },
+      "lookup": {
+        "check": "確認",
+        "pending": "仍在處理中。",
+        "failed": "確認失敗，請重試。",
+        "unconfirmed": "無法確認結果。請在代理的記錄中查看它做了什麼。"
+      }
+    },
+    "approval": {
+      "waiting": "等待你核准",
+      "show": "檢視要求",
+      "from": "由「{{parent}}」啟動的子代理 {{child}} 提出的要求",
+      "fromConversation": "此對話中的子代理 {{child}} 提出的要求",
+      "target": "目標：",
+      "reconnecting": "正在重新連線。確認此要求後即可回答。",
+      "ended": "提出要求的代理已結束。",
+      "off": "此工作階段不接受子代理的核准。",
+      "notSent": "你的回答未被接受。請重新選擇。",
+      "unconfirmed": "你的回答沒有送達。請重新選擇。",
+      "checking": "正在確認此要求是否仍然有效…",
+      "checkFailed": "無法確認此要求是否仍然有效。",
+      "options": {
+        "allowOnce": "允許一次",
+        "allowAgent": "對此代理一律允許",
+        "reject": "拒絕"
+      },
+      "result": {
+        "answered": "你的回答：{{choice}}",
+        "allowed": "已允許",
+        "denied": "未允許",
+        "withdrawn": "已撤回。沒有回答送達代理。",
+        "closed": "此要求已關閉。它已在別處回答或被撤回。",
+        "replaced": "代理工作階段已更換，要求隨之關閉。"
+      }
+    },
+    "notice": {
+      "running": "正在加入背景代理的結果…",
+      "waiting": "背景代理的結果正在等待。本回合結束後會加入。",
+      "held": "背景代理的結果正在等待。",
+      "addNow": "立即加入",
+      "kept": "等待中的結果未加入。它們會隨你的下一則訊息加入。",
+      "cancelled": "已停止加入結果。剩餘結果會隨你的下一則訊息加入。",
+      "unknown": "無法確認等待中的結果是否已加入。",
+      "stopFailed": "未能停止，請重試。"
     }
   },
   "runningInput": {

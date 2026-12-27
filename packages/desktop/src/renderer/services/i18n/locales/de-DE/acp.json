@@ -109,7 +109,87 @@
       "loading": "Einträge werden geladen…",
       "retrying": "Einträge konnten nicht geladen werden. Neuer Versuch läuft…",
       "failed": "Einige Einträge konnten nicht geladen werden.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "approvalAllowed": "Freigegeben: {{name}}",
+      "approvalDenied": "Nicht freigegeben: {{name}}",
+      "approvalWithdrawn": "Freigabeanfrage zurückgezogen: {{name}}"
+    },
+    "controls": {
+      "reconnecting": "Verbindung wird wiederhergestellt. Die Steuerung kommt zurück, sobald die Sitzung bestätigt ist.",
+      "starting": "Der Agent nimmt Nachrichten an, sobald er gestartet ist.",
+      "gone": "Dieser Agent nimmt keine Nachrichten mehr an.",
+      "invalid": "Diese Nachricht kann nicht gesendet werden. Prüfe auf leeren oder beschädigten Text.",
+      "tooLarge": "Die Nachricht ist größer als 64 KiB. Kürze sie, um sie zu senden.",
+      "dismiss": "Schließen",
+      "steer": {
+        "open": "Nachricht",
+        "label": "Nachricht an {{name}}",
+        "placeholder": "Sag diesem Agenten, was er anders machen soll",
+        "sending": "Nachricht wird gesendet…",
+        "accepted": "Nachricht eingereiht. Der Agent liest sie beim nächsten Schritt.",
+        "refused": "Nachricht nicht gesendet: {{reason}}.",
+        "unknown": "Keine Bestätigung, dass die Nachricht angekommen ist. Sie wurde nicht erneut gesendet."
+      },
+      "stop": {
+        "open": "Stoppen",
+        "label": "{{name}} stoppen",
+        "sending": "Stopp wird angefordert…",
+        "accepted": "Stopp angefordert. Der Status ändert sich, wenn der Agent endet.",
+        "refused": "Nicht gestoppt: {{reason}}.",
+        "unknown": "Keine Bestätigung für die Stoppanfrage. Sie wurde nicht erneut gesendet."
+      },
+      "reasons": {
+        "ended": "der Agent war bereits beendet",
+        "stale": "die Sitzung hat sich geändert",
+        "unavailable": "das ist für diesen Agenten nicht mehr verfügbar",
+        "busy": "zu viele Anfragen warten, versuche es gleich noch einmal",
+        "notSent": "der Agent hat sie nicht angenommen",
+        "failed": "die Anfrage wurde abgelehnt",
+        "interrupted": "die Verbindung wurde unterbrochen"
+      },
+      "lookup": {
+        "check": "Prüfen",
+        "pending": "Sie wird noch verarbeitet.",
+        "failed": "Prüfung fehlgeschlagen. Versuche es erneut.",
+        "unconfirmed": "Das Ergebnis lässt sich nicht bestätigen. Was der Agent getan hat, steht in seinen Einträgen."
+      }
+    },
+    "approval": {
+      "waiting": "Wartet auf deine Freigabe",
+      "show": "Anfrage anzeigen",
+      "from": "Anfrage von Unteragent {{child}}, gestartet durch „{{parent}}“",
+      "fromConversation": "Anfrage von Unteragent {{child}} dieser Unterhaltung",
+      "target": "Ziel:",
+      "reconnecting": "Verbindung wird wiederhergestellt. Du kannst antworten, sobald die Anfrage bestätigt ist.",
+      "ended": "Der anfragende Agent ist beendet.",
+      "off": "Diese Sitzung nimmt keine Freigaben für ihre Unteragenten an.",
+      "notSent": "Deine Antwort wurde nicht angenommen. Wähle erneut.",
+      "unconfirmed": "Deine Antwort ist nicht angekommen. Wähle erneut.",
+      "checking": "Es wird geprüft, ob diese Anfrage noch offen ist…",
+      "checkFailed": "Es ließ sich nicht prüfen, ob diese Anfrage noch offen ist.",
+      "options": {
+        "allowOnce": "Einmal erlauben",
+        "allowAgent": "Für diesen Agenten erlauben",
+        "reject": "Ablehnen"
+      },
+      "result": {
+        "answered": "Deine Antwort: {{choice}}",
+        "allowed": "Erlaubt",
+        "denied": "Nicht erlaubt",
+        "withdrawn": "Zurückgezogen. Keine Antwort hat den Agenten erreicht.",
+        "closed": "Nicht mehr offen. Sie wurde woanders beantwortet oder zurückgezogen.",
+        "replaced": "Geschlossen, weil die Agentensitzung ersetzt wurde."
+      }
+    },
+    "notice": {
+      "running": "Ergebnisse von Hintergrundagenten werden hinzugefügt…",
+      "waiting": "Ergebnisse von Hintergrundagenten warten. Sie werden hinzugefügt, wenn diese Runde endet.",
+      "held": "Ergebnisse von Hintergrundagenten warten.",
+      "addNow": "Jetzt hinzufügen",
+      "kept": "Die wartenden Ergebnisse wurden nicht hinzugefügt. Sie kommen mit deiner nächsten Nachricht.",
+      "cancelled": "Das Hinzufügen wurde gestoppt. Verbleibende Ergebnisse kommen mit deiner nächsten Nachricht.",
+      "unknown": "Keine Bestätigung, dass die wartenden Ergebnisse hinzugefügt wurden.",
+      "stopFailed": "Stoppen fehlgeschlagen. Versuche es erneut."
     }
   },
   "runningInput": {

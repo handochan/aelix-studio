@@ -1,6 +1,8 @@
 import type { ChildEnd, ChildRecord, ChildRecordsState, ChildState } from '@/renderer/services/runtime/ChildRecords';
 
 export type ChildToolStatus = 'running' | 'ok' | 'error' | 'noResult' | 'other';
+/** What native did with one approval request; `closed` is a step this version does not know. */
+export type ChildApprovalStep = 'asked' | 'allowed' | 'denied' | 'withdrawn' | 'closed';
 
 /** One displayed record of a child, in seq order. */
 export type ChildRecordItem =
@@ -8,7 +10,7 @@ export type ChildRecordItem =
   | { kind: 'tool'; key: string; callId: string; name: string; args: string; status: ChildToolStatus }
   | { kind: 'state'; key: string; state: ChildState; end: ChildEnd }
   | { kind: 'wrapUp'; key: string; requested: boolean }
-  | { kind: 'approval'; key: string; toolName: string; open: boolean }
+  | { kind: 'approval'; key: string; toolName: string; step: ChildApprovalStep }
   | { kind: 'stuck'; key: string; stuck: string }
   | { kind: 'gap'; key: string; from: number; through: number };
 
@@ -57,6 +59,7 @@ export type CardRecords = {
 export const EMPTY_CARD_RECORDS: CardRecords = Object.freeze({ byId: {}, extra: [] }) as CardRecords;
 
 const TOOL_STATUS: Readonly<Record<string, ChildToolStatus>> = { ok: 'ok', error: 'error', no_result: 'noResult' };
+const APPROVAL_STEPS: readonly ChildApprovalStep[] = ['asked', 'allowed', 'denied', 'withdrawn'];
 
 const views = new WeakMap<ChildRecord, ChildRecordView>();
 
@@ -108,9 +111,11 @@ export function presentChildRecord(child: ChildRecord): ChildRecordView {
       case 'wrapUp':
         items.push({ kind: 'wrapUp', key, requested: event.requested });
         break;
-      case 'approval':
-        items.push({ kind: 'approval', key, toolName: event.toolName, open: event.step === 'asked' });
+      case 'approval': {
+        const step = APPROVAL_STEPS.find((known) => known === event.step) ?? 'closed';
+        items.push({ kind: 'approval', key, toolName: event.toolName, step });
         break;
+      }
       case 'stuck':
         if (event.stuck) items.push({ kind: 'stuck', key, stuck: event.stuck });
         break;
@@ -185,6 +190,28 @@ export function isChildCard(cardId: string, metadata: unknown): boolean {
   const meta = metadata as Record<string, unknown>;
   if (typeof meta.parentToolCallId === 'string') return false;
   return 'aelix/subagents' in meta || 'aelix/child' in meta;
+}
+
+/**
+ * Whether a nested child tool (`<child id>:<call id>`) already shows in its child's own
+ * records, so its step row would repeat it. A last confirmed child covers only the calls
+ * its records hold; anything else keeps its row.
+ */
+export function isShownInRecords(state: ChildRecordsState | null, toolCallId: string, metadata: unknown): boolean {
+  if (!state?.supported || typeof metadata !== 'object' || metadata === null) return false;
+  const { parentToolCallId, 'aelix/child': named } = metadata as Record<string, unknown>;
+  if (typeof parentToolCallId !== 'string' || typeof named !== 'object' || named === null) return false;
+  const { id, epoch } = named as Record<string, unknown>;
+  if (typeof id !== 'string') return false;
+  const current = state.children[id];
+  if (current?.live && current.epoch === epoch) return true;
+  const callId = toolCallId.slice(id.length + 1);
+  return [...state.retired, ...(current ? [current] : [])].some(
+    (child) =>
+      child.id === id &&
+      child.epoch === epoch &&
+      child.events.some((event) => event.kind === 'toolStart' && event.callId === callId)
+  );
 }
 
 /** The parent card a panel renders S3 records for. */
