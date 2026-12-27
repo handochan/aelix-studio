@@ -22,9 +22,12 @@ import {
 } from '@/renderer/services/runtime/NativeResources';
 import type { HostTurnState } from '@/renderer/services/runtime/RunningInput/decideSend';
 import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
+import { onConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
+import { Message } from '@arco-design/web-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { extensionNotice } from '../AelixExtensions/notice';
-import { sameRef } from './labels';
+import { useTranslation } from 'react-i18next';
+import { AGENT_STOPPED, bringsLockedTools, extensionNotice } from '../AelixExtensions/notice';
+import { KEY, sameRef } from './labels';
 
 /** Upper bound on continuation reads for one list, so a misbehaving cursor chain cannot spin. */
 const PAGE_LIMIT = 25;
@@ -77,6 +80,10 @@ export type AelixSessionControls = {
   skills?: SessionSelections;
   extensions?: SessionExtensions;
   extensionsFailure?: ResourceFailure;
+  /** The extension change that waits for its approval or is being applied. The row keeps its value until then. */
+  changing?: { id: string; value: ExtensionOverride };
+  /** An extension change left this conversation without a running agent. Only a restarted agent takes prompts. */
+  agentStopped?: boolean;
   preview?: ProfilePreview;
   previewName: string | null;
   previewFailure?: ResourceFailure;
@@ -143,6 +150,8 @@ const clearBindingView: Partial<State> = {
   skills: undefined,
   extensions: undefined,
   extensionsFailure: undefined,
+  changing: undefined,
+  agentStopped: undefined,
   preview: undefined,
   previewName: null,
   previewFailure: undefined,
@@ -155,6 +164,8 @@ const clearBindingView: Partial<State> = {
 };
 
 type Session = { conversationId: string; resources: NativeSessionResources };
+/** The lists of one read that a write outcome is explained with. A list that could not be read is missing. */
+type Lists = { tools?: SessionSelections; extensions?: SessionExtensions };
 type ApplyOptions = {
   /** This write is the single decision-2 reselection. */
   reselected?: boolean;
@@ -251,20 +262,25 @@ export function useAelixSessionControls({
   hostState,
   onProfileApplied,
 }: AelixSessionControlsOptions): AelixSessionControls {
+  const { t } = useTranslation();
   const [session, setSession] = useState<Session | null>(null);
   const [state, setState] = useState<State>(INITIAL);
   const [panel, setPanel] = useState<ControlsPanel | null>(null);
   const sessionRef = useLatestRef(session);
   const stateRef = useLatestRef(state);
+  const panelRef = useLatestRef(panel);
   const hostRef = useLatestRef(hostState);
   const appliedRef = useLatestRef(onProfileApplied);
   const readRun = useRef(0);
+  /** The binding whose lists were all read, until discovery finds another one or none. */
+  const readBinding = useRef<string | undefined>(undefined);
   const writingRef = useRef(false);
   const discovering = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     setState(INITIAL);
     setPanel(null);
+    readBinding.current = undefined;
     if (!enabled) return;
     const client = createNativeResources();
     let next: Session;
@@ -300,7 +316,7 @@ export function useAelixSessionControls({
 
   /** Read profiles, tools, skills, and extensions to completion. Lists the runtime does not offer stay empty. */
   const readLists = useCallback(
-    async (target: Session, capabilities: SessionCapabilities, run: number) => {
+    async (target: Session, capabilities: SessionCapabilities, run: number): Promise<Lists | undefined> => {
       const { resources } = target;
       const profiles = capabilities.profilesList
         ? resources.listProfiles().then((first) => completeProfiles(resources, first))
@@ -318,64 +334,84 @@ export function useAelixSessionControls({
         skills,
         extensions,
       ]);
-      if (readRun.current !== run) return;
+      if (readRun.current !== run) return undefined;
+      const complete = [profileList, toolList, skillList, extensionList].every(
+        (list) => list === undefined || list.status === 'success'
+      );
+      readBinding.current = complete ? capabilities.bindingId : undefined;
+      const lists: Lists = {
+        tools: toolList?.status === 'success' ? toolList.data : undefined,
+        extensions: extensionList?.status === 'success' ? extensionList.data : undefined,
+      };
       patch(target, (previous) => ({
+        ...lists,
         profiles: profileList?.status === 'success' ? resources.profileView() : undefined,
         profilesFailure: profileList && profileList.status !== 'success' ? profileList : undefined,
-        tools: toolList?.status === 'success' ? toolList.data : undefined,
         toolsFailure: toolList && toolList.status !== 'success' ? toolList : undefined,
         skills: skillList?.status === 'success' ? skillList.data : previous.skills,
-        extensions: extensionList?.status === 'success' ? extensionList.data : undefined,
         extensionsFailure: extensionList && extensionList.status !== 'success' ? extensionList : undefined,
       }));
       const name = stateRef.current.previewName;
       if (name && capabilities.profilesShow && profileList?.status === 'success') {
         const shown = await resources.showProfile(name);
         // The user may have picked another profile while this re-read was in flight.
-        if (readRun.current !== run || stateRef.current.previewName !== name) return;
+        if (readRun.current !== run || stateRef.current.previewName !== name) return lists;
         patch(target, {
           preview: shown.status === 'success' ? shown.data : undefined,
           previewFailure: shown.status === 'success' ? undefined : shown,
         });
       }
+      return lists;
     },
     [patch, stateRef]
   );
 
+  /**
+   * Discover the binding again and read its lists, or only those of a new binding.
+   * Undefined when nothing was read: discovery failed, or a newer read took over.
+   */
+  const reread = useCallback(
+    async (newBindingOnly = false): Promise<Lists | undefined> => {
+      const target = sessionRef.current;
+      if (!target || writingRef.current) return undefined;
+      const run = ++readRun.current;
+      discovering.current = run;
+      patch(target, (previous) =>
+        previous.availability.kind === 'ready'
+          ? { rereading: true }
+          : { availability: { kind: 'checking' } as const, rereading: true }
+      );
+      try {
+        const found = await target.resources.discover();
+        if (readRun.current !== run || !current(target)) return undefined;
+        if (found.status !== 'success') {
+          readBinding.current = undefined;
+          const availability = availabilityFor(found);
+          if (availability) patch(target, { ...clearBindingView, availability });
+          return undefined;
+        }
+        if (newBindingOnly && readBinding.current === found.data.bindingId) return undefined;
+        patch(target, (previous) => ({
+          ...(previous.availability.kind === 'ready' &&
+          previous.availability.capabilities.bindingId === found.data.bindingId
+            ? {}
+            : clearBindingView),
+          availability: { kind: 'ready', capabilities: found.data },
+        }));
+        return await readLists(target, found.data, run);
+      } finally {
+        if (discovering.current === run) {
+          discovering.current = undefined;
+          patch(target, { rereading: false });
+        }
+      }
+    },
+    [current, patch, readLists, sessionRef]
+  );
+
   const refresh = useCallback(async () => {
-    const target = sessionRef.current;
-    if (!target || writingRef.current) return;
-    const run = ++readRun.current;
-    discovering.current = run;
-    patch(target, (previous) =>
-      previous.availability.kind === 'ready'
-        ? { rereading: true }
-        : { availability: { kind: 'checking' } as const, rereading: true }
-    );
-    try {
-      const found = await target.resources.discover();
-      if (readRun.current !== run || !current(target)) return;
-      if (found.status !== 'success') {
-        const availability = availabilityFor(found);
-        if (!availability) return;
-        patch(target, { ...clearBindingView, availability });
-        return;
-      }
-      patch(target, (previous) => ({
-        ...(previous.availability.kind === 'ready' &&
-        previous.availability.capabilities.bindingId === found.data.bindingId
-          ? {}
-          : clearBindingView),
-        availability: { kind: 'ready', capabilities: found.data },
-      }));
-      await readLists(target, found.data, run);
-    } finally {
-      if (discovering.current === run) {
-        discovering.current = undefined;
-        patch(target, { rereading: false });
-      }
-    }
-  }, [current, patch, readLists, sessionRef]);
+    await reread();
+  }, [reread]);
 
   // Discover on mount and again whenever the host turn state moves, which covers the first
   // attach after `EXT_NO_LIVE_TASK`. Discovery is a GET and never starts a turn.
@@ -386,12 +422,20 @@ export function useAelixSessionControls({
     lastHost.current = { session, host: hostState };
     if (previous !== null) {
       if (previous === hostState) return;
-      const ready = stateRef.current.availability.kind === 'ready';
-      if (ready && hostState !== 'unknown') return;
+      const { agentStopped, availability } = stateRef.current;
+      // A refused restart moves the host state too. If the host has let the agent go, the next message starts it.
+      if (availability.kind === 'ready' && hostState !== 'unknown' && !agentStopped) return;
       if (hostState === 'unknown' && !writingRef.current) session.resources.invalidate();
     }
     void refresh();
   }, [session, hostState, refresh, stateRef]);
+
+  // The host reports idle before and after it starts a session, so its turn state never moves for a conversation
+  // that was opened without a running agent. A restarted agent has a new binding, without a turn as well.
+  useEffect(() => {
+    if (!session) return;
+    return onConversationRuntimeReady(session.conversationId, () => void reread(true));
+  }, [session, reread]);
 
   useEffect(() => {
     if (!session) return;
@@ -723,12 +767,28 @@ export function useAelixSessionControls({
     async (bindingId: string, id: string, value: ExtensionOverride, name: string) => {
       const target = sessionRef.current;
       if (!target || !writable(target, bindingId)) return;
+      const { tools } = stateRef.current;
+      patch(target, { changing: { id, value } });
       const report = await runWrite(target, 'extension', () => target.resources.setExtension(bindingId, id, value));
       if (!report || !current(target)) return;
-      await refresh();
-      patch(target, { notice: extensionNotice(report.outcome, name, value) });
+      const lists = await reread();
+      if (!current(target)) return;
+      const notice = extensionNotice(report, value, name, {
+        reread: lists?.extensions !== undefined,
+        toolsLocked: bringsLockedTools(tools, lists?.tools),
+      });
+      const stopped = notice.key === AGENT_STOPPED;
+      // Answering the card in the conversation closes the panel, so the result has to come to the user. That
+      // the agent stopped stays above the composer instead, unless discovery found that the host let it go.
+      const shown = stopped ? lists !== undefined : panelRef.current === 'extensions';
+      patch(target, (previous) => ({
+        changing: undefined,
+        agentStopped: stopped && previous.availability.kind === 'ready',
+        ...(shown && !stopped ? { notice } : {}),
+      }));
+      if (!shown) Message[notice.tone](t(`${KEY}.notice.${notice.key}`, notice.values));
     },
-    [current, patch, refresh, runWrite, sessionRef, writable]
+    [current, panelRef, patch, reread, runWrite, sessionRef, stateRef, t, writable]
   );
 
   const reselect = useCallback(

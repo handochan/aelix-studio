@@ -903,7 +903,7 @@
         "allow": "變更",
         "reject": "維持目前設定",
         "change": "{{extension}}: {{before}} → {{after}}",
-        "effect": "Aelix 會重新啟動此對話的代理以套用此變更。其他對話維持各自的設定。"
+        "effect": "此變更立即生效：Aelix 會重新啟動此對話的代理，其背景命令會停止。其他對話維持各自的設定。"
       }
     },
     "profile": {
@@ -957,6 +957,8 @@
       "followsApp": "應用程式預設值",
       "count": "在此設定：{{count}}",
       "effect": "變更從您的下一則訊息開始生效。您核准後，Aelix 會重新啟動此對話的代理。",
+      "profileLimits": "此對話的設定檔關閉了部分工具，其中可能包含擴充的工具。",
+      "changing": "正在變更為{{value}}...",
       "inherit": "應用程式預設值（{{value}}）",
       "inheritUnknown": "應用程式預設值",
       "on": "開",
@@ -966,7 +968,8 @@
         "deferred": "首次使用其指令時載入",
         "disabled": "未載入",
         "unavailable": "未安裝",
-        "error": "無法載入（{{code}}）"
+        "error": "無法載入（{{code}}）",
+        "unexpected": "已關閉但仍被載入"
       },
       "outdated": "此對話的代理啟動後，設定中的擴充或應用程式預設值有變更。若要在此使用，請重新連接代理。",
       "empty": "沒有已安裝的擴充。",
@@ -1058,6 +1061,9 @@
       "extensionNotLoaded": "無法套用 {{name}}（{{code}}）。此對話維持先前的擴充。",
       "extensionFailed": "無法變更 {{name}}。",
       "extensionAgentStopped": "變更後代理未能重新啟動。傳送訊息前請重新連接代理。",
+      "extensionToolsLocked": "{{name}} 從您的下一則訊息開始開啟，但此對話的設定檔關閉了它的部分工具。",
+      "extensionStillApplying": "{{name}} 的變更仍在進行。請稍後重新開啟此對話的擴充查看結果。",
+      "extensionOutcomeUnread": "{{name}} 的變更結果未知，也無法讀取目前設定。傳送訊息前請先確認。",
       "restored": "已還原所選項目。",
       "outcomeUnknown": "結果未知。已重新讀取目前狀態，如有需要請重新選擇。",
       "openFirst": "請在對話開啟後使用。",

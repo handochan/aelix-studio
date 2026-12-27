@@ -254,9 +254,16 @@ stores that value explicitly and the recovery UI identifies it as such.
 The extension panel sets one conversation's extensions to the app default, on or off (D04 A5).
 It appears when the conversation's agent was started with an installed set of extensions and its
 adapter advertises `extensions/overrides/list` and `set`. Each change needs one approval card and
-restarts the agent of that conversation, so it applies from the next message. The app default
-choice shows the default that Settings holds now. A running agent keeps the set and the defaults
-it was started with, so the panel offers to reconnect it when they differ. The contract is in
+restarts the agent of that conversation, so it applies from the next message and ends background
+commands. The row keeps its current setting until the change is in force. The app default choice
+shows the default that Settings holds now. A running agent keeps the set and the defaults it was
+started with, so the panel offers to reconnect it when they differ.
+
+A result is shown in the panel, or over the conversation if the panel is closed. When the agent did
+not start again, a notice above the composer stays until it does, and nothing is sent meanwhile. If
+the request ends before the change does, Studio reads the receipt for up to two more minutes and
+never sends the change again. The approval card is translated only when every line that ACP wrote is
+known. Otherwise the card shows ACP's own text. The contract is in
 [ACP’s override document](https://github.com/handochan/aelix-acp/blob/main/docs/studio-extension-overrides.md#session-relay).
 Studio’s copy of its vectors, `ExtensionOverrides/studio-7-extension-overrides-v1.json`, is
 byte-identical, and a test checks its SHA-256.

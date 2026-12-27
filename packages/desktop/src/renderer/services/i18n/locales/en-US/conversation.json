@@ -903,7 +903,7 @@
         "allow": "Change it",
         "reject": "Keep the current setting",
         "change": "{{extension}}: {{before}} → {{after}}",
-        "effect": "Aelix restarts this conversation's agent to apply this. Other conversations keep their setting."
+        "effect": "This takes effect now: Aelix restarts this conversation's agent, and its background commands stop. Other conversations keep their setting."
       }
     },
     "profile": {
@@ -957,6 +957,8 @@
       "followsApp": "App defaults",
       "count": "Set here: {{count}}",
       "effect": "A change applies from your next message. Once you approve it, Aelix restarts this conversation's agent.",
+      "profileLimits": "This conversation's profile keeps some tools off. That can include tools of an extension.",
+      "changing": "Changing to {{value}}...",
       "inherit": "App default ({{value}})",
       "inheritUnknown": "App default",
       "on": "On",
@@ -966,7 +968,8 @@
         "deferred": "Loads at its first command",
         "disabled": "Not loaded",
         "unavailable": "Not installed",
-        "error": "Could not load ({{code}})"
+        "error": "Could not load ({{code}})",
+        "unexpected": "Loaded although it is off"
       },
       "outdated": "Extensions or app defaults changed in Settings after this conversation's agent started. Reconnect the agent to use them here.",
       "empty": "No extensions are installed.",
@@ -1058,6 +1061,9 @@
       "extensionNotLoaded": "{{name}} could not be applied ({{code}}). This conversation keeps its previous extensions.",
       "extensionFailed": "{{name}} could not be changed.",
       "extensionAgentStopped": "The agent did not start again after the change. Reconnect it before you send a message.",
+      "extensionToolsLocked": "{{name}} is on from your next message, but this conversation's profile keeps some of its tools off.",
+      "extensionStillApplying": "The change to {{name}} is still running. Open this conversation's extensions again later to see the result.",
+      "extensionOutcomeUnread": "The result of changing {{name}} is unknown, and the current setting could not be read. Check it before you send a message.",
       "restored": "The selected items were restored.",
       "outcomeUnknown": "The result is unknown. The current state was read again; choose again if needed.",
       "openFirst": "Use this after the conversation is open.",

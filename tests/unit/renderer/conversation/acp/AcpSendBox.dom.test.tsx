@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { Message } from '@arco-design/web-react';
@@ -445,10 +445,11 @@ vi.mock('@/renderer/pages/conversation/platforms/acp/useAcpInitialMessage', () =
 }));
 type AelixOptions = { conversationId: string; enabled: boolean; hostState: string; onProfileApplied?: () => void };
 const { aelixControlsSpy } = vi.hoisted(() => ({ aelixControlsSpy: vi.fn() }));
+const aelixState = vi.hoisted(() => ({ writing: null as string | null, agentStopped: false }));
 vi.mock('@/renderer/pages/conversation/runtime/AelixSessionControls', () => ({
   useAelixSessionControls: (options: AelixOptions) => {
     aelixControlsSpy(options);
-    return { enabled: options.enabled };
+    return { enabled: options.enabled, ...aelixState };
   },
   AelixSessionPills: ({ controls }: { controls: { enabled: boolean } }) =>
     controls.enabled ? <div data-testid='aelix-session-pills' /> : null,
@@ -2046,6 +2047,7 @@ describe('AcpSendBox', () => {
     const BUSY_HINT = 'conversation.commandQueue.midturnBlocked';
 
     beforeEach(() => {
+      Object.assign(aelixState, { writing: null, agentStopped: false });
       runningInputMock.handlesSubmit = true;
       runtimeViewMock.refreshRuntime.mockReset().mockResolvedValue(runtimeViewMock);
       restartRuntimeInvokeMock.mockResolvedValue({ runtime: idleRuntime });
@@ -2120,6 +2122,49 @@ describe('AcpSendBox', () => {
       expect(runningInputPaused()).toBe(true);
       view.rerender(composer(false));
       expect(runningInputPaused()).toBe(false);
+    });
+
+    it('holds the composer while an approved extension change restarts the agent, and can stop it', async () => {
+      aelixState.writing = 'extension';
+      const view = render(composer(false));
+      expect(lastProps().loading).toBe(true);
+      expect(lastQueue()).toMatchObject({ holdExecution: true, runtimeGate: { isProcessing: true } });
+      await act(async () => {
+        await expect(sendHello()).resolves.toBe(false);
+      });
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+      // The card is answered already, so asking for an answer would be wrong.
+      expect(messageWarningMock).toHaveBeenLastCalledWith('conversation.aelixControls.status.applying');
+      view.rerender(composer(true));
+      expect(lastProps().sendDisabledTooltip).toBe(ANSWER_HINT);
+      await act(async () => lastProps().onStop());
+      expect(stopInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1', turn_id: '' });
+      aelixState.writing = null;
+      view.rerender(composer(false));
+      expect(lastProps().loading).toBe(false);
+    });
+
+    it('offers to reconnect an agent that an extension change left stopped, and sends nothing until then', async () => {
+      const STOPPED = 'conversation.aelixControls.notice.extensionAgentStopped';
+      aelixState.agentStopped = true;
+      const view = render(composer(false));
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent(STOPPED);
+      expect(notice).not.toHaveTextContent('AIONUI_STATE_INCONSISTENT');
+      expect(lastQueue().holdExecution).toBe(true);
+      expect(runningInputPaused()).toBe(true);
+      await act(async () => {
+        await expect(sendHello()).resolves.toBe(false);
+      });
+      expect(messageWarningMock).toHaveBeenLastCalledWith(STOPPED);
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+
+      await act(async () => within(notice).getByRole('button').click());
+      expect(restartRuntimeInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1' });
+      aelixState.agentStopped = false;
+      view.rerender(composer(false));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(lastQueue().holdExecution).toBe(false);
     });
 
     it('stops the turn, not the card, while a turn is active', async () => {

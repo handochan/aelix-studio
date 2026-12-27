@@ -18,6 +18,7 @@ const http = (value: unknown) => {
   const { status, body } = value as { status: number; body: unknown };
   return Response.json(body, { status });
 };
+const lost = () => Response.json({ success: false, code: 'EXT_OUTCOME_UNKNOWN', error: 'x' }, { status: 504 });
 const discovery = (requests = vector('discovery').withSnapshot, bindingId = 'b-21') =>
   Response.json({ success: true, data: { version: 1, bindingId, requests, notifications: [] } });
 const enqueue = (...replies: Response[]) => replies.forEach((entry) => fetcher.mockResolvedValueOnce(entry));
@@ -58,7 +59,7 @@ afterEach(() => {
 describe('extension overrides over the session relay', () => {
   it('uses the same vectors as ACP, byte for byte', () => {
     expect(createHash('sha256').update(readFileSync(VECTOR_FILE)).digest('hex')).toBe(
-      'b0dd9a3e37a3969d38d5348669dd0dd5a728948df356950308bd127b99aab6ec'
+      '4fd562c7ac9828cb0c03f26a635ebced500df6242ed751926cd5698c520bd637'
     );
   });
 
@@ -137,6 +138,7 @@ describe('extension overrides over the session relay', () => {
     ['extension-unavailable', { status: 'refused', reason: 'extension-unavailable' }],
     ['dedup-capacity', { status: 'refused', reason: 'dedup-capacity' }],
     ['apply-failed', { reason: 'apply-failed', extension: { code: 'load_failed', recovered: true } }],
+    ['retry-failed', { reason: 'apply-failed', extension: { code: 'load_failed', recovered: true } }],
     ['apply-stopped', { reason: 'apply-failed', extension: { code: 'cancelled', recovered: true } }],
     ['apply-closed', { reason: 'apply-failed', extension: { override: 'inherit', recovered: false } }],
   ])('reports %s as a definite outcome without sending again', async (id, expected) => {
@@ -154,12 +156,67 @@ describe('extension overrides over the session relay', () => {
 
   it('settles a lost reply from its receipt', async () => {
     await attach();
-    const lost = Response.json({ success: false, code: 'EXT_OUTCOME_UNKNOWN', error: 'x' }, { status: 504 });
-    const report = await change('set-off', lost, reply(vector('lookup-done').result));
+    const report = await change('set-off', lost(), reply(vector('lookup-done').result));
     expect(report.receipt).toBe('completed');
     expect(dataOf(report.outcome)).toEqual(vector('set-off').result);
     const [write, lookup] = sent();
     expect(lookup.payload).toEqual({ requestId: write.payload.requestId });
+  });
+
+  describe('when the change outlasts its request', () => {
+    const methods = () => sent().map(({ method }) => method.slice(method.lastIndexOf('/') + 1));
+    const pending = () => reply({ status: 'pending' });
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('waits for the receipt, then reads the list, and sends the change only once', async () => {
+      await attach();
+      const report = change('set-off', lost(), pending(), pending(), reply(vector('lookup-done').result));
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(methods()).toEqual(['set', 'lookup', 'lookup']);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(dataOf((await report).outcome)).toEqual(vector('set-off').result);
+      expect(methods()).toEqual(['set', 'lookup', 'lookup', 'lookup', 'list']);
+      const [write, ...lookups] = sent();
+      expect(lookups[2].payload).toEqual({ requestId: write.payload.requestId });
+    });
+
+    it('says that it still runs after two minutes', async () => {
+      await attach();
+      fetcher.mockImplementation(async (_path, init) => {
+        const { method } = JSON.parse(String(init.body)) as { method: string };
+        if (method.endsWith('/set')) return lost();
+        return method.endsWith('/lookup') ? pending() : reply(vector('list').result);
+      });
+      const report = session().setExtension('b-21', 'aelix-notes:notes', 'off');
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await report).toMatchObject({ outcome: { status: 'unknown' }, receipt: 'pending' });
+      expect(methods().filter((method) => method === 'lookup')).toHaveLength(60);
+      expect(methods().filter((method) => method === 'set')).toHaveLength(1);
+    });
+
+    it('stops asking when the conversation is left', async () => {
+      await attach();
+      const report = change('set-off', lost(), pending(), pending());
+      await vi.advanceTimersByTimeAsync(1_000);
+      owner.dispose();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((await report).outcome.status).toBe('stale');
+      expect(methods()).toEqual(['set', 'lookup']);
+    });
+  });
+
+  it('stops reading a list whose pages never end', async () => {
+    await attach();
+    const [first] = (vector('list').result as { extensions: Json[] }).extensions;
+    let page = 0;
+    fetcher.mockImplementation(async () => {
+      page += 1;
+      const extensionId = `aelix-notes:n${String(page).padStart(3, '0')}`;
+      return reply({ generation: 'g00000012-feed', extensions: [{ ...first, extensionId }], nextCursor: `o-${page}` });
+    });
+    expect((await session().listExtensions()).status).toBe('invalid-response');
+    expect(page).toBe(25);
   });
 
   it.each([

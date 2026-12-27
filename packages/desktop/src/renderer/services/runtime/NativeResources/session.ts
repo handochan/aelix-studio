@@ -70,6 +70,10 @@ const methods = {
   lookup: '_aelix/session/requests/lookup',
 } as const;
 
+/** Two minutes of receipt reads, on top of the two minutes that the Host waits for the reply itself. */
+const RECEIPT_READS = 60;
+const RECEIPT_INTERVAL_MS = 2_000;
+
 const kinds = ['tool', 'skill', 'mcp'] as const;
 type Method = keyof typeof methods;
 type WriteMethod = 'profilesUse' | 'setActiveTools' | 'selectionsSet' | 'extensionsSet';
@@ -310,6 +314,21 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
     return reply.status === 'success' ? reply.data : { status: 'unavailable' };
   }
 
+  /**
+   * An approved extension change restarts the agent, which can outlast the request. Its receipt then says how it
+   * ended. Reading a receipt never sends the change again.
+   */
+  async function settledReceipt<T>(read: () => Promise<Receipt<T>>): Promise<Receipt<T>> {
+    let receipt = await read();
+    for (let reads = 1; receipt.status === 'pending' && reads < RECEIPT_READS && !owner.aborted; reads++) {
+      // oxlint-disable-next-line no-await-in-loop -- wait for the change to end before asking again
+      await new Promise((resolve) => setTimeout(resolve, RECEIPT_INTERVAL_MS));
+      // oxlint-disable-next-line no-await-in-loop -- one read at a time
+      receipt = await read();
+    }
+    return receipt;
+  }
+
   async function mutate<T, State>(
     context: Binding | undefined,
     method: WriteMethod,
@@ -334,7 +353,10 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
         outcome,
         requestId,
         binding === context && context.capabilities.lookup
-          ? () => lookup(context, requestId, method, parse)
+          ? () => {
+              const read = () => lookup(context, requestId, method, parse);
+              return method === 'extensionsSet' ? settledReceipt(read) : read();
+            }
           : undefined,
         async (settled) => {
           if (owner.aborted) return staleBinding();

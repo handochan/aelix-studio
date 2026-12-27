@@ -4,7 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ExtensionApplied, ExtensionOverride, ResourceResult } from '@/renderer/services/runtime/NativeResources';
+import type {
+  ExtensionApplied,
+  ExtensionOverride,
+  ResourceRow,
+  SessionExtensions,
+  SessionSelections,
+  WriteReport,
+} from '@/renderer/services/runtime/NativeResources';
 import type { ControlsNotice } from '../AelixSessionControls/useAelixSessionControls';
 
 const APPLIED = { inherit: 'extensionInherited', on: 'extensionOn', off: 'extensionOff' } as const;
@@ -14,22 +21,44 @@ const NOT_APPROVED = {
   unanswered: 'extensionUnanswered',
 } as const;
 
+/** The change and its recovery both failed, so the conversation has no agent session until it reconnects. */
+export const AGENT_STOPPED = 'extensionAgentStopped';
+
+/** The profile in use keeps this tool off, whatever its extension does. It can also lock a tool on. */
+export function lockedOffByProfile({ lock }: ResourceRow): boolean {
+  return lock?.reason === 'profile-locked' && !lock.value;
+}
+
+/** Whether a change brought tools that the profile keeps off. A tool row does not name its extension. */
+export function bringsLockedTools(before?: SessionSelections, after?: SessionSelections): boolean {
+  if (!before || !after) return false;
+  const known = new Set(before.items.map(({ key }) => key));
+  return after.items.some((row) => !known.has(row.key) && lockedOffByProfile(row));
+}
+
 /** What the user reads after asking for `value` for the extension shown as `name`. */
 export function extensionNotice(
-  outcome: ResourceResult<ExtensionApplied>,
+  { outcome, receipt }: WriteReport<ExtensionApplied, SessionExtensions>,
+  value: ExtensionOverride,
   name: string,
-  value: ExtensionOverride
+  /** `reread`: the state shown now was read after the change. `toolsLocked`: see `bringsLockedTools`. */
+  { reread, toolsLocked }: { reread: boolean; toolsLocked: boolean }
 ): ControlsNotice {
   const values = { name };
   switch (outcome.status) {
     case 'success':
-      return { tone: 'success', key: APPLIED[value], values };
+      return toolsLocked
+        ? { tone: 'warning', key: 'extensionToolsLocked', values }
+        : { tone: 'success', key: APPLIED[value], values };
     case 'unknown':
-      return { tone: 'warning', key: 'outcomeUnknown' };
+      if (receipt === 'pending') return { tone: 'warning', key: 'extensionStillApplying', values };
+      return reread
+        ? { tone: 'warning', key: 'outcomeUnknown' }
+        : { tone: 'warning', key: 'extensionOutcomeUnread', values };
     case 'detached':
       return { tone: 'info', key: 'openFirst' };
     case 'stale':
-      return { tone: 'warning', key: 'stale' };
+      return { tone: 'warning', key: reread ? 'stale' : 'notSent' };
     case 'unauthenticated':
       return { tone: 'warning', key: 'signIn' };
     case 'unsupported':
@@ -39,6 +68,8 @@ export function extensionNotice(
   switch (outcome.reason) {
     case 'busy':
       return { tone: 'warning', key: outcome.cause === 'children-running' ? 'extensionAgentsRunning' : 'busy' };
+    case 'EXT_UNAVAILABLE':
+      return { tone: 'warning', key: 'notSent' };
     case 'profile-changed':
       return { tone: 'warning', key: 'extensionProfileChanged', values };
     case 'extension-unavailable':
@@ -57,6 +88,3 @@ export function extensionNotice(
       return { tone: 'error', key: 'extensionFailed', values };
   }
 }
-
-/** The change and its recovery both failed, so the conversation has no agent session until it reconnects. */
-export const AGENT_STOPPED = 'extensionAgentStopped';

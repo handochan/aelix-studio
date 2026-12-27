@@ -6,6 +6,8 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ipcBridge } from '@/common';
+import type { EnsureConversationRuntimeResponse } from '@/common/types/platform/acpTypes';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -19,6 +21,11 @@ import {
 import ProfileChangeCard from '@/renderer/pages/conversation/runtime/AelixSessionControls/ProfileChangeCard';
 import RecoveryCard from '@/renderer/pages/conversation/runtime/AelixSessionControls/RecoveryCard';
 import { restorePlan } from '@/renderer/pages/conversation/runtime/AelixSessionControls/useAelixSessionControls';
+import {
+  ensureConversationRuntime,
+  notifyConversationRuntimeReady,
+  resetEnsureConversationRuntimeStateForTests,
+} from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import type {
   ProfileCatalogView,
   ResourceFailure,
@@ -295,6 +302,84 @@ describe('Aelix conversation controls: attach and availability', () => {
 
     expect(await screen.findByTestId('aelix-profile-list')).toBeInTheDocument();
     expect(postsOf(USE).length + postsOf(SET_TOOLS).length).toBe(0);
+  });
+
+  describe('when the agent becomes ready while the host stays idle', () => {
+    const reads = () => fetchMock.mock.calls.filter(([, init]) => init.method === 'GET').length;
+
+    afterEach(() => resetEnsureConversationRuntimeStateForTests());
+
+    it('reads a conversation that was opened before its session was up', async () => {
+      const { promise, resolve: sessionIsUp } = Promise.withResolvers<EnsureConversationRuntimeResponse>();
+      const ensure = vi.spyOn(ipcBridge.conversation.ensureRuntime, 'invoke').mockReturnValue(promise);
+      discovery = () => failure(409, 'EXT_NO_LIVE_TASK');
+      render(<Routed hostState='idle' />);
+      const opened = ensureConversationRuntime('c-17');
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent(`${K}.summary.openFirst`);
+
+      discovery = discovered;
+      sessionIsUp({} as EnsureConversationRuntimeResponse);
+      await act(async () => void (await opened));
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent('quiet');
+      expect(posts.every(({ method }) => method === LIST || method === SELECTIONS)).toBe(true);
+      ensure.mockRestore();
+    });
+
+    it('reads the lists of a new binding, and not those it already shows', async () => {
+      render(<Routed />);
+      await settle();
+      const [before, lists] = [reads(), posts.length];
+      act(() => notifyConversationRuntimeReady('c-17'));
+      act(() => notifyConversationRuntimeReady('c-other'));
+      await settle();
+      expect([reads(), posts.length]).toEqual([before + 1, lists]);
+
+      const restarted = fixture<{ data: { bindingId: string } }>('relay-discovery', '/response/body');
+      restarted.data.bindingId = 'b-restarted';
+      discovery = () => Response.json(restarted);
+      state.activeAgent = 'writer';
+      state.activeRef = WRITER;
+      act(() => notifyConversationRuntimeReady('c-17'));
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent('writer');
+      expect(posts.at(-1)?.bindingId).toBe('b-restarted');
+    });
+
+    it('reads the lists again that could not be read before', async () => {
+      const readable = replies.get(LIST)!;
+      replies.set(LIST, () => relay({ accepted: false, reason: 'unreadable' }));
+      render(<Routed />);
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent(`${K}.summary.readFailed`);
+      replies.set(LIST, readable);
+      act(() => notifyConversationRuntimeReady('c-17'));
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent('quiet');
+    });
+
+    it('shows the lists again after a visit to another conversation', async () => {
+      const view = render(<Routed />);
+      await settle();
+      view.rerender(<Routed conversationId='c-18' />);
+      view.rerender(<Routed conversationId='c-17' />);
+      act(() => notifyConversationRuntimeReady('c-17'));
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent('quiet');
+    });
+
+    it('still shows the lists when it is told twice at once', async () => {
+      discovery = () => failure(409, 'EXT_NO_LIVE_TASK');
+      render(<Routed />);
+      await settle();
+      discovery = discovered;
+      act(() => notifyConversationRuntimeReady('c-17'));
+      await act(async () => void (await Promise.resolve()));
+      act(() => notifyConversationRuntimeReady('c-17'));
+      await settle();
+      expect(screen.getByTestId('aelix-profile-pill')).toHaveTextContent('quiet');
+    });
   });
 
   it('shows an update-required state when the host does not offer the relay', async () => {

@@ -63,7 +63,7 @@ describe('extension change card', () => {
     const text = show(id);
     expect(text).toContain('Change this extension for this conversation?');
     expect(text).toContain(change);
-    expect(text).toContain("Aelix restarts this conversation's agent to apply this.");
+    expect(text).toContain("Aelix restarts this conversation's agent, and its background commands stop.");
   });
 
   it("uses the user's language instead of the lines that ACP wrote", async () => {
@@ -78,6 +78,9 @@ describe('extension change card', () => {
     ['another setting', 'Setting: inherit → off.', 'Setting: inherit → always.'],
     ['another ID', 'Extension: "aelix-notes:notes"', 'Extension: "aelix notes"'],
     ['a missing line', 'App default: on (unchanged).\n', ''],
+    ['another consequence', 'and its background commands stop.', 'and its files are deleted.'],
+    ['another permission mode', 'Writes need approval: yes (unchanged).', 'Writes need approval: yes → no.'],
+    ['one more line', 'Other conversations keep their setting.', 'Other conversations keep their setting.\nMore.'],
   ])('shows the text as it came when it has %s', (_case, line, other) => {
     const original = CARD.description.join('\n');
     expect(original).toContain(line);

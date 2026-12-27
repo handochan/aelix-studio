@@ -905,7 +905,7 @@
         "allow": "Değiştir",
         "reject": "Geçerli ayarı koru",
         "change": "{{extension}}: {{before}} → {{after}}",
-        "effect": "Aelix bunu uygulamak için bu sohbetin aracısını yeniden başlatır. Diğer sohbetler ayarlarını korur."
+        "effect": "Bu hemen geçerli olur: Aelix bu sohbetin aracısını yeniden başlatır ve arka plan komutları durur. Diğer sohbetler ayarlarını korur."
       }
     },
     "profile": {
@@ -959,6 +959,8 @@
       "followsApp": "Uygulama varsayılanları",
       "count": "Burada ayarlanan: {{count}}",
       "effect": "Değişiklik bir sonraki mesajınızdan itibaren geçerli olur. Onayladığınızda Aelix bu sohbetin aracısını yeniden başlatır.",
+      "profileLimits": "Bu sohbetin profili bazı araçları kapalı tutuyor. Bunlar arasında bir uzantının araçları da olabilir.",
+      "changing": "Değiştiriliyor: {{value}}...",
       "inherit": "Uygulama varsayılanı ({{value}})",
       "inheritUnknown": "Uygulama varsayılanı",
       "on": "Açık",
@@ -968,7 +970,8 @@
         "deferred": "İlk komutunda yüklenir",
         "disabled": "Yüklenmedi",
         "unavailable": "Kurulu değil",
-        "error": "Yüklenemedi ({{code}})"
+        "error": "Yüklenemedi ({{code}})",
+        "unexpected": "Kapalı olduğu hâlde yüklendi"
       },
       "outdated": "Bu sohbetin aracısı başladıktan sonra Ayarlar'da uzantılar veya uygulama varsayılanları değişti. Burada kullanmak için aracıyı yeniden bağlayın.",
       "empty": "Kurulu uzantı yok.",
@@ -1060,6 +1063,9 @@
       "extensionNotLoaded": "{{name}} uygulanamadı ({{code}}). Bu sohbet önceki uzantılarını koruyor.",
       "extensionFailed": "{{name}} değiştirilemedi.",
       "extensionAgentStopped": "Aracı değişiklikten sonra yeniden başlamadı. Mesaj göndermeden önce aracıyı yeniden bağlayın.",
+      "extensionToolsLocked": "{{name}} bir sonraki mesajınızdan itibaren açık, ancak bu sohbetin profili bazı araçlarını kapalı tutuyor.",
+      "extensionStillApplying": "{{name}} değişikliği hâlâ sürüyor. Sonucu görmek için bu sohbetin uzantılarını daha sonra yeniden açın.",
+      "extensionOutcomeUnread": "{{name}} değişikliğinin sonucu bilinmiyor ve geçerli ayar okunamadı. Mesaj göndermeden önce kontrol edin.",
       "restored": "Seçilen öğeler geri yüklendi.",
       "outcomeUnknown": "Sonuç bilinmiyor. Geçerli durum yeniden okundu; gerekirse yeniden seçin.",
       "openFirst": "Bunu sohbet açıldıktan sonra kullanın.",

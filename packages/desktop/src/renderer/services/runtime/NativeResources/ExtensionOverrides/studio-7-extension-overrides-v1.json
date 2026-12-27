@@ -42,8 +42,8 @@
   "purpose":"extension-override",
   "title":"Change this extension for this conversation?",
   "kind":"execute",
-  "description":["Extension: \"aelix-notes:notes\"","Setting: inherit → off.","Loaded: yes → no.","App default: on (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
-  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-notes:notes","override":{"before":"inherit","after":"off"},"loaded":{"before":true,"after":false},"defaultEnabled":true},
+  "description":["Extension: \"aelix-notes:notes\"","Setting: inherit → off.","Enabled: yes → no.","App default: on (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","This takes effect now: the agent of this conversation restarts, and its background commands stop.","Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-notes:notes","override":{"before":"inherit","after":"off"},"enabled":{"before":true,"after":false},"defaultEnabled":true},
   "options":[{"optionId":"allow-once","name":"Change it","kind":"allow_once"},{"optionId":"reject-once","name":"Keep the current setting","kind":"reject_once"}]
  },
  "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
@@ -53,8 +53,8 @@
  "id":"set-on",
  "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-calendar:calendar","value":"on","requestId":"019aa123-0001-7000-8000-000000000102"}},
  "card":{
-  "description":["Extension: \"aelix-calendar:calendar\"","Setting: inherit → on.","Loaded: no → yes.","App default: off (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
-  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-calendar:calendar","override":{"before":"inherit","after":"on"},"loaded":{"before":false,"after":true},"defaultEnabled":false}
+  "description":["Extension: \"aelix-calendar:calendar\"","Setting: inherit → on.","Enabled: no → yes.","App default: off (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","This takes effect now: the agent of this conversation restarts, and its background commands stop.","Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-calendar:calendar","override":{"before":"inherit","after":"on"},"enabled":{"before":false,"after":true},"defaultEnabled":false}
  },
  "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
  "result":{"accepted":true,"generation":"g00000012-feed","extension":{"extensionId":"aelix-calendar:calendar","defaultEnabled":false,"override":"on","desiredEnabled":true,"state":"active","reason":null}}
@@ -64,8 +64,8 @@
  "on":"set-off",
  "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-notes:notes","value":"inherit","requestId":"019aa123-0001-7000-8000-000000000103"}},
  "card":{
-  "description":["Extension: \"aelix-notes:notes\"","Setting: off → inherit.","Loaded: no → yes.","App default: on (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
-  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-notes:notes","override":{"before":"off","after":"inherit"},"loaded":{"before":false,"after":true},"defaultEnabled":true}
+  "description":["Extension: \"aelix-notes:notes\"","Setting: off → inherit.","Enabled: no → yes.","App default: on (unchanged).","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","This takes effect now: the agent of this conversation restarts, and its background commands stop.","Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-notes:notes","override":{"before":"off","after":"inherit"},"enabled":{"before":false,"after":true},"defaultEnabled":true}
  },
  "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
  "result":{"accepted":true,"generation":"g00000012-feed","extension":{"$fixture":"list#/result/extensions/1"}}
@@ -80,8 +80,8 @@
  "id":"clear-not-installed",
  "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-retired:retired","value":"inherit","requestId":"019aa123-0001-7000-8000-000000000105"}},
  "card":{
-  "description":["Extension: \"aelix-retired:retired\"","Setting: on → inherit.","Loaded: no (unchanged).","App default: none, not installed.","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","The agent of this conversation restarts. Other conversations keep their setting.","Change this extension for this conversation?"],
-  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-retired:retired","override":{"before":"on","after":"inherit"},"loaded":{"before":false,"after":false},"defaultEnabled":null}
+  "description":["Extension: \"aelix-retired:retired\"","Setting: on → inherit.","Enabled: no (unchanged).","App default: none, not installed.","Permission mode: Ask (unchanged). Writes need approval: yes (unchanged).","This takes effect now: the agent of this conversation restarts, and its background commands stop.","Other conversations keep their setting.","Change this extension for this conversation?"],
+  "consent":{"permissionMode":{"before":"default","after":"default"},"writesNeedApproval":{"before":true,"after":true},"extensionId":"aelix-retired:retired","override":{"before":"on","after":"inherit"},"enabled":{"before":false,"after":false},"defaultEnabled":null}
  },
  "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
  "result":{"accepted":true,"generation":"g00000012-feed","extension":null}
@@ -152,6 +152,12 @@
  "given":"the-extension-did-not-load",
  "on":"set-on",
  "result":{"accepted":false,"reason":"apply-failed","code":"load_failed","override":"inherit","recovered":true,"failedExtensionId":"aelix-calendar:calendar"}
+},
+{
+ "id":"retry-failed",
+ "given":"the-extension-already-did-not-load",
+ "post":{"bindingId":"b-21","method":"_aelix/session/extensions/overrides/set","payload":{"extensionId":"aelix-notes:notes","value":"on","requestId":"019aa123-0001-7000-8000-000000000108"}},
+ "result":{"accepted":false,"reason":"apply-failed","code":"load_failed","override":"inherit","recovered":true,"failedExtensionId":"aelix-notes:notes"}
 },
 {
  "id":"apply-stopped",

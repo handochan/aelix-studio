@@ -5,18 +5,22 @@
  */
 
 import type { ExtensionListing, StudioExtensionsReply } from '@aionui/web-host';
+import { Message } from '@arco-design/web-react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createInstance } from 'i18next';
 import React from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MobileActionSheet from '@/renderer/components/chat/MobileActionSheet';
+import type { AelixSessionControls } from '@/renderer/pages/conversation/runtime/AelixSessionControls/useAelixSessionControls';
 import {
   AelixSessionDrawer,
   AelixSessionPills,
   aelixSheetEntries,
   useAelixSessionControls,
 } from '@/renderer/pages/conversation/runtime/AelixSessionControls';
+import { notifyConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import enConversation from '@/renderer/services/i18n/locales/en-US/conversation.json';
 import type { HostTurnState } from '@/renderer/services/runtime/RunningInput/decideSend';
 import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
@@ -31,10 +35,9 @@ void i18n.init({
 });
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t, i18n }) }));
 
-const restart = vi.hoisted(() => vi.fn<() => Promise<void>>());
-vi.mock('@/renderer/components/agent/AcpRuntimeRestartButton', () => ({
-  useAcpRuntimeRestart: () => ({ restart, restarting: false }),
-}));
+const runtime = vi.hoisted(() => ({ restart: vi.fn<() => Promise<void>>(), restarting: false }));
+const { restart } = runtime;
+vi.mock('@/renderer/components/agent/AcpRuntimeRestartButton', () => ({ useAcpRuntimeRestart: () => runtime }));
 
 vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/common/adapter/httpBridge')>()),
@@ -45,6 +48,7 @@ vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
 
 const LIST = '_aelix/session/extensions/overrides/list';
 const SET = '_aelix/session/extensions/overrides/set';
+const LOOKUP = '_aelix/session/requests/lookup';
 const NOTES = 'aelix-notes:notes';
 const CALENDAR = 'aelix-calendar:calendar';
 type Row = { extensionId: string; defaultEnabled: boolean | null; override: string } & Json;
@@ -55,12 +59,35 @@ const relay = (result: unknown) => Response.json({ success: true, data: { result
 
 let requests: unknown;
 let bindingId: string;
+/** The host has no running agent for this conversation. */
+let detached: boolean;
 let extensions: () => unknown;
 let answer: () => unknown;
+let receipt: () => unknown;
+let tools: () => unknown;
 /** Holds the change open, as the approval card and the restart do. */
 let gate: Promise<void> | undefined;
 const posts: { bindingId: string; method: string; payload: Json }[] = [];
 const changes = () => posts.filter(({ method }) => method === SET).map(({ payload }) => payload);
+const lost = () => Response.json({ success: false, code: 'EXT_OUTCOME_UNKNOWN', error: 'x' }, { status: 504 });
+
+/** The tool rows of the v0.1.1 worker under a profile with `tools: [read]`: a lock can keep a tool on or off. */
+const toolRow = (key: string, locked?: 'on' | 'off') => ({
+  ...{ key, label: key, role: 'item', loaded: true, saved: true, decidedBy: null, applied: true },
+  ...{ inForce: locked !== 'off', live: locked !== 'off', pending: false, problem: null },
+  lock: locked ? { kind: 'profile', value: locked === 'on', reason: 'profile-locked' } : null,
+});
+const toolList = (...items: ReturnType<typeof toolRow>[]) => ({
+  ...(d16Result('selections-list-tool-first') as Json),
+  ...{ items, nextCursor: null, activeTools: null, toolOverride: null },
+});
+/** The rows of the extensions list with one of them changed. */
+const withRow = (index: number, change: Partial<Row> & Json) => {
+  const next = listing();
+  Object.assign(next.extensions[index], change);
+  return next;
+};
+const turnedOff = () => withRow(1, (vector('set-off').result as { extension: Row }).extension);
 
 /** What the app itself has installed, over the desktop window's own channel. */
 const installed = vi.fn<() => Promise<StudioExtensionsReply>>();
@@ -120,30 +147,60 @@ async function choose(id: string, label: string) {
   await settle();
 }
 const notice = () => screen.getByTestId('aelix-controls-notice').textContent;
+const closePanel = async () => {
+  fireEvent.click(screen.getByTestId('aelix-extensions-pill'));
+  await panelGone();
+};
+/** The popover leaves the page after its closing animation. */
+const panelGone = () => waitFor(() => expect(screen.queryByTestId('aelix-extensions-panel')).toBeNull());
+/** Hold the change open until the returned function is called, as an unanswered card does. */
+const holdChange = () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  gate = promise;
+  return async () => {
+    resolve();
+    await settle();
+  };
+};
+const told = (['success', 'info', 'warning', 'error'] as const).map(
+  (tone) => [tone, vi.spyOn(Message, tone).mockReturnValue(() => undefined)] as const
+);
+/** What was shown over the conversation, with its tone. */
+const messages = () => told.flatMap(([tone, spy]) => spy.mock.calls.map(([text]) => [tone, text]));
 
 beforeEach(() => {
   posts.length = 0;
   requests = vector('discovery').withSnapshot;
   bindingId = 'b-21';
+  detached = false;
   extensions = () => listing();
   answer = () => vector('set-off').result;
+  receipt = () => ({ status: 'unknown' });
+  tools = () => toolList(toolRow('read'));
   gate = undefined;
+  runtime.restarting = false;
+  told.forEach(([, spy]) => spy.mockClear());
   installed.mockReset().mockResolvedValue(app(CURRENT));
   restart.mockReset().mockResolvedValue(undefined);
   window.__studioExtensions = { request: installed };
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
     if (init.method === 'GET') {
+      if (detached) return Response.json({ success: false, code: 'EXT_NO_LIVE_TASK', error: 'x' }, { status: 409 });
       return Response.json({ success: true, data: { version: 1, bindingId, requests, notifications: [] } });
     }
     const post = JSON.parse(String(init.body)) as (typeof posts)[number];
     posts.push(post);
-    if (post.method === LIST) return relay(extensions());
+    if (post.method === LIST) return relay(await extensions());
     if (post.method === SET) {
       await gate;
-      return relay(answer());
+      const result = answer();
+      return result instanceof Response ? result : relay(result);
     }
+    if (post.method === LOOKUP) return relay(receipt());
     if (post.method.endsWith('/profiles/list')) return relay({ ...(d16Result('profiles-list-page-2') as Json) });
-    if (post.method.endsWith('/selections/list')) return relay(d16Result('selections-list-skill'));
+    if (post.method.endsWith('/selections/list')) {
+      return relay(post.payload.kind === 'tool' ? tools() : d16Result('selections-list-skill'));
+    }
     return Response.json({ success: false, code: 'INTERNAL_ERROR', error: 'x' }, { status: 500 });
   });
 });
@@ -222,11 +279,7 @@ describe('extensions panel', () => {
     // The restarted agent reports the new default under a new binding.
     restart.mockImplementation(async () => {
       bindingId = 'b-22';
-      extensions = () => {
-        const next = listing();
-        Object.assign(next.extensions[1], { defaultEnabled: false, desiredEnabled: false, state: 'disabled' });
-        return next;
-      };
+      extensions = () => withRow(1, { defaultEnabled: false, desiredEnabled: false, state: 'disabled' });
     });
     fireEvent.click(panel.getByTestId('aelix-extensions-reconnect'));
     await settle();
@@ -239,6 +292,57 @@ describe('extensions panel', () => {
     installed.mockResolvedValue(app(CURRENT, 'g00000013-beef'));
     const { panel } = await openPanel();
     expect(panel.getByTestId('aelix-extensions-outdated')).toBeTruthy();
+  });
+
+  it('names no app default for an extension that was removed in Settings', async () => {
+    installed.mockResolvedValue(app([CURRENT[1]], 'g00000013-beef'));
+    const { panel } = await openPanel();
+    expect(choices(NOTES)[0]).toEqual(['App default', true, false]);
+    expect(row(NOTES).getByTestId('aelix-extension-state').textContent).toBe('Loaded');
+    expect(panel.getByTestId('aelix-extensions-outdated')).toBeTruthy();
+  });
+
+  it('names every entry point of one installed pack', async () => {
+    installed.mockResolvedValue(app([CURRENT[0], entry(NOTES, 'Notes sync', true), CURRENT[1]]));
+    await openPanel();
+    expect(row(NOTES).getByText('Notes, Notes sync')).toBeTruthy();
+  });
+
+  it.each([
+    ['could not be loaded', 'load_failed', 'Could not load (load_failed)'],
+    ['is loaded although it is off', 'unexpectedly_loaded', 'Loaded although it is off'],
+  ])('says that an extension %s', async (_case, reason, text) => {
+    extensions = () => withRow(1, { state: 'error', reason });
+    await openPanel();
+    expect(row(NOTES).getByTestId('aelix-extension-state').textContent).toBe(text);
+  });
+
+  it('says that the profile keeps tools off, but not that it keeps some on', async () => {
+    tools = () => toolList(toolRow('read', 'on'));
+    const view = await openPanel();
+    expect(view.panel.queryByTestId('aelix-extensions-profile')).toBeNull();
+    view.unmount();
+    tools = () => toolList(toolRow('bash', 'off'), toolRow('read', 'on'));
+    const { panel } = await openPanel();
+    expect(panel.getByTestId('aelix-extensions-profile').textContent).toBe(
+      "This conversation's profile keeps some tools off. That can include tools of an extension."
+    );
+  });
+
+  it('lets nothing be chosen while the agent reconnects', async () => {
+    runtime.restarting = true;
+    await openPanel();
+    expect(choices(NOTES).every(([, , disabled]) => disabled)).toBe(true);
+  });
+
+  it('does not show the list of a replaced binding while the new one is read', async () => {
+    await openPanel();
+    bindingId = 'b-22';
+    extensions = () => new Promise(() => undefined);
+    act(() => notifyConversationRuntimeReady('c-17'));
+    await settle();
+    expect(screen.getByTestId('aelix-extensions-panel')).toBeTruthy();
+    expect(screen.queryByTestId(`aelix-extension-${NOTES}`)).toBeNull();
   });
 
   it('falls back to what the agent reports when the app list cannot be read', async () => {
@@ -278,30 +382,32 @@ describe('extensions panel', () => {
 
 describe('changing an extension', () => {
   it('sends the choice once, waits for the approval, and then says when it applies', async () => {
-    const { promise, resolve: release } = Promise.withResolvers<void>();
-    gate = promise;
+    const release = holdChange();
     await openPanel();
     await choose(NOTES, 'Off');
-    // The approval card is open in the conversation. The choice is shown, and nothing else can be chosen.
+    // The approval card is open in the conversation. The setting is still the old one, and only that is selected.
     expect(screen.getByTestId('aelix-controls-writing').textContent).toContain('answer it in the conversation');
-    expect(choices(NOTES)[2]).toEqual(['Off', true, true]);
+    expect(choices(NOTES)).toEqual([
+      ['App default (on)', true, true],
+      ['On', false, true],
+      ['Off', false, true],
+    ]);
+    expect(row(NOTES).getByTestId('aelix-extension-changing').textContent).toBe('Changing to Off...');
+    expect(row(CALENDAR).queryByTestId('aelix-extension-changing')).toBeNull();
     expect(choices(CALENDAR).every(([, , disabled]) => disabled)).toBe(true);
     await choose(CALENDAR, 'On');
     expect(changes()).toHaveLength(1);
 
-    extensions = () => {
-      const next = listing();
-      next.extensions[1] = (vector('set-off').result as { extension: Row }).extension;
-      return next;
-    };
+    extensions = turnedOff;
     const toolReads = posts.filter(({ method }) => method.endsWith('/selections/list')).length;
-    release();
-    await settle();
+    await release();
     expect(changes()).toEqual([
       { extensionId: NOTES, value: 'off', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
     ]);
     expect(notice()).toBe('Notes is off in this conversation. This applies from your next message.');
     expect(choices(NOTES)[2]).toEqual(['Off', true, false]);
+    expect(row(NOTES).queryByTestId('aelix-extension-changing')).toBeNull();
+    expect(messages()).toEqual([]);
     // The restart replaced the tools and profiles too.
     expect(posts.filter(({ method }) => method.endsWith('/selections/list')).length).toBeGreaterThan(toolReads);
   });
@@ -316,12 +422,97 @@ describe('changing an extension', () => {
     expect(changes()).toEqual([]);
   });
 
+  it('tells the result over the conversation once answering the card has closed the panel', async () => {
+    const release = holdChange();
+    await openPanel();
+    await choose(NOTES, 'Off');
+    await closePanel();
+    await release();
+    expect(messages()).toEqual([
+      ['success', 'Notes is off in this conversation. This applies from your next message.'],
+    ]);
+    fireEvent.click(screen.getByTestId('aelix-extensions-pill'));
+    await settle();
+    expect(screen.queryByTestId('aelix-controls-notice')).toBeNull();
+  });
+
+  it('still says which change is running when the panel is opened again', async () => {
+    const release = holdChange();
+    await openPanel();
+    await choose(NOTES, 'Off');
+    await closePanel();
+    fireEvent.click(screen.getByTestId('aelix-extensions-pill'));
+    await settle();
+    expect(row(NOTES).getByTestId('aelix-extension-changing').textContent).toBe('Changing to Off...');
+    await release();
+    expect(row(NOTES).queryByTestId('aelix-extension-changing')).toBeNull();
+  });
+
+  it('keeps the arrow keys inside one extension', async () => {
+    const user = userEvent.setup();
+    await openPanel();
+    const [inherit, on] = row(CALENDAR).getAllByRole('radio');
+    inherit.focus();
+    await user.keyboard('{ArrowRight}');
+    await settle();
+    expect(changes()).toMatchObject([{ extensionId: CALENDAR, value: 'on' }]);
+    posts.length = 0;
+    on.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    await settle();
+    expect(changes().every(({ extensionId }) => extensionId === CALENDAR)).toBe(true);
+  });
+
+  it('keeps the focus in the panel, so that Escape still closes it', async () => {
+    const release = holdChange();
+    await openPanel();
+    row(NOTES).getAllByRole('radio')[2].focus();
+    await choose(NOTES, 'Off');
+    expect(screen.getByTestId('aelix-extensions-panel').contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await panelGone();
+    expect(screen.getByTestId('aelix-extensions-pill').contains(document.activeElement)).toBe(true);
+    await release();
+  });
+
+  it('gives the focus back to the row, unless the user has moved on', async () => {
+    let release = holdChange();
+    const { panel } = await openPanel();
+    await choose(NOTES, 'Off');
+    extensions = turnedOff;
+    await release();
+    expect(document.activeElement).toBe(row(NOTES).getAllByRole('radio')[2]);
+
+    release = holdChange();
+    await choose(NOTES, 'App default (on)');
+    const settings = panel.getByTestId('aelix-extensions-settings');
+    settings.focus();
+    await release();
+    expect(document.activeElement).toBe(settings);
+  });
+
+  it.each([
+    [
+      'locks',
+      'off',
+      "Notes is on from your next message, but this conversation's profile keeps some of its tools off.",
+    ],
+    ['lists', 'on', 'Notes is on in this conversation. This applies from your next message.'],
+  ] as const)('says whether its tools can be used when the profile %s them', async (_case, locked, text) => {
+    extensions = turnedOff;
+    tools = () => toolList(toolRow('bash', 'off'), toolRow('read', 'on'));
+    answer = () => ({ accepted: true, generation: 'g00000012-feed', extension: on });
+    const on = { ...listing().extensions[1], override: 'on' };
+    const release = holdChange();
+    await openPanel();
+    await choose(NOTES, 'On');
+    tools = () => toolList(toolRow('bash', 'off'), toolRow('notes_add', locked), toolRow('read', 'on'));
+    await release();
+    expect(notice()).toBe(text);
+  });
+
   it('returns to the app default with the third choice', async () => {
-    extensions = () => {
-      const next = listing();
-      next.extensions[1] = (vector('set-off').result as { extension: Row }).extension;
-      return next;
-    };
+    extensions = turnedOff;
     answer = () => vector('set-inherit').result;
     await openPanel();
     await choose(NOTES, 'App default (on)');
@@ -349,6 +540,7 @@ describe('changing an extension', () => {
     ['dedup-capacity', 'Notes could not be changed.'],
     ['apply-failed', 'Notes could not be applied (load_failed). This conversation keeps its previous extensions.'],
     ['apply-stopped', 'Cancelled. Notes keeps its setting.'],
+    ['retry-failed', 'Notes could not be applied (load_failed). This conversation keeps its previous extensions.'],
   ])('explains %s and keeps the previous choice', async (id, text) => {
     answer = () => vector(id).result;
     await openPanel();
@@ -356,6 +548,141 @@ describe('changing an extension', () => {
     expect(notice()).toBe(text);
     expect(choices(NOTES)[0]).toEqual(['App default (on)', true, false]);
     expect(changes()).toHaveLength(1);
+  });
+
+  it('says that nothing was sent when the host held the change back', async () => {
+    answer = () => Response.json({ success: false, code: 'EXT_UNAVAILABLE', error: 'x' }, { status: 409 });
+    await openPanel();
+    await choose(NOTES, 'Off');
+    expect(notice()).toContain('The change was not sent to Aelix, so nothing changed.');
+  });
+
+  it.each([
+    ['an unknown receipt', 'The result is unknown. The current state was read again; choose again if needed.'],
+    [
+      'an unknown receipt and an unreadable list',
+      'The result of changing Notes is unknown, and the current setting could not be read. Check it before you send a message.',
+    ],
+  ])('does not claim a result after %s', async (_case, text) => {
+    const release = holdChange();
+    answer = lost;
+    await openPanel();
+    await choose(NOTES, 'Off');
+    if (text.includes('could not be read')) extensions = () => vector('unreadable').result;
+    await release();
+    expect(notice()).toBe(text);
+    expect(changes()).toHaveLength(1);
+  });
+
+  it('keeps applying until the receipt of a slow change is there, then shows what was read', async () => {
+    answer = lost;
+    receipt = () => ({ status: 'pending' });
+    await openPanel();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      fireEvent.click(row(NOTES).getAllByRole('radio')[2]);
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByTestId('aelix-controls-writing')).toBeTruthy();
+      expect(choices(NOTES)[0]).toEqual(['App default (on)', true, true]);
+      receipt = () => vector('lookup-done').result;
+      extensions = turnedOff;
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(notice()).toBe('Notes is off in this conversation. This applies from your next message.');
+    expect(choices(NOTES)[2]).toEqual(['Off', true, false]);
+    expect(changes()).toHaveLength(1);
+  });
+
+  it('closes a result that was read', async () => {
+    await openPanel();
+    await choose(NOTES, 'Off');
+    fireEvent.click(within(screen.getByTestId('aelix-controls-notice')).getByRole('button'));
+    expect(screen.queryByTestId('aelix-controls-notice')).toBeNull();
+  });
+
+  it('does not reconnect the agent in the middle of a change', async () => {
+    installed.mockResolvedValue(app(CURRENT, 'g00000013-beef'));
+    const release = holdChange();
+    await openPanel();
+    await choose(NOTES, 'Off');
+    expect(screen.getByTestId<HTMLButtonElement>('aelix-extensions-reconnect').disabled).toBe(true);
+    await release();
+    expect(screen.getByTestId<HTMLButtonElement>('aelix-extensions-reconnect').disabled).toBe(false);
+  });
+
+  describe('when the agent does not start again and the panel is closed', () => {
+    /** Leave the conversation without an agent session. `reading` runs while the lists are read after that. */
+    async function stopAgent({
+      after = () => vector('unreadable').result as unknown,
+      letGo = false,
+      reading = NOTHING,
+    } = {}) {
+      answer = () => vector('apply-closed').result;
+      const release = holdChange();
+      const view = renderHook(
+        (hostState: HostTurnState) => useAelixSessionControls({ conversationId: 'c-17', enabled: true, hostState }),
+        { initialProps: 'idle' }
+      );
+      await settle();
+      let change: Promise<void> | undefined;
+      act(() => void (change = view.result.current.changeExtension('b-21', NOTES, 'off', 'Notes')));
+      await settle();
+      expect(view.result.current).toMatchObject({ writing: 'extension', changing: { id: NOTES, value: 'off' } });
+      extensions = after;
+      detached = letGo;
+      await release();
+      reading(view.result.current);
+      await act(async () => void (await change));
+      return view;
+    }
+    const NOTHING: (controls: AelixSessionControls) => void = () => undefined;
+    const STOPPED = 'The agent did not start again after the change. Reconnect it before you send a message.';
+
+    it('knows it until the agent is restarted from anywhere', async () => {
+      const { result } = await stopAgent();
+      expect(result.current.agentStopped).toBe(true);
+      expect(messages()).toEqual([]);
+      // The header can restart the agent too. The new agent has a new binding.
+      bindingId = 'b-22';
+      extensions = () => listing();
+      act(() => notifyConversationRuntimeReady('c-17'));
+      await settle();
+      expect(result.current.agentStopped).toBeFalsy();
+      expect(result.current.extensions?.extensions).toHaveLength(3);
+    });
+
+    it('knows it although another read takes over at the same moment', async () => {
+      const { promise, resolve } = Promise.withResolvers<unknown>();
+      const { result } = await stopAgent({
+        after: () => promise,
+        reading: (controls) => {
+          act(() => controls.openPanel('profile'));
+          resolve(vector('unreadable').result);
+        },
+      });
+      await settle();
+      expect(result.current.agentStopped).toBe(true);
+    });
+
+    it('only says so when the host has let the agent go, because the next message starts it', async () => {
+      const { result } = await stopAgent({ letGo: true });
+      expect(result.current.agentStopped).toBeFalsy();
+      expect(messages()).toEqual([['error', STOPPED]]);
+    });
+
+    it('does not hold the composer for good when the agent is gone and the reconnect is refused', async () => {
+      const { result, rerender } = await stopAgent();
+      detached = true;
+      rerender('busy');
+      await settle();
+      rerender('idle');
+      await settle();
+      expect(result.current.availability.kind).toBe('detached');
+      expect(result.current.agentStopped).toBeFalsy();
+    });
   });
 
   it('offers to reconnect when the agent did not come back after the change', async () => {

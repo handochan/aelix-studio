@@ -909,7 +909,7 @@
         "allow": "Alterar",
         "reject": "Manter a configuração atual",
         "change": "{{extension}}: {{before}} → {{after}}",
-        "effect": "O Aelix reinicia o agente desta conversa para aplicar isso. As outras conversas mantêm sua configuração."
+        "effect": "Isso vale agora: o Aelix reinicia o agente desta conversa e os comandos em segundo plano dele são interrompidos. As outras conversas mantêm sua configuração."
       }
     },
     "profile": {
@@ -963,6 +963,8 @@
       "followsApp": "Padrões do aplicativo",
       "count": "Definidas aqui: {{count}}",
       "effect": "Uma alteração vale a partir da sua próxima mensagem. Depois que você aprovar, o Aelix reinicia o agente desta conversa.",
+      "profileLimits": "O perfil desta conversa mantém algumas ferramentas desligadas. Isso pode incluir ferramentas de uma extensão.",
+      "changing": "Mudando para {{value}}...",
       "inherit": "Padrão do aplicativo ({{value}})",
       "inheritUnknown": "Padrão do aplicativo",
       "on": "Ligada",
@@ -972,7 +974,8 @@
         "deferred": "Carrega no primeiro comando",
         "disabled": "Não carregada",
         "unavailable": "Não instalada",
-        "error": "Não foi possível carregar ({{code}})"
+        "error": "Não foi possível carregar ({{code}})",
+        "unexpected": "Carregada mesmo desligada"
       },
       "outdated": "As extensões ou os padrões do aplicativo mudaram em Configurações depois que o agente desta conversa iniciou. Reconecte o agente para usá-los aqui.",
       "empty": "Nenhuma extensão instalada.",
@@ -1064,6 +1067,9 @@
       "extensionNotLoaded": "Não foi possível aplicar {{name}} ({{code}}). Esta conversa mantém as extensões anteriores.",
       "extensionFailed": "Não foi possível alterar {{name}}.",
       "extensionAgentStopped": "O agente não voltou a iniciar depois da alteração. Reconecte-o antes de enviar uma mensagem.",
+      "extensionToolsLocked": "{{name}} está ligada a partir da sua próxima mensagem, mas o perfil desta conversa mantém algumas das ferramentas dela desligadas.",
+      "extensionStillApplying": "A alteração de {{name}} ainda está em andamento. Abra as extensões desta conversa de novo mais tarde para ver o resultado.",
+      "extensionOutcomeUnread": "O resultado da alteração de {{name}} é desconhecido e não foi possível ler a configuração atual. Verifique-a antes de enviar uma mensagem.",
       "restored": "Os itens selecionados foram restaurados.",
       "outcomeUnknown": "O resultado é desconhecido. O estado atual foi lido novamente; escolha de novo se necessário.",
       "openFirst": "Use isto depois que a conversa estiver aberta.",
