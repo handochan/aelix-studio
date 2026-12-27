@@ -86,6 +86,7 @@
     "errorParentUnbound": "Esta conversa ainda não tem uma sessão de backend para bifurcar",
     "errorHeadChanged": "A conversa avançou. Crie uma nova ramificação a partir da resposta mais recente.",
     "errorHeadUnavailable": "Envie uma mensagem e aguarde a resposta antes de criar uma ramificação.",
+    "errorPointUnavailable": "Esta resposta não faz mais parte da sessão atual. Reabra a conversa e crie a ramificação a partir de uma resposta que ainda aparece.",
     "errorPointUnsupported": "Este agente só pode bifurcar a partir da mensagem mais recente",
     "errorUnsupported": "Este agente não oferece suporte a bifurcação",
     "errorGeneric": "Falha ao bifurcar: {{message}}"

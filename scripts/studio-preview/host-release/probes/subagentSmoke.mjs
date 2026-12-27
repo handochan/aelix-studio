@@ -1,4 +1,6 @@
 /** Actual Electron + released host + bundled native delegation, with a loopback model. */
+import { bytecodePrefix, launchIsolatedElectron } from '../../../local-run/isolation.mjs';
+import { bytecodeFor } from '../../../local-run/bytecode.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -220,7 +222,7 @@ async function capture(marker) {
 }
 try {
   const launched = await launchWithIdentity(
-    (timeout) => electron.launch({ args: ['.'], cwd: process.cwd(), env, timeout }),
+    (timeout) => launchIsolatedElectron(electron, { args: ['.'], cwd: process.cwd(), env, timeout }, sandbox),
     { launchNumber: 1, record: recordLifecycle, remainingProcesses: sandboxProcesses(sandbox) }
   );
   app = launched.app;
@@ -331,6 +333,12 @@ try {
   await closeElectron(app);
   app = null;
   assert.deepEqual(inventory(), before, 'Delegation changed the immutable bundled runtime');
+  // The scratch prefix moves descendant bytecode out of the runtime, so check it as well.
+  assert.deepEqual(
+    bytecodeFor(bytecodePrefix(sandbox), [runtime, prepared]),
+    [],
+    'Delegation wrote bundled runtime bytecode'
+  );
   execFileSync(
     process.execPath,
     ['scripts/studio-preview/packaging/build.mjs', '--runtime', prepared, '--payload', runtime, '--verify-only'],

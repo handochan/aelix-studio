@@ -405,6 +405,7 @@
         "runtimeControlRequired": "この操作にはランタイム制御が必要です。セッションのランタイム操作を使用してください。",
         "clientActionRequired": "この操作にはクライアント側の操作が必要です。Studio で要求された操作を完了してください。",
         "profileReselectionRequired": "元のプロファイルを復元してから、この会話を開き直してください。",
+        "profileUndisplayable": "保存されたプロファイルが変更されましたが、その変更を承認用に表示できませんでした。元のプロファイルを復元してから、この会話を開き直してください。",
         "managedExtensionConflict": "拡張機能がこの会話の管理対象の構成と競合しています。競合を解消してから、会話を開き直してください。",
         "managedExtensionNotApplied": "無効な管理対象の拡張機能が読み込まれました。起動設定を確認してから、この会話を開き直してください。",
         "modelSelectionRequired": {
@@ -597,7 +598,8 @@
     "midturnBlocked": "このエージェントが応答中は割り込みができません。「下書きボックスに追加」をご利用ください。",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "このエージェントはまだ作業中のため、メッセージを直接送信できません。下書きボックスに追加して、後で送信してください。",
+    "approvalBlocked": "承認リクエストが応答を待っています。先に応答するか、このメッセージを下書きボックスに追加してください。",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {
@@ -1027,7 +1029,9 @@
       "toolUnavailable": "{{name}} はこの会話で読み込まれていません。",
       "profileUnavailable": "プロファイル {{name}} はもう利用できません。",
       "profileRefused": "Aelix がこのプロファイルを拒否しました。",
+      "profileUndisplayable": "このプロファイルは大きすぎて全体を表示できないため、適用されませんでした。",
       "writeFailed": "変更を保存できませんでした。",
+      "notSent": "変更は Aelix に送信されなかったため、何も変わっていません。繰り返し起きる場合は、エージェントに再接続してから選び直してください。",
       "profileFailed": "プロファイルを適用できませんでした。",
       "toolsFailed": "ツールを保存できませんでした。",
       "toolsInherited": "この会話は継承したツールを使うようになりました。",
@@ -1052,6 +1056,7 @@
         "declined": "プロファイルの変更は拒否されました",
         "cancelled": "プロファイルの変更はキャンセルされました",
         "unanswered": "承認に応答がありませんでした",
+        "undisplayable": "変更後のプロファイルを承認用に表示できなかったため、適用されませんでした",
         "changedAgain": "適用前にプロファイルが再び変更されました",
         "profileUnavailable": "プロファイルはもう利用できません",
         "guardUnavailable": "この Aelix ランタイムは確認済みプロファイルを適用できません",

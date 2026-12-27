@@ -14,6 +14,7 @@ import { BackendHttpError } from '@/common/adapter/httpBridge';
 import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 import contextControls from '../../fixtures/aelix-context-controls.json';
+import { hostManualCard } from '../_helpers/manualApprovalCard';
 
 const {
   addOrUpdateMessageMock,
@@ -145,15 +146,8 @@ describe('useAcpMessage', () => {
     vi.mocked(getConversationOrNull).mockResolvedValue(null);
     const { result } = renderHook(() => useAcpMessage('conv-1'));
     await waitFor(() => expect(result.current.hasHydratedRunningState).toBe(true));
-    const approval = d16.find(({ id }) => id === 'load-drift-open')!.acpToClient!.params!;
     const id = 'studio-manual-profile-fixture';
-    const data = {
-      id,
-      call_id: id,
-      title: approval.toolCall!.title,
-      description: approval.toolCall!.rawInput!.description,
-      options: approval.options!.map(({ name, optionId }) => ({ label: name, value: optionId })),
-    };
+    const data = hostManualCard('profile', id);
     act(() =>
       responseStreamHandlerRef.current?.({
         type: 'permission',
