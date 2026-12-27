@@ -40,15 +40,35 @@ describe('S3 child record presentation', () => {
       record([
         { kind: 'toolStart', seq: 1, callId: 't1', name: 'read', args: 'a.txt' },
         { kind: 'toolStart', seq: 2, callId: 't2', name: 'write', args: '' },
-        { kind: 'toolEnd', seq: 3, callId: 't1', status: 'no_result' },
+        { kind: 'toolEnd', seq: 3, callId: 't1', status: 'ok' },
         { kind: 'toolEnd', seq: 4, callId: 't9', status: 'ok' },
       ])
     );
     expect(view.items.map((item) => (item.kind === 'tool' ? [item.callId, item.status] : item.kind))).toEqual([
-      ['t1', 'noResult'],
+      ['t1', 'ok'],
       ['t2', 'running'],
       ['t9', 'ok'],
     ]);
+  });
+
+  it.each([
+    ['ok', 'ok'],
+    ['failed', 'error'],
+    ['no_result', 'noResult'],
+    ['a later word', 'other'],
+  ])('shows a tool that native ended as "%s" as %s', (status, shown) => {
+    const view = presentChildRecord(record([{ kind: 'toolEnd', seq: 1, callId: 't1', status }]));
+    expect(view.items).toEqual([expect.objectContaining({ kind: 'tool', status: shown })]);
+  });
+
+  it('says that a child may be stuck, and adds nothing when the mark is cleared', () => {
+    const view = presentChildRecord(
+      record([
+        { kind: 'stuck', seq: 1, stuck: 'repeat' },
+        { kind: 'stuck', seq: 2, stuck: null },
+      ])
+    );
+    expect(view.items).toEqual([{ kind: 'stuck', key: 'seq:1', stuck: 'repeat' }]);
   });
 
   it('places one missing marker where the delivered records resume', () => {

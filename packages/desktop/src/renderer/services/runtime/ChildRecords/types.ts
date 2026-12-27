@@ -27,7 +27,8 @@ export type ChildEvent =
   | { kind: 'toolEnd'; seq: number; callId: string; status: string }
   | { kind: 'wrapUp'; seq: number; requested: boolean }
   | { kind: 'approval'; seq: number; callId: string; toolName: string; step: string }
-  | { kind: 'stuck'; seq: number; stuck: string }
+  /** Null once native has cleared the mark. */
+  | { kind: 'stuck'; seq: number; stuck: string | null }
   | { kind: 'other'; seq: number };
 
 /** A `children/list` row: the child's identity as of `seq`. */

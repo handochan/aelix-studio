@@ -533,6 +533,8 @@ function probeBinding(state: ChildRecordsState, bound: string | undefined): Chil
       return { ...state, recheck: true, probedBinding: bound };
     case 'unsupported':
       return { ...rediscover(state), probedBinding: bound };
+    // A list of the old binding may still arrive, and would show its children as current.
+    case 'snapshot':
     case 'ready':
       return { ...discontinue(state, true), probedBinding: bound };
     default:

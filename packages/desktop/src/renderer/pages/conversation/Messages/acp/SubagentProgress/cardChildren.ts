@@ -58,7 +58,8 @@ export type CardRecords = {
 
 export const EMPTY_CARD_RECORDS: CardRecords = Object.freeze({ byId: {}, extra: [] }) as CardRecords;
 
-const TOOL_STATUS: Readonly<Record<string, ChildToolStatus>> = { ok: 'ok', error: 'error', no_result: 'noResult' };
+/** Native's words for how a call ended. */
+const TOOL_STATUS: Readonly<Record<string, ChildToolStatus>> = { ok: 'ok', failed: 'error', no_result: 'noResult' };
 const APPROVAL_STEPS: readonly ChildApprovalStep[] = ['asked', 'allowed', 'denied', 'withdrawn'];
 
 const views = new WeakMap<ChildRecord, ChildRecordView>();

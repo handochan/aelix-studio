@@ -229,7 +229,7 @@ export function parseEvent(value: unknown, epoch: string, childId: string): Chil
       return callId && toolName !== undefined && step ? { kind: 'approval', seq, callId, toolName, step } : undefined;
     }
     case 'stuck': {
-      const stuck = text(data.stuck, STUCK_CHARS);
+      const stuck = nullableText(data.stuck, STUCK_CHARS);
       return stuck === undefined ? undefined : { kind: 'stuck', seq, stuck };
     }
     default:

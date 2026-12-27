@@ -196,6 +196,26 @@ describe('S3 child records', () => {
     expect(child.events.slice(-4).map((event) => event.kind)).toEqual(['stuck', 'wrapUp', 'wrapUp', 'approval']);
   });
 
+  it('reads on past the record that clears a stuck mark', () => {
+    const harness = recordedTwoChildren();
+    hint(harness, [{ id: 'sub-b', state: 'running', end: null, seq: 9 }]);
+    const marked = (seq: number, stuck: string | null): Wire => ({
+      event: 'stuck',
+      data: { id: 'sub-b', seq, epoch: EPOCH, stuck },
+    });
+    const later = { event: 'text', data: { id: 'sub-b', seq: 9, epoch: EPOCH, text: 'moved on' } };
+    const events = [marked(7, 'repeat'), marked(8, null), later];
+    const tag = harness.start('events', { epoch: EPOCH, childId: 'sub-b', afterSeq: 6 })!;
+    const result = { epoch: EPOCH, events, nextSeq: 10, lowSeq: 1, gap: false, hasMore: false };
+    harness.dispatch({ type: 'eventsRead', tag, reply: { kind: 'success', data: { result } } });
+    expect(harness.state.children['sub-b']).toMatchObject({ cursor: 9, read: 'open' });
+    expect(harness.state.children['sub-b'].events.slice(-3)).toEqual([
+      { kind: 'stuck', seq: 7, stuck: 'repeat' },
+      { kind: 'stuck', seq: 8, stuck: null },
+      { kind: 'text', seq: 9, text: 'moved on' },
+    ]);
+  });
+
   it('bounds record text by code point without splitting a surrogate pair', () => {
     const text = 'a' + '🙂'.repeat(600);
     const event = { event: 'text', data: { id: 'sub-b', seq: 1, epoch: EPOCH, text } };
@@ -910,6 +930,18 @@ describe('S3 scoping and identity', () => {
     hint(harness, [{ id: 'sub-a', state: 'done', end: 'completed', seq: 5 }]);
     hint(harness, [{ id: 'sub-a', state: 'running', end: null, seq: 4 }]);
     expect(harness.state.children['sub-a']).toMatchObject({ state: 'done', end: 'completed', identitySeq: 5 });
+  });
+
+  it('drops the list of a worker whose replacement already sent a frame', () => {
+    const harness = recordedTwoChildren();
+    hint(harness, [{ id: 'sub-a', state: 'paused', end: null, seq: 5 }]);
+    const old = harness.start('list', {})!;
+    const frame = structuredClone(wire('late-original-parent', 2).data) as Record<string, unknown>;
+    harness.dispatch({ type: 'stream', data: { ...frame, bindingId: 'b-22' } });
+    harness.dispatch({ type: 'listed', tag: old, reply: hostReply(wire('immutable-list-pages', 1)) });
+    expect(harness.state).toMatchObject({ phase: 'backoff', backoffNext: 'discover' });
+    harness.dispatch({ type: 'discovered', tag: harness.start('discover')!, reply: hostReply(discoveryFor('b-22')) });
+    expect(harness.state).toMatchObject({ phase: 'subscribing', bindingId: 'b-22', children: {} });
   });
 
   it('ignores a relay frame of an older or another binding', () => {
