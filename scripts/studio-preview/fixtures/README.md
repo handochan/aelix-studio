@@ -567,21 +567,26 @@ connected, so a socket bound before its `connect`, such as the Web host's loopba
 relay, keeps a name without a peer (`TCP:[127.0.0.1:45413]`). A socket that
 disconnects and connects elsewhere likewise keeps the name with its old peer. The
 parser therefore settles the peer from the whole capture before it judges any send.
-Every call that sets a peer prints the name with the address: `connect`, and a send
-with an address (TCP Fast Open).
+Only `connect` and a send with `MSG_FASTOPEN` set a peer, and both print the name
+with the address.
 
 - A name without a peer gets one for its sends only when all those calls name the
   same readable address and at least one of them succeeded or may still succeed.
   That destination is then judged like any other.
 - A name with a peer loses it when any of those calls names something else.
 - An unreadable address or `AF_UNSPEC`, which disconnects, counts as something else.
-- No peer is filled in when strace could not name the descriptor of a connect, or
+- No peer is filled in when strace could not name the descriptor of such a call, or
   when the kernel comparison leaves any operation unexplained. Either could be a
   connect on this socket.
 
-A send without a known peer still fails the kernel comparison. One case stays
-outside this rule: a kernel-only connect on a socket whose name already has a peer
-fails the whole-app audit, but not the host/native audit.
+A connected TCP socket ignores the address in any other send. A send with an address
+is therefore judged by the socket's own peer as well, unless the socket is UDP.
+
+A send without a known peer still fails. One case stays outside these rules: a
+connect that only the kernel recorded, on a socket whose name already has a peer.
+The host/native audit passes it. The whole-app result fails, but only the
+installed-app outbound gate enforces that result. The Provider and permission
+sessions only report it.
 Executable paths are used privately for selection and are omitted from JSON;
 raw traces are deleted. Terminal records are retained during parsing; missing or
 detached tasks cannot be counted as a complete capture. Reported comm names are bounded printable identifiers.

@@ -2171,7 +2171,8 @@ class SettledPeerTests(unittest.TestCase):
     def analyze(self, lines, calls, *extra):
         """The app (pid 1) and the enforced host (pid 2) share one socket. ``calls`` is what the kernel saw."""
         events, ordinals = [], {1: 0, 2: 0}
-        hooks = {'connect': (1, 41, 4), 'sendto': (2, 41, 3), 'write': (5, 41, 2), 'accept4': (8, 9, None)}
+        hooks = {'connect': (1, 41, 4), 'sendto': (2, 41, 3), 'sendmsg': (3, 41, 3), 'sendmmsg': (4, 41, 3),
+                 'write': (5, 41, 2), 'accept4': (8, 9, None)}
         for pid, name, returned in calls:
             ordinals[pid] += 1
             index, fd, hook = hooks[name]
@@ -2194,7 +2195,11 @@ class SettledPeerTests(unittest.TestCase):
                 ('refused once, then connected', ['1<app> ' + self.LOCAL + self.REFUSED, '1<app> ' + self.LOCAL + ' = 0', self.WRITE],
                  [(1, 'connect', -111), (1, 'connect', 0), (2, 'write', 293)]),
                 ('accepted peer of a socket with that name', ['1<app> ' + self.LOCAL + ' = 0', accept, self.WRITE],
-                 [(1, 'connect', 0), (1, 'accept4', 10), (2, 'write', 293)])):
+                 [(1, 'connect', 0), (1, 'accept4', 10), (2, 'write', 293)]),
+                ('address that TCP ignored', [
+                    '1<app> ' + self.LOCAL + ' = 0', '1<app> sendto(41<' + self.NAME + '>, ""..., 5, 0, {sa_family=AF_INET, '
+                    'sin_port=htons(443), sin_addr=inet_addr("203.0.113.1")}, 16) = 5', self.WRITE],
+                 [(1, 'connect', 0), (1, 'sendto', 5), (2, 'write', 293)])):
             with self.subTest(name=name):
                 scoped, _ = self.analyze(lines, calls)
                 self.assertEqual((scoped['externalAttempts'], scoped['unparsedRecords'], scoped['destinationAttempts']), (0, 0, 1))
@@ -2240,12 +2245,34 @@ class SettledPeerTests(unittest.TestCase):
                 ('only a connect that found another one running', [
                     '1<app> ' + self.LOCAL + ' = -1 EALREADY (Operation already in progress)', self.WRITE],
                  [(1, 'connect', -114), (2, 'write', 293)]),
-                ('fast open', [refused, fast_open, self.WRITE], [both[0], (1, 'sendto', 5), both[2]])):
+                ('fast open', [refused, fast_open, self.WRITE], [both[0], (1, 'sendto', 5), both[2]]),
+                # sendmmsg prints the address only when it returns.
+                ('fast open in two parts', [
+                    '1<app> ' + self.LOCAL + self.PENDING, '1<app> sendmmsg(41<' + self.NAME + '> <unfinished ...>', self.WRITE,
+                    '1<app> <... sendmmsg resumed>, [{msg_hdr={msg_name={sa_family=AF_INET, sin_port=htons(443), '
+                    'sin_addr=inet_addr("203.0.113.1")}, msg_namelen=16}, msg_len=5}], 1, MSG_FASTOPEN) = 1'],
+                 [(1, 'connect', -115), (1, 'sendmmsg', 1), both[2]])):
             with self.subTest(name=name):
                 scoped, whole = self.analyze(lines, calls)
                 self.assertEqual(scoped['externalAttempts'], 0)
                 self.assertGreater(scoped['unparsedRecords'], 0)
                 self.assertGreater(whole['unparsedRecords'], 0)
+
+    def test_an_address_that_tcp_ignores_never_hides_the_peer(self):
+        address = '{sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("127.0.0.1")}'
+        sends = {'sendto': (f'""..., 6, 0, {address}, 16) = 6', 6),
+                 'sendmsg': (f'{{msg_name={address}, msg_namelen=16, msg_iov=[...], msg_iovlen=1}}, 0) = 6', 6),
+                 'sendmmsg': (f'[{{msg_hdr={{msg_name={address}, msg_namelen=16}}, msg_len=6}}], 1, 0) = 1', 1)}
+        connected = ['1<app> ' + self.LOCAL + ' = 0'], [(1, 'connect', 0)]
+        for call, (rest, returned) in sends.items():
+            for name, socket, (lines, calls), external, unread in (
+                    ('external peer', 'TCP:[10.0.0.4:45413->203.0.113.1:443]', ([], []), 1, False),
+                    ('settled loopback peer', self.NAME, connected, 0, False),
+                    ('peer never seen', self.NAME, ([], []), 0, True),
+                    ('socket that strace could not name', 'socket:[77]', ([], []), 0, True)):
+                with self.subTest(call=call, name=name):
+                    scoped, _ = self.analyze([*lines, f'2<host> {call}(41<{socket}>, {rest}'], [*calls, (2, call, returned)])
+                    self.assertEqual((scoped['externalAttempts'], scoped['unparsedRecords'] > 0), (external, unread))
 
     def test_a_peer_that_strace_kept_is_dropped_once_the_socket_connects_elsewhere(self):
         kept = 'TCP:[127.0.0.1:45413->127.0.0.1:39193]'

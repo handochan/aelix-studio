@@ -82,6 +82,9 @@ TCP_NAME = re.compile(rf'^\w+\(\d+<(TCP(?:v6)?:\[{TCP_ADDRESS}(?:->({TCP_ADDRESS
 # Any socket that strace could look up, e.g. <TCP:[224108850]>, <UDPv6:[...]> or <UNIX-STREAM:[...]>.
 SOCKET_LABEL = re.compile(r'^\w+\(\d+<(?!socket:)[\w-]+:\[')
 UNNAMED = ''
+# A record of a call that can set a peer: the end of a split one, or a whole one or its beginning.
+PEER_RECORD = re.compile(r'(?:(\d+)(?:<[^>]*>)?\s+)?'
+                         r'(?:<\.\.\. (connect|sendto|sendmsg|sendmmsg) resumed>|(connect|sendto|sendmsg|sendmmsg)\()(.*)')
 # Any other error means that this call connected nothing. After these two the connection can still be made.
 CONNECT_REFUSED = re.compile(r'\)\s+=\s+-1 (?!EINPROGRESS\b|EINTR\b)')
 REGISTER_ENTRY = '???( <unfinished ...>'
@@ -244,53 +247,60 @@ def read_address(value):
     return address and address[1], port and port[1]
 
 
+def peer_calls(paths):
+    """Yield every connect and addressed send, with the two parts of a split record joined.
+
+    sendmmsg prints its addresses only when it returns. A call that never returned
+    comes without a result, and a result without its entry comes without a descriptor.
+    """
+    for path in paths:
+        entered = {}
+        # Read line by line: a trace can take most of the auditor's memory.
+        with path.open() as trace:
+            for raw in trace:
+                record = PEER_RECORD.match(raw)
+                if not record: continue
+                task, resumed, call, rest = record.groups()
+                if resumed:
+                    line = entered.pop(task, resumed + '(') + rest
+                else:
+                    line = call + '(' + rest
+                    if '<unfinished ...>' in rest:
+                        line, entered[task] = entered.get(task), line.replace('<unfinished ...>', '')
+                if line: yield line
+        yield from entered.values()
+
+
 def tcp_peers(paths):
     """Settle the peer of each TCP name from the whole capture.
 
     strace -yy looks a socket up once and keeps that name for the socket's whole
-    life, so a name can lack a peer or keep an old one. Every call that sets a
-    peer (connect, and a send with an address for TCP Fast Open) prints the name
-    with the address, and prints both at its entry, so a pending call counts too.
+    life, so a name can lack a peer or keep an old one. Only connect and a send with
+    MSG_FASTOPEN set a peer, and both print the name with the address.
 
     Returns the peer for a name without one, when all those calls agree on it and
     at least one of them can have connected. Returns None for a name whose own peer
     any of them contradicts. An address that is not a readable IP address, such as
-    AF_UNSPEC, which disconnects, agrees with nothing. A connect whose descriptor
-    strace could not name may be on any socket, so then no peer is filled in.
+    AF_UNSPEC, which disconnects, agrees with nothing. A call whose descriptor strace
+    could not name may be on any socket, so then no peer is filled in.
     """
-    named, connected, pending = {}, set(), {}
-    for path in paths:
-        # Read line by line: a trace can take most of the auditor's memory.
-        with path.open() as trace:
-            for raw in trace:
-                if 'connect' not in raw and 'sa_family=' not in raw: continue
-                raw = raw.rstrip('\n')
-                prefix = PREFIX.match(raw)
-                task, line = ((path, prefix[1]), prefix[3]) if prefix else (path, raw)
-                if line.startswith('<... connect resumed>'):
-                    name = pending.pop(task, UNNAMED)
-                else:
-                    call = CALL.match(line)
-                    tcp = TCP_NAME.match(line)
-                    connect = bool(call) and call[1] == 'connect'
-                    # The address in an accept record belongs to the new socket.
-                    if tcp and (connect or call[1] not in ('accept', 'accept4') and ADDR.search(line)):
-                        name = tcp[1]
-                        peers = named.setdefault(name, (tcp[2], set()))[1]
-                        for value in ADDR.findall(line) or ['']:
-                            address, port = read_address(value)
-                            peers.add(None if not address or not port else
-                                      (f'[{address}]' if ':' in address else address) + ':' + port)
-                    elif connect:
-                        # A UNIX or UDP socket, or a TCP socket without an address yet, has no name to settle.
-                        name = None if SOCKET_LABEL.match(line) else UNNAMED
-                    else:
-                        continue
-                    if '<unfinished ...>' in line:
-                        if connect: pending[task] = name
-                        continue
-                if name is not None and not CONNECT_REFUSED.search(line): connected.add(name)
-    connected.update(pending.values())
+    named, connected = {}, set()
+    for line in peer_calls(paths):
+        if not line.startswith('connect(') and 'MSG_FASTOPEN' not in line: continue
+        tcp = TCP_NAME.match(line)
+        if tcp:
+            name = tcp[1]
+            peers = named.setdefault(name, (tcp[2], set()))[1]
+            for value in ADDR.findall(line) or ['']:
+                address, port = read_address(value)
+                peers.add(None if not address or not port else
+                          (f'[{address}]' if ':' in address else address) + ':' + port)
+        elif SOCKET_LABEL.match(line):
+            # A UNIX or UDP socket, or a TCP socket without an address yet, has no name to settle.
+            continue
+        else:
+            name = UNNAMED
+        if not CONNECT_REFUSED.search(line): connected.add(name)
     settled = {}
     for name, (own, peers) in named.items():
         if own is not None:
@@ -620,6 +630,10 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         null_count = (1 if call in ('send', 'write', 'writev') and re.match(r'\w+\(\d+<(?:TCP|UDP)(?:v6)?:\[[^>]*->', line) else
                       1 if call == 'sendto' and re.search(r', NULL, 0\s*(?:\)\s+=|$)', line) else
                       len(re.findall(r'msg_name=NULL', line)) if call in ('sendmsg', 'sendmmsg') else 0)
+        # Only UDP is known to send to the address in the call. A connected TCP socket
+        # ignores it, so judge the socket's own peer as well.
+        if destinations and call in ('sendto','sendmsg','sendmmsg') and not re.match(r'\w+\(\d+<UDP(?:v6)?:',line):
+            null_count=max(null_count,1)
         if not destinations and not any(family in line for family in ('AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC')):
             if call == 'connect' or call in ('send', 'sendto', 'sendmsg', 'sendmmsg') and not null_count:
                 unparsed(pid,'destination',call=call)
