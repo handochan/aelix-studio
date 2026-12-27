@@ -8,7 +8,7 @@ import {
   buildAgentRuntimeThoughtLevelOption,
 } from '@/renderer/utils/model/agentRuntimeCatalog';
 import type { AgentModeOption } from '@/renderer/utils/model/agentTypes';
-import { useAgentLogos, resolveAgentAvatar } from '@/renderer/utils/model/agentLogo';
+import { useAgentLogos, resolveAgentAvatar, resolveRuntimeAssistantAvatar } from '@/renderer/utils/model/agentLogo';
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
 import type { AvailableBackend } from './types';
 import { filterAssistantEditorBackends } from './assistantUtils';
@@ -339,6 +339,23 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
 
     if (editAvatar) {
       return <span className='text-20px'>{editAvatar}</span>;
+    }
+
+    // The same fallback as in the assistant lists, such as the Aelix mark.
+    const agentAvatar = resolveRuntimeAssistantAvatar(agentLogos, {
+      source: activeAssistant?.source ?? 'user',
+      agent_id: editAgent,
+      runtime: availableBackends.find(({ id }) => id === editAgent)?.runtimeKey,
+    });
+    if (agentAvatar.kind === 'image') {
+      return (
+        <ThemedLogo
+          src={agentAvatar.value}
+          alt=''
+          className='object-contain'
+          style={{ width: 24, height: 24, color: 'var(--text-primary)' }}
+        />
+      );
     }
 
     return <Robot theme='outline' size={20} />;

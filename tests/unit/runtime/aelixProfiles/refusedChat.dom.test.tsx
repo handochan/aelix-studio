@@ -54,7 +54,7 @@ const refusedWith = (data: unknown) =>
       details: { protocol_code: -32004, retryable: false, data },
     },
   });
-const nameGone = () => refusedWith({ kind: 'profile_unavailable', profile: 'reviewer' });
+const unavailable = (profile = 'reviewer') => refusedWith({ kind: 'profile_unavailable', profile });
 const refDiffers = () =>
   refusedWith({
     kind: 'profile_reselection_required',
@@ -98,7 +98,10 @@ describe('a chat Aelix refuses to open because of its profile', () => {
 
   it.each([
     ['changed', refDiffers, [REVIEWER_EDITED], `${REFUSED}.profileReselectionRequired`],
-    ['missing', nameGone, [WRITER], `${REFUSED}.profileUnavailable(reviewer)`],
+    ['missing', unavailable, [WRITER], `${REFUSED}.profileUnavailable(reviewer)`],
+    // The file is the version the assistant refers to, so the reason lies in the chat itself.
+    ['unusable', unavailable, [REVIEWER], `${REFUSED}.profileUnavailable(reviewer)`],
+    ['shadowed', refDiffers, [REVIEWER], `${REFUSED}.profileReselectionRequired`],
   ])('says that the profile is %s and leads to the assistant', async (state, refusal, profiles, body) => {
     helper.state.profiles = profiles;
     mocks.ensure.mockRejectedValue(refusal());
@@ -119,14 +122,17 @@ describe('a chat Aelix refuses to open because of its profile', () => {
     });
   });
 
-  it('does not blame the profile for another refusal', async () => {
-    mocks.ensure.mockRejectedValue(refusedWith({ kind: 'managed_extension_conflict' }));
+  it.each([
+    ['another refusal', refusedWith({ kind: 'managed_extension_conflict' }), `${REFUSED}.managedExtensionConflict`],
+    ['the profile an older chat started with', unavailable('retired'), `${REFUSED}.profileUnavailable(retired)`],
+  ])('does not blame the profile of the assistant for %s', async (_case, refusal, body) => {
+    mocks.ensure.mockRejectedValue(refusal);
     renderChat();
 
     const bar = await screen.findByTestId('session-holder-bar');
     await waitFor(() => expect(helper.listed()).toBe(1));
     await act(async () => {});
-    expect(bar).toHaveTextContent(`${REFUSED}.managedExtensionConflict`);
+    expect(bar).toHaveTextContent(body);
     expect(bar).not.toHaveTextContent(P);
     expect(screen.queryByRole('button', { name: `${P}.open` })).not.toBeInTheDocument();
   });

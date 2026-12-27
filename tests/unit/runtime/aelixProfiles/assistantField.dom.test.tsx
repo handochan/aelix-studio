@@ -85,6 +85,7 @@ describe('the profile of an assistant in its editor', () => {
     renderField(REVIEWER);
     await screen.findByTestId('assistant-aelix-profile-settings-toggle');
     expect(screen.queryByTestId('aelix-profile-preview-reviewer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('assistant-aelix-profile-save')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('assistant-aelix-profile-settings-toggle'));
     expect(await screen.findByTestId('aelix-profile-preview-reviewer')).toHaveTextContent('reviewer prompt');
     expect(screen.queryByTestId('assistant-aelix-profile-changed')).not.toBeInTheDocument();
@@ -99,9 +100,12 @@ describe('the profile of an assistant in its editor', () => {
     expect(await screen.findByTestId('aelix-profile-preview-reviewer')).toHaveTextContent('reviewer prompt');
     expect(chosen).not.toHaveBeenCalled();
 
+    expect(screen.queryByTestId('assistant-aelix-profile-save')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByTestId('assistant-aelix-profile-use-new'));
     expect(chosen).toHaveBeenCalledExactlyOnceWith(REVIEWER_EDITED);
     await waitFor(() => expect(screen.queryByTestId('assistant-aelix-profile-changed')).not.toBeInTheDocument());
+    // The form holds the new version now; the assistant does until it is saved.
+    expect(screen.getByTestId('assistant-aelix-profile-save')).toHaveTextContent(`${P}.saveToUse`);
   });
 
   it('offers a version for use only below its own settings, even if the file changes once more', async () => {

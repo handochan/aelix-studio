@@ -1910,7 +1910,10 @@
       "missing": "Aelix cannot find the profile {{profile}}. It was renamed or deleted, or its file has an error. Restore it, or choose another profile for this assistant.",
       "unknown": "Studio could not read the profile list, so it cannot tell whether {{profile}} changed. Aelix checks it when a chat starts.",
       "extensions": "Chats cannot start with the profile {{profile}} because it loads its own extensions. Remove them from the profile, or choose another one.",
+      "unusable": "Aelix cannot use the profile {{profile}} in a chat, for example because it names an unknown tool or loads its own extensions. Check the profile, or choose another one for this assistant.",
+      "shadowed": "This project has its own profile named {{profile}}, so Aelix does not use the one this assistant follows. Rename the project's profile, or start the chat in another folder.",
       "useNew": "Use the new version",
+      "saveToUse": "Save the assistant to start new chats with this version.",
       "showSettings": "Show its settings",
       "hideSettings": "Hide its settings"
     }

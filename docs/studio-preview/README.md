@@ -260,8 +260,10 @@ the only source of the prompt, tools and model.
 - The profile decides the model and thinking level unless the assistant fixes them or the user picks
   a model for the chat. The last used ones do not apply. Ask or Yolo stays a choice of the chat: a
   profile's `approval_mode` is native's policy for the agents it delegates to.
-- Project profiles are not offered, because an assistant is not bound to a project. Native cannot
-  start a session with a profile that declares `extensions:`, and the editor says so.
+- Project profiles are not offered, because an assistant is not bound to a project. A project's own
+  profile of the same name is never used instead: the chat is refused and says so.
+- Native does not load every profile in a session. The editor warns about one that declares
+  `extensions:`. Others, such as one that names an unknown tool, are explained when a chat is refused.
 - Scheduled tasks and channels have no check before they start. Aelix refuses the session.
 
 ## Studio #7 resource controls

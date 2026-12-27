@@ -42,6 +42,7 @@ const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, onChange, 
   const { t } = useTranslation();
   const profiles = useAelixProfiles();
   const [settingsShown, setSettingsShown] = useState(false);
+  const [acceptedRevision, setAcceptedRevision] = useState<string>();
   const state = value ? aelixProfileState(value, profiles) : undefined;
   const found = value ? findAelixProfile(profiles, value.name) : undefined;
   const notice = state && NOTICES[state];
@@ -82,6 +83,9 @@ const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, onChange, 
             content={t(`${P}.${state}`, { profile: value.name })}
           />
         ) : null}
+        {state === 'current' && acceptedRevision === value?.revision ? (
+          <Alert type='info' data-testid='assistant-aelix-profile-save' content={t(`${P}.saveToUse`)} />
+        ) : null}
         {state === 'current' ? (
           <Button
             type='text'
@@ -102,7 +106,10 @@ const AelixProfileField: React.FC<AelixProfileFieldProps> = ({ value, onChange, 
                 size='small'
                 type='primary'
                 data-testid='assistant-aelix-profile-use-new'
-                onClick={() => onChange(found.ref)}
+                onClick={() => {
+                  setAcceptedRevision(found.ref.revision);
+                  onChange(found.ref);
+                }}
               >
                 {t(`${P}.useNew`)}
               </Button>

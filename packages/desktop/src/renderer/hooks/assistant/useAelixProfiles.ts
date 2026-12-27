@@ -7,7 +7,7 @@
 import { ipcBridge } from '@/common';
 import type { AelixProfileRef, Assistant } from '@/common/types/agent/assistantTypes';
 import { onUserChange } from '@/renderer/hooks/context/AuthContext';
-import { createNativeResources } from '@/renderer/services/runtime/NativeResources';
+import { createNativeResources, type ResourceFailure } from '@/renderer/services/runtime/NativeResources';
 import type { TFunction } from 'i18next';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -93,15 +93,34 @@ export function useAssistantProfileProblem(
 }
 
 /**
- * The same by assistant id, for screens that know only the id. `needed` once a session did not open,
- * so nothing is read while everything works.
+ * Why Aelix refused a session although the profile is the version the assistant refers to: it does not
+ * load that profile in a session, or the project has its own profile of the same name.
  */
-export function useProfileProblemOf(needed: boolean): (assistantId: string | undefined) => string | undefined {
+function refusedProfileProblem(ref: AelixProfileRef, refusal: ResourceFailure, t: TFunction): string | undefined {
+  if (refusal.reason === 'profile-unavailable' && refusal.name === ref.name) {
+    return t('settings.aelixNative.assistantProfile.unusable', { profile: ref.name });
+  }
+  if (refusal.original?.revision === ref.revision) {
+    return t('settings.aelixNative.assistantProfile.shadowed', { profile: ref.name });
+  }
+  return undefined;
+}
+
+/**
+ * The same by assistant id, for screens that know only the id, and with the refusal where it is known.
+ * `needed` once a session did not open, so nothing is read while everything works.
+ */
+export function useProfileProblemOf(
+  needed: boolean
+): (assistantId: string | undefined, refusal?: ResourceFailure) => string | undefined {
   const { t } = useTranslation();
   const { data: assistants } = useSWR(needed ? 'assistants.list' : null, () => ipcBridge.assistants.list.invoke());
   const profiles = useAelixProfiles(Boolean(assistants?.some(({ aelix_profile }) => aelix_profile)));
-  return (assistantId) => {
+  return (assistantId, refusal) => {
     const ref = assistants?.find(({ id }) => id === assistantId)?.aelix_profile;
-    return ref ? aelixProfileProblem(ref, profiles, t) : undefined;
+    if (!ref) return undefined;
+    return refusal && aelixProfileState(ref, profiles) === 'current'
+      ? refusedProfileProblem(ref, refusal, t)
+      : aelixProfileProblem(ref, profiles, t);
   };
 }

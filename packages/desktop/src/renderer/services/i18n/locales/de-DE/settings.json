@@ -1910,7 +1910,10 @@
       "missing": "Aelix findet das Profil {{profile}} nicht. Es wurde umbenannt oder gelöscht, oder seine Datei enthält einen Fehler. Stelle es wieder her oder wähle ein anderes Profil für diesen Assistenten.",
       "unknown": "Die Profilliste konnte nicht gelesen werden. Daher ist unklar, ob sich {{profile}} geändert hat. Aelix prüft das beim Start einer Unterhaltung.",
       "extensions": "Mit dem Profil {{profile}} kann keine Unterhaltung starten, weil es eigene Erweiterungen lädt. Entferne sie aus dem Profil oder wähle ein anderes.",
+      "unusable": "Aelix kann das Profil {{profile}} in einer Unterhaltung nicht verwenden, etwa weil es ein unbekanntes Tool nennt oder eigene Erweiterungen lädt. Prüfe das Profil oder wähle ein anderes für diesen Assistenten.",
+      "shadowed": "Dieses Projekt hat ein eigenes Profil namens {{profile}}. Deshalb verwendet Aelix das Profil dieses Assistenten hier nicht. Benenne das Profil des Projekts um oder starte die Unterhaltung in einem anderen Ordner.",
       "useNew": "Neue Version verwenden",
+      "saveToUse": "Speichere den Assistenten, damit neue Unterhaltungen mit dieser Version starten.",
       "showSettings": "Einstellungen anzeigen",
       "hideSettings": "Einstellungen ausblenden"
     }

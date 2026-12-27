@@ -8,6 +8,7 @@ import { useProfileProblemOf } from '@/renderer/hooks/assistant/useAelixProfiles
 import { useOpenAssistant } from '@/renderer/hooks/assistant/useOpenAssistant';
 import { useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
 import { resolveAelixErrorCopy } from '@/renderer/pages/conversation/Messages/acp/aelixErrorGuidance';
+import { parseProfileLoadRecovery } from '@/renderer/services/runtime/NativeResources';
 import { Button, Tag } from '@arco-design/web-react';
 import { Browser, Caution, Lock, Terminal } from '@icon-park/react';
 import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
@@ -23,7 +24,7 @@ export type HolderNotice = {
   body: string;
   /** Existing agent-error suggestions (e.g. log in to the agent) for a failed check. */
   hints: string[];
-  /** The assistant whose Aelix profile changed or is gone, when that is why the session cannot open. */
+  /** The assistant whose Aelix profile keeps the session from opening. */
   assistantId?: string;
 };
 
@@ -34,13 +35,16 @@ export type HolderNotice = {
  * body, suggestions) when the host gave a structured agent error, and the
  * login/installation suggestions for a plain upstream failure, so an agent that needs a
  * login still says so while sending stays paused. A session Aelix refused to open says why,
- * and names the assistant's profile when that changed or is gone.
+ * and says what is wrong with the assistant's profile when that is the cause.
  */
 export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFailure): HolderNotice => {
   const { t } = useTranslation();
   const refusal = !holder && failure?.kind === 'agent' ? failure.refusal : undefined;
   const assistantId = useConversationContextSafe()?.assistantId;
-  const profileProblem = useProfileProblemOf(refusal !== undefined)(assistantId);
+  const profileProblem = useProfileProblemOf(refusal !== undefined)(
+    assistantId,
+    refusal && parseProfileLoadRecovery({ code: refusal.protocol_code, data: refusal.data })
+  );
   if (holder) {
     return {
       variant: holder.kind,

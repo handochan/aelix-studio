@@ -40,7 +40,20 @@ vi.mock('@/renderer/hooks/context/AuthContext', () => ({ onUserChange: () => () 
 vi.mock('@/renderer/hooks/assistant/useAssistantOrder', () => ({
   useAssistantOrder: () => ({ assistantOrder: [], setAssistantOrder: vi.fn() }),
 }));
-vi.mock('@/renderer/hooks/agent/useManagedAgents', () => ({ useManagedAgentRuntimeCatalog: () => [] }));
+vi.mock('@/renderer/hooks/agent/useManagedAgents', () => ({
+  useManagedAgentRuntimeCatalog: () => [
+    {
+      id: 'builtin-aelix',
+      name: 'Aelix',
+      agent_type: 'acp',
+      agent_source: 'builtin',
+      backend: 'aelix',
+      enabled: true,
+      installed: true,
+      status: 'online',
+    },
+  ],
+}));
 vi.mock('@/renderer/hooks/agent/useModelProviderList', () => ({
   useModelProviderList: () => ({ providers: [], getAvailableModels: () => [] }),
 }));
@@ -161,17 +174,34 @@ describe('an Aelix profile assistant on the assistants page', () => {
       return screen.findByTestId('assistant-card-defaults');
     };
 
+    /** The row of the default configuration that explains when a last used value applies. */
+    const rowWithRememberHint = (defaults: HTMLElement) =>
+      within(defaults)
+        .getByText(/^Remember last used only takes effect/)
+        .closest('.items-start');
+
     it('shows the profile next to the agent, and that the profile sets the model', async () => {
       const defaults = await openEditor([plainAelix, aelixAssistant()], 'assistant-reviewer');
       expect(screen.getByTestId('select-assistant-aelix-profile')).toHaveTextContent('reviewer');
-      expect(within(defaults).getByTestId('select-assistant-default-model')).toHaveTextContent(`${P}.fromProfile`);
+      const model = within(defaults).getByTestId('select-assistant-default-model');
+      expect(model).toHaveTextContent(`${P}.fromProfile`);
+      // The last used model does not apply, so the explanation moves to the permission.
+      expect(rowWithRememberHint(defaults)).not.toContainElement(model);
+    });
+
+    it('wears the same mark as in the lists', async () => {
+      await openEditor([plainAelix, aelixAssistant()], 'assistant-reviewer');
+      const identity = screen.getByTestId('assistant-card-identity');
+      expect(identity.querySelector('img')).toHaveAttribute('src', resolveAgentLogo({}, { backend: 'aelix' }));
     });
 
     it('offers no profile while the host cannot start an assistant with one', async () => {
       const { aelix_profile: _aelix_profile, ...older } = aelixAssistant({ name: 'Older' });
       const defaults = await openEditor([older], 'assistant-reviewer');
       expect(screen.queryByTestId('select-assistant-aelix-profile')).not.toBeInTheDocument();
-      expect(within(defaults).getByTestId('select-assistant-default-model')).not.toHaveTextContent(P);
+      const model = within(defaults).getByTestId('select-assistant-default-model');
+      expect(model).not.toHaveTextContent(P);
+      expect(rowWithRememberHint(defaults)).toContainElement(model);
       expect(helper.request).not.toHaveBeenCalled();
     });
 

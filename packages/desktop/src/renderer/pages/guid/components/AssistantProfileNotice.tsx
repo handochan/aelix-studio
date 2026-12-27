@@ -24,11 +24,13 @@ const AssistantProfileNotice: React.FC<AssistantProfileNoticeProps> = ({ assista
       type='warning'
       className='mb-12px'
       data-testid='guid-assistant-profile-notice'
-      content={reason}
-      action={
-        <Button size='mini' data-testid='guid-open-assistant' onClick={() => openAssistant(assistantId)}>
-          {t('settings.aelixNative.assistantProfile.open')}
-        </Button>
+      content={
+        <div className='flex flex-wrap items-center gap-8px'>
+          <span className='min-w-220px flex-1'>{reason}</span>
+          <Button size='mini' data-testid='guid-open-assistant' onClick={() => openAssistant(assistantId)}>
+            {t('settings.aelixNative.assistantProfile.open')}
+          </Button>
+        </div>
       }
     />
   );

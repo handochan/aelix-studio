@@ -1913,7 +1913,10 @@
       "missing": "O Aelix não encontra o perfil {{profile}}. Ele foi renomeado ou excluído, ou o arquivo tem um erro. Restaure-o ou escolha outro perfil para este assistente.",
       "unknown": "Não foi possível ler a lista de perfis, então não dá para saber se {{profile}} mudou. O Aelix verifica isso quando uma conversa começa.",
       "extensions": "Não é possível iniciar conversas com o perfil {{profile}} porque ele carrega as próprias extensões. Remova-as do perfil ou escolha outro.",
+      "unusable": "O Aelix não consegue usar o perfil {{profile}} em uma conversa. Ele pode indicar uma ferramenta desconhecida ou carregar as próprias extensões. Verifique o perfil ou escolha outro para este assistente.",
+      "shadowed": "Este projeto tem um perfil próprio chamado {{profile}}, então o Aelix não usa o perfil deste assistente. Renomeie o perfil do projeto ou inicie a conversa em outra pasta.",
       "useNew": "Usar a nova versão",
+      "saveToUse": "Salve o assistente para que as novas conversas usem esta versão.",
       "showSettings": "Mostrar as configurações",
       "hideSettings": "Ocultar as configurações"
     }
