@@ -21,6 +21,13 @@ import {
   onConversationRuntimeReady,
   pendingConversationRuntime,
 } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
+import { getConversationRuntimeViewSnapshot } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
+import {
+  countMissingMessages,
+  getMessageMergeKey,
+  getStoredRowKey,
+  updateFromStoredMessages,
+} from './acp/storedMessages';
 import {
   DEFAULT_MESSAGE_PAGE_LIMIT,
   MAX_MESSAGE_PAGE_LIMIT,
@@ -54,6 +61,9 @@ const EMPTY_MESSAGE_PAGINATION_STATE: MessagePaginationState = {
 
 const [useMessagePaginationState, MessagePaginationProvider, useUpdateMessagePaginationState] =
   createContext<MessagePaginationState>(EMPTY_MESSAGE_PAGINATION_STATE);
+
+/** How many pages a refresh reads at most. */
+const MAX_REFRESH_PAGES = 6;
 
 const beforeUpdateMessageListStack: Array<(list: TMessage[]) => TMessage[]> = [];
 
@@ -780,11 +790,6 @@ export function normalizeDbMessage(msg: TMessage): TMessage {
   };
 }
 
-const getMessageMergeKey = (message: TMessage): string => {
-  if (message.msg_id) return `${message.type}:${message.msg_id}`;
-  return `id:${message.id}`;
-};
-
 const preferPersistedOrLiveMessage = (persisted: TMessage, live: TMessage): TMessage => {
   if (persisted.type === 'text' && live.type === 'text') {
     return preferTextMessageVersion(persisted, live);
@@ -816,58 +821,6 @@ function mergeLoadedPageWithCurrent(conversationId: string, messages: TMessage[]
   // no msg_id, so neither merge key matches), and only a key-based fold sees
   // that they are one card.
   return foldSupersededTips(liveOnly.length ? [...mergedMessages, ...liveOnly] : mergedMessages);
-}
-
-/**
- * How many rows of the list lie in front of a page of the newest messages, or
- * -1 when that is not known.
- *
- * The agent may have rewritten the newest messages with new IDs. The IDs of
- * older messages never change. So everything above the page's first row is
- * older, if that row is shown. With an open search position, the page can start
- * in the gap behind it.
- */
-const countRowsAbove = (messages: TMessage[], list: TMessage[], gapAfterId: string | undefined): number => {
-  const first = list.findIndex((message) => message.id === messages[0]?.id);
-  if (first >= 0 || !gapAfterId) return first;
-  const loadedIds = new Set(messages.map((message) => message.id));
-  return list.some((message) => loadedIds.has(message.id))
-    ? list.findIndex((message) => message.id === gapAfterId) + 1 || -1
-    : -1;
-};
-
-/**
- * Bring the list up to date with a page of the newest messages. Other clients
- * may have added some, and rewritten ones have new IDs, so a merge would show
- * both versions.
- *
- * The rows above the page stay: older pages, or a search position, that the
- * user opened. Behind the page only newer rows stay: the text of a running
- * turn, and rows that arrived after the page was requested.
- */
-function updateFromNewestPage(
-  conversationId: string,
-  messages: TMessage[],
-  currentList: TMessage[],
-  { shownAtRequest, gapAfterId }: { shownAtRequest: TMessage[]; gapAfterId: string | undefined }
-): TMessage[] {
-  const currentIds = new Set(currentList.map((message) => message.id));
-  if (messages.length && messages.every((message) => currentIds.has(message.id))) return currentList;
-
-  const matches = (rows: TMessage[]) => {
-    const ids = new Set(rows.map((row) => row.id));
-    const keys = new Set(rows.map(getMessageMergeKey));
-    return (message: TMessage) => ids.has(message.id) || keys.has(getMessageMergeKey(message));
-  };
-  const above = Math.max(countRowsAbove(messages, currentList, gapAfterId), 0);
-  let end = currentList.findLastIndex(matches(messages.slice(-1)));
-  if (end < 0) end = currentList.findLastIndex(matches(shownAtRequest));
-  const isLoaded = matches(messages);
-  const live = currentList.filter((message, index) => index > end || (index >= above && isLoaded(message)));
-  return foldSupersededTips([
-    ...currentList.slice(0, above),
-    ...mergeLoadedPageWithCurrent(conversationId, messages, live),
-  ]);
 }
 
 export function prependHistoryMessages(currentList: TMessage[], messages: TMessage[]): TMessage[] {
@@ -955,6 +908,11 @@ export const useLoadPreviousMessagePage = (conversationId?: string) => {
 export const useLoadAnchorMessageWindow = (conversationId?: string) => {
   const setPagination = useUpdateMessagePaginationState();
   const replaceWithAnchorWindow = useReplaceWithAnchorWindow();
+  const list = useMessageList();
+  const listRef = useRef(list);
+  useEffect(() => {
+    listRef.current = list;
+  }, [list]);
 
   return useCallback(
     async (messageId: string) => {
@@ -966,7 +924,11 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
           limit: DEFAULT_MESSAGE_PAGE_LIMIT,
           contentMode: 'compact',
         });
-        replaceWithAnchorWindow(conversationId, page.items.map(normalizeDbMessage));
+        const messages = page.items.map(normalizeDbMessage);
+        const last = messages.at(-1);
+        // The window reaches into the list, so there is no gap behind it.
+        const joinsList = last && listRef.current.some((message) => getStoredRowKey(message) === getStoredRowKey(last));
+        replaceWithAnchorWindow(conversationId, messages);
         setPagination({
           oldestCursor: page.oldest_cursor ?? undefined,
           newestCursor: page.newest_cursor ?? undefined,
@@ -974,7 +936,7 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
           hasMoreAfter: page.has_more_after,
           isLoadingBefore: false,
           isLoadingAnchor: false,
-          gapAfterId: page.has_more_after ? page.items.at(-1)?.id : undefined,
+          gapAfterId: page.has_more_after && !joinsList ? last?.id : undefined,
         });
         return true;
       } catch {
@@ -1007,13 +969,15 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   useEffect(() => {
     listRef.current = list;
   }, [list]);
-  const { gapAfterId } = useMessagePaginationState();
-  const gapAfterIdRef = useRef(gapAfterId);
+  const pagination = useMessagePaginationState();
+  const paginationRef = useRef(pagination);
   useEffect(() => {
-    gapAfterIdRef.current = gapAfterId;
-  }, [gapAfterId]);
+    paginationRef.current = pagination;
+  }, [pagination]);
   // A page that was read before the messages were rewritten must not come back.
   const refreshRef = useRef(0);
+  // The last refresh was in the middle of a turn, so there is one more when the turn ends.
+  const isIncompleteRef = useRef(false);
   const loadMessages = useCallback(async (): Promise<TMessage[]> => {
     const refresh = refreshRef.current;
     const result = await loadLatestConversationMessages(key, {
@@ -1043,29 +1007,46 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     let shownAtRequest: TMessage[] = [];
     // Runs in order with the other updates, so it also sees a page that just arrived.
     update((list) => (shownAtRequest = list));
-    const read = async (limit: number) => {
-      const page = await loadLatestConversationMessages(key, { limit, contentMode: 'compact' });
-      const messages = page.items.map(normalizeDbMessage);
-      return { page, messages, above: countRowsAbove(messages, listRef.current, gapAfterIdRef.current) };
-    };
-    let newest = await read(DEFAULT_MESSAGE_PAGE_LIMIT);
-    // Look further back for a row that is shown, as far as messages are open.
-    const opened = Math.min(listRef.current.length, MAX_MESSAGE_PAGE_LIMIT);
-    if (newest.above < 0 && opened > DEFAULT_MESSAGE_PAGE_LIMIT) newest = await read(opened);
-    if (refresh !== refreshRef.current) return;
+    const newest = await loadLatestConversationMessages(key, {
+      limit: DEFAULT_MESSAGE_PAGE_LIMIT,
+      contentMode: 'compact',
+    });
+    let top = newest;
+    let stored = newest.items.map(normalizeDbMessage);
+    for (let page = 1; page < MAX_REFRESH_PAGES && top.has_more_before && top.oldest_cursor; page += 1) {
+      const missing = countMissingMessages(stored, listRef.current, paginationRef.current.gapAfterId);
+      if (missing <= 0) break;
+      // oxlint-disable-next-line no-await-in-loop -- each page starts at the previous one
+      top = await loadConversationMessagePage(key, {
+        limit: Math.min(Math.max(missing, DEFAULT_MESSAGE_PAGE_LIMIT), MAX_MESSAGE_PAGE_LIMIT),
+        before: top.oldest_cursor,
+        contentMode: 'compact',
+      });
+      stored = top.items.map(normalizeDbMessage).concat(stored);
+    }
+    if (refresh !== refreshRef.current || !stored.length) return;
 
-    const { page, messages, above } = newest;
-    const gapAfterId = gapAfterIdRef.current;
-    // Every message has a new ID, so the search position is not in the new page. Keep it open.
-    if (above < 0 && gapAfterId) return;
-    update((currentList) => updateFromNewestPage(key, messages, currentList, { shownAtRequest, gapAfterId }));
+    stored = foldSupersededTips(stored);
+    const { gapAfterId, hasMoreBefore } = paginationRef.current;
+    const isRunning = getConversationRuntimeViewSnapshot(key).isProcessing;
+    const updateList = (messages: TMessage[]) =>
+      updateFromStoredMessages(messages, stored, { shownAtRequest, gapAfterId, hasMoreBefore, isRunning });
+    const result = updateList(listRef.current);
+    if (!result) return;
+    isIncompleteRef.current = result.isIncomplete;
+    update((current) => {
+      const messages = updateList(current)?.messages ?? current;
+      const isSame =
+        messages.length === current.length && messages.every((message, index) => message === current[index]);
+      return isSame ? current : messages;
+    });
     setPagination((current) => ({
       ...current,
-      newestCursor: page.newest_cursor ?? undefined,
-      ...(above < 0 && {
-        oldestCursor: page.oldest_cursor ?? undefined,
-        hasMoreBefore: page.has_more_before,
-        hasMoreAfter: page.has_more_after,
+      newestCursor: newest.newest_cursor ?? undefined,
+      ...(!result.keepsTop && {
+        oldestCursor: top.oldest_cursor ?? undefined,
+        hasMoreBefore: top.has_more_before,
+        hasMoreAfter: newest.has_more_after,
         isLoadingBefore: false,
       }),
     }));
@@ -1189,8 +1170,14 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
           console.error('[useMessageLstCache] Failed to reconcile pending messages after turn completion');
         });
       }
+
+      if (isIncompleteRef.current) {
+        void refreshMessages().catch(() => {
+          console.error('[useMessageLstCache] Failed to complete the messages of a turn after it ended');
+        });
+      }
     });
-  }, [key, loadMessages]);
+  }, [key, loadMessages, refreshMessages]);
 };
 
 export const beforeUpdateMessageList = (fn: (list: TMessage[]) => TMessage[]) => {
