@@ -180,6 +180,7 @@ its release archive. Both surfaces run the same scenarios with separate profiles
 
 `image-acceptance.json` and `image-acceptance-webui.json` contain the fixed
 fields and label their surface. The Actions job summary has a table for each.
+Its History images column says whether the images in the history were checked.
 Latency uses the renderer's monotonic clock from the send click until the Host
 response, with a separate timestamp for the Stop notice. RSS is sampled
 every 125 ms. Studio covers the Electron process tree excluding the Host

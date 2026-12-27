@@ -562,6 +562,8 @@ async function runScenario(page, scenario, row) {
     assert.deepEqual(row.historyImage, studio);
     await expect(pixel).toHaveCount(0, options);
   }
+  // With an ACP that does not offer `input/image-read` a scenario passes without that check. The summary says so.
+  if (busy && !pathCase && !stopCase) row.historyChecked = inHistory;
   row.status = 'passed';
 }
 
@@ -718,6 +720,7 @@ try {
       userRowsBeforeSend: null,
       userRowsAfterSend: null,
       userRowsAdded: null,
+      historyChecked: null,
       captionStoredAsUserMessage: null,
       stopEndedWhileProviderHeld: null,
       ackMs: null,
