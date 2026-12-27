@@ -22,34 +22,43 @@ export type HistoryImageView = {
   load?: () => void;
 };
 
+type Options = {
+  conversationId: string | undefined;
+  entry: HistoryImages['entry'];
+  image: HistoryImage;
+  /** Position among the images of the same message. */
+  index: number;
+  /** The row is on screen. Only then does it ask for its image. */
+  visible: boolean;
+};
+
 /**
- * Lend one stored image to a conversation row while it is mounted. The live session holds the
- * pixels, so a closed session shows the size only. A very large raster waits for a click.
+ * Lend one stored image to a conversation row. The live session holds the pixels, so a closed
+ * session shows the size only. An image that is already shown stays, whatever the session does.
+ * A very large raster waits for a click.
  */
-export function useHistoryImage(
-  conversationId: string | undefined,
-  entry: HistoryImages['entry'],
-  image: HistoryImage,
-  index: number
-): HistoryImageView {
+export function useHistoryImage({ conversationId, entry, image, index, visible }: Options): HistoryImageView {
   const bindingId = useSyncExternalStore(subscribeHistoryBindings, () =>
     conversationId ? historyBindingOf(conversationId) : undefined
   );
   const [attempt, setAttempt] = useState(image.width * image.height <= MAX_RASTER_PIXELS ? 1 : 0);
   const [lease, setLease] = useState<HistoryImageLease>();
-  const [settled, setSettled] = useState(false);
+  // The attempt that has ended. Scrolling back to a failed image does not ask again by itself.
+  const [settled, setSettled] = useState<string>();
   const { entryId, sequence } = entry ?? {};
   const { mimeType, width, height, bytes } = image;
+  const source = attempt ? bindingId : undefined;
+  const task = `${source ?? ''}:${attempt}`;
+
+  useEffect(() => () => lease?.release(), [lease]);
 
   useEffect(() => {
-    if (!conversationId || !bindingId || !entryId || !sequence || !attempt) return;
+    if (lease || !visible || settled === task || !conversationId || !entryId || !sequence) return;
     const controller = new AbortController();
-    let borrowed: HistoryImageLease | undefined;
-    setSettled(false);
     void borrowHistoryImage(
       {
         conversationId,
-        bindingId,
+        bindingId: source,
         entry: { entryId, sequence },
         image: { mimeType, width, height, bytes },
         index,
@@ -57,19 +66,14 @@ export function useHistoryImage(
       controller.signal
     ).then((value) => {
       if (controller.signal.aborted) return value?.release();
-      borrowed = value;
       setLease(value);
-      setSettled(true);
+      setSettled(task);
     });
-    return () => {
-      controller.abort();
-      borrowed?.release();
-      setLease(undefined);
-    };
-  }, [conversationId, bindingId, entryId, sequence, index, mimeType, width, height, bytes, attempt]);
+    return () => controller.abort();
+  }, [lease, visible, settled, task, conversationId, source, entryId, sequence, index, mimeType, width, height, bytes]);
 
   const load = useCallback(() => setAttempt((value) => value + 1), []);
-  const readable = !!conversationId && !!bindingId && !!entryId;
-  const loading = readable && attempt > 0 && !settled;
+  const readable = !lease && !!bindingId && !!entryId;
+  const loading = readable && visible && attempt > 0 && settled !== task;
   return { url: lease?.url, loading, load: readable && !loading ? load : undefined };
 }

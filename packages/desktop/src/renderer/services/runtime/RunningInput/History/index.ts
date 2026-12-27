@@ -9,10 +9,13 @@ const MAX_IDLE_BYTES = 32 * 1024 * 1024;
 const READ_INTERVAL_MS = 150;
 const MAX_RETRIES = 5;
 const RETRY_MS = 1_000;
+/** The session behind the binding has ended. */
+const GONE: ReadonlySet<string | undefined> = new Set(['EXT_STALE_BINDING', 'EXT_NO_LIVE_TASK', 'EXT_UNAVAILABLE']);
 
 type HistoryImageSource = {
   conversationId: string;
-  bindingId: string;
+  /** Without a live session only an image that is still in memory can be lent. */
+  bindingId: string | undefined;
   entry: NonNullable<HistoryImages['entry']>;
   image: HistoryImage;
   /** Position among the images of the same message. */
@@ -24,7 +27,8 @@ export type HistoryImageLease = { url: string; release: () => void };
 const bindings = new Map<string, { bindingId: string; owner: object }>();
 const listeners = new Set<() => void>();
 const cache = new Map<string, CachedImage>();
-let queue: Promise<unknown> = Promise.resolve();
+const waiting: { sequence: number; read: () => Promise<void> }[] = [];
+let reading = false;
 let nextReadAt = 0;
 
 /**
@@ -36,6 +40,12 @@ export function publishHistoryBinding(conversationId: string, bindingId: string 
   if (bindingId) bindings.set(conversationId, { bindingId, owner });
   else if (current?.owner === owner) bindings.delete(conversationId);
   if (current?.bindingId !== bindings.get(conversationId)?.bindingId) for (const listener of listeners) listener();
+}
+
+/** The Host says that this session has ended. The composer publishes the next one. */
+function dropHistoryBinding(conversationId: string, bindingId: string): void {
+  const current = bindings.get(conversationId);
+  if (current?.bindingId === bindingId) publishHistoryBinding(conversationId, undefined, current.owner);
 }
 
 export const historyBindingOf = (conversationId: string): string | undefined => bindings.get(conversationId)?.bindingId;
@@ -80,6 +90,7 @@ function decodePart(value: unknown, image: HistoryImage, offset: number): Uint8A
 
 async function readImage(source: HistoryImageSource, signal: AbortSignal): Promise<Blob | undefined> {
   const { conversationId, bindingId, entry, image, index } = source;
+  if (!bindingId) return undefined;
   const path = '/api/conversations/' + encodeURIComponent(conversationId) + '/acp-extensions';
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;
@@ -106,7 +117,10 @@ async function readImage(source: HistoryImageSource, signal: AbortSignal): Promi
         : isRecord(result) && result.status === 'busy'
           ? RETRY_MS
           : undefined;
-    if (wait === undefined || retries++ === MAX_RETRIES) return undefined;
+    if (wait === undefined || retries++ === MAX_RETRIES) {
+      if (reply.kind === 'failure' && GONE.has(reply.failure.code)) dropHistoryBinding(conversationId, bindingId);
+      return undefined;
+    }
     await sleep(wait, signal);
   }
   /* eslint-enable no-await-in-loop */
@@ -125,23 +139,44 @@ function releaseIdle(): void {
   }
 }
 
+/** Read the waiting images one after another, those of the newest message first. */
+async function readWaiting(): Promise<void> {
+  if (reading) return;
+  reading = true;
+  // Rows that become visible together ask together.
+  await new Promise((resolve) => setTimeout(resolve));
+  while (waiting.length) {
+    const next = waiting.reduce((newest, entry) => (entry.sequence > newest.sequence ? entry : newest));
+    waiting.splice(waiting.indexOf(next), 1);
+    // eslint-disable-next-line no-await-in-loop -- one image at a time within the shared relay budget
+    await next.read();
+  }
+  reading = false;
+}
+
 /**
- * Read one stored image through the live session and lend its object URL. Images load one after
- * another. Resolves to undefined when the session cannot give these exact bytes.
+ * Lend the object URL of one stored image, after reading it through the live session if it is no
+ * longer in memory. Resolves to undefined when the session cannot give these exact bytes.
  */
 export async function borrowHistoryImage(
   source: HistoryImageSource,
   signal: AbortSignal
 ): Promise<HistoryImageLease | undefined> {
-  const key = JSON.stringify([source.conversationId, source.entry.entryId, source.index]);
-  if (!cache.has(key)) {
-    const reading = queue.then(async () => {
-      if (signal.aborted || cache.has(key)) return;
-      const blob = await readImage(source, signal);
-      if (blob) cache.set(key, { url: URL.createObjectURL(blob), bytes: blob.size, users: 0 });
+  const { conversationId, bindingId, entry, index } = source;
+  const key = JSON.stringify([conversationId, entry.entryId, index]);
+  if (!cache.has(key) && bindingId) {
+    await new Promise<void>((resolve) => {
+      const read = async () => {
+        try {
+          const blob = signal.aborted || cache.has(key) ? undefined : await readImage(source, signal);
+          if (blob) cache.set(key, { url: URL.createObjectURL(blob), bytes: blob.size, users: 0 });
+        } finally {
+          resolve();
+        }
+      };
+      waiting.push({ sequence: entry.sequence, read });
+      void readWaiting();
     });
-    queue = reading.catch((): undefined => undefined);
-    await queue;
   }
   const found = cache.get(key);
   if (!found || signal.aborted) return undefined;

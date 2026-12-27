@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor as waitForSoon } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMessageText } from '@/common/chat/chatLib';
@@ -82,6 +82,32 @@ const describeImage = (bytes: Uint8Array, width = 640, height = 480) => ({
 /** The composer client that publishes the live binding in these tests. */
 const composer = {};
 
+/** Reads are paced for the Host's request budget, so they take longer than the default second. */
+const waitFor = (check: () => void) => waitForSoon(check, { timeout: 10_000 });
+
+/** Rows are on screen unless a test says otherwise. */
+class Screen {
+  static hidden = new Set<string | null>();
+  static observers = new Set<Screen>();
+  node?: Element;
+  constructor(readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe(node: Element) {
+    this.node = node;
+    Screen.observers.add(this);
+    this.tell();
+  }
+  tell() {
+    this.callback([{ isIntersecting: !Screen.hidden.has(this.node!.getAttribute('data-request-id')) }]);
+  }
+  disconnect() {
+    Screen.observers.delete(this);
+  }
+  static hide(...requestIds: string[]) {
+    Screen.hidden = new Set(requestIds);
+    for (const observer of Screen.observers) observer.tell();
+  }
+}
+
 describe('images in the conversation history', () => {
   const blobs = new Map<string, Blob>();
   const revoked = vi.fn();
@@ -116,6 +142,8 @@ describe('images in the conversation history', () => {
     conversationId = `conversation-${++conversation}`;
     blobs.clear();
     revoked.mockClear();
+    Screen.hidden = new Set();
+    vi.stubGlobal('IntersectionObserver', Screen);
     vi.stubGlobal(
       'URL',
       Object.assign(class extends URL {}, {
@@ -200,6 +228,74 @@ describe('images in the conversation history', () => {
     expect(stored.requests[0].bindingId).toBe('next-binding');
   });
 
+  it('reads only the images on screen, those of the newest message first', async () => {
+    const image = new Uint8Array(20).fill(1);
+    const stored = serve(image);
+    const id = (number: number) => `019b0000-0000-7000-8000-${String(number).padStart(12, '0')}`;
+    const row = (number: number) => (
+      <ConversationProvider key={number} value={{ conversation_id: conversationId, type: 'acp' }}>
+        <MessageText
+          message={
+            {
+              id: `row-${number}`,
+              type: 'text',
+              position: 'right',
+              conversation_id: conversationId,
+              content: {
+                content: marker([describeImage(image)], {
+                  requestId: id(number),
+                  entryId: `entry-${number}`,
+                  sequence: number,
+                }),
+              },
+            } as IMessageText
+          }
+        />
+      </ConversationProvider>
+    );
+    Screen.hidden = new Set([id(1), id(2)]);
+    publishHistoryBinding(conversationId, 'binding', composer);
+    render(<>{[1, 2, 3, 4, 5].map(row)}</>);
+    await waitFor(() => expect(screen.getAllByTestId('history-image')).toHaveLength(3));
+    const order = () => stored.requests.map(({ payload }) => payload.sequence);
+    expect(order()).toEqual([5, 4, 3]);
+    // Scrolled past before its turn came, so it is not read.
+    act(() => Screen.hide(id(1)));
+    act(() => Screen.hide(id(1), id(2)));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(order()).toEqual([5, 4, 3]);
+    act(() => Screen.hide());
+    await waitFor(() => expect(screen.getAllByTestId('history-image')).toHaveLength(5));
+    expect(order()).toEqual([5, 4, 3, 2, 1]);
+  }, 15_000);
+
+  it('keeps a shown image when the session ends, and shows it again from memory', async () => {
+    const image = new Uint8Array(500).fill(7);
+    const stored = serve(image);
+    publishHistoryBinding(conversationId, 'binding', composer);
+    const view = open(marker([describeImage(image)]));
+    await waitFor(() => expect(screen.getByTestId('history-image')).toBeInTheDocument());
+    act(() => publishHistoryBinding(conversationId, undefined, composer));
+    expect(screen.getByTestId('history-image')).toBeInTheDocument();
+    expect(revoked).not.toHaveBeenCalled();
+    view.unmount();
+    open(marker([describeImage(image)]));
+    await waitFor(() => expect(screen.getByTestId('history-image')).toBeInTheDocument());
+    expect(stored.requests).toHaveLength(1);
+  });
+
+  it('stops offering an image when the Host says that the session has ended', async () => {
+    const image = new Uint8Array(500).fill(7);
+    const stored = serve(image);
+    stored.first = [Response.json({ success: false, code: 'EXT_NO_LIVE_TASK', error: 'x' }, { status: 409 })];
+    publishHistoryBinding(conversationId, 'ended', composer);
+    open(marker([describeImage(image)]));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /images\.thumbnail/ })).toBeNull());
+    expect(stored.requests).toHaveLength(1);
+    act(() => publishHistoryBinding(conversationId, 'next', composer));
+    await waitFor(() => expect(screen.getByTestId('history-image')).toBeInTheDocument());
+  });
+
   it('waits when native is busy and lets the user retry a failed read', async () => {
     const image = new Uint8Array(500).fill(7);
     const stored = serve(image);
@@ -213,7 +309,7 @@ describe('images in the conversation history', () => {
     open(marker([describeImage(image)]));
     const placeholder = screen.getByTestId('history-image-placeholder');
     // Each busy answer costs a second before the next read.
-    await waitFor(() => expect(placeholder).not.toHaveClass('arco-btn-loading'), { timeout: 10_000 });
+    await waitFor(() => expect(placeholder).not.toHaveClass('arco-btn-loading'));
     expect(stored.requests).toHaveLength(3);
     fireEvent.click(placeholder);
     await waitFor(() => expect(screen.getByTestId('history-image')).toBeInTheDocument());

@@ -1,6 +1,10 @@
 // Studio #105 on the real chain: what the user sees of images after a reload, a Host restart and a lost adapter.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import {
+  ensureConversationRuntime,
+  onConversationRuntimeReady,
+} from '@renderer/pages/conversation/utils/ensureConversationRuntime';
 import { createRunningInputClient } from '@renderer/services/runtime/RunningInput';
 import { borrowHistoryImage } from '@renderer/services/runtime/RunningInput/History';
 import { splitRunningImages } from '@renderer/services/runtime/RunningInput/History/marker';
@@ -31,14 +35,23 @@ export async function verifyHistory(fixture: HistoryFixture): Promise<void> {
     return items.filter((row: Row) => row.type === 'text' && !row.hidden);
   }
 
-  /** A page that has just loaded: no memory of earlier receipts. */
-  async function openPage(): Promise<Client> {
-    await api(scope + '/runtime/ensure', {});
+  /**
+   * A page that has just loaded, without memory of earlier receipts. As in the app, it asks at once
+   * and again when the conversation's agent runs.
+   */
+  async function openPage({ sessionRuns = true } = {}): Promise<Client> {
     const client = createRunningInputClient(conversationId, { enablePixels: true });
-    for (let attempt = 0; client.getSnapshot().channel.status !== 'ready'; attempt++) {
-      assert.ok(attempt < 250, 'The relay did not come back');
+    const stop = onConversationRuntimeReady(conversationId, () => void client.refresh());
+    try {
       await client.refresh();
-      await Bun.sleep(100);
+      assert.equal(client.getSnapshot().channel.status === 'ready', sessionRuns);
+      await ensureConversationRuntime(conversationId);
+      for (let attempt = 0; client.getSnapshot().channel.status !== 'ready'; attempt++) {
+        assert.ok(attempt < 250, 'The page did not find the session');
+        await Bun.sleep(100);
+      }
+    } finally {
+      stop();
     }
     await client.refreshImageState();
     return client;
@@ -94,13 +107,13 @@ export async function verifyHistory(fixture: HistoryFixture): Promise<void> {
   await fixture.killAdapter();
   fixture.releaseProvider();
   page.dispose();
-  page = await openPage();
+  page = await openPage({ sessionRuns: false });
   assert.equal(outcomes(page)[queued], 'undelivered');
 
   // The transcript replay of a new Host process shows the same images once, and nothing Stop took back.
   page.dispose();
   await fixture.restartHost();
-  page = await openPage();
+  page = await openPage({ sessionRuns: false });
   assert.deepEqual(await verifyRows(page), read);
   assert.deepEqual(outcomes(page), { ...takenBack, [queued]: 'undelivered' });
   page.dismiss();

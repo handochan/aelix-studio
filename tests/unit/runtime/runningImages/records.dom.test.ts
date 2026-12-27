@@ -1,9 +1,11 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as httpBridge from '@/common/adapter/httpBridge';
 import { useRunningInput } from '@/renderer/pages/conversation/runtime/RunningInput';
+import { notifyConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { createRunningInputClient } from '@/renderer/services/runtime/RunningInput';
 import { createImagePreparation, type PreparedImage } from '@/renderer/services/runtime/RunningInput/Images';
+import { historyBindingOf } from '@/renderer/services/runtime/RunningInput/History';
 import { startedImages } from '@/renderer/services/runtime/RunningInput/Records';
 
 vi.mock('@/renderer/services/runtime/RunningInput/Images', { spy: true });
@@ -50,6 +52,9 @@ class Relay {
   bindingId = target.bindingId;
   turnId: string | null = target.turnId;
   receipts: object[] | undefined = [];
+  /** False while the Host has no agent process for the conversation. */
+  running = true;
+  discoveries = 0;
   calls: { method: string; payload: Record<string, unknown> }[] = [];
   /** Replies for one method instead of the default, first in first out. */
   held = new Map<string, (() => Promise<Response> | Response)[]>();
@@ -59,7 +64,11 @@ class Relay {
       this.calls.push({ method: 'grants', payload: {} });
       return ok({ expiresInMs: 60_000, grants: [{ id: 'grant', byteLength: size.bytes, sha256: digest.sha256 }] });
     }
-    if (!init.body) return ok({ version: 1, bindingId: this.bindingId, hostBytes: true, requests: METHODS });
+    if (!init.body) {
+      this.discoveries++;
+      if (!this.running) return Response.json({ success: false, code: 'EXT_NO_LIVE_TASK' }, { status: 409 });
+      return ok({ version: 1, bindingId: this.bindingId, hostBytes: true, requests: METHODS });
+    }
     const { method, payload } = JSON.parse(String(init.body)) as { method: string; payload: Record<string, unknown> };
     const name = method.slice(PREFIX.length);
     this.calls.push({ method: name, payload });
@@ -301,9 +310,10 @@ describe('image outcomes kept by ACP', () => {
     expect(relay.count('input/steer-images')).toBe(0);
   });
 
-  it('asks for the outcomes by itself: in an idle conversation, and again when Stop has ended the turn', async () => {
-    type Turn = { host: 'busy' | 'idle'; hostTurnId: string | null };
-    const { result, rerender, unmount } = renderHook(
+  type Turn = { host: 'busy' | 'idle'; hostTurnId: string | null };
+  /** The composer's hook, which decides by itself when to ask. */
+  function openComposer() {
+    const { result, ...view } = renderHook(
       (turn: Turn) =>
         useRunningInput({
           conversationId,
@@ -317,6 +327,41 @@ describe('image outcomes kept by ACP', () => {
       { initialProps: { host: 'idle', hostTurnId: null } as Turn }
     );
     const notices = () => result.current.images.receipts.map(({ receipt, phase }) => [receipt.status, phase]);
+    return { ...view, notices };
+  }
+
+  it('shows the outcomes once the agent runs, when the conversation was opened before', async () => {
+    relay.running = false;
+    relay.turnId = null;
+    relay.receipts = [record(1, 'undelivered')];
+    const { notices, unmount } = openComposer();
+    await waitFor(() => expect(relay.discoveries).toBe(1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(notices()).toEqual([]);
+    expect(historyBindingOf(conversationId)).toBeUndefined();
+    relay.running = true;
+    act(() => notifyConversationRuntimeReady(conversationId));
+    await waitFor(() => expect(notices()).toEqual([['undelivered', 'ended']]));
+    expect(historyBindingOf(conversationId)).toBe(target.bindingId);
+    unmount();
+    notifyConversationRuntimeReady(conversationId);
+    expect(relay.discoveries).toBe(2);
+  });
+
+  it('does not ask again during a turn, which would interrupt images on their way', async () => {
+    const { notices, rerender, unmount } = openComposer();
+    relay.receipts = [record(1, 'queued')];
+    rerender({ host: 'busy', hostTurnId: 'host-turn' });
+    await waitFor(() => expect(notices()).toEqual([['queued', 'active']]));
+    const { discoveries } = relay;
+    act(() => notifyConversationRuntimeReady(conversationId));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(relay.discoveries).toBe(discoveries);
+    unmount();
+  });
+
+  it('asks for the outcomes by itself: in an idle conversation, and again when Stop has ended the turn', async () => {
+    const { notices, rerender, unmount } = openComposer();
     relay.turnId = null;
     relay.receipts = [record(1, 'undelivered')];
     await waitFor(() => expect(notices()).toEqual([['undelivered', 'ended']]));

@@ -6,7 +6,7 @@
 
 import { Button, Image, Tooltip } from '@arco-design/web-react';
 import { Pic } from '@icon-park/react';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
 import type { HistoryImage, HistoryImages } from '@/renderer/services/runtime/RunningInput/History/marker';
@@ -18,11 +18,27 @@ type StoredImageProps = {
   entry: HistoryImages['entry'];
   image: HistoryImage;
   index: number;
+  visible: boolean;
 };
 
-const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image, index }) => {
+/** Whether the element is on screen now. Always true where that cannot be observed. */
+function useOnScreen(element: React.RefObject<HTMLElement | null>): boolean {
+  const observable = typeof IntersectionObserver !== 'undefined';
+  const [onScreen, setOnScreen] = useState(!observable);
+  useEffect(() => {
+    const node = element.current;
+    if (!observable || !node) return;
+    const observer = new IntersectionObserver((entries) => setOnScreen(entries.at(-1)?.isIntersecting ?? false));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [element, observable]);
+  return onScreen;
+}
+
+/** Every state is as high as a shown image, so that loading one does not move the conversation. */
+const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image, index, visible }) => {
   const { t, i18n } = useTranslation();
-  const { url, loading, load } = useHistoryImage(conversationId, entry, image, index);
+  const { url, loading, load } = useHistoryImage({ conversationId, entry, image, index, visible });
   const dimensions = formatDimensions(t, image);
   const label = `${t('acp.runningInput.images.thumbnail', { index: index + 1 })} ${dimensions}`;
   const size = t('acp.runningInput.images.size', { dimensions, bytes: formatBytes(image.bytes, i18n.language) });
@@ -44,7 +60,7 @@ const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image,
       <Tooltip content={t('acp.runningInput.images.loadStored')}>
         <Button
           size='small'
-          className='!rd-8px'
+          className='!h-62px !rd-8px'
           icon={<Pic theme='outline' size='14' className='me-6px' />}
           loading={loading}
           aria-label={label}
@@ -62,7 +78,7 @@ const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image,
       <div
         role='img'
         aria-label={label}
-        className='h-28px px-12px flex items-center gap-6px rd-8px bg-fill-2 text-14px text-t-secondary'
+        className='h-62px px-12px flex items-center gap-6px rd-8px bg-fill-2 text-14px text-t-secondary'
         data-testid='history-image-placeholder'
       >
         <Pic theme='outline' size='14' />
@@ -78,14 +94,24 @@ const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image,
  */
 const RunningImageHistory: React.FC<{ value: HistoryImages }> = ({ value }) => {
   const conversationId = useConversationContextSafe()?.conversation_id;
+  const row = useRef<HTMLDivElement>(null);
+  const visible = useOnScreen(row);
   return (
     <div
+      ref={row}
       className='my-6px flex flex-wrap items-center justify-end gap-8px min-w-0 max-w-full self-end'
       data-testid='running-image-history'
       data-request-id={value.requestId}
     >
       {value.images.map((image, index) => (
-        <StoredImage key={index} conversationId={conversationId} entry={value.entry} image={image} index={index} />
+        <StoredImage
+          key={`${value.entry?.entryId}:${index}`}
+          conversationId={conversationId}
+          entry={value.entry}
+          image={image}
+          index={index}
+          visible={visible}
+        />
       ))}
     </div>
   );
