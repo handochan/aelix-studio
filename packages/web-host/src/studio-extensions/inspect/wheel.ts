@@ -160,6 +160,15 @@ export function isInterpreterName(script: string): boolean {
 }
 
 /**
+ * Whether a script name is one Python reads next to the interpreter before anything else runs:
+ * a `pyvenv.cfg` there comes before the environment's own, and `python._pth` (`<name>._pth`, by
+ * the name the interpreter is started under) replaces its whole import path.
+ */
+export function isInterpreterSetting(script: string): boolean {
+  return /(?:^pyvenv\.cfg|\._pth)$/i.test(script);
+}
+
+/**
  * The segments of a member name, or undefined when the name is not a plain relative path.
  * The installer normalizes names, so `./a`, `a//b` and `a/../a` all land on `a`; a name
  * that needs normalizing is a second spelling of some path and is not accepted.

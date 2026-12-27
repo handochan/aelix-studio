@@ -156,7 +156,8 @@ export type ExtensionCommand =
  * runs (`NOT_INSTALLED`, `TERMINAL_PACKAGE_CHANGED`).
  *
  * Installs take the sources and settings of Studio installs: online ones the proxy and its
- * credentials (`proxyCredentials`, as for `install`); a file import runs offline. A Git
+ * credentials (`proxyCredentials`, as for `install`); a file import runs offline, and writes only
+ * wheels the installer named beforehand in a dry run and Studio checked. A Git
  * subdirectory (`TERMINAL_GIT_SUBDIRECTORY`), and any Git source while private Git is on
  * (`TERMINAL_PRIVATE_GIT`), are not offered here yet.
  */
@@ -258,9 +259,15 @@ export type ImportRefusalCode =
 
 export type ExtensionFailureCode =
   | ImportRefusalCode
-  /** The installer ran and failed (native exit 1). The pip text is in `output`. */
+  /**
+   * The installer ran and failed (native exit 1). The pip text is in `output`. Without `terminal`,
+   * a terminal import failed when the installer was asked what it would write: nothing changed.
+   */
   | 'INSTALLER_FAILED'
-  /** The installer never ran (native exit 2). */
+  /**
+   * The installer never ran (native exit 2). For a terminal import also: there is none that can say
+   * beforehand what it would write (pip before 22.2). The reason is in `detail`.
+   */
   | 'INSTALLER_NOT_RUN'
   /** Something Studio wrote into the generation was replaced. */
   | 'GENERATION_MODIFIED'

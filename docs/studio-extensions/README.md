@@ -1396,7 +1396,7 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
 
 8.2의 A8·A9를 미룬 2단계다. 읽기 전용 목록이 찾은 `listed` 환경에 사용자가 고른 변경 하나를 그 환경의 native로
 실행한다. 요청·응답의 정본은 `types.ts`의 `TerminalCommand`·`TerminalChangeResult`이고, 구현은
-`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰 다섯 차례를 반영했다. 같은 OS 사용자로 도는 다른
+`packages/web-host/src/studio-extensions/terminal/manage/`다. PR #171 독립 리뷰 여섯 차례를 반영했다. 같은 OS 사용자로 도는 다른
 프로세스가 재확인과 실행 사이에 환경을 일부러 바꿔치기하는 경우는 막지 않는다. 그 사용자는 이미 자기 CLI가 실행할 것을
 바꿀 수 있다. 실행 직전 재확인까지가 기준이다(#165 조정 세션 기준, 2026-12-14).
 
@@ -1430,8 +1430,9 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   같다: 온라인 설치 끔과 Studio 정책, 공개 PyPI 기본(A7), proxy와 인증 relay, Git 전송 정책, 출력의 인증 정보 가림. 인증 정보가 든 index·Git 주소는 요청 단계에서 거절된다(`parseOnlineSource`). 그래서 설치기 명령행과 native
   기록에 비밀이 들어가지 않는다.
   - **파일 반입.** 요청한 wheel과 그 폴더의 wheel을 변경 전용 임시 디렉터리에 복사해 5.9의 정적 검사(wheel만, 직접 참조
-    거부, 확장, 시작 코드 없음)를 한다. 통과한 묶음은 그대로 `<Studio 사용자 데이터>/aelix-runtime/terminal-imports/<sha256>/`
-    로 옮긴다. 이름은 묶음 파일 해시의 digest다. 설치기는 이 디렉터리만 읽고 사용자 파일은 다시 열지 않는다. native는
+    거부, 확장, 시작 코드 없음)를 한다. 그다음 무엇을 쓸지 설치 도구에 묻고, 답에 든 wheel을 하나씩 검사한다(다음 항목). 요청한
+    wheel과 답에 든 wheel만 `<Studio 사용자 데이터>/aelix-runtime/terminal-imports/<sha256>/`로 옮긴다. 이름은 묶음 파일
+    해시의 digest다. 설치기는 이 디렉터리만 읽고 사용자 파일은 다시 열지 않는다. native는
     설치한 경로를 `extensionSources`에 기록하고 재설치 뒤 복원할 때 다시 읽는다. 그래서 native 기록이 가리키는 사본은
     지우지 않는다. 사본을 쓰는 변경은 끝날 때까지 `<sha256>.lease-<pid>-…` 파일을 둔다. 이 변경이 새로 만든 사본에서
     아무것도 설치되지 않았으면, 어떻게 끝났든 변경이 끝날 때 지운다. 다만 그 CLI의 `settings.json`이 그 이름을 가리키거나
@@ -1442,14 +1443,26 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     `PIP_NO_INDEX`·find-links·죽은 proxy로 만들고 native의 `--offline`은 주지 않는다. `--offline`을 주면
     native v0.1.1은 그 CLI에 등록된 index를 인증 정보와 함께 설치기 명령행(`--index-url`·`--extra-index-url`)에 넣는다
     (`_install_index_args`). 번들 이름·버전 검사(B1·B2의 번들 부분)는 하지 않는다. 그 환경은 번들에 묶여 있지 않다.
+  - **무엇을 쓸지 설치 도구에 묻는다(`planInstall`).** 어떤 의존 wheel이 필요한지(extra, marker, 이미 설치된 것과 그것이 다시
+    요구하는 것)를 Studio가 따라가 보지 않는다. native가 쓸 설치 도구에 설치 때와 같은 환경으로 dry run을 시킨다. 아무것도
+    설치하지 않고 쓸 것만 답한다. pip은 `--dry-run --report`가 파일 해시로 답하고, pip이 없는 환경의 uv는 `--dry-run`이 이름과
+    버전으로 답한다. 같은 버전의 wheel이 폴더에 여럿이면 uv에서는 모두 검사한다.
+    - **묶는다.** 설치는 요청한 wheel과 답에 든 wheel만 있는 디렉터리를 받는다. 그사이 환경이 바뀌어도 검사하지 않은 wheel은
+      쓸 수 없고, 더 필요해지면 아무것도 바꾸지 않고 실패한다. 설치한 뒤 답에 없던 배포판이 바뀌어 있으면 `REQUEST_MISMATCH`다.
+    - **물을 수 없으면 설치하지 않는다.** dry run이 없는 22.2 전의 pip은 이유와 함께 `INSTALLER_NOT_RUN`이다. aelix가 요구하는
+      Python 3.11부터는 더 새 pip이 딸려 온다. 설치 도구가 없거나 답을 읽지 못해도 같다. dry run이 실패하면(빠진 의존성 등)
+      `INSTALLER_FAILED`와 그 출력이다. 이때는 환경에서 아무것도 바뀌지 않았으므로 결과(`terminal`)가 없다.
+    - **한계.** 이미 설치된 배포판이 다른 것을 주소(`이름 @ url`)로 요구하면, pip은 답하는 동안에도 그 주소의 것을 받거나 빌드한다.
+      설치는 `DIRECT_REFERENCE`로 거절한다. uv는 그런 주소를 따르지 않는다. uv는 dry run에서도 그 환경에 자기 잠금 파일(`.lock`)을
+      만든다.
   - **CLI 자신.** 이름이나 wheel이 CLI 배포판(`aelix`, `aelix-coding-agent`, `aelix-ai`, `aelix-agent-core`)이면 실행 전에
-    거부한다. 반입 묶음에서 설치 도구가 새로 쓸 wheel(요청한 것과 그 의존성, 다시 그 의존성)이 CLI 배포판의 최상위
-    모듈을 쓰거나, `aelix`·`python`·`pip` script나 `pyvenv.cfg`(interpreter 옆의 것 포함, `site`가 먼저 읽는다)를 바꾸면
-    `BUNDLE_OVERLAP`으로 거부한다. 시작 코드(`.pth` 등)가 들었으면 `STARTUP_CODE`다. 설치 도구가 쓰지 않는 것은 거절하지
-    않는다(`wheelsToWrite`): 이미 맞는 버전으로 설치된 배포판, CLI 자신의 배포판과 그것만 필요로 하는 것(아래 제약이 묶는다),
-    요구한 곳이 없는 wheel, marker가 이 OS나 요청하지 않은 extra 때문에 빼는 것이다. 그래서 `pip download`로 만든 폴더도 받는다.
-    다른 marker는 판단하지 않고 쓰는 것으로 본다. 이름과
-    Git은 pip이 해석하기 전에 내용을 알 수 없으므로 설치한 뒤에만 확인한다. 설치 전에 그 환경에 있는 CLI 배포판을 설치된 버전 그대로 묶는 constraints(`이름===버전`, `PIP_CONSTRAINT`, uv는
+    거부한다. 반입에서 설치 도구가 쓸 wheel이 다음 가운데 하나면 `BUNDLE_OVERLAP`이다: CLI 배포판(그 환경에 없는 것도, 사용자의
+    launcher를 바꿀 수 있다), CLI의 최상위 모듈을 쓰는 것, `aelix`·`python`·`pip` script를 바꾸는 것, `pyvenv.cfg`를 바꾸는 것,
+    interpreter 옆에 `pyvenv.cfg`나 `python._pth`를 놓는 것. interpreter 옆의 `pyvenv.cfg`는 `site`가 먼저 읽고, `<이름>._pth`는
+    그 이름으로 띄운 interpreter의 `sys.path`를 통째로 바꾼다. 시작 코드(`.pth` 등)가 들었으면 `STARTUP_CODE`다. 설치 도구가 쓰지
+    않을 wheel은 이 검사를 받지 않으므로 `pip download`로 만든 폴더도 받는다. 이름과
+    Git은 pip이 해석하기 전에 내용을 알 수 없으므로 설치한 뒤에만 확인한다. 설치 전에 그 환경에 있는 CLI 배포판을 설치된 버전 그대로
+    묶고(`이름===버전`), 없는 것은 어떤 버전도 맞지 않게 하는(`이름<0.dev0`) constraints(`PIP_CONSTRAINT`, uv는
     `UV_CONSTRAINT`)를 준다. `==`와 달리 같은 공개 버전의 로컬 빌드도 맞지 않는다. 의존성 해결이 CLI를 바꿔야 하면 아무것도
     바꾸기 전에 설치가 실패한다. 설치·제거 뒤에는 CLI 배포판의 `RECORD`에 있는 파일과 사용자의 `aelix` launcher의 내용을
     전과 대조하고, 그 환경의 interpreter·`pyvenv.cfg`·디렉터리가 고를 때 것인지 다시 본다. 하나라도 바뀌었으면
@@ -1461,7 +1474,7 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   - **같은 버전의 다른 wheel.** pip은 같은 버전이 이미 있으면 내용이 다른 wheel을 받아도 설치된 것을 그대로 두고 0으로
     끝난다(uv는 바꾼다). 그래서 wheel 설치는 그 배포판의 `RECORD`가 바뀌었거나 pip이 남긴 `direct_url.json`의 SHA-256이 그
     wheel의 것인지 본다. 아니면 native를 한 번 더 실행한다. 이때 pip에는 `PIP_FORCE_REINSTALL`과 `PIP_NO_DEPS`를 주고 index
-    없이 실행하므로 그 배포판 하나만 바뀌고 의존성은 그대로다. 두 번째 실행도 CLI를 띄우므로 health check와 같은 조건에서만
+    없이 실행하므로 그 배포판 하나만 바뀌고 의존성은 그대로다. pip을 `.pth`로만 보는 pipx 환경도 같다. 두 번째 실행도 CLI를 띄우므로 health check와 같은 조건에서만
     한다(시작 코드, 바뀐 CLI 파일, 남은 프로세스가 없을 때). 그래도 예전 것이 남아 있으면 `REQUEST_MISMATCH`다.
   - **시작 코드.** 변경 뒤 site 맨 위의 `.pth`·`sitecustomize`·`usercustomize`가 새로 생겼거나 같은 이름으로 내용이
     바뀌었으면(의존성이 가져온 것 포함) `STARTUP_CODE`로 끝나고, Studio는 그 CLI를 다시 띄우지 않는다. 이 파일이나 변경 뒤의
@@ -1561,10 +1574,12 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   잠금을 잡지 않는다. 다른 Studio 프로세스나 터미널에서 같은 환경을 동시에 바꾸는 것은 막지 못한다.
 - **실제 CLI 확인.** `packages/web-host/tests/terminalCliQualification.ts`가 redirect한 HOME의 throwaway CLI로 다음을 실행하고,
   단계마다 그 CLI 자신에게 목록(`extension list`)과 로드(`resources/list`)를 묻는다: 동의 없는 거부, 의존성이 빠진 오프라인
-  반입의 실패와 무변경, 설치, 상태, 끄기, 켜기, 제거. 바꾸기 전에 목록의 유일한 환경이 그 scratch 환경인지 대조하고, 물어본
-  실행이 종료 코드 0으로 끝나야 답으로 본다. macOS에서 uv tool 환경(pip 없음, uv로 설치)과 pipx 환경(공용 pip으로 설치)을
-  공개 릴리스 aelix-ai v0.1.1로 통과했다. 준비 명령과 wheel 해시는 그 파일 머리에 있다. 표시 파일이 없는 HOME에서는 실행하지
-  않는다. 실행 결속의 Python 쪽(활성 prefix, import 전 위치 확인, site 판정)은 단위 시험 `entry.test.ts`가 실제 Python의 링크
+  반입과 의존성이 CLI의 파일을 덮는 반입의 거절과 무변경, 설치, 상태, 끄기, 켜기, 제거, 같은 버전으로 다시 빌드한 wheel, 목록을 읽은
+  뒤 패키지가 바뀐 제거의 거절. 바꾸기 전에 목록의 유일한 환경이 그 scratch 환경인지 대조하고, 물어본
+  실행이 종료 코드 0으로 끝나야 답으로 본다. macOS에서 세 환경을 공개 릴리스 aelix-ai v0.1.1로 통과했다: uv tool 환경(pip 없음, uv로
+  설치), 자기 pip이 있는 환경, pipx의 배치(공용 디렉터리의 pip을 `pipx_shared.pth`로 본다)로 만든 환경. 준비 명령과 wheel 해시는 그
+  파일 머리에 있다. 표시 파일이 없는 HOME에서는 실행하지
+  않는다. 설치 도구에 묻는 것은 단위 시험 `plan.test.ts`가 실제 pip과, 있으면 실제 uv로 확인한다. 실행 결속의 Python 쪽(활성 prefix, import 전 위치 확인, site 판정)은 단위 시험 `entry.test.ts`가 실제 Python의 링크
   venv와 복사 venv(Windows는 그 기본 형태)로 따로 확인한다. Ubuntu 24.04와 Debian 12의 배포판 Python은 일회용 컨테이너에서
   결속과 CLI 시작, 남은 프로세스 판정(web host가 PID 1인 경우 포함)을 확인했다. 이 시험들은 Debian 12(Python 3.11, Node 24)
   컨테이너에서도 실행했다.

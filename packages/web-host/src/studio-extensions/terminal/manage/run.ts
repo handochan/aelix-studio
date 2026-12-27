@@ -16,17 +16,15 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { checkImport } from '../../flow/importCheck.js';
+import { checkImport, type ImportProblem } from '../../flow/importCheck.js';
 import type { OnlineAccess } from '../../flow/environment.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
 import { directUrl, indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
 import { canonicalName, isEntryName, nativeName } from '../../inspect/metadata.js';
-import { acceptsInstalledVersion } from '../../inspect/version.js';
 import { readSite, type SiteSnapshot } from '../../inspect/site.js';
-import { parseRequirement } from '../../inspect/requirement.js';
-import { isInterpreterName, topLevelName, type WheelFacts } from '../../inspect/wheel.js';
+import { isInterpreterName, isInterpreterSetting, topLevelName, type WheelFacts } from '../../inspect/wheel.js';
 import { hashFile } from '../../store/artifacts.js';
 import {
   redactUrlCredentials,
@@ -52,6 +50,7 @@ import {
 } from '../../types.js';
 import { maskText, type Masks } from '../list.js';
 import { terminalEnvironment, type TerminalEnvironmentOptions } from './environment.js';
+import { planInstall, type Installer } from './plan.js';
 import { converseSelections } from './selections.js';
 import { assertSameTarget, isSameTarget, resolveTarget, type TargetOptions, type TerminalTarget } from './target.js';
 
@@ -163,6 +162,9 @@ export const CLI_DISTRIBUTIONS = new Set(['aelix', 'aelix-coding-agent', 'aelix-
 
 /** The longest answer of `VIEW_SOURCE` read: one JSON line of every extension there. */
 export const VIEW_LIMIT = 4 * 1024 * 1024;
+
+/** The longest answer of a dry run read: a line or two for each wheel. */
+const PLAN_LIMIT = 1024 * 1024;
 
 /** Where checked wheel imports are kept for native to restore from (see `keepWheels`). */
 export const TERMINAL_IMPORTS = 'terminal-imports';
@@ -347,31 +349,32 @@ export async function bindTarget(context: TerminalContext, target: TerminalTarge
     ]);
 }
 
+/** A wheel set kept for native (`keepSet`), and the change's lease on it. */
+type KeptSet = {
+  wheel: string;
+  links: string;
+  distribution: string;
+  installer: Installer;
+  /** What the install may write: each distribution with its version. */
+  planned: Map<string, string>;
+  created?: string;
+  lease: string;
+  cleanupFailed?: true;
+};
+
 /**
- * Keep a checked wheel set where native can install it from and find it again: native records
- * the path it installs from (`extensionSources`) and reads it when it restores extensions after
- * a reinstall. The set is copied from the user's files into the change's directory and checked
- * there as Studio checks an import (ADR 5.9: wheels only, no direct references, an extension,
- * no startup code); only then is it moved, as it is, into `<state>/terminal-imports/<sha256>`,
- * named by the hashes of its files. The installer reads only that directory, never the user's
- * files. A set native records stays (it is the source native restores from); one this change
- * made that nothing installed from and native does not name is released (`releaseKept`).
+ * Copy the wheels of an import from the user's files into the change's directory, and check and
+ * keep them there (`keepSet`): the installer never reads the user's files.
  *
- * @throws ExtensionFailure an import refusal, or `INVALID_INPUT` for the CLI's own distributions
+ * @throws ExtensionFailure an import refusal, or what `keepSet` throws
  */
 async function keepWheels(
   context: TerminalContext,
   source: Extract<ExtensionSource, { kind: 'file' }>,
   work: string,
-  before: SiteSnapshot
-): Promise<{
-  wheel: string;
-  links: string;
-  distribution: string;
-  created?: string;
-  lease: string;
-  cleanupFailed?: true;
-}> {
+  before: SiteSnapshot,
+  target: TerminalTarget
+): Promise<KeptSet> {
   const requested = path.resolve(source.path);
   const refuse = (reason: string): never => {
     throw new ExtensionFailure('NOT_A_WHEEL', [`${path.basename(requested)}: ${reason}`]);
@@ -395,37 +398,75 @@ async function keepWheels(
     // oxlint-disable-next-line no-await-in-loop -- one copy at a time keeps disk use predictable
     if (await isFile(file)) await copyFile(file, path.join(staged, name), constants.COPYFILE_EXCL);
   }
-  const files = (await readdir(staged)).toSorted();
-  const target = path.join(staged, path.basename(requested));
+  return keepSet(context, staged, path.basename(requested), before, target);
+}
+
+/**
+ * Keep a checked wheel set where native can install it from and find it again: native records
+ * the path it installs from (`extensionSources`) and reads it when it restores extensions after
+ * a reinstall. The wheels in `staged`, a directory of the change's own, are checked as Studio
+ * checks an import of the file `requested` there (ADR 5.9: wheels only, no direct references, an
+ * extension, no startup code). Then the installer is asked which of them it would write
+ * (`planInstall`), and each of those is checked for what it would do to the CLI. Only they are
+ * moved into `<state>/terminal-imports/<sha256>`, named by the hashes of its files. The install
+ * reads that directory alone, so it writes what was named and checked or it fails, whatever
+ * changed in the environment meanwhile. A set native records stays (it is the source native
+ * restores from); one this change made that nothing installed from and native does not name is
+ * released (`releaseKept`).
+ *
+ * @throws ExtensionFailure an import refusal, `INVALID_INPUT` for the CLI's own distributions, or
+ * what `planInstall` throws
+ */
+async function keepSet(
+  context: TerminalContext,
+  staged: string,
+  requested: string,
+  before: SiteSnapshot,
+  target: TerminalTarget
+): Promise<KeptSet> {
+  const work = path.dirname(staged);
   const cli = cliFacts(before);
   const check = await checkImport(
-    target,
-    files.map((name) => path.join(staged, name)),
+    path.join(staged, requested),
+    (await readdir(staged)).toSorted().map((name) => path.join(staged, name)),
     cli
   );
-  if (check.target && CLI_DISTRIBUTIONS.has(check.target.name))
+  const wanted = check.target;
+  if (wanted && CLI_DISTRIBUTIONS.has(wanted.name))
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not installed or changed through this path']);
-  // Nothing undoes an install there: what a dependency of the set would replace or run is refused
-  // before it, like what the requested wheel would (`checkImport` looks at that one only).
-  for (const wheel of check.target ? wheelsToWrite(check.wheels, check.target, before, context.platform) : []) {
-    const overlap = overlapWithCli(wheel, cli.topLevel);
-    if (overlap) check.problems.push({ code: 'BUNDLE_OVERLAP', message: `${wheel.filename}: ${overlap}` });
-    if (wheel === check.target) continue;
-    for (const member of wheel.startupFiles)
-      check.problems.push({
-        code: 'STARTUP_CODE',
-        message: `${wheel.filename}: ${member} runs when the interpreter starts`,
-      });
-  }
-  if (check.problems.length > 0 || !check.target)
-    throw new ExtensionFailure(
-      check.problems[0]?.code ?? 'INVALID_WHEEL',
-      check.problems.map((problem) => problem.message)
-    );
+  if (wanted) check.problems.push(...problemsOf(wanted, cli.topLevel));
+  refuseProblems(check.problems);
+  if (!wanted) throw new ExtensionFailure('INVALID_WHEEL');
+  const wheels = new Map<WheelFacts, string>();
+  // oxlint-disable-next-line no-await-in-loop -- one file at a time, as they were copied
+  for (const wheel of check.wheels) wheels.set(wheel, await hashFile(wheel.file));
+  // What it writes is the installer's to say. Nothing undoes an install there: what a dependency
+  // would replace or run is refused before it, like what the requested wheel would.
+  await assertSameTarget(target);
+  const plan = await planInstall({
+    target,
+    requested: wanted,
+    wheels,
+    env: terminalEnvironment(context.base, context.platform, target, {
+      work,
+      offlineLinks: staged,
+      constraints: await cliConstraints(before, work, false),
+    }),
+    work,
+    run: (spec) => runChild(context, spec, { timeoutMs: context.timeouts.installerMs, tailLimit: PLAN_LIMIT }),
+    mask: scrubber(context.masks),
+  });
+  refuseProblems(plan.wheels.flatMap((wheel) => problemsOf(wheel, cli.topLevel)));
+  // Only what was named and checked goes on: the installer cannot reach another wheel.
+  const pinned = [...new Set([wanted, ...plan.wheels])].toSorted((a, b) => (a.filename < b.filename ? -1 : 1));
+  const files = pinned.map(({ filename }) => filename);
+  const checked = path.join(work, 'checked');
+  await mkdir(checked);
   const digest = createHash('sha256');
-  for (const name of files) {
+  for (const wheel of pinned) {
     // oxlint-disable-next-line no-await-in-loop -- in name order, for one digest of the set
-    digest.update(`${name}\0${await hashFile(path.join(staged, name))}\n`);
+    await rename(wheel.file, path.join(checked, wheel.filename));
+    digest.update(`${wheel.filename}\0${String(wheels.get(wheel))}\n`);
   }
   await ensureLayout(context.layout);
   const imports = path.join(context.layout.root, TERMINAL_IMPORTS);
@@ -448,12 +489,12 @@ async function keepWheels(
   let created = false;
   let cleanupFailed = false;
   try {
-    await rename(staged, moving).catch(async () => {
+    await rename(checked, moving).catch(async () => {
       // Another file system: copy, then move within the imports directory.
       await mkdir(moving);
       for (const name of files) {
         // oxlint-disable-next-line no-await-in-loop -- one copy at a time
-        await copyFile(path.join(staged, name), path.join(moving, name), constants.COPYFILE_EXCL);
+        await copyFile(path.join(checked, name), path.join(moving, name), constants.COPYFILE_EXCL);
       }
     });
     try {
@@ -474,77 +515,43 @@ async function keepWheels(
     cleanupFailed = !(await gone(moving));
   }
   return {
-    wheel: path.join(kept, path.basename(requested)),
+    wheel: path.join(kept, wanted.filename),
     links: kept,
-    distribution: check.target.name,
+    distribution: wanted.name,
+    installer: plan.installer,
+    planned: new Map(pinned.map(({ name, version }) => [name, version])),
     lease,
     ...(created ? { created: kept } : {}),
     ...(cleanupFailed ? { cleanupFailed: true as const } : {}),
   };
 }
 
-/**
- * Whether the installer certainly leaves a requirement out: a condition its marker joins with
- * `and` is false. Only the platform and `extras`, those asked of the package that has the
- * requirement, are looked at; any other condition counts as true, and so does every `or`.
- */
-function leftOut(marker: string | undefined, extras: string[], platform: NodeJS.Platform): boolean {
-  if (marker === undefined || /\bor\b/.test(marker)) return false;
-  const here = new Map([
-    ['sys_platform', platform as string],
-    ['os_name', platform === 'win32' ? 'nt' : 'posix'],
-    ['platform_system', { darwin: 'Darwin', linux: 'Linux', win32: 'Windows' }[platform as string] ?? ''],
-  ]);
-  return marker.split(/\band\b/).some((condition) => {
-    const [, name, operator, value] = /^\s*(\w+)\s*(==|!=)\s*["']([^"']*)["']\s*$/.exec(condition) ?? [];
-    if (name === 'extra') return operator === '==' && !extras.map(canonicalName).includes(canonicalName(value));
-    const actual = here.get(name ?? '');
-    return actual !== undefined && (actual === value) !== (operator === '==');
-  });
+/** What a wheel the installer writes must not bring into the environment of the CLI, and does. */
+function problemsOf(wheel: WheelFacts, cliModules: Set<string>): ImportProblem[] {
+  const overlap = CLI_DISTRIBUTIONS.has(wheel.name)
+    ? `${wheel.name} is a part of the CLI itself, which is not installed or changed through this path`
+    : overlapWithCli(wheel, cliModules);
+  return [
+    ...(overlap === undefined ? [] : [{ code: 'BUNDLE_OVERLAP' as const, message: `${wheel.filename}: ${overlap}` }]),
+    ...wheel.startupFiles.map((member) => ({
+      code: 'STARTUP_CODE' as const,
+      message: `${wheel.filename}: ${member} runs when the interpreter starts`,
+    })),
+  ];
 }
 
-/**
- * The wheels of a set the installer writes: the requested one, then of what it requires, and so
- * on, what the environment does not hold in a version that fits (pip and uv leave that as it is;
- * the CLI's own distributions are held by their pins). Where that is not certain, a wheel counts.
- */
-function wheelsToWrite(
-  wheels: WheelFacts[],
-  target: WheelFacts,
-  before: SiteSnapshot,
-  platform: NodeJS.Platform
-): WheelFacts[] {
-  const written = new Set([target]);
-  const needs = (texts: string[], extras: string[]) => texts.map((text) => ({ text, extras }));
-  const open = needs(target.requires, []);
-  // An array hands out what is added while it is walked.
-  for (const { text, extras } of open) {
-    const required = parseRequirement(text);
-    if (!required || leftOut(required.marker, extras, platform)) continue;
-    const there = before.distributions.get(required.name);
-    const fits = there !== undefined && acceptsInstalledVersion(required.specifier, there.version);
-    if (fits || CLI_DISTRIBUTIONS.has(required.name)) {
-      // Kept as it is; an extra asked of it now may still need more.
-      const more = (there?.requires ?? []).filter((each) => /\bextra\b/.test(parseRequirement(each)?.marker ?? ''));
-      if (required.extras.length > 0 && open.length < 10_000) open.push(...needs(more, required.extras));
-      continue;
-    }
-    for (const next of wheels)
-      if (next.name === required.name && !written.has(next)) {
-        written.add(next);
-        open.push(...needs(next.requires, required.extras));
-      }
-  }
-  return [...written];
+/** @throws ExtensionFailure with the code of the first of `problems` and every reason once, if there are any */
+function refuseProblems(problems: ImportProblem[]): void {
+  if (problems.length > 0)
+    throw new ExtensionFailure(problems[0].code, [...new Set(problems.map((problem) => problem.message))]);
 }
 
 /** What of the CLI's or of its environment's own files `wheel` would replace, if anything. */
 function overlapWithCli(wheel: WheelFacts, cliModules: Set<string>): string | undefined {
   const module = wheel.topLevel.find((name) => cliModules.has(name));
   if (module !== undefined) return `top-level module ${module} belongs to the CLI`;
-  // `site` reads a `pyvenv.cfg` next to the interpreter before the environment's own.
   const script = wheel.scripts.find(
-    (name) => /^(?:aelix(?:\.exe)?|pyvenv\.cfg)$/i.test(name) || isInterpreterName(name)
+    (name) => /^aelix(?:\.exe)?$/i.test(name) || isInterpreterName(name) || isInterpreterSetting(name)
   );
   if (script !== undefined) return `script ${script} would take the place of what runs the CLI or installs into it`;
   return wheel.prefix.includes('pyvenv.cfg') ? "it would replace the environment's pyvenv.cfg" : undefined;
@@ -687,13 +694,17 @@ async function installProxy(
 /**
  * Pins of the CLI's own distributions at the exact versions installed (`===`, so not even a
  * local build of the same version matches), so that no install changes the CLI: pip and uv
- * fail before they change anything. Written into the change's directory.
+ * fail before they change anything. No version fits the pin of one the environment does not have
+ * (made from `aelix-coding-agent` alone, it has no `aelix`), whose launcher would take the place
+ * of the user's; without `absent` such a one has no pin. Written into the change's directory.
  */
-async function cliConstraints(before: SiteSnapshot, work: string): Promise<string> {
-  const pins = [...before.distributions.values()]
-    .filter((distribution) => CLI_DISTRIBUTIONS.has(distribution.name))
-    .map((distribution) => `${distribution.name}===${distribution.version}\n`);
-  const file = path.join(work, 'cli-constraints.txt');
+async function cliConstraints(before: SiteSnapshot, work: string, absent = true): Promise<string> {
+  const pins = [...CLI_DISTRIBUTIONS].flatMap((name) => {
+    const installed = before.distributions.get(name);
+    if (installed) return [`${name}===${installed.version}\n`];
+    return absent ? [`${name}<0.dev0\n`] : [];
+  });
+  const file = path.join(work, absent ? 'cli-constraints.txt' : 'plan-constraints.txt');
   await writeFile(file, pins.join(''), { mode: 0o600 });
   return file;
 }
@@ -714,6 +725,10 @@ type Prepared = {
   cleanupFailed?: true;
   /** The kept wheel native is given: what must be installed when it is done. */
   wheel?: string;
+  /** With `wheel`: the installer that was asked what it would write, which is the one native runs. */
+  installer?: Installer;
+  /** With `wheel`: every distribution the install may write, with its version (`planInstall`). */
+  planned?: Map<string, string>;
 };
 
 /**
@@ -733,15 +748,17 @@ async function prepareInstall(
   request: Extract<TerminalRequest, { action: 'terminal_install' }>,
   work: string,
   constraints: string,
-  before: SiteSnapshot
+  before: SiteSnapshot,
+  target: TerminalTarget
 ): Promise<Prepared> {
   const { source } = request;
   if (source.kind === 'file') {
-    const { wheel, links, distribution, created, lease, cleanupFailed } = await keepWheels(
+    const { wheel, links, distribution, installer, planned, created, lease, cleanupFailed } = await keepWheels(
       context,
       source,
       work,
-      before
+      before,
+      target
     );
     // A file import runs offline (ADR 5.9): no index, dependencies from the kept set only, a
     // dead proxy. Native's own `--offline` is not given: with it native hands the installer
@@ -749,6 +766,8 @@ async function prepareInstall(
     return {
       native: ['extension', 'install', wheel, '--yes'],
       wheel,
+      installer,
+      planned,
       environment: { work, offlineLinks: links, constraints },
       expected: distribution,
       lease,
@@ -994,6 +1013,13 @@ async function requestProblem(
     return new ExtensionFailure('REQUEST_MISMATCH', [
       `the CLI's own packages changed: ${cliChanged.map((change) => change.name).join(', ')}`,
     ]);
+  // The installer could reach nothing but what it had named: something else changed there meanwhile.
+  const { planned } = prepared;
+  const beyond = planned ? changes.filter(({ name, after: version }) => planned.get(name) !== version) : [];
+  if (beyond.length > 0)
+    return new ExtensionFailure('REQUEST_MISMATCH', [
+      `the installer had not named what changed: ${beyond.map((change) => change.name).join(', ')}`,
+    ]);
   if (request.action === 'terminal_remove')
     return removed !== undefined && after.distributions.has(removed)
       ? new ExtensionFailure('REQUEST_MISMATCH', [`${removed} is still installed`])
@@ -1100,7 +1126,7 @@ async function installOrRemove(
     await nativeView(context, target, work);
     removed = distribution;
     prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
-  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before);
+  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before, target);
   const recorded = await recordedSets(target);
   // A kept wheel set that nothing installed from goes when the change ends, however it ends,
   // unless native's records name it or another change uses it.
@@ -1153,7 +1179,7 @@ async function installOrRemove(
     // pip keeps an installed distribution when the wheel it is given has the same version, and
     // answers 0. What that wheel needs is there now, so pip is asked once more to replace that one
     // alone, offline. It starts the CLI again: only where a health check would.
-    if (verdict.kept && verdict.startable && target.hasPip && prepared.wheel !== undefined) {
+    if (verdict.kept && verdict.startable && prepared.installer === 'pip' && prepared.wheel !== undefined) {
       const { constraints } = prepared.environment;
       const offlineLinks = path.dirname(prepared.wheel);
       verdict = await judged(await install({ work, offlineLinks, constraints, replace: true }));
