@@ -91,7 +91,19 @@
     "archiveProject": "Archive project",
     "archiveProjectTitle": "Archive project",
     "archiveProjectConfirm": "Archive project \"{{name}}\"? Its {{count}} conversation(s) will be archived too. You can restore or delete them from Archived in Settings.",
-    "archiving": "Archiving..."
+    "archiving": "Archiving...",
+    "cliSessions": {
+      "title": "Aelix-CLI-Sitzungen",
+      "untitled": "Sitzung ohne Titel",
+      "refresh": "Aktualisieren",
+      "showMore": "Mehr anzeigen",
+      "openFailed": "Die Sitzung konnte nicht geöffnet werden. Versuchen Sie es erneut.",
+      "gone": "Diese Sitzung ist nicht mehr verfügbar.",
+      "partial": "Einige Sitzungen konnten nicht aufgeführt werden.",
+      "listFailed": "Die Sitzungen konnten nicht gelesen werden. Aktualisieren Sie, um es erneut zu versuchen.",
+      "filter": "Nach Titel oder Ordner filtern",
+      "noMatch": "Keine passenden Sitzungen"
+    }
   },
   "historySearch": {
     "tooltip": "Nachrichten durchsuchen",

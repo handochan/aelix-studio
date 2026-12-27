@@ -91,7 +91,19 @@
     "archiveProject": "归档项目",
     "archiveProjectTitle": "归档项目",
     "archiveProjectConfirm": "确定归档项目「{{name}}」吗？项目下的 {{count}} 个对话也会一起归档。归档后可在设置的归档页恢复或删除。",
-    "archiving": "归档中..."
+    "archiving": "归档中...",
+    "cliSessions": {
+      "title": "Aelix CLI 会话",
+      "untitled": "未命名会话",
+      "refresh": "刷新",
+      "showMore": "显示更多",
+      "openFailed": "无法打开此会话。请重试。",
+      "gone": "此会话已不存在。",
+      "partial": "部分会话未能列出。",
+      "listFailed": "无法读取会话列表。请刷新重试。",
+      "filter": "按标题或文件夹筛选",
+      "noMatch": "没有匹配的会话"
+    }
   },
   "historySearch": {
     "tooltip": "检索会话",

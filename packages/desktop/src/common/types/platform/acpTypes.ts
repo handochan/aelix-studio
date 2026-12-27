@@ -226,6 +226,23 @@ export type EnsureConversationRuntimeResponse = {
   runtime: TConversationRuntimeSummary;
 };
 
+/** A session that the agent stores and that no conversation shows yet. */
+export type NativeSession = {
+  session_id: string;
+  /** The saved name or the first message. Empty when the session has no text. */
+  title: string;
+  workspace: string;
+  updated_at: number;
+};
+
+export type NativeSessionList = {
+  /** False when no agent of this user can list its own sessions. */
+  supported: boolean;
+  /** Some sessions are missing: the list was cut off, or a folder or file could not be read. */
+  partial?: boolean;
+  sessions: NativeSession[];
+};
+
 export type GetConfigOptionsResponse = {
   config_options: AcpConfigOptionDto[];
 };
