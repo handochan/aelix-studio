@@ -1917,7 +1917,7 @@
       "extensions": "{{profile}} profili kendi uzantılarını yüklediği için bu profille sohbet başlatılamaz. Uzantıları profilden kaldırın veya başka bir profil seçin.",
       "teamOnly": "{{profile}} profili Team araçlarını belirttiği için Team dışında bu profille sohbet başlatılamaz. Onu yalnızca Team içinde, diğer sohbetlerde ise ayrı bir profil kullanın.",
       "unusable": "Aelix, {{profile}} profilini sohbette kullanamıyor. Profil bilinmeyen bir araç belirtiyor veya kendi uzantılarını yüklüyor olabilir. Profili kontrol edin veya bu asistan için başka bir profil seçin.",
-      "shadowed": "Bu projede {{profile}} adında ayrı bir profil var, bu yüzden Aelix bu asistanın profilini kullanmıyor. Projedeki profilin adını değiştirin veya sohbeti başka bir klasörde başlatın.",
+      "shadowed": "Bu projede {{profile}} adında ayrı bir profil var, bu yüzden Aelix bu asistanın profilini kullanmıyor. Projedeki profilin adını değiştirin veya sohbeti başka bir klasörde başlatın. Profili az önce geri yüklediyseniz yeniden denetleyin.",
       "outdated": "Bu sohbet, asistanın profili değiştirilmeden önce oluşturuldu. Asistanın şimdiki profilini kullanmak için yeni bir sohbet başlatın.",
       "useNew": "Yeni sürümü kullan",
       "saveToUse": "Yeni sohbetlerin bu sürümle başlaması için asistanı kaydedin.",

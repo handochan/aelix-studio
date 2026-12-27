@@ -1917,7 +1917,7 @@
       "extensions": "Chats cannot start with the profile {{profile}} because it loads its own extensions. Remove them from the profile, or choose another one.",
       "teamOnly": "The profile {{profile}} names the Team tools, so chats outside a Team cannot start with it. Use it only in Teams, and a separate profile for other chats.",
       "unusable": "Aelix cannot use the profile {{profile}} in a chat, for example because it names an unknown tool or loads its own extensions. Check the profile, or choose another one for this assistant.",
-      "shadowed": "This project has its own profile named {{profile}}, so Aelix does not use the one this assistant follows. Rename the project's profile, or start the chat in another folder.",
+      "shadowed": "This project has its own profile named {{profile}}, so Aelix does not use the one this assistant follows. Rename the project's profile, or start the chat in another folder. If you just restored the profile, check again.",
       "outdated": "This chat was created before the assistant's profile was changed. Start a new chat to use the profile the assistant follows now.",
       "useNew": "Use the new version",
       "saveToUse": "Save the assistant to start new chats with this version.",

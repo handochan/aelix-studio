@@ -1917,7 +1917,7 @@
       "extensions": "Mit dem Profil {{profile}} kann keine Unterhaltung starten, weil es eigene Erweiterungen lädt. Entferne sie aus dem Profil oder wähle ein anderes.",
       "teamOnly": "Das Profil {{profile}} nennt die Team-Tools. Außerhalb eines Teams kann damit daher keine Unterhaltung starten. Verwende es nur in Teams und für andere Unterhaltungen ein eigenes Profil.",
       "unusable": "Aelix kann das Profil {{profile}} in einer Unterhaltung nicht verwenden, etwa weil es ein unbekanntes Tool nennt oder eigene Erweiterungen lädt. Prüfe das Profil oder wähle ein anderes für diesen Assistenten.",
-      "shadowed": "Dieses Projekt hat ein eigenes Profil namens {{profile}}. Deshalb verwendet Aelix das Profil dieses Assistenten hier nicht. Benenne das Profil des Projekts um oder starte die Unterhaltung in einem anderen Ordner.",
+      "shadowed": "Dieses Projekt hat ein eigenes Profil namens {{profile}}. Deshalb verwendet Aelix das Profil dieses Assistenten hier nicht. Benenne das Profil des Projekts um oder starte die Unterhaltung in einem anderen Ordner. Wenn du das Profil gerade wiederhergestellt hast, prüfe erneut.",
       "outdated": "Diese Unterhaltung wurde erstellt, bevor das Profil des Assistenten geändert wurde. Starte eine neue Unterhaltung, um das aktuelle Profil des Assistenten zu verwenden.",
       "useNew": "Neue Version verwenden",
       "saveToUse": "Speichere den Assistenten, damit neue Unterhaltungen mit dieser Version starten.",

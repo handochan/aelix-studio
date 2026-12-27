@@ -129,13 +129,16 @@ function preferredAssistantSelectionKey(assistants: Assistant[], requestedAssist
   );
 }
 
+/** Plain Aelix and every other assistant on it. They share its state, but each can be switched off. */
+const runsBuiltinAelix = ({ agent_id }: Assistant): boolean => agent_id === BUILTIN_AELIX_AGENT_ID;
+
 /** Whether this page would choose an assistant that runs builtin Aelix if Aelix were available. */
 function wouldSelectBuiltinAelix(assistants: Assistant[], requestedAssistantId?: string): boolean {
   const available = assistants.map((assistant) =>
-    assistant.agent_id === BUILTIN_AELIX_AGENT_ID ? { ...assistant, agent_status: 'online' as const } : assistant
+    runsBuiltinAelix(assistant) ? { ...assistant, agent_status: 'online' as const } : assistant
   );
   const preferred = preferredAssistantSelectionKey(available, requestedAssistantId);
-  return available.some(({ id, agent_id }) => id === preferred && agent_id === BUILTIN_AELIX_AGENT_ID);
+  return available.some((assistant) => assistant.id === preferred && runsBuiltinAelix(assistant));
 }
 
 type UseGuidAssistantSelectionOptions = {
@@ -157,7 +160,8 @@ export const useGuidAssistantSelection = ({
   const managedAgentRuntimeCatalog = useManagedAgentRuntimeCatalog();
   const explicitModelAssistantRef = useRef<string | null>(null);
   const userPickedAssistantRef = useRef(false);
-  // The page drops the request from its navigation state right after the first render.
+  // The page drops the request from its navigation state right after the first render, which can be
+  // before the assistants were read. It stays the choice until the user picks another assistant.
   const requestedAssistantIdRef = useRef<string | undefined>(undefined);
   if (preselectAssistantId || resetAssistant) requestedAssistantIdRef.current = preselectAssistantId;
 
@@ -197,6 +201,7 @@ export const useGuidAssistantSelection = ({
       const normalizedId = resolveAssistantSelectionKey(assistantId, assistants);
       if (!normalizedId) return;
       userPickedAssistantRef.current = true;
+      requestedAssistantIdRef.current = undefined;
       _setSelectedAssistantId(normalizedId);
       persistGuidAssistantSelectionKey(normalizedId);
     },
@@ -212,7 +217,7 @@ export const useGuidAssistantSelection = ({
 
   useLayoutEffect(() => {
     if (!resetHandledRef.current && assistants.length > 0) {
-      const resolvedPreselect = resolveAssistantSelectionKey(preselectAssistantId, assistants);
+      const resolvedPreselect = resolveAssistantSelectionKey(requestedAssistantIdRef.current, assistants);
       if (resolvedPreselect) {
         resetHandledRef.current = true;
         _setSelectedAssistantId(resolvedPreselect);
@@ -242,9 +247,10 @@ export const useGuidAssistantSelection = ({
   const [aelixProbed, setAelixProbed] = useState(false);
   useEffect(() => {
     if (aelixRecheckStartedRef.current) return;
-    const aelix = assistants.find(isBuiltinAelixAssistant);
-    if (!aelix || aelix.enabled === false || aelix.agent_status !== 'offline') return;
-    if (!wouldSelectBuiltinAelix(assistants, requestedAssistantIdRef.current)) return;
+    const offline = assistants.some(
+      (assistant) => runsBuiltinAelix(assistant) && assistant.enabled !== false && assistant.agent_status === 'offline'
+    );
+    if (!offline || !wouldSelectBuiltinAelix(assistants, requestedAssistantIdRef.current)) return;
     aelixRecheckStartedRef.current = true;
     void recheckAelixAfterSessionFailure()
       .catch(() => false)
@@ -258,8 +264,8 @@ export const useGuidAssistantSelection = ({
   // never turn into plain Aelix or another agent here.
   useLayoutEffect(() => {
     if (!aelixProbed) return;
-    const aelix = assistants.find(isBuiltinAelixAssistant);
-    if (!aelix || !canStartAssistantConversation(aelix)) return;
+    if (!assistants.some((assistant) => runsBuiltinAelix(assistant) && canStartAssistantConversation(assistant)))
+      return;
     setAelixProbed(false);
     if (!userPickedAssistantRef.current) {
       _setSelectedAssistantId(preferredAssistantSelectionKey(assistants, requestedAssistantIdRef.current));

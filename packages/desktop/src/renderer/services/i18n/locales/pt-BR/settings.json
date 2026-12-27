@@ -1920,7 +1920,7 @@
       "extensions": "Não é possível iniciar conversas com o perfil {{profile}} porque ele carrega as próprias extensões. Remova-as do perfil ou escolha outro.",
       "teamOnly": "O perfil {{profile}} indica as ferramentas de Team, então não é possível iniciar conversas com ele fora de um Team. Use-o só em Teams e um perfil separado nas outras conversas.",
       "unusable": "O Aelix não consegue usar o perfil {{profile}} em uma conversa. Ele pode indicar uma ferramenta desconhecida ou carregar as próprias extensões. Verifique o perfil ou escolha outro para este assistente.",
-      "shadowed": "Este projeto tem um perfil próprio chamado {{profile}}, então o Aelix não usa o perfil deste assistente. Renomeie o perfil do projeto ou inicie a conversa em outra pasta.",
+      "shadowed": "Este projeto tem um perfil próprio chamado {{profile}}, então o Aelix não usa o perfil deste assistente. Renomeie o perfil do projeto ou inicie a conversa em outra pasta. Se você acabou de restaurar o perfil, verifique novamente.",
       "outdated": "Esta conversa foi criada antes da mudança do perfil do assistente. Inicie uma nova conversa para usar o perfil atual do assistente.",
       "useNew": "Usar a nova versão",
       "saveToUse": "Salve o assistente para que as novas conversas usem esta versão.",
