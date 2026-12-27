@@ -21,6 +21,8 @@ export type ConversationRuntimeView = {
    * (e.g. the command queue) bypass client-side queuing for backends that can
    * accept a message while a turn is already running. */
   supportsMidturnDelivery: boolean;
+  /** Mirrors the backend runtime's `send_blocked_reason`. */
+  sendBlockedReason?: string;
 };
 
 export type ConversationRuntimeViewLogEvent =
@@ -107,16 +109,21 @@ export const createDefaultConversationRuntimeView = (conversation_id: string): C
   supportsMidturnDelivery: false,
 });
 
-/**
- * The Host is idle but takes no prompt. It reports this only after a Stop whose cancellation it could not
- * confirm, and only a restarted agent clears it.
- */
-export const requiresAgentRestart = ({
+/** The Host is idle but takes no prompt. */
+export const refusesPrompts = ({
   hasBackendRuntime,
   state,
   isProcessing,
   canSendMessage,
 }: ConversationRuntimeView): boolean => hasBackendRuntime && state === 'idle' && !isProcessing && !canSendMessage;
+
+/**
+ * The Host refuses prompts after a Stop whose cancellation it could not confirm. A restarted agent clears that,
+ * as does a late confirmation. A Host that gives no reason (before aelix.15) refuses for nothing else, but
+ * another reason may only need time, so it must not lead to a restart.
+ */
+export const requiresAgentRestart = (view: ConversationRuntimeView): boolean =>
+  refusesPrompts(view) && (view.sendBlockedReason ?? 'stop_unconfirmed') === 'stop_unconfirmed';
 
 const summarizeView = (view: ConversationRuntimeView): Record<string, unknown> => ({
   conversation_id: view.conversation_id,
@@ -168,13 +175,16 @@ const viewFromRuntimeSummary = (
       !pendingLocalSend &&
       !isCancelling &&
       (runtime.can_send_message ||
-        (runtime.supports_midturn_delivery === true && runtime.state !== 'waiting_confirmation')),
+        (runtime.supports_midturn_delivery === true &&
+          runtime.state !== 'waiting_confirmation' &&
+          !runtime.send_blocked_reason)),
     pendingConfirmations: runtime.pending_confirmations,
     hasBackendRuntime: true,
     hydrated: true,
     localSubmitting: pendingLocalSend,
     localStopping,
     supportsMidturnDelivery: runtime.supports_midturn_delivery === true,
+    sendBlockedReason: runtime.send_blocked_reason,
   };
 };
 
