@@ -156,6 +156,16 @@ const environmentId = environment.id;
 report('list_terminal', { location: environment.location, nativeVersion: environment.nativeVersion }, true);
 const name = 'aelix-qualification-hello';
 const wheel = await writeWheel(path.join(work, 'qualification-wheels'), { name, version: '1.0.0', entry: 'q-hello' });
+/** An import of `file` with the other wheels of its folder, confirmed. */
+const imported = async (file: string): Promise<ExtensionOperation> =>
+  (await settle(
+    await service.request('qualification', {
+      action: 'terminal_install',
+      environmentId,
+      source: { kind: 'file', path: file, folder: path.dirname(file) },
+      confirmed: true,
+    })
+  )) as ExtensionOperation;
 
 const unconfirmed = await service.request('qualification', {
   action: 'terminal_install',
@@ -239,6 +249,46 @@ report(
   'remove',
   { phase: removed.phase, terminal: removed.terminal, ...seen },
   removed.phase === 'completed' && !seen.listed.includes(name) && !seen.loaded.includes(name)
+);
+
+// A rebuilt wheel of the version that is installed: its code replaces the installed one, though pip
+// alone would keep that, and the dependency stays as it is, though a newer one lies in the folder.
+const twice = 'aelix-qualification-twice';
+const dependency = { name: 'aelix-qualification-dependency', extension: false };
+const files = { name: twice, version: '1.0.0', entry: 'q-twice', requires: [dependency.name] };
+const built = async (folder: string, marker: string, dependencyVersion: string): Promise<string> => {
+  await writeWheel(path.join(work, folder), { ...dependency, version: dependencyVersion });
+  return writeWheel(path.join(work, folder), { ...files, prelude: `MARKER = ${JSON.stringify(marker)}` });
+};
+/** The code of the extension that is installed, and everything the dependency has there. */
+const there = (): string => {
+  const program = [
+    'import importlib.metadata as m, importlib.util as u, json, os',
+    `d = m.distribution(${JSON.stringify(dependency.name)})`,
+    'files = sorted((str(f), os.stat(d.locate_file(f)).st_ino, os.stat(d.locate_file(f)).st_mtime_ns) for f in d.files)',
+    `code = open(u.find_spec(${JSON.stringify(twice.replaceAll('-', '_'))}).origin).read()`,
+    'print(json.dumps({"marker": code.split("MARKER = ")[1].split("\\n")[0], "dependency": [d.version, files]}))',
+  ].join('\n');
+  const looked = spawnSync(path.join(venv, 'bin', 'python'), ['-I', '-B', '-c', program], { env, encoding: 'utf8' });
+  if (looked.status !== 0) throw new Error(`looking at the environment failed: ${looked.stderr}`);
+  return looked.stdout;
+};
+const once = await imported(await built('qualification-first', 'first', '1.0.0'));
+const was = JSON.parse(there()) as { marker: string; dependency: unknown };
+const again = await imported(await built('qualification-second', 'second', '2.0.0'));
+const is = JSON.parse(there()) as typeof was;
+report(
+  'a rebuilt wheel of the same version replaces the code and no dependency',
+  { phase: again.phase, terminal: again.terminal, was: was.marker, is: is.marker, dependency: is.dependency },
+  once.phase === 'completed' &&
+    again.phase === 'completed' &&
+    was.marker === '"first"' &&
+    is.marker === '"second"' &&
+    JSON.stringify(is.dependency) === JSON.stringify(was.dependency) &&
+    observe().loaded.includes(twice)
+);
+await settle(
+  await service.request('qualification', { action: 'terminal_remove', environmentId, name: 'q-twice', confirmed: true })
 );
 
 await service.dispose();

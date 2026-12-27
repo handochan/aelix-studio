@@ -84,6 +84,10 @@ type FakeCli = {
   removeNothing?: boolean;
   /** Run once `extension remove` removed the distribution (what native does to its records). */
   removed?: () => Promise<void>;
+  /** pip keeps an installed distribution of the same version even when told to replace it. */
+  pipKeeps?: boolean;
+  /** Native's settings file, to record an install in as native does. */
+  records?: string;
   /** Extra rows native's own view sees (from outside the site, say). */
   viewExtra?: { name: string; distribution: string; location: string }[];
   /** Lines the RPC CLI prints before each answer (an extension's own output). */
@@ -152,6 +156,21 @@ async function viewOf(site: string): Promise<{ name: string; distribution: strin
   return rows;
 }
 
+/**
+ * What pip leaves of a wheel: its hash is recorded, in RECORD too. An installed distribution of
+ * the same version is kept, whatever the wheel holds, unless pip is told to replace it.
+ */
+async function installedWheel(site: string, name: string, wheel: string, replace: boolean): Promise<void> {
+  const info = path.join(site, `${name}-1.0.0.dist-info`);
+  if (!replace && (await readdir(site)).includes(path.basename(info))) return;
+  await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
+  const digest = createHash('sha256').update(await readFile(wheel));
+  const hash = `sha256=${digest.digest('hex')}`;
+  const record = { url: 'file:///tmp/aelix-verify-x/copy.whl', archive_info: { hash } };
+  await writeFile(path.join(info, 'direct_url.json'), JSON.stringify(record));
+  await writeFile(path.join(info, 'RECORD'), `${path.basename(info)}/direct_url.json,${hash},99\n`);
+}
+
 function fakeCli(environment: string, site: string): FakeCli {
   const fake: FakeCli = {
     calls: [],
@@ -193,8 +212,15 @@ function fakeCli(environment: string, site: string): FakeCli {
           const target = args[2];
           const name = target.endsWith('.whl') ? path.basename(target).split('-')[0] : target.split(/[=<>~!]/)[0];
           if (fake.install) await fake.install();
-          else if (fake.installExit === 0 || fake.installExit === 3)
-            await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
+          else if (fake.installExit === 0 || fake.installExit === 3) {
+            const forced = spec.env.PIP_FORCE_REINSTALL === '1' && !fake.pipKeeps;
+            if (target.endsWith('.whl'))
+              await installedWheel(site, name, target, forced || spec.env.UV_NO_CONFIG === '1');
+            else await distribution(site, name, '1.0.0', `[aelix.extensions]\n${name} = ${name}:setup\n`);
+            // Native records what it installed from, in place of its earlier record of that name.
+            if (fake.records)
+              await write(fake.records, JSON.stringify({ extensionSources: [{ kind: 'path', spec: target }] }));
+          }
           if (fake.hang) await new Promise(() => {});
           return fake.installExit;
         }
@@ -1096,6 +1122,109 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         // The CLI's own wheel at the installed version, required by an extension: the pins hold it.
         const own = { name: 'aelix-coding-agent', files: { 'aelix_coding_agent/__init__.py': '' } };
         expect(await withDependency(own)).toMatchObject({ phase: 'completed' });
+      });
+    });
+
+    describe('a wheel of the version that is installed already', () => {
+      const settings = (): string => path.join(home, '.aelix', 'agent', 'settings.json');
+      const source = (wheel: string) => ({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
+      const installs = (): SpawnSpec[] => cli.calls.filter((spec) => nativeArgs(spec)[1] === 'install');
+      const hashOf = async (wheel: string): Promise<string> =>
+        createHash('sha256')
+          .update(await readFile(wheel))
+          .digest('hex');
+      const recorded = (): Promise<string> =>
+        readFile(path.join(site, 'aelix_greet-1.0.0.dist-info', 'direct_url.json'), 'utf8');
+      /** The first wheel installed, and another of the same version with other content. */
+      const rebuilt = async (): Promise<string> => {
+        cli.records = settings();
+        expect((await run(source(await greet()))).phase).toBe('completed');
+        cli.calls = [];
+        return writeWheel(path.join(scratch, 'rebuilt'), {
+          name: 'aelix-greet',
+          version: '1.0.0',
+          entry: 'greet',
+          prelude: 'NEW = True',
+        });
+      };
+
+      it('takes its place, although pip keeps what has that version, and touches nothing else', async () => {
+        const wheel = await rebuilt();
+        const [first] = await imports();
+        const state = await run(source(wheel));
+        expect(state).toMatchObject({
+          phase: 'completed',
+          terminal: { cliStarts: true, changes: [{ name: 'aelix-greet', before: '1.0.0', after: '1.0.0' }] },
+        });
+        expect(state.terminal?.unverified).toBeUndefined();
+        expect(await recorded()).toContain(await hashOf(wheel));
+        const [usual, replacing, ...more] = installs();
+        expect(more).toEqual([]);
+        expect(usual.env).not.toHaveProperty('PIP_FORCE_REINSTALL');
+        expect(replacing.args).toEqual(usual.args);
+        // Only that one: nothing it needs is looked at again, and nothing is fetched.
+        expect(replacing.env).toMatchObject({ PIP_FORCE_REINSTALL: '1', PIP_NO_DEPS: '1', PIP_NO_INDEX: '1' });
+        expect(replacing.env.PIP_CONSTRAINT).toBe(usual.env.PIP_CONSTRAINT);
+        // Native restores from the new one: the copy kept of the first is gone.
+        const kept = await imports();
+        expect(kept).toHaveLength(1);
+        expect(kept).not.toContain(first);
+      });
+
+      it('is a failure when the old one is still there after that, not a success', async () => {
+        const wheel = await rebuilt();
+        cli.pipKeeps = true;
+        const state = await run(source(wheel));
+        expect(state).toMatchObject({ phase: 'failed', code: 'REQUEST_MISMATCH', terminal: { changes: [] } });
+        expect(state.detail?.join(' ')).toContain('aelix-greet');
+        expect(await recorded()).not.toContain(await hashOf(wheel));
+        expect(installs()).toHaveLength(2);
+      });
+
+      it.each([
+        [
+          'brought startup code',
+          'STARTUP_CODE',
+          () => {
+            cli.install = () => write(path.join(site, 'dependency.pth'), 'import os\n');
+          },
+        ],
+        [
+          'left something running',
+          'REQUEST_MISMATCH',
+          () => {
+            cli.lingers = (spec) => nativeArgs(spec)[1] === 'install';
+          },
+        ],
+      ])('does not start the CLI a second time after a run that %s', async (_what, code, prepare) => {
+        const wheel = await rebuilt();
+        prepare();
+        const state = await run(source(wheel));
+        expect(state).toMatchObject({ phase: 'failed', code });
+        expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
+        expect(installs()).toHaveLength(1);
+        expect(healthChecks()).toBe(0);
+      });
+
+      it('is asked for once when it is that very wheel', async () => {
+        await rebuilt();
+        expect((await run(source(await greet()))).phase).toBe('completed');
+        expect(installs()).toHaveLength(1);
+      });
+
+      it('needs one run with uv, which replaces it by itself', async () => {
+        await rm(path.join(site, 'pip'), { recursive: true });
+        const uv = path.join(home, 'bin', 'uv');
+        await write(uv, '#!/bin/sh\n');
+        await chmod(uv, 0o755);
+        terminalEnv.PATH = `${path.dirname(uv)}:/usr/bin:/bin`;
+        const wheel = await rebuilt();
+        expect(await run(source(wheel))).toMatchObject({
+          phase: 'completed',
+          terminal: { changes: [{ name: 'aelix-greet', before: '1.0.0', after: '1.0.0' }] },
+        });
+        expect(installs()).toHaveLength(1);
+        expect(installs()[0].env.UV_NO_CONFIG).toBe('1');
       });
     });
 

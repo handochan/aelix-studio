@@ -1420,7 +1420,7 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     지우지 않는다. 사본을 쓰는 변경은 끝날 때까지 `<sha256>.lease-<pid>-…` 파일을 둔다. 이 변경이 새로 만든 사본에서
     아무것도 설치되지 않았으면, 어떻게 끝났든 변경이 끝날 때 지운다. 다만 그 CLI의 `settings.json`이 그 이름을 가리키거나
     읽을 수 없으면 남긴다. 살아 있는 다른 변경(Desktop과 WebUI처럼 상태를 함께 쓰는 다른 Studio 프로세스 포함)의 lease가
-    있어도 남긴다. 확장을 제거해 native 기록에서 이름이 사라진 사본도 지운다. 옮기는 중의 `.staging-*`는 어떻게 끝나든
+    있어도 남긴다. 확장을 제거하거나 다른 wheel로 바꿔 native 기록에서 이름이 사라진 사본도 지운다. 옮기는 중의 `.staging-*`는 어떻게 끝나든
     지우고, 지우지 못하면 `CLEANUP_FAILED`로 알린다. 비정상 종료가 남긴 임시 파일과 lease는 다음 반입이 지운다. 파일 이름의
     프로세스 ID가 살아 있지 않거나, 자기 ID인데 자기가 만든 것이 아니면(컨테이너의 PID 1) 남은 것으로 본다. 오프라인은
     `PIP_NO_INDEX`·find-links·죽은 proxy로 만들고 native의 `--offline`은 주지 않는다. `--offline`을 주면
@@ -1439,6 +1439,11 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     wheel)이 확장 entry를 제공해야 한다. Git이면 1b의 `installedGitOrigin`처럼 바뀐 확장 배포판 중 PEP 610
     `direct_url.json`이 요청한 저장소와 ref인 것이 정확히 하나여야 한다. 확장을 데려온 의존성은 인정하지 않는다. 아니면
     `REQUEST_MISMATCH`이고, 바뀐 것은 결과에 남는다.
+  - **같은 버전의 다른 wheel.** pip은 같은 버전이 이미 있으면 내용이 다른 wheel을 받아도 설치된 것을 그대로 두고 0으로
+    끝난다(uv는 바꾼다). 그래서 wheel 설치는 그 배포판의 `RECORD`가 바뀌었거나 pip이 남긴 `direct_url.json`의 SHA-256이 그
+    wheel의 것인지 본다. 아니면 native를 한 번 더 실행한다. 이때 pip에는 `PIP_FORCE_REINSTALL`과 `PIP_NO_DEPS`를 주고 index
+    없이 실행하므로 그 배포판 하나만 바뀌고 의존성은 그대로다. 두 번째 실행도 CLI를 띄우므로 health check와 같은 조건에서만
+    한다(시작 코드, 바뀐 CLI 파일, 남은 프로세스가 없을 때). 그래도 예전 것이 남아 있으면 `REQUEST_MISMATCH`다.
   - **시작 코드.** 변경 뒤 site 맨 위의 `.pth`·`sitecustomize`·`usercustomize`가 새로 생겼거나 같은 이름으로 내용이
     바뀌었으면(의존성이 가져온 것 포함) `STARTUP_CODE`로 끝나고, Studio는 그 CLI를 다시 띄우지 않는다. 이 파일이나 변경 뒤의
     site를 읽지 못해 대조할 수 없을 때도 띄우지 않는다(`HEALTH_NOT_CHECKED`).

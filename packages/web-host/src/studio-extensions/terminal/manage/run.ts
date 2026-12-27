@@ -21,7 +21,7 @@ import type { OnlineAccess } from '../../flow/environment.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
-import { indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
+import { directUrl, indexRequirement, installedGitOrigin, onlineIndex } from '../../flow/online/source.js';
 import { canonicalName, isEntryName, nativeName } from '../../inspect/metadata.js';
 import { readSite, type SiteSnapshot } from '../../inspect/site.js';
 import { parseRequirement } from '../../inspect/requirement.js';
@@ -665,6 +665,8 @@ type Prepared = {
   lease?: string;
   /** The staging copy of the wheel set could not be removed. */
   cleanupFailed?: true;
+  /** The kept wheel native is given: what must be installed when it is done. */
+  wheel?: string;
 };
 
 /**
@@ -699,6 +701,7 @@ async function prepareInstall(
     // the indexes this CLI registered, credentials and all, on its command line.
     return {
       native: ['extension', 'install', wheel, '--yes'],
+      wheel,
       environment: { work, offlineLinks: links, constraints },
       expected: distribution,
       lease,
@@ -1035,7 +1038,7 @@ async function installOrRemove(
     removed = distribution;
     prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
   } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before);
-  const recorded = removed === undefined ? new Set<string>() : await recordedSets(target);
+  const recorded = await recordedSets(target);
   // A kept wheel set that nothing installed from goes when the change ends, however it ends,
   // unless native's records name it or another change uses it.
   let installed = false;
@@ -1043,16 +1046,15 @@ async function installOrRemove(
   if (kept && lease)
     context.cleanups?.push(async () => installed || releaseKept(target, kept, lease).catch(() => false));
   const [guardedBefore, startupBefore] = await Promise.all([fingerprints(guarded), startupPrints(target.site, before)]);
-  context.progress('installing');
-  let run: RunResult;
-  try {
+  const install = async (options: TerminalEnvironmentOptions): Promise<RunResult> => {
+    context.progress('installing');
     await assertSameTarget(target);
-    run = await runChild(
+    const run = await runChild(
       context,
       {
         command: target.interpreter,
         args: cliArguments(target, prepared.native),
-        env: terminalEnvironment(context.base, context.platform, target, prepared.environment),
+        env: terminalEnvironment(context.base, context.platform, target, options),
         cwd: work,
       },
       // Git (in pip) prints remote and submodule addresses as written, which can carry a token.
@@ -1063,37 +1065,51 @@ async function installOrRemove(
         mask: (text) => maskText(text, context.masks),
       }
     );
+    if (run.code === ELSEWHERE_EXIT) throw elsewhere();
+    context.progress('verifying');
+    return run;
+  };
+  let run: RunResult;
+  try {
+    run = await install(prepared.environment);
   } finally {
     // Nothing after the installer goes online; the relay and its token end here.
     await prepared.relay?.close();
   }
-  if (run.code === ELSEWHERE_EXIT) throw elsewhere();
-  context.progress('verifying');
-  const result: TerminalChangeResult = {
-    environmentId: target.id,
-    ...(run.code === null ? {} : { exitCode: run.code }),
-    changes: [],
+  const result: TerminalChangeResult = { environmentId: target.id, changes: [] };
+  const known: Before = { prepared, removed, before, guardedBefore, startupBefore };
+  const judged = (ended: RunResult): Promise<Verdict> => {
+    if (ended.code === null) delete result.exitCode;
+    else result.exitCode = ended.code;
+    const failure = failureOf(ended, prepared.relay, request.action === 'terminal_remove');
+    return judge(context, request, target, known, result, unverified, failure);
   };
-  let failure = failureOf(run, prepared.relay, request.action === 'terminal_remove');
+  let failure: ExtensionFailure | undefined;
   try {
-    failure = await judge(
-      context,
-      request,
-      target,
-      { prepared, removed, before, guardedBefore, startupBefore },
-      result,
-      unverified,
-      failure
-    );
+    let verdict = await judged(run);
+    // pip keeps an installed distribution when the wheel it is given has the same version, and
+    // answers 0. What that wheel needs is there now, so pip is asked once more to replace that one
+    // alone, offline. It starts the CLI again: only where a health check would.
+    if (verdict.kept && verdict.startable && target.hasPip && prepared.wheel !== undefined) {
+      const { constraints } = prepared.environment;
+      const offlineLinks = path.dirname(prepared.wheel);
+      verdict = await judged(await install({ work, offlineLinks, constraints, replace: true }));
+    }
+    ({ failure } = verdict);
+    const starts = verdict.startable ? await cliStarts(context, target, prepared.environment) : undefined;
+    if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
+    else result.cliStarts = starts;
   } catch (error) {
     // The installer ran: what it changed is told, whatever went wrong here.
     unverified.add('HEALTH_NOT_CHECKED');
     result.unverified = [...unverified];
+    if (error instanceof ExtensionFailure) return { result, failure: error };
     return { result, failure: new ExtensionFailure('INTERNAL'), error };
   }
   installed = !failure && !unverified.has('AFTER_UNREADABLE');
-  // The sets a removal leaves without a record: native restores nothing from them any more.
-  if (installed && removed !== undefined) {
+  // The sets this change left without a record, of what it removed or replaced: native restores
+  // nothing from them any more.
+  if (installed) {
     const now = await recordedSets(target);
     const imports = path.join(context.layout.root, TERMINAL_IMPORTS);
     for (const digest of recorded)
@@ -1113,10 +1129,43 @@ type Before = {
   startupBefore: Map<string, string>;
 };
 
+type Verdict = {
+  failure?: ExtensionFailure;
+  /** The installer ended well and kept the distribution that was there instead of the wheel given. */
+  kept: boolean;
+  /**
+   * Whether the CLI may be started now: not after a change that was stopped, that something
+   * still works on, or that brought code which would run in it (startup code, or files in place
+   * of the CLI's own).
+   */
+  startable: boolean;
+};
+
 /**
- * Judge an installer that ended: what it changed, whether it did what was asked, whether the
- * CLI is still what it was, and whether it still starts. Fills `result` and `unverified` as it
- * goes and returns the failure, if any.
+ * Whether the wheel native was given is what is installed now, as far as the files say: its
+ * distribution was installed or replaced since `before` (its RECORD is another one), or pip
+ * recorded this very wheel for it (PEP 610; native installs from a copy, so the address says
+ * nothing). True where there is nothing to compare.
+ */
+async function isInstalled(
+  { wheel, expected }: Prepared,
+  target: TerminalTarget,
+  before: SiteSnapshot,
+  after: SiteSnapshot
+): Promise<boolean> {
+  const now = expected === undefined ? undefined : after.distributions.get(expected);
+  if (wheel === undefined || expected === undefined || !now) return true;
+  if (before.distributions.get(expected)?.recordSha256 !== now.recordSha256) return true;
+  const archive = (await directUrl(target.site, now.info))?.archive_info as
+    | { hash?: unknown; hashes?: { sha256?: unknown } }
+    | undefined;
+  const digest = await hashFile(wheel);
+  return archive?.hashes?.sha256 === digest || archive?.hash === `sha256=${digest}`;
+}
+
+/**
+ * Judge an installer that ended: what it changed, whether it did what was asked, and whether
+ * the CLI is still what it was. Fills `result` and `unverified` as it goes.
  */
 async function judge(
   context: TerminalContext,
@@ -1126,7 +1175,7 @@ async function judge(
   result: TerminalChangeResult,
   unverified: Set<TerminalUnverified>,
   ended: ExtensionFailure | undefined
-): Promise<ExtensionFailure | undefined> {
+): Promise<Verdict> {
   let failure = ended;
   // What the installer started may still run: what is read now may still change, and nothing
   // more is started there.
@@ -1156,6 +1205,11 @@ async function judge(
     );
   if (!failure && after)
     failure = await requestProblem(request, prepared, target, before, after, result.changes, removed);
+  const kept = !failure && after !== undefined && !(await isInstalled(prepared, target, before, after));
+  if (kept)
+    failure = new ExtensionFailure('REQUEST_MISMATCH', [
+      `the installer kept the ${String(prepared.expected)} that was there instead of the wheel given`,
+    ]);
   // A startup file the change brought or rewrote (a dependency's `.pth`, `sitecustomize`) runs
   // with the next start of the CLI. Startup files that cannot be compared are no reason to
   // trust that start either.
@@ -1171,16 +1225,9 @@ async function judge(
       failure?.output
     );
   if (prepared.cleanupFailed) unverified.add('CLEANUP_FAILED');
-  // The CLI is not started after a change that was stopped, that something still works on, or
-  // that brought code which would run in it: startup code, or files in place of the CLI's own.
   const stopped = failure?.code === 'CANCELLED' || failure?.code === 'TIMEOUT';
-  const starts =
-    stopped || leftovers || replaced.length > 0 || startup.length > 0 || startupUnknown
-      ? undefined
-      : await cliStarts(context, target, prepared.environment);
-  if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
-  else result.cliStarts = starts;
-  return failure;
+  const startable = !(stopped || leftovers || replaced.length > 0 || startup.length > 0 || startupUnknown);
+  return { ...(failure ? { failure } : {}), kept, startable };
 }
 
 /** A result's free text scrubbed for a reply (see `scrubber`). */
