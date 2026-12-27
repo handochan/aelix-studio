@@ -1820,6 +1820,8 @@
       "detached": "Ouvrez d'abord cette conversation, puis revenez pour gérer les paramètres du projet.",
       "stale": "La conversation s'est reconnectée. Rechargez pour continuer.",
       "busy": "Aelix est occupé. Réessayez lorsqu'il sera inactif.",
+      "notSent": "Le changement n'a pas été envoyé à Aelix, donc rien n'a été enregistré. Si cela se reproduit, reconnectez l'agent dans la conversation, puis enregistrez à nouveau.",
+      "undisplayable": "Ce changement est trop volumineux pour être affiché pour approbation ; rien n'a donc été enregistré. Enregistrez moins d'éléments à la fois.",
       "locked": "{{key}} est verrouillé et n'a pas été modifié.",
       "missing": "{{key}} n'existe plus. Rechargez et choisissez à nouveau.",
       "readOnly": "Cette portée est en lecture seule.",

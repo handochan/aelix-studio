@@ -217,7 +217,9 @@ function refusalNotice(failure: ResourceFailure, target: WriteTarget, tools?: Se
     case 'profile-unavailable':
       return { tone: 'error', key: 'profileUnavailable', values: { name: failure.name ?? '' } };
     case 'profile-refused':
-      return { tone: 'error', key: 'profileRefused' };
+      return { tone: 'error', key: failure.detail ? 'profileUndisplayable' : 'profileRefused' };
+    case 'EXT_UNAVAILABLE':
+      return { tone: 'warning', key: 'notSent' };
     case 'write-failed':
       return { tone: 'error', key: 'writeFailed' };
     default:
