@@ -117,6 +117,8 @@ interface IMessage<T extends TMessageType, Content extends Record<string, any>> 
    * reload), and backends without turn-anchored forks.
    */
   backend_turn_id?: string;
+  /** The row is a stored native message, so the agent's session can be cut at it. */
+  native_message?: boolean;
 }
 
 export type CronMessageMeta = {
