@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   ensure: vi.fn(),
   navigate: vi.fn(),
   error: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -20,7 +21,10 @@ vi.mock('@arco-design/web-react', () => ({ Message: { error: mocks.error } }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (value: string) => value }) }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
 
-import { useForkConversation } from '@/renderer/hooks/chat/useForkConversation';
+vi.mock('@/renderer/pages/conversation/utils/conversationCache', () => ({ refreshConversationCache: mocks.refresh }));
+
+import { useForkConversation, useLateForkCapability } from '@/renderer/hooks/chat/useForkConversation';
+import { ensureConversationRuntime } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 
 describe('ACP fork runtime preparation', () => {
   beforeEach(() => {
@@ -54,5 +58,25 @@ describe('ACP fork runtime preparation', () => {
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+describe('useLateForkCapability', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.ensure.mockResolvedValue({});
+    mocks.refresh.mockResolvedValue(undefined);
+  });
+
+  it('reads the conversation again when the agent runs, until it knows whether it can fork', async () => {
+    const hook = renderHook(({ capability }) => useLateForkCapability('new', capability), {
+      initialProps: { capability: undefined as { at_turn: boolean } | undefined },
+    });
+    await act(() => ensureConversationRuntime('new'));
+    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith('new');
+
+    hook.rerender({ capability: { at_turn: true } });
+    await act(() => ensureConversationRuntime('new', { fresh: true }));
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 });
