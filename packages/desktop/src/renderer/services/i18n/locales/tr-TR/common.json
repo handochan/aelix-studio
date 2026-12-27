@@ -93,8 +93,8 @@
       "runtimeComponentDescription": "Bu kurulumda gerekli yerleşik çalışma zamanı bileşenleri eksik olduğu için {{resource}} başlatılamıyor. En son Aelix Studio paketini yeniden yükleyin. Yeniden yükledikten sonra da devam ederse güvenlik veya antivirüs yazılımının Aelix Studio bileşenlerini karantinaya alıp almadığını kontrol edin."
     },
     "packageArchitectureMismatch": {
-      "title": "Aelix Studio package architecture mismatch",
-      "description": "This Aelix Studio package is for {{packageArch}}, but this Mac is {{deviceArch}}. You may have downloaded the wrong package. Please download and install the {{expectedArch}} package."
+      "title": "Bu Aelix Studio paketi bu Mac için değil",
+      "description": "Bu Aelix Studio paketi {{packageArch}} için, ancak bu Mac {{deviceArch}}. Yanlış paketi indirmiş olabilirsiniz. Lütfen {{expectedArch}} paketini indirip yükleyin."
     },
     "dataMigration": {
       "title": "Local data migration failed",
@@ -120,6 +120,7 @@
     "startupDirectory": {
       "title": "Başlangıç klasörü kullanılamıyor",
       "description": "Aelix Studio açıldı, ancak ayarlanan çalışma veya günlük klasörü eksik, kullanılamıyor ya da izinlerle engellenmiş olduğu için AionCore başlatılamadı. Klasörlerin var olduğunu ve yazılabilir olduğunu kontrol edip Aelix Studio’yu yeniden başlatın.",
+      "descriptionWithFolder": "Aelix Studio açıldı, ancak bu klasör eksik, kullanılamıyor ya da izinlerle engellenmiş olduğu için AionCore başlatılamadı: {{folder}}. Klasörün var olduğunu ve yazılabilir olduğunu kontrol edip uygulamayı yeniden başlatın.",
       "sendDiagnostics": "Raporu yerel olarak kaydet",
       "diagnosticsSent": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",
       "diagnosticsReportSuccess": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",
@@ -127,7 +128,7 @@
     },
     "hostBlocked": {
       "title": "macOS, Aelix Studio’nun bir bölümünü engellemiş olabilir",
-      "description": "Aelix Studio açıldı, ancak içindeki bir program başlamadı. macOS, kod imzası olmayan indirilmiş bir uygulamanın içindeki programları engelleyebilir. Sistem Ayarları → Gizlilik ve Güvenlik bölümünü açın, engellenen öğeye izin verin ve Aelix Studio’yu yeniden başlatın. Tüm adımlar kurulum kılavuzunda yer alır.",
+      "description": "Aelix Studio açıldı, ancak içindeki aelix-studio-host programı başlamadı. macOS, kod imzası olmayan indirilmiş bir uygulamanın içindeki programları engelleyebilir. Sistem Ayarları → Gizlilik ve Güvenlik bölümünü açın, Aelix Studio veya aelix-studio-host için izin verin ve uygulamayı yeniden başlatın. Tüm adımlar kurulum kılavuzunda yer alır.",
       "openInstallGuide": "Kurulum kılavuzunu aç",
       "sendDiagnostics": "Raporu yerel olarak kaydet",
       "diagnosticsSent": "Rapor yerel olarak hazırlandı. Hiçbir şey gönderilmedi.",

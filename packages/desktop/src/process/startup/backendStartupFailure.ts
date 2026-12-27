@@ -11,7 +11,7 @@ type ErrorWithDetails = Error & {
     stage?: unknown;
     serverListeningObserved?: unknown;
     healthTimeoutKeptAlive?: unknown;
-    killedByLauncher?: unknown;
+    startupDirectory?: unknown;
     signal?: unknown;
     isPackaged?: unknown;
     causeMessage?: unknown;
@@ -231,8 +231,9 @@ function isSpawnRefused(details: ErrorWithDetails['details']): boolean {
   return details?.stage === 'spawn' && SPAWN_REFUSED_RE.test(getString(details.causeMessage) ?? '');
 }
 
-// macOS can block the bundled Host in two ways: the start is refused, or the process is killed
-// before it listens. A process that the launcher killed after its own timeout is neither.
+// macOS can block the bundled Host in three ways: the start is refused, the process is killed before
+// it listens, or it is held while macOS waits for an answer to its own prompt. The Host prints its first
+// line well within a second of running, so a start that timed out without any output never ran.
 function classifyHostBlocked(
   details: ErrorWithDetails['details'],
   platform: NodeJS.Platform
@@ -240,10 +241,11 @@ function classifyHostBlocked(
   if (platform !== 'darwin' || details?.isPackaged !== true) return undefined;
   if (isSpawnRefused(details)) return { reason: 'backend_host_blocked', hostBlockKind: 'refused' };
 
-  const killedBeforeListening =
-    details.stage === 'early_exit' && details.signal === 'SIGKILL' && details.serverListeningObserved !== true;
-  if (killedBeforeListening && details.killedByLauncher !== true) {
+  if (details.stage === 'early_exit' && details.signal === 'SIGKILL' && details.serverListeningObserved !== true) {
     return { reason: 'backend_host_blocked', hostBlockKind: 'killed' };
+  }
+  if (details.stage === 'listen_timeout' && !details.stdoutTail && !details.stderrTail) {
+    return { reason: 'backend_host_blocked', hostBlockKind: 'held' };
   }
   return undefined;
 }
@@ -255,11 +257,13 @@ function classifyStartupDirectoryFailure(
   if (!details || typeof details.stage !== 'string') return undefined;
   if (!STARTUP_DIRECTORY_FAILURE_STAGES.has(details.stage)) return undefined;
   if (isSpawnRefused(details)) return undefined;
+  const startupDirectory = getString(details.startupDirectory);
 
   if (STARTUP_DIRECTORY_PERMISSION_RE.test(text)) {
     return {
       reason: 'backend_startup_directory_unavailable',
       startupDirectoryIssueKind: 'permission_denied',
+      ...(startupDirectory && { startupDirectory }),
     };
   }
 
@@ -267,6 +271,7 @@ function classifyStartupDirectoryFailure(
     return {
       reason: 'backend_startup_directory_unavailable',
       startupDirectoryIssueKind: 'missing_or_unavailable_directory',
+      ...(startupDirectory && { startupDirectory }),
     };
   }
 

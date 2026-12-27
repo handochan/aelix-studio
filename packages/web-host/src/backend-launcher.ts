@@ -188,11 +188,8 @@ export type BackendStartupErrorDetails = {
    * process (e.g. database recovery), which must not be treated as pending-slow.
    */
   healthTimeoutKeptAlive?: boolean;
-  /**
-   * True when the launcher itself killed the process after a startup timeout. The exit it causes is
-   * reported as `early_exit` with SIGKILL, like a process that the OS killed.
-   */
-  killedByLauncher?: boolean;
+  /** The startup folder that could not be prepared. */
+  startupDirectory?: string;
 };
 
 export type BackendStartOptions = {
@@ -654,7 +651,6 @@ export class BackendLifecycleManager {
     let stdoutTail = '';
     let stderrTail = '';
     let startupSettled = false;
-    let killedByLauncher = false;
     const startupStartedAt = Date.now();
     let serverListeningObserved = false;
     let serverListeningObservedAfterMs: number | undefined;
@@ -716,15 +712,13 @@ export class BackendLifecycleManager {
     });
     console.log(`[aioncore] starting: ${binaryPath} ${args.join(' ')}`);
 
-    try {
-      ensureBackendStartupDirectory(dbPath);
-      ensureBackendStartupDirectory(logDir);
-      ensureBackendStartupDirectory(dirs?.cacheDir);
-      ensureBackendStartupDirectory(dirs?.workDir);
-      ensureBackendStartupDirectory(dirs?.logDir);
-    } catch (error) {
-      this._status = 'error';
-      throw makeStartupError('spawn', 'aioncore startup directory preparation failed', error);
+    for (const startupDirectory of [dbPath, logDir, dirs?.cacheDir, dirs?.workDir, dirs?.logDir]) {
+      try {
+        ensureBackendStartupDirectory(startupDirectory);
+      } catch (error) {
+        this._status = 'error';
+        throw makeStartupError('spawn', 'aioncore startup directory preparation failed', error, { startupDirectory });
+      }
     }
 
     try {
@@ -822,7 +816,6 @@ export class BackendLifecycleManager {
               makeStartupError('early_exit', 'aioncore exited after startup health timeout', undefined, {
                 exitCode: exitCode ?? undefined,
                 signal: exitSignal ?? undefined,
-                killedByLauncher: killedByLauncher || undefined,
               })
             )
           ).catch((error) => {
@@ -904,7 +897,6 @@ export class BackendLifecycleManager {
     } catch (error) {
       if (error instanceof BackendStartupError && error.details.stage === 'listen_timeout') {
         startupSettled = true;
-        killedByLauncher = true;
         await killBackendProcessTree(this.childProcess, 'SIGKILL');
         this.childProcess = null;
         this._status = 'error';
@@ -941,7 +933,6 @@ export class BackendLifecycleManager {
         return this._port;
       }
       startupSettled = true;
-      killedByLauncher = true;
       await killBackendProcessTree(this.childProcess, 'SIGKILL');
       this.childProcess = null;
       this._status = 'error';

@@ -93,8 +93,8 @@
       "runtimeComponentDescription": "현재 설치에 필요한 내장 런타임 구성 요소가 없어 {{resource}}을(를) 시작할 수 없습니다. 최신 Aelix Studio 패키지를 다시 설치하세요. 다시 설치한 후에도 문제가 계속되면 보안 또는 백신 소프트웨어가 Aelix Studio 구성 요소를 격리했는지 확인하세요."
     },
     "packageArchitectureMismatch": {
-      "title": "Aelix Studio package architecture mismatch",
-      "description": "This Aelix Studio package is for {{packageArch}}, but this Mac is {{deviceArch}}. You may have downloaded the wrong package. Please download and install the {{expectedArch}} package."
+      "title": "이 Mac에 맞지 않는 Aelix Studio 파일입니다",
+      "description": "이 Aelix Studio는 {{packageArch}}용인데 이 Mac은 {{deviceArch}}입니다. 다른 파일을 받은 것 같습니다. {{expectedArch}}용 파일을 내려받아 설치하세요."
     },
     "dataMigration": {
       "title": "Local data migration failed",
@@ -120,6 +120,7 @@
     "startupDirectory": {
       "title": "시작 폴더를 사용할 수 없습니다",
       "description": "Aelix Studio는 열렸지만 설정한 작업 폴더나 로그 폴더가 없거나, 사용할 수 없거나, 권한이 막혀 있어 AionCore를 시작하지 못했습니다. 폴더가 있고 쓸 수 있는지 확인한 뒤 Aelix Studio를 다시 시작하세요.",
+      "descriptionWithFolder": "Aelix Studio는 열렸지만 AionCore를 시작하지 못했습니다. 이 폴더가 없거나, 사용할 수 없거나, 권한이 막혀 있습니다: {{folder}}. 폴더가 있고 쓸 수 있는지 확인한 뒤 앱을 재시작하세요.",
       "sendDiagnostics": "보고서를 로컬 파일로 저장",
       "diagnosticsSent": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",
       "diagnosticsReportSuccess": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",
@@ -127,7 +128,7 @@
     },
     "hostBlocked": {
       "title": "macOS가 Aelix Studio의 일부를 막았을 수 있습니다",
-      "description": "Aelix Studio는 열렸지만 안에 든 프로그램이 시작되지 않았습니다. 코드 서명이 없는 앱을 내려받으면 macOS가 앱 안의 프로그램을 막을 수 있습니다. 시스템 설정 → 개인정보 보호 및 보안에서 막힌 항목을 허용한 뒤 Aelix Studio를 다시 시작하세요. 설치 안내에 모든 단계가 있습니다.",
+      "description": "Aelix Studio는 열렸지만 안에 든 프로그램 aelix-studio-host가 시작되지 않았습니다. 코드 서명이 없는 앱을 내려받으면 macOS가 앱 안의 프로그램을 막을 수 있습니다. 시스템 설정 → 개인정보 보호 및 보안에서 Aelix Studio나 aelix-studio-host를 허용한 뒤 앱을 재시작하세요. 설치 안내에 모든 단계가 있습니다.",
       "openInstallGuide": "설치 안내 열기",
       "sendDiagnostics": "보고서를 로컬 파일로 저장",
       "diagnosticsSent": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",

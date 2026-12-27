@@ -40,9 +40,9 @@ export type BackendStartupFailureReason =
   | 'backend_recoverable_database_corruption'
   | 'backend_transient_concurrent_startup'
   | 'backend_startup_directory_unavailable'
-  // macOS refused to start the bundled Host, or killed it before it was ready. The app is not
-  // code-signed in the first Beta, so Gatekeeper can block a program inside an app that the user
-  // already allowed (#187). Another cause is possible, so the copy must not state this as a fact.
+  // macOS refused to start the bundled Host, killed it before it was ready, or never let it run. The
+  // app is not code-signed in the first Beta, so Gatekeeper can block a program inside an app that the
+  // user already allowed (#187). Another cause is possible, so the copy must not state this as a fact.
   | 'backend_host_blocked'
   // Backend process spawned and was observed listening but /health did not pass
   // within the timeout, while the process stayed alive (kept pending). Recoverable
@@ -62,12 +62,14 @@ export type BackendStartupFailureReason =
 export type BackendIncompleteInstallationKind = 'missing_backend_binary' | 'missing_directory_resources';
 export type BackendLocalDataIssueKind = 'agent_metadata_invalid_utf8' | 'assistant_storage_bootstrap_failed';
 export type BackendStartupDirectoryIssueKind = 'missing_or_unavailable_directory' | 'permission_denied';
-export type BackendHostBlockKind = 'refused' | 'killed';
+export type BackendHostBlockKind = 'refused' | 'killed' | 'held';
 
 export interface BackendStartupFailureInfo {
   incompleteInstallationKind?: BackendIncompleteInstallationKind;
   localDataIssueKind?: BackendLocalDataIssueKind;
   startupDirectoryIssueKind?: BackendStartupDirectoryIssueKind;
+  /** The folder that could not be prepared, shown to the user on their own screen. */
+  startupDirectory?: string;
   hostBlockKind?: BackendHostBlockKind;
   missingBackendBinary?: boolean;
   missingBundledAioncoreDir?: boolean;

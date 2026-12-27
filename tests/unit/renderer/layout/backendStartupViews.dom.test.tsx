@@ -37,6 +37,10 @@ vi.mock('@/renderer/services/feedback/submitFeedbackReport', () => ({
   submitFeedbackReport: vi.fn().mockResolvedValue(undefined),
 }));
 
+const { openExternalUrl, restart } = vi.hoisted(() => ({ openExternalUrl: vi.fn(), restart: vi.fn() }));
+vi.mock('@/renderer/utils/platform', () => ({ openExternalUrl }));
+vi.mock('@/common', () => ({ ipcBridge: { application: { restart: { invoke: restart } } } }));
+
 const FORBIDDEN_PHRASES = ['missing required local resources', 'reinstall', 'antivirus', 'quarantine'];
 
 import BackendStartingView from '@/renderer/components/layout/BackendStartingView';
@@ -159,12 +163,20 @@ describe('startup failure texts', () => {
       'common.backendStartup.databaseNewerThanApp.descriptionWithVersion'
     );
   });
+
+  it('names the folder that could not be prepared', () => {
+    const t = ((key: string, values?: { folder?: string }) => `${key} ${values?.folder}`) as unknown as typeof echoT;
+    const failure = { reason: 'backend_startup_directory_unavailable', startupDirectory: '/Volumes/Gone' } as const;
+    expect(getBackendStartupFailureDescription(t, failure)).toBe(
+      'common.backendStartup.startupDirectory.descriptionWithFolder /Volumes/Gone'
+    );
+  });
 });
 
-describe('a Host that macOS blocked (#187)', () => {
+describe('a Host that macOS blocked, and an unusable folder (#187)', () => {
   afterEach(() => {
     cleanup();
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
     appLanguage.current = 'en';
   });
 
@@ -172,9 +184,8 @@ describe('a Host that macOS blocked (#187)', () => {
     ['en-US', 'install.md'],
     ['ko-KR', 'install.ko-KR.md'],
     ['ja-JP', 'install.md'],
-  ])('offers the local report and opens the macOS steps for %s', (language, page) => {
+  ])('offers the local report and opens the macOS steps in the browser for %s', (language, page) => {
     appLanguage.current = language;
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
     render(<InstallationIntegrityFooter diagnosticsKind='host_blocked' />);
 
@@ -183,15 +194,26 @@ describe('a Host that macOS blocked (#187)', () => {
     );
     expect(screen.queryByTestId('installation-integrity-download')).toBeNull();
     fireEvent.click(screen.getByTestId('installation-integrity-guide'));
-    expect(open).toHaveBeenCalledWith(
-      `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${page}#macos`,
-      '_blank',
-      'noopener,noreferrer'
+    // A window of the app stays blank in offline mode.
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${page}#macos`
     );
   });
 
-  it('keeps the install guide out of the other dialogs', () => {
+  // On macOS a closed window leaves the app running, and a new window shows the stored failure again.
+  it.each(['host_blocked', 'startup_directory'] as const)('restarts the app from the %s dialog', (kind) => {
+    restart.mockResolvedValue({ restarted: true, manualRestartRequired: false });
+    render(<InstallationIntegrityFooter diagnosticsKind={kind} />);
+
+    const button = screen.getByTestId('installation-integrity-restart');
+    expect(button.textContent).toBe('common.tray.restart');
+    fireEvent.click(button);
+    expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the guide and the restart out of the other dialogs', () => {
     render(<InstallationIntegrityFooter diagnosticsKind='startup_failed' />);
     expect(screen.queryByTestId('installation-integrity-guide')).toBeNull();
+    expect(screen.queryByTestId('installation-integrity-restart')).toBeNull();
   });
 });

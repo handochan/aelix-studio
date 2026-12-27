@@ -414,6 +414,7 @@ export type I18nKey =
   | 'common.backendStartup.recoverableDatabaseCorruption.sendDiagnostics'
   | 'common.backendStartup.recoverableDatabaseCorruption.title'
   | 'common.backendStartup.startupDirectory.description'
+  | 'common.backendStartup.startupDirectory.descriptionWithFolder'
   | 'common.backendStartup.startupDirectory.diagnosticsReportFailed'
   | 'common.backendStartup.startupDirectory.diagnosticsReportSuccess'
   | 'common.backendStartup.startupDirectory.diagnosticsSent'

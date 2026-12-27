@@ -695,33 +695,22 @@ describe('BackendLifecycleManager.start (health timeout)', () => {
     expect(mgr.status).toBe('error');
   });
 
-  it('tells its own kill after a timeout apart from a kill by the OS', async () => {
-    vi.useFakeTimers();
-    const platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-    const child = makeFakeChild();
-    vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
-    const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
-      child.emit('exit', null, 'SIGKILL');
-      child.emit('close', null, 'SIGKILL');
-      return true;
-    });
-    const onPendingExit = vi.fn();
-
-    const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
-    const rejection = expect(mgr.start('/db/path', undefined, undefined, { onPendingExit })).rejects.toMatchObject({
-      details: { stage: 'listen_timeout' },
-    });
-    await vi.advanceTimersByTimeAsync(61_000);
-    await rejection;
-
-    expect(onPendingExit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        details: expect.objectContaining({ stage: 'early_exit', signal: 'SIGKILL', killedByLauncher: true }),
-      })
-    );
-    killSpy.mockRestore();
-    platformSpy.mockRestore();
-  }, 15_000);
+  it('names the startup folder that it could not prepare', async () => {
+    vi.mocked(mkdirSync).mockImplementation(((p: unknown) => {
+      if (p === '/Volumes/Gone/work') throw new Error("EACCES: permission denied, mkdir '/Volumes/Gone'");
+      return undefined;
+    }) as unknown as typeof mkdirSync);
+    try {
+      const mgr = new BackendLifecycleManager(APP_META_PACKAGED, () => '/abs/path/aioncore');
+      const dirs = { cacheDir: '/cache', workDir: '/Volumes/Gone/work', logDir: '/log' };
+      await expect(mgr.start('/db/path', '/log/dir', dirs)).rejects.toMatchObject({
+        details: { stage: 'spawn', startupDirectory: '/Volumes/Gone/work' },
+      });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(mkdirSync).mockReset();
+    }
+  });
 
   it('kills child and reports listen_timeout when aioncore never reports a port', async () => {
     vi.useFakeTimers();

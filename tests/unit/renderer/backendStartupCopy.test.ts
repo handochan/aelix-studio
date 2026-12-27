@@ -58,18 +58,23 @@ describe('backend startup copy — completeness (AC-6)', () => {
   });
 });
 
-describe('blocked Host and startup folder copy (#187)', () => {
+describe('blocked Host, startup folder and wrong package copy (#187)', () => {
   const keys = [...EXITED_KEYS, 'openInstallGuide'];
 
   it('is written in every supported language, not left in English', () => {
     const english = getBackendStartup('en-US');
     for (const lang of config.supportedLanguages) {
-      const { hostBlocked, startupDirectory } = getBackendStartup(lang);
+      const { hostBlocked, startupDirectory, packageArchitectureMismatch } = getBackendStartup(lang);
       for (const key of keys) expect(hostBlocked?.[key]?.length, `${lang} hostBlocked.${key}`).toBeGreaterThan(0);
+      // macOS lists the program by its file name.
+      expect(hostBlocked.description, `${lang} hostBlocked.description`).toContain('aelix-studio-host');
+      expect(startupDirectory.descriptionWithFolder, `${lang} startupDirectory`).toContain('{{folder}}');
       if (lang === 'en-US') continue;
       for (const key of ['title', 'description']) {
         expect(hostBlocked[key], `${lang} hostBlocked.${key}`).not.toBe(english.hostBlocked[key]);
         expect(startupDirectory[key], `${lang} startupDirectory.${key}`).not.toBe(english.startupDirectory[key]);
+        const wrongPackage = packageArchitectureMismatch[key];
+        expect(wrongPackage, `${lang} wrong package ${key}`).not.toBe(english.packageArchitectureMismatch[key]);
       }
     }
   });

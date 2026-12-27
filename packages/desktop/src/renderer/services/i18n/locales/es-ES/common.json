@@ -119,6 +119,7 @@
     "startupDirectory": {
       "title": "El directorio de inicio no está disponible",
       "description": "Aelix Studio se abrió, pero AionCore no pudo iniciarse porque el directorio de trabajo o de registros configurado falta, no está disponible o está bloqueado por permisos. Compruebe que los directorios existen y permiten escritura, y reinicie Aelix Studio.",
+      "descriptionWithFolder": "Aelix Studio se abrió, pero AionCore no pudo iniciarse porque esta carpeta falta, no está disponible o está bloqueada por permisos: {{folder}}. Compruebe que existe y permite escritura, y reinicie la aplicación.",
       "sendDiagnostics": "Guardar informe localmente",
       "diagnosticsSent": "Informe preparado localmente. No se envió nada.",
       "diagnosticsReportSuccess": "Informe preparado localmente. No se envió nada.",
@@ -126,7 +127,7 @@
     },
     "hostBlocked": {
       "title": "Es posible que macOS haya bloqueado parte de Aelix Studio",
-      "description": "Aelix Studio se abrió, pero un programa que contiene no se inició. macOS puede bloquear los programas de una app descargada que no está firmada. Abra Ajustes del Sistema → Privacidad y seguridad, permita el elemento bloqueado y vuelva a iniciar Aelix Studio. La guía de instalación muestra todos los pasos.",
+      "description": "Aelix Studio se abrió, pero el programa aelix-studio-host que contiene no se inició. macOS puede bloquear los programas de una app descargada que no está firmada. Abra Ajustes del Sistema → Privacidad y seguridad, permita Aelix Studio o aelix-studio-host y reinicie la aplicación. La guía de instalación muestra todos los pasos.",
       "openInstallGuide": "Abrir la guía de instalación",
       "sendDiagnostics": "Guardar informe localmente",
       "diagnosticsSent": "Informe preparado localmente. No se envió nada.",
