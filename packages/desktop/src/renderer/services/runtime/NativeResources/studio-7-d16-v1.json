@@ -186,37 +186,17 @@
   "method":"session/load",
   "params":{"sessionId":"s-42","cwd":"/fixture/work","mcpServers":[],"_meta":{"aelix/sessionRelay":{"bindingId":"b-22"}}}
  },
- "acpToClient":{
-  "jsonrpc":"2.0",
-  "id":"perm-01",
-  "method":"session/request_permission",
-  "params":{
-   "sessionId":"s-42",
-   "toolCall":{
-    "toolCallId":"profile-change-01",
-    "title":"변경된 프로필로 재개",
-    "kind":"read",
-    "status":"pending",
-    "rawInput":{
-     "description":"quiet 출처: user → project. 도구: 없음 → read. 변경된 프로필을 이번에 적용할까요?",
-     "recorded":{"$fixture":"profile-ref#/vectors/0/ref"},
-     "candidate":{"$fixture":"profile-ref#/vectors/1/ref"},
-     "differences":[
-      {"field":"source","before":"user:agents/quiet.md","after":"project:agents/quiet.md"},
-      {"field":"revision","before":"sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a","after":"sha256:53756f46a1de84b564fe8b4a0e9c7e00c78c5d73ffe60775264324363aeb73d7"},
-      {"field":"tools","before":[],"after":["read"]}
-     ]
-    }
-   },
-   "options":[{"optionId":"allow-once","name":"변경된 프로필 재선택","kind":"allow_once"},{"optionId":"reject-once","name":"원래 환경 복구","kind":"reject_once"}]
-  }
- },
+ "differences":[
+  {"field":"source","before":"user:agents/quiet.md","after":"project:agents/quiet.md"},
+  {"field":"revision","before":"sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a","after":"sha256:53756f46a1de84b564fe8b4a0e9c7e00c78c5d73ffe60775264324363aeb73d7"},
+  {"field":"tools","before":[],"after":["read"]}
+ ],
  "assert":{"nativeUseCallsBeforeAnswer":0,"prompts":0}
 },
 {
  "id":"load-drift-allow",
  "on":"load-drift-open",
- "reply":{"jsonrpc":"2.0","id":"perm-01","result":{"outcome":{"outcome":"selected","optionId":"allow-once"}}},
+ "permissionOutcome":{"outcome":"selected","optionId":"allow-once"},
  "nativeRequest":{"type":"aelix_control","id":"n31","method":"agents/use","params":{"name":"quiet","expectedProfile":{"$fixture":"profile-ref#/vectors/1/ref"}}},
  "nativeSuccessData":{"message":"Agent profile: quiet (project)","activeRef":{"$fixture":"profile-ref#/vectors/1/ref"}},
  "loadSuccessFragment":{"jsonrpc":"2.0","id":31,"result":{"_meta":{"aelix/sessionRelay":{"bindingId":"b-22"}}}},
@@ -241,16 +221,16 @@
  },
  "assert":{"permissionCards":1,"nativeUseCalls":1,"prompts":0}
 },
-{"id":"load-drift-reject","on":"load-drift-open","reply":{"jsonrpc":"2.0","id":"perm-01","result":{"outcome":{"outcome":"selected","optionId":"reject-once"}}},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"declined","recovery":{"action":"restore-original-and-reopen","original":{"$fixture":"profile-ref#/vectors/0/ref"}}}}},"assert":{"nativeUseCalls":0,"changedPreferences":0}},
-{"id":"load-drift-cancel","on":"load-drift-open","reply":{"jsonrpc":"2.0","id":"perm-01","result":{"outcome":{"outcome":"cancelled"}}},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"cancelled","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"nativeUseCalls":0,"changedPreferences":0}},
-{"id":"load-drift-silence","on":"load-drift-open","clockAdvanceMs":45000,"withdraw":{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":"perm-01"}},"reply":null,"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"unanswered","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"nativeUseCalls":0,"changedPreferences":0}},
-{"id":"load-drift-raced","on":"load-drift-open","reply":{"$fixture":"load-drift-allow#/reply"},"candidateAtCommit":{"$fixture":"profile-ref#/vectors/2/ref"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"changed-again","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"permissionCards":1,"nativeProfileApplications":0,"changedPreferences":0}},
+{"id":"load-drift-reject","on":"load-drift-open","permissionOutcome":{"outcome":"selected","optionId":"reject-once"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"declined","recovery":{"action":"restore-original-and-reopen","original":{"$fixture":"profile-ref#/vectors/0/ref"}}}}},"assert":{"nativeUseCalls":0,"changedPreferences":0}},
+{"id":"load-drift-cancel","on":"load-drift-open","permissionOutcome":{"outcome":"cancelled"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"cancelled","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"nativeUseCalls":0,"changedPreferences":0}},
+{"id":"load-drift-silence","on":"load-drift-open","clockAdvanceMs":45000,"permissionOutcome":null,"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"unanswered","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"nativeUseCalls":0,"changedPreferences":0}},
+{"id":"load-drift-raced","on":"load-drift-open","permissionOutcome":{"$fixture":"load-drift-allow#/permissionOutcome"},"candidateAtCommit":{"$fixture":"profile-ref#/vectors/2/ref"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"changed-again","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"permissionCards":1,"nativeProfileApplications":0,"changedPreferences":0}},
 {"id":"load-profile-missing","stored":{"$fixture":"load-drift-open#/stored"},"request":{"$fixture":"load-drift-open#/request"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore or recreate that profile, then open the session again.","data":{"kind":"profile_unavailable","profile":"quiet"}}},"assert":{"permissionCards":0,"nativeProfileApplications":0}},
 {"id":"load-legacy","stored":{"agent":"quiet","activeTools":null},"request":{"$fixture":"load-drift-open#/request"},"loadSuccessFragment":{"$fixture":"load-drift-allow#/loadSuccessFragment"},"storedAfterFragment":{"agent":"quiet","activeTools":null},"nextExplicitPick":"profiles-use","thenStoredFragment":{"agent":"quiet","agentRef":{"$fixture":"profile-ref#/vectors/0/ref"},"agentPreview":{"$fixture":"profiles-show#/result/profile"},"activeTools":null}},
 {"id":"load-recorded-match","stored":{"$fixture":"load-drift-open#/stored"},"request":{"$fixture":"load-drift-open#/request"},"resolved":{"$fixture":"profile-ref#/vectors/0/ref"},"loadSuccessFragment":{"$fixture":"load-drift-allow#/loadSuccessFragment"},"assert":{"permissionCards":0,"nativeProfileApplications":1,"retainedExplicitEmptyTools":true}},
-{"id":"use-stale-preview","post":{"bindingId":"b-21","method":"_aelix/session/profiles/use","payload":{"profile":{"$fixture":"profile-ref#/vectors/0/ref"},"requestId":"019aa123-0001-7000-8000-000000000021"}},"result":{"accepted":false,"reason":"profile-changed","recorded":{"$fixture":"profile-ref#/vectors/0/ref"},"candidate":{"$fixture":"profile-ref#/vectors/1/ref"},"differences":{"$fixture":"load-drift-open#/acpToClient/params/toolCall/rawInput/differences"},"recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}},"assert":{"nativeUseCalls":0}},
-{"id":"use-recorded-drift","stored":{"$fixture":"load-drift-open#/stored"},"post":{"bindingId":"b-21","method":"_aelix/session/profiles/use","payload":{"profile":{"$fixture":"profile-ref#/vectors/1/ref"},"requestId":"019aa123-0001-7000-8000-000000000022"}},"permissionExample":"load-drift-open","reply":{"$fixture":"load-drift-allow#/reply"},"result":{"accepted":true,"activeAgent":"quiet","activeRef":{"$fixture":"profile-ref#/vectors/1/ref"},"toolOverride":null},"assert":{"permissionCards":1,"nativeProfileApplications":1}},
-{"id":"project-file-consent","post":{"$fixture":"selections-set-skill#/post"},"precondition":{"projectFileExists":false},"nativeConfirm":{"type":"extension_ui_request","id":"dlg-02","method":"confirm","title":"Create project settings?","message":"/fixture/work/.aelix/settings.json"},"acpToClient":{"jsonrpc":"2.0","id":"perm-02","method":"session/request_permission","params":{"sessionId":"s-42","toolCall":{"toolCallId":"selection-create-02","title":"프로젝트 설정 파일 만들기","kind":"edit","status":"pending","rawInput":{"description":"/fixture/work/.aelix/settings.json 파일이 생기며 이 폴더가 프로젝트 신뢰 판정 대상이 됩니다."}},"options":[{"optionId":"allow-once","name":"이번에 만들기","kind":"allow_once"},{"optionId":"reject-once","name":"만들지 않기","kind":"reject_once"}]}},"reply":{"jsonrpc":"2.0","id":"perm-02","result":{"outcome":{"outcome":"selected","optionId":"allow-once"}}},"nativeReply":{"type":"extension_ui_response","id":"dlg-02","confirmed":true},"result":{"$fixture":"selections-set-skill#/result"}},
+{"id":"use-stale-preview","post":{"bindingId":"b-21","method":"_aelix/session/profiles/use","payload":{"profile":{"$fixture":"profile-ref#/vectors/0/ref"},"requestId":"019aa123-0001-7000-8000-000000000021"}},"result":{"accepted":false,"reason":"profile-changed","recorded":{"$fixture":"profile-ref#/vectors/0/ref"},"candidate":{"$fixture":"profile-ref#/vectors/1/ref"},"differences":{"$fixture":"load-drift-open#/differences"},"recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}},"assert":{"nativeUseCalls":0}},
+{"id":"use-recorded-drift","stored":{"$fixture":"load-drift-open#/stored"},"post":{"bindingId":"b-21","method":"_aelix/session/profiles/use","payload":{"profile":{"$fixture":"profile-ref#/vectors/1/ref"},"requestId":"019aa123-0001-7000-8000-000000000022"}},"permissionOutcome":{"$fixture":"load-drift-allow#/permissionOutcome"},"result":{"accepted":true,"activeAgent":"quiet","activeRef":{"$fixture":"profile-ref#/vectors/1/ref"},"toolOverride":null},"assert":{"permissionCards":1,"nativeProfileApplications":1}},
+{"id":"project-file-consent","post":{"$fixture":"selections-set-skill#/post"},"precondition":{"projectFileExists":false},"nativeConfirm":{"type":"extension_ui_request","id":"dlg-02","method":"confirm","title":"This creates .aelix/settings.json: the folder falls under project trust.","message":"next launch may ask; -p may need --approve"},"permissionOutcome":{"outcome":"selected","optionId":"allow-once"},"nativeReply":{"type":"extension_ui_response","id":"dlg-02","confirmed":true},"result":{"$fixture":"selections-set-skill#/result"}},
 {"id":"load-bad-record","stored":{"agent":"quiet","agentRef":{"name":"quiet","scope":"user","revision":"broken"}},"request":{"$fixture":"load-drift-open#/request"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"Restore the original profile, then reopen this session.","data":{"kind":"profile_reselection_required","reason":"invalid-record","recovery":{"action":"restore-original-and-reopen","original":null}}}},"assert":{"permissionCards":0,"nativeProfileApplications":0}},
 {"id":"load-guard-unavailable","stored":{"$fixture":"load-drift-open#/stored"},"request":{"$fixture":"load-drift-open#/request"},"response":{"jsonrpc":"2.0","id":31,"error":{"code":-32004,"message":"A revision-bound profile cannot be applied by this runtime.","data":{"kind":"profile_reselection_required","reason":"guard-unavailable","recovery":{"$fixture":"load-drift-reject#/response/error/data/recovery"}}}},"assert":{"nativeUseCalls":0}},
 {"id":"relay-error-busy","appliesTo":["profiles/use","tools/set-active","selections/set"],"given":"turn-or-worker-changing","post":{"bindingId":"b-21","method":"_aelix/session/tools/set-active","payload":{"names":[],"requestId":"019aa123-0001-7000-8000-000000000031"}},"result":{"accepted":false,"reason":"busy"}},

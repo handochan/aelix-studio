@@ -71,7 +71,9 @@ export function transportFailure(
   if (status === 401 && code === 'AUTH_REQUIRED') return failure('unauthenticated', code, 'sign-in-and-read');
   if (status === 409 && code === 'EXT_NO_LIVE_TASK') return failure('detached', code, 'rediscover-on-attach');
   if (status === 409 && code === 'EXT_STALE_BINDING') return staleBinding();
-  if (status === 409 && code === 'EXT_UNAVAILABLE') return unsupported(code);
+  // The Host gives a write this answer only before its first byte: a Stop withdrew it, or an unconfirmed
+  // Stop still holds the binding. Nothing was sent. A read gets it when the runtime offers no relay.
+  if (status === 409 && code === 'EXT_UNAVAILABLE') return writing ? failure('refused', code) : unsupported(code);
   if (status === 422 && code === 'EXT_AGENT_ERROR' && rpcCode !== undefined) return rpcFailure(rpcCode, writing);
   if (status === 409 || status === 502 || status === 504) {
     if (code === 'EXT_OUTCOME_UNKNOWN') return failure('unknown', code, 'lookup-and-refresh');

@@ -14,7 +14,7 @@ import {
   type TMessage,
 } from '@/common/chat/chatLib';
 import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useUpdateMessageList } from './hooks';
 
 export const pendingConfirmationMsgId = (confirmationId: string) => `confirmation:${confirmationId}`;
@@ -83,10 +83,15 @@ type ConfirmationEvents = {
   arrive: (confirmation: IConfirmation<unknown>) => void;
 };
 
+const LIST_RETRY_MS = 2_000;
+const LIST_RETRY_MAX_MS = 30_000;
+
 /** Reconcile pending cards with the Host after mount and WebSocket reconnect. */
 export function watchPendingConfirmations(conversationId: string, events: ConfirmationEvents): () => void {
   let disposed = false;
   let pending: Map<string, 'arrived' | 'removed'> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = LIST_RETRY_MS;
 
   const stream = ipcBridge.conversation.responseStream.on((event) => {
     if (
@@ -108,12 +113,14 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   });
 
   const refresh = () => {
+    clearTimeout(retry);
     const changes = new Map<string, 'arrived' | 'removed'>();
     pending = changes;
     void ipcBridge.conversation.confirmation.list
       .invoke({ conversation_id: conversationId })
       .then((rows) => {
         if (disposed || pending !== changes) return;
+        retryDelay = LIST_RETRY_MS;
         const stillPending = (rows ?? []).filter(
           ({ id, call_id }) => changes.get(id) !== 'removed' && changes.get(call_id) !== 'removed'
         );
@@ -123,7 +130,12 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
         }
         events.list(stillPending, arrived);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (disposed || pending !== changes) return;
+        // Only this list tells that a card ended while the socket was down.
+        retry = setTimeout(refresh, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, LIST_RETRY_MAX_MS);
+      })
       .finally(() => {
         if (pending === changes) pending = undefined;
       });
@@ -133,6 +145,7 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   refresh();
   return () => {
     disposed = true;
+    clearTimeout(retry);
     reconnect();
     connected();
     stream();
@@ -140,14 +153,21 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   };
 }
 
-export function usePendingConfirmationsRecovery(conversation_id: string) {
+/**
+ * Keep the pending cards in the message list. Returns whether a manual approval card is waiting, or
+ * undefined until the Host's list or a live card has said so.
+ */
+export function usePendingConfirmationsRecovery(conversation_id: string): boolean | undefined {
   const updateMessageList = useUpdateMessageList();
+  const [manualCards, setManualCards] = useState<readonly string[]>();
 
   useEffect(() => {
+    setManualCards(undefined);
     if (!conversation_id) return;
     return watchPendingConfirmations(conversation_id, {
       list: (confirmations, arrived) => {
         const pending = new Set([...arrived, ...confirmations.map(({ call_id }) => call_id)]);
+        setManualCards([...pending].filter(isStudioManualCallId));
         updateMessageList((messages) => {
           const next = messages.filter(
             (msg) =>
@@ -163,13 +183,20 @@ export function usePendingConfirmationsRecovery(conversation_id: string) {
           return next;
         });
       },
-      remove: (id) => updateMessageList((list) => removePermissionMessage(list, { id, call_id: id })),
-      arrive: (confirmation) =>
+      remove: (id) => {
+        setManualCards((cards) => cards?.filter((card) => card !== id));
+        updateMessageList((list) => removePermissionMessage(list, { id, call_id: id }));
+      },
+      arrive: (confirmation) => {
+        setManualCards((cards = []) => [...cards, confirmation.call_id]);
         updateMessageList((list) =>
           hasPermissionMessageForCallId(list, confirmation.call_id)
             ? list
             : [...list, buildPendingConfirmationMessage(conversation_id, confirmation)]
-        ),
+        );
+      },
     });
   }, [conversation_id, updateMessageList]);
+
+  return manualCards && manualCards.length > 0;
 }

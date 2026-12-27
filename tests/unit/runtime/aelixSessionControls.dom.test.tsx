@@ -26,6 +26,7 @@ import type {
   SessionSelections,
 } from '@/renderer/services/runtime/NativeResources';
 import type { HostTurnState } from '@/renderer/services/runtime/RunningInput/decideSend';
+import manualApproval from '@/renderer/services/runtime/NativeResources/acp-manual-approval-v1.json';
 import fixtures from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import { createInstance } from 'i18next';
 import enConversation from '@/renderer/services/i18n/locales/en-US/conversation.json';
@@ -956,6 +957,93 @@ describe('Aelix conversation controls: decision 2 and recovery', () => {
     expect(calls.filter((call) => call === 'show:quiet')).toHaveLength(1);
     expect(postsOf(SET_TOOLS)).toHaveLength(0);
     await waitFor(() => expect(screen.queryByTestId('aelix-recovery-card')).toBeNull());
+  });
+});
+
+describe('Aelix conversation controls: writes around a manual approval', () => {
+  it('does not say that nothing changed when only the tools of a restore were not sent', async () => {
+    state.activeRef = QUIET;
+    state.activeAgent = 'quiet';
+    state.toolOverride = ['read'];
+    replies.set(USE, ({ profile }) => {
+      const ref = profile as Ref;
+      state.activeRef = ref;
+      state.activeAgent = ref.name;
+      state.toolOverride = null;
+      if (ref.name === 'writer') return failure(502, 'EXT_OUTCOME_UNKNOWN');
+      return relay({ accepted: true, activeAgent: ref.name, activeRef: ref, toolOverride: null });
+    });
+    replies.set(LOOKUP, () => relay({ status: 'unknown' }));
+    replies.set(SET_TOOLS, () => failure(409, 'EXT_UNAVAILABLE'));
+    await applyWriter();
+
+    const card = screen.getByTestId('aelix-recovery-card');
+    for (const pick of ['aelix-recovery-pick-profile', 'aelix-recovery-pick-tools']) {
+      fireEvent.click(within(within(card).getByTestId(pick)).getByRole('checkbox'));
+    }
+    fireEvent.click(within(card).getByTestId('aelix-recovery-restore'));
+    await settle();
+
+    expect(postsOf(USE).map((post) => post.payload.profile)).toEqual([WRITER, QUIET]);
+    expect(postsOf(SET_TOOLS).map((post) => post.payload.names)).toEqual([['read']]);
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.toolsFailed`);
+  });
+
+  const applyWriter = async () => {
+    render(<Routed />);
+    await settle();
+    await openPanel('profile');
+    await inspect('writer');
+    fireEvent.click(screen.getByTestId('aelix-profile-apply'));
+    await settle();
+  };
+
+  it('says a profile was not sent, and leaves the control ready for another choice', async () => {
+    replies.set(USE, () => failure(409, 'EXT_UNAVAILABLE'));
+    await applyWriter();
+
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.notSent`);
+    expect(screen.queryByTestId('aelix-recovery-card')).toBeNull();
+    expect(screen.getByTestId('aelix-profile-apply')).toBeEnabled();
+    expect(postsOf(USE)).toHaveLength(1);
+    expect(postsOf(LOOKUP)).toHaveLength(0);
+  });
+
+  it('says tools were not sent without sending them again', async () => {
+    replies.set(SET_TOOLS, () => failure(409, 'EXT_UNAVAILABLE'));
+    render(<Routed />);
+    await settle();
+    await openPanel('tools');
+    fireEvent.click(screen.getByTestId('aelix-tools-none'));
+    fireEvent.click(screen.getByTestId('aelix-tools-save'));
+    await settle();
+
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.notSent`);
+    expect(screen.getByTestId('aelix-tools-pill')).toHaveTextContent(`${K}.tools.inherited`);
+    expect(postsOf(SET_TOOLS)).toHaveLength(1);
+    expect(postsOf(LOOKUP)).toHaveLength(0);
+  });
+
+  it('says a replaced binding was read again, as before', async () => {
+    replies.set(USE, () => failure(409, 'EXT_STALE_BINDING'));
+    await applyWriter();
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.stale`);
+  });
+
+  it('says a changed profile could not be shown, not that the user left it unanswered', async () => {
+    replies.set(USE, () => relay(manualApproval.undisplayableUse));
+    await applyWriter();
+
+    const card = screen.getByTestId('aelix-recovery-card');
+    expect(card).toHaveTextContent(`${K}.recovery.cause.undisplayable`);
+    expect(card).not.toHaveTextContent(`${K}.recovery.cause.unanswered`);
+    expect(within(card).getByTestId('aelix-recovery-original')).toHaveTextContent('quiet');
+  });
+
+  it('says a picked profile is too large to show', async () => {
+    replies.set(USE, () => relay(manualApproval.undisplayablePick));
+    await applyWriter();
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.profileUndisplayable`);
   });
 });
 

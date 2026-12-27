@@ -1820,6 +1820,8 @@
       "detached": "Önce bu konuşmayı açın, ardından proje ayarlarını yönetmek için geri dönün.",
       "stale": "Konuşma yeniden bağlandı. Devam etmek için yeniden yükleyin.",
       "busy": "Aelix meşgul. Boşta olduğunda tekrar deneyin.",
+      "notSent": "Değişiklik Aelix'e gönderilmedi, bu yüzden hiçbir şey kaydedilmedi. Sürekli oluyorsa konuşmada aracıyı yeniden bağlayın ve yeniden kaydedin.",
+      "undisplayable": "Bu değişiklik onay için gösterilemeyecek kadar büyük, bu yüzden hiçbir şey kaydedilmedi. Her seferinde daha az öğe kaydedin.",
       "locked": "{{key}} kilitli olduğu için değiştirilmedi.",
       "missing": "{{key}} artık mevcut değil. Yeniden yükleyip tekrar seçin.",
       "readOnly": "Bu kapsam salt okunur.",
