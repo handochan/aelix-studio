@@ -1662,7 +1662,7 @@ describe('atomic renderer evidence', () => {
 });
 
 describe('terminal client beside Studio', () => {
-  const { REPLIES, expectedHolder, findSession, readSession, startModel } = terminalClient;
+  const { REPLIES, expectedHolder, findSession, mustNameClient, readSession, startModel } = terminalClient;
   let home: string;
   beforeEach(() => {
     home = fsSync.mkdtempSync(path.join(os.tmpdir(), 'studio-terminal-client-'));
@@ -1678,6 +1678,15 @@ describe('terminal client beside Studio', () => {
     for (const [platform, arch] of named) expect(expectedHolder(platform, arch)).toBe('cli');
     expect(expectedHolder('darwin', 'x64')).toBe('native');
     expect(expectedHolder('win32', 'x64')).toBe('native');
+  });
+
+  it('accepts the general text only when native refuses a folder', () => {
+    const refusedFolders = [{ kind: 'account home', mode: 'drwxrwx---' }];
+    expect(mustNameClient({ holder: 'cli', reason: null, refusedFolders: [] })).toBe(true);
+    expect(mustNameClient({ holder: 'unknown', reason: 'untrusted folder', refusedFolders })).toBe(false);
+    const unproved = { holder: 'unknown', reason: 'Connection refused', refusedFolders: [] };
+    expect(() => mustNameClient(unproved)).toThrow('Connection refused');
+    expect(() => mustNameClient({ holder: 'studio', reason: null, refusedFolders: [] })).toThrow('studio');
   });
 
   it("keeps the client's turn open until the check answers it, and nobody else's", async () => {

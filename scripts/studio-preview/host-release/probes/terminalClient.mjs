@@ -1,9 +1,10 @@
 /** The public terminal client beside Studio: a scripted model, one turn of the client, and the session file they share. */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 /** The prompts of the check, each with the only answer that the scripted model gives. */
 export const REPLIES = {
@@ -14,7 +15,7 @@ export const REPLIES = {
 /** Studio must not deliver this prompt, neither while the client has the session nor afterwards. */
 export const REFUSED = 'SESSION_REFUSED_WHILE_HELD';
 
-/** Native v0.1.1 proves that the client is the holder, except on Intel Macs and Windows (aelix-ai #930). */
+/** Native v0.1.1 can prove that the client is the holder, except on Intel Macs and Windows (aelix-ai #930). */
 export function expectedHolder(platform = process.platform, arch = process.arch) {
   return platform === 'win32' || (platform === 'darwin' && arch === 'x64') ? 'native' : 'cli';
 }
@@ -103,6 +104,24 @@ export function startClientTurn({ python, file, workspace, env }) {
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk));
   const done = once(child, 'close').then(([code]) => ({ code, output }));
   return { child, done };
+}
+
+/** Ask native itself who holds the session, without Studio (see lockProof.py). */
+export async function askNative({ python, file, env }) {
+  const script = path.join(import.meta.dirname, 'lockProof.py');
+  const options = { env, timeout: 30_000, windowsHide: true };
+  const { stdout } = await promisify(execFile)(python, ['-B', '-X', 'utf8', script, file], options);
+  return JSON.parse(stdout);
+}
+
+/**
+ * Whether Studio must name the client, from the answer of native. Native does not name a holder if somebody else can
+ * write to a folder that it depends on, and then the general text is right. No other reason is good enough.
+ */
+export function mustNameClient({ holder, reason, refusedFolders }) {
+  if (holder === 'cli') return true;
+  if (refusedFolders.length > 0) return false;
+  throw new Error(`The client did not prove itself to native: ${reason ?? holder}`);
 }
 
 /** Find the one native session below a home directory. Studio's agent and the client both keep sessions there. */

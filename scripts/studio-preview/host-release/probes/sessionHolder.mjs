@@ -25,9 +25,17 @@ const executablePath = process.env.PROVIDER_APP_EXECUTABLE;
 assert.ok(python && output && executablePath, 'Use --python, --output and PROVIDER_APP_EXECUTABLE');
 
 const slow = { timeout: 60_000 };
-const holder = client.expectedHolder();
 const target = `${process.platform}-${process.arch}`;
-const report = { status: 'failed', target, stage: 'launch', holder, rechecks: 0, checks: [], startedAtSecond: {} };
+const report = {
+  status: 'failed',
+  target,
+  stage: 'launch',
+  /** Whom Studio must name while the client has the session. "native" is the general text. */
+  holder: client.expectedHolder(),
+  rechecks: 0,
+  checks: [],
+  startedAtSecond: {},
+};
 // Saved at every step, because a launch failure inside Playwright can end this process at once.
 const save = () => fs.writeFileSync(path.join(output, 'session-holder.json'), JSON.stringify(report, null, 2) + '\n');
 save();
@@ -43,6 +51,8 @@ function fail(error) {
   process.exitCode = 1;
 }
 
+// Ubuntu's default (0002) lets the group write to new folders. Native then does not trust the session's own folder.
+process.umask(0o022);
 const sandbox = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studio 세션-'));
 function folder(...names) {
   const directory = path.join(sandbox, ...names);
@@ -165,19 +175,25 @@ async function shareOneSession() {
     await Promise.all([page.waitForResponse(isAnswer, slow), recheck.click()]);
     await expect(bar).toContainText(copy.stillHeld, slow);
   };
-  // The client proves who it is within 75 ms. A slow runner can miss that, and then the text is the general one.
-  for (;;) {
-    const kind = await bar.getAttribute('data-holder-kind');
-    if (kind === holder) break;
-    assert.equal(kind, 'native', 'Studio named the wrong holder');
-    assert.ok(report.rechecks < 5, 'Studio never named the terminal client');
+  // Native decides whether it can name a holder on this machine, so ask it without Studio. It also depends on folders
+  // of the account, whatever HOME says, and this check must not change those.
+  if (report.holder === 'cli') {
+    report.proof = await client.askNative({ python, file, env });
+    if (!client.mustNameClient(report.proof)) report.holder = 'native';
+  }
+  const named = () => bar.getAttribute('data-holder-kind');
+  // The client has 75 ms to prove itself to Studio's agent. A slow runner can miss that now and then.
+  while (report.holder === 'cli' && (await named()) === 'native') {
+    const proved = `the client proved itself to native in ${report.proof.milliseconds} ms`;
+    assert.ok(report.rechecks < 5, `Studio never named the terminal client, but ${proved}`);
     await checkAgain();
   }
-  await expect(bar).toContainText(copy[holder].title);
-  await expect(bar).toContainText(copy[holder].body);
+  assert.equal(await named(), report.holder, 'Studio named the wrong holder');
+  for (const text of [copy[report.holder].title, copy[report.holder].body])
+    await expect(bar.getByText(text, { exact: true })).toBeVisible();
   await expect(page.getByTestId('sendbox-input')).toBeHidden();
   await page.screenshot({ path: path.join(output, 'session-holder.png') });
-  passed(holder === 'cli' ? 'studio_names_the_terminal_client' : 'studio_shows_the_general_text');
+  passed(report.holder === 'cli' ? 'studio_names_the_terminal_client' : 'studio_shows_the_general_text');
   passed('studio_hides_the_input');
 
   // A window that has not noticed the client yet can still send. The Host accepts the message, but must refuse its
