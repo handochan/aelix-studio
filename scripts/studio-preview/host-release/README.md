@@ -185,7 +185,7 @@ the observed slow darwin-x64 runner needed ~4.8s just for each cold helper start
 and PR #45's additional imports reduce that margin further. The outer helper
 suite hang guard is 300s instead of 120s (~31 starts × 4.8s ≈ 149s). Every
 request/frame/process-exit wait logs elapsed time and its bound; timers clear on
-settlement. Helper (300s maximum) and host (240s maximum) now share 450s, inside
+settlement. Helper and host (300s maximum each) now share 450s, inside
 the existing 480s capture bound with attachment/receipt margin. A slow helper
 therefore reduces the host phase's remaining budget. Assertions and product deadlines are unchanged, and hung helpers
 still fail and are stopped by the owned fixture cleanup.
