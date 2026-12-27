@@ -1,15 +1,26 @@
-import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import yaml from 'js-yaml';
 import {
+  isUnsignedRelease,
   qualifiedManifest,
   verifyPublishedAssets,
   writeBuildReceipt,
 } from '../../scripts/studio-preview/packaging/releaseReceipt.mjs';
+import { releaseProblems } from '../../scripts/studio-preview/packaging/releaseNotes.mjs';
 
 const projectRoot = resolve(__dirname, '../..');
 const itWithBash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0 ? it : it.skip;
@@ -51,6 +62,23 @@ describe('release packaging configuration', () => {
     expect(readProjectFile('scripts/studio-preview/packaging/build.mjs')).not.toContain('config.nsis =');
   });
 
+  it('describes the packages as Aelix Studio and ships the license with its attribution', () => {
+    const config = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      copyright: string;
+      linux: { synopsis: string; description: string };
+      extraResources: { from: string; to: string }[];
+    };
+    expect(config.copyright).toMatch(/^Copyright © \d{4} Aelix contributors\. Based on AionUi, /);
+    for (const text of [config.linux.synopsis, config.linux.description]) {
+      expect(text).toContain('Aelix agent');
+      expect(text).not.toContain('${');
+    }
+    for (const name of ['LICENSE', 'NOTICE']) {
+      expect(config.extraResources).toContainEqual({ from: name, to: name });
+      expect(readProjectFile(name)).toContain('Copyright 2025 AionUi (aionui.com)');
+    }
+  });
+
   it('uploads mac zip artifacts without a stale Windows zip glob', () => {
     const workflow = readProjectFile('.github/workflows/_build-reusable.yml');
 
@@ -76,6 +104,7 @@ describe('release packaging configuration', () => {
       writeFileSync(resolve(directory, name), payload);
       writeFileSync(resolve(directory, 'latest.yml'), JSON.stringify({ version, files: [{ url: name, sha512 }] }));
 
+      vi.stubEnv('STUDIO_APPROVED_UPDATE_VERSION', version);
       writeBuildReceipt({
         directory,
         target: 'win32-x64',
@@ -88,7 +117,12 @@ describe('release packaging configuration', () => {
       const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
       expect(receipt).toMatchObject({ installer: name, mode: 'internal', signing: { status: 'unsigned' } });
       expect(receipt.files).toContainEqual({ name, sha256, bytes: Buffer.byteLength(payload) });
+      // The first Beta never opens in-app updates, even if someone sets the approval variable to it.
+      const updatable = version !== '0.1.0-beta.1';
+      expect(receipt.updateFeedApproved).toBe(updatable);
+      expect(receipt.files.some((file: { name: string }) => file.name === 'latest.yml')).toBe(updatable);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -114,6 +148,34 @@ describe('release packaging configuration', () => {
 
     expect(qualifiedManifest(receipt, acceptance).qualification.outbound).toBe('passed');
     expect(() => qualifiedManifest(receipt, { ...acceptance, status: 'failed' })).toThrow();
+  });
+
+  it('checks macOS acceptance against the recorded signature, for signed and unsigned public builds', () => {
+    const file = { name: 'fixture.dmg', sha256: 'fixture-sha256', bytes: 10 };
+    const acceptance = {
+      status: 'passed',
+      smokeStatus: 'passed',
+      target: 'darwin-arm64',
+      artifactSha256: file.sha256,
+      artifactBytes: file.bytes,
+      extensionQualification: { status: 'passed' },
+    };
+    const adHoc = { ...acceptance, adHocSignatureVerified: true, developerId: false, notarized: false };
+    const notarized = { ...acceptance, adHocSignatureVerified: false, developerId: true, notarized: true };
+    const receipt = (status: string) => ({
+      installer: file.name,
+      target: 'darwin-arm64',
+      files: [file],
+      mode: 'release',
+      signing: { status },
+    });
+
+    expect(qualifiedManifest(receipt('ad-hoc'), adHoc).qualification.installer).toBe('passed');
+    expect(() => qualifiedManifest(receipt('ad-hoc'), notarized)).toThrow();
+    expect(qualifiedManifest(receipt('developer-id-notarized-stapled'), notarized).qualification.installer).toBe(
+      'passed'
+    );
+    expect(() => qualifiedManifest(receipt('developer-id-notarized-stapled'), adHoc)).toThrow();
   });
 
   itWithBash('fails release asset preparation when a mac zip is missing', () => {
@@ -189,6 +251,67 @@ describe('release distribution credentials', () => {
   });
 });
 
+const releaseTargets = [
+  ['darwin-arm64', 'mac-arm64.dmg', 'latest-arm64-mac.yml'],
+  ['darwin-x64', 'mac-x64.dmg', 'latest-mac.yml'],
+  ['win32-x64', 'win-x64.exe', 'latest.yml'],
+  ['linux-arm64', 'linux-arm64.deb', 'latest-linux-arm64.yml'],
+  ['linux-x64', 'linux-amd64.deb', 'latest-linux.yml'],
+];
+const webuiTargets = ['darwin-arm64', 'darwin-x86_64', 'linux-arm64', 'linux-x86_64'];
+const sha256 = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+/** Write one file whose bytes are its own name, and describe it as a receipt does. */
+function writeAsset(directory: string, name: string, bytes = name) {
+  writeFileSync(resolve(directory, name), bytes);
+  return { name, bytes: Buffer.byteLength(bytes), sha256: sha256(bytes) };
+}
+
+/** Build one target's files and qualification manifest as the build workflow uploads them. */
+function writeTarget(
+  directory: string,
+  [target, suffix, updater]: string[],
+  { version, commit, signed, approved }: { version: string; commit: string; signed: boolean; approved: boolean }
+) {
+  const darwin = target.startsWith('darwin-');
+  const linux = target.startsWith('linux-');
+  const installer = `aelix-studio-${version}-${suffix}`;
+  const updaterFiles = darwin ? [updater, installer.replace(/\.dmg$/, '.zip')] : [updater];
+  const built = [installer, ...updaterFiles].map((name) => writeAsset(directory, name));
+  const files = approved ? built : built.filter(({ name }) => name === installer);
+  const signature = { signerThumbprint: 'a'.repeat(40), timestampThumbprint: 'b'.repeat(40) };
+  const notarized = {
+    status: 'developer-id-notarized-stapled',
+    teamId: 'ABC1234567',
+    notarySubmissionId: '00000000-0000-0000-0000-000000000000',
+  };
+  const authenticode = { status: 'authenticode-timestamped', installer: signature, app: signature };
+  const signing = linux
+    ? { status: 'not-applicable' }
+    : signed
+      ? darwin
+        ? notarized
+        : authenticode
+      : { status: darwin ? 'ad-hoc' : 'unsigned' };
+  const manifest = JSON.stringify({
+    version,
+    commit,
+    mode: 'release',
+    target,
+    installer,
+    files,
+    signing,
+    updateFeedApproved: approved,
+    qualification: {
+      installer: 'passed',
+      providerSmoke: 'passed',
+      extensions: 'passed',
+      outbound: linux ? 'passed' : 'not-applicable',
+    },
+  });
+  return { updaterFiles, manifest: writeAsset(directory, `studio-${target}-sha256.json`, manifest).name };
+}
+
 describe('qualified release mirroring', () => {
   const origin = {
     version: '0.1.0-beta.2',
@@ -197,17 +320,10 @@ describe('qualified release mirroring', () => {
     runId: '111',
     attempt: '1',
   };
-  const cases = [
-    ['darwin-arm64', 'mac-arm64.dmg', 'latest-arm64-mac.yml'],
-    ['darwin-x64', 'mac-x64.dmg', 'latest-mac.yml'],
-    ['win32-x64', 'win-x64.exe', 'latest.yml'],
-    ['linux-arm64', 'linux-arm64.deb', 'latest-linux-arm64.yml'],
-    ['linux-x64', 'linux-amd64.deb', 'latest-linux.yml'],
-  ];
 
   function withFixture(
     exercise: (fixture: { evidence: string; published: string; windowsManifest: string; installer: string }) => void,
-    approved = true
+    { approved = true, signed = true, version = origin.version } = {}
   ) {
     const directory = mkdtempSync(resolve(tmpdir(), 'studio-mirror-receipt-'));
     try {
@@ -215,65 +331,60 @@ describe('qualified release mirroring', () => {
       const published = resolve(directory, 'published');
       mkdirSync(evidence);
       mkdirSync(published);
-      writeFileSync(resolve(evidence, 'origin.json'), JSON.stringify(origin));
-      const createAsset = (name: string) => {
-        const bytes = Buffer.from(name);
-        writeFileSync(resolve(published, name), bytes);
-        return { name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
-      };
-      for (const [target, suffix, updater] of cases) {
-        const darwin = target.startsWith('darwin-');
-        const linux = target.startsWith('linux-');
-        const installer = `aelix-studio-${origin.version}-${suffix}`;
-        const files = [createAsset(installer), createAsset(updater)];
-        if (darwin) files.push(createAsset(installer.replace(/\.dmg$/, '.zip')));
-        const signature = { signerThumbprint: 'a'.repeat(40), timestampThumbprint: 'b'.repeat(40) };
-        const signing = darwin
-          ? {
-              status: 'developer-id-notarized-stapled',
-              teamId: 'ABC1234567',
-              notarySubmissionId: '00000000-0000-0000-0000-000000000000',
-            }
-          : linux
-            ? { status: 'not-applicable' }
-            : { status: 'authenticode-timestamped', installer: signature, app: signature };
-        const manifest = JSON.stringify({
-          version: origin.version,
-          commit: origin.commit,
-          mode: 'release',
-          target,
-          installer,
-          files,
-          signing,
-          updateFeedApproved: approved,
-          qualification: {
-            installer: 'passed',
-            providerSmoke: 'passed',
-            extensions: 'passed',
-            outbound: linux ? 'passed' : 'not-applicable',
-          },
-        });
-        const name = `studio-${target}-sha256.json`;
-        writeFileSync(resolve(published, name), manifest);
-        writeFileSync(resolve(evidence, name), manifest);
+      writeFileSync(resolve(evidence, 'origin.json'), JSON.stringify({ ...origin, version }));
+      for (const target of releaseTargets) {
+        const written = writeTarget(published, target, { version, commit: origin.commit, signed, approved });
+        writeFileSync(resolve(evidence, written.manifest), readFileSync(resolve(published, written.manifest)));
+        if (!approved) for (const name of written.updaterFiles) rmSync(resolve(published, name));
       }
+      const webui = JSON.stringify({
+        version,
+        commit: origin.commit,
+        files: [writeAsset(published, 'install-aelix-studio-web.sh')],
+      });
+      for (const target of [evidence, published]) writeFileSync(resolve(target, 'studio-webui-sha256.json'), webui);
       exercise({
         evidence,
         published,
         windowsManifest: 'studio-win32-x64-sha256.json',
-        installer: `aelix-studio-${origin.version}-win-x64.exe`,
+        installer: `aelix-studio-${version}-win-x64.exe`,
       });
     } finally {
       rmSync(directory, { force: true, recursive: true });
     }
   }
 
-  it('accepts qualified installer bytes, with updater promotion determined by the signed build approval', () => {
+  it('accepts qualified installer bytes, with updater promotion determined by the build approval', () => {
     withFixture(({ evidence, published }) => expect(verifyPublishedAssets(evidence, published, origin)).toBe(true));
+    withFixture(({ evidence, published }) => expect(verifyPublishedAssets(evidence, published, origin)).toBe(false), {
+      approved: false,
+    });
+  });
+
+  it('rejects updater files on a release whose updater is closed', () => {
     withFixture(
-      ({ evidence, published }) => expect(verifyPublishedAssets(evidence, published, origin)).toBe(false),
-      false
+      ({ evidence, published }) => {
+        writeFileSync(resolve(published, 'latest.yml'), 'latest.yml');
+        expect(() => verifyPublishedAssets(evidence, published, origin)).toThrow();
+      },
+      { approved: false }
     );
+  });
+
+  it('accepts unsigned builds only for the version approved for an unsigned release', () => {
+    const unsigned = { approved: false, signed: false };
+    withFixture(({ evidence, published }) => {
+      expect(() => verifyPublishedAssets(evidence, published, origin)).toThrow();
+    }, unsigned);
+    const version = '0.1.0-beta.1';
+    withFixture(
+      ({ evidence, published }) => {
+        expect(verifyPublishedAssets(evidence, published, { ...origin, version })).toBe(false);
+      },
+      { ...unsigned, version }
+    );
+    expect(isUnsignedRelease(version)).toBe(true);
+    expect(isUnsignedRelease(origin.version)).toBe(false);
   });
 
   it('rejects replacing the installer and its published manifest with a matching hash', () => {
@@ -282,10 +393,7 @@ describe('qualified release mirroring', () => {
       const manifest = JSON.parse(readFileSync(resolve(published, windowsManifest), 'utf8'));
       Object.assign(
         manifest.files.find(({ name }: { name: string }) => name === installer),
-        {
-          sha256: createHash('sha256').update(altered).digest('hex'),
-          bytes: altered.length,
-        }
+        { sha256: sha256(altered), bytes: altered.length }
       );
       writeFileSync(resolve(published, installer), altered);
       writeFileSync(resolve(published, windowsManifest), JSON.stringify(manifest));
@@ -310,11 +418,450 @@ describe('qualified release mirroring', () => {
     });
   });
 
-  it('rejects evidence from the wrong run attempt or without the Windows signing receipt', () => {
+  it('rejects evidence from the wrong run attempt or without the Windows or WebUI receipt', () => {
     withFixture(({ evidence, published, windowsManifest }) => {
       expect(() => verifyPublishedAssets(evidence, published, { ...origin, attempt: '2' })).toThrow();
       rmSync(resolve(evidence, windowsManifest));
       expect(() => verifyPublishedAssets(evidence, published, origin)).toThrow();
     });
+    withFixture(({ evidence, published }) => {
+      rmSync(resolve(evidence, 'studio-webui-sha256.json'));
+      expect(() => verifyPublishedAssets(evidence, published, origin)).toThrow();
+    });
+  });
+});
+
+describe('release staging', () => {
+  const { version } = JSON.parse(readProjectFile('package.json')) as { version: string };
+  const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: projectRoot, encoding: 'utf8' }).stdout.trim();
+  const webuiArchive = (target: string) => `aelix-studio-web-${version}-${target}.tar.gz`;
+
+  /** Lay out the downloaded Actions artifacts, then run the real staging command on them. */
+  function stage(
+    { operation = 'stage', ref = `refs/tags/v${version}`, signed = !isUnsignedRelease(version) } = {},
+    alter: (downloads: string) => void = () => {}
+  ) {
+    const directory = mkdtempSync(resolve(tmpdir(), 'studio-release-stage-'));
+    try {
+      const downloads = resolve(directory, 'build-artifacts');
+      const make = (name: string) => {
+        const target = resolve(downloads, name);
+        mkdirSync(target, { recursive: true });
+        return target;
+      };
+      for (const target of releaseTargets)
+        writeTarget(make(`studio-build-${target[0]}`), target, { version, commit, signed, approved: false });
+      for (const target of [...webuiTargets, 'win-x86_64']) {
+        const artifact = target.replace(/^win-/, 'win32-').replace('x86_64', 'x64');
+        const file = writeAsset(make(`web-cli-${artifact}`), webuiArchive(target));
+        writeAsset(resolve(downloads, `web-cli-${artifact}`), `${file.name}.sha256`, `${file.sha256}  ${file.name}\n`);
+      }
+      const script = readProjectFile('scripts/install-web.sh').replaceAll('__VERSION__', version);
+      writeAsset(make('install-aelix-studio-web-script'), 'install-aelix-studio-web.sh', script);
+      alter(downloads);
+
+      const [assets, evidence] = ['release-assets', 'release-evidence'].map((name) => resolve(directory, name));
+      const receipt = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseReceipt.mjs');
+      const { status } = spawnSync(process.execPath, [receipt, operation, downloads, assets, evidence], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GITHUB_REF: ref,
+          GITHUB_RUN_ID: '111',
+          GITHUB_RUN_ATTEMPT: '1',
+          GITHUB_STEP_SUMMARY: '',
+        },
+      });
+      const manifest = resolve(assets, 'studio-darwin-arm64-sha256.json');
+      return {
+        status,
+        assets: existsSync(assets) ? readdirSync(assets).sort() : [],
+        listed: existsSync(manifest)
+          ? JSON.parse(readFileSync(manifest, 'utf8')).files.map(({ name }: { name: string }) => name)
+          : [],
+      };
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  }
+
+  const expectedAssets = [
+    ...releaseTargets.flatMap(([target, suffix]) => [
+      `aelix-studio-${version}-${suffix}`,
+      `studio-${target}-sha256.json`,
+    ]),
+    ...webuiTargets.flatMap((target) => [webuiArchive(target), `${webuiArchive(target)}.sha256`]),
+    'install-aelix-studio-web.sh',
+    'studio-webui-sha256.json',
+  ].sort();
+
+  const staged = { status: 0, assets: expectedAssets, listed: [`aelix-studio-${version}-mac-arm64.dmg`] };
+
+  it('stages five installers and the tested WebUI packages, and no updater file or Windows WebUI', () => {
+    expect(stage()).toEqual(staged);
+  });
+
+  it('rehearses the same files without a tag, and refuses to stage without one', () => {
+    const ref = 'refs/heads/main';
+    expect(stage({ operation: 'rehearse', ref })).toEqual(staged);
+    expect(stage({ ref }).status).not.toBe(0);
+  });
+
+  it('refuses builds whose signing differs from what this version requires', () => {
+    expect(stage({ signed: isUnsignedRelease(version) }).status).not.toBe(0);
+  });
+
+  it('refuses a missing target, an altered WebUI package and an unstamped WebUI installer', () => {
+    const refuse = (alter: (downloads: string) => void) => expect(stage({}, alter).status).not.toBe(0);
+    refuse((downloads) => rmSync(resolve(downloads, 'studio-build-linux-arm64'), { recursive: true }));
+    refuse((downloads) =>
+      writeFileSync(resolve(downloads, 'web-cli-linux-x64', webuiArchive('linux-x86_64')), 'other')
+    );
+    refuse((downloads) =>
+      writeFileSync(
+        resolve(downloads, 'install-aelix-studio-web-script/install-aelix-studio-web.sh'),
+        readProjectFile('scripts/install-web.sh')
+      )
+    );
+  });
+});
+
+describe('release workflows', () => {
+  type Step = { name?: string; uses?: string; run?: string; with?: Record<string, string> };
+  type Job = { if?: string; needs?: string[]; permissions?: Record<string, string>; steps?: Step[] } & {
+    with?: Record<string, unknown>;
+    concurrency?: Record<string, unknown>;
+  };
+  const load = (path: string) =>
+    yaml.load(readProjectFile(path)) as {
+      permissions?: Record<string, string>;
+      jobs: Record<string, Job>;
+      runs?: { steps: Step[] };
+    };
+  const release = load('.github/workflows/build-and-release.yml');
+  const manual = load('.github/workflows/build-manual.yml');
+  const { version } = JSON.parse(readProjectFile('package.json')) as { version: string };
+
+  it('drops the signing requirement for the approved tag only', () => {
+    const { signing } = release.jobs['build-pipeline'].with ?? {};
+    expect(signing).toBe("${{ github.ref_name == 'v0.1.0-beta.1' && 'unsigned' || 'required' }}");
+    expect(isUnsignedRelease('0.1.0-beta.1')).toBe(true);
+  });
+
+  it('hands signing credentials to signed builds only', () => {
+    const recipe = readProjectFile('.github/workflows/_build-reusable.yml');
+    const uses = recipe.split('\n').filter((line) => line.includes('${{') && line.includes('secrets.'));
+    expect(uses).toHaveLength(7);
+    for (const line of uses) expect(line).toContain("inputs.signing == 'required'");
+  });
+
+  it('creates a draft prerelease with reviewed notes, after every build passed', () => {
+    const job = release.jobs.release;
+    expect(job.if).toBe("vars.PUBLISH_RELEASE == 'true'");
+    expect(job.needs).toEqual(['build-pipeline', 'pack-web-cli']);
+    expect(job.steps?.at(-1)?.run).toBe('node scripts/studio-preview/packaging/releaseDraft.mjs release-assets');
+    // Runs of one tag wait for each other, and none is cancelled in the middle of an upload.
+    expect(job.concurrency).toEqual({ group: 'release-draft-${{ github.ref }}', 'cancel-in-progress': false });
+  });
+
+  it('builds public files with pinned tools', () => {
+    const files = ['_build-reusable', 'pack-web-cli', 'build-and-release'];
+    const text = files.map((name) => readProjectFile(`.github/workflows/${name}.yml`)).join('\n');
+    const tools = [...text.matchAll(/uses: ((?:oven-sh|astral-sh)\/[\w-]+)@(\S+)/g)];
+    expect(tools).toHaveLength(5);
+    for (const [, , revision] of tools) expect(revision).toMatch(/^[a-f0-9]{40}$/);
+    expect(text).not.toContain('bun-version: latest');
+    expect(text.match(/bun-version-file: \.bun-version/g)).toHaveLength(4);
+    expect(readProjectFile('.bun-version').trim()).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  it('links every installer of this version in its release notes', () => {
+    const notes = readProjectFile(`docs/releases/v${version}.md`);
+    const download = `https://github.com/handochan/aelix-studio/releases/download/v${version}`;
+    for (const [, suffix] of releaseTargets) {
+      const installer = `aelix-studio-${version}-${suffix}`;
+      expect(notes).toContain(`[${installer}](${download}/${installer})`);
+    }
+    expect(notes).not.toContain('/releases/latest');
+  });
+
+  it('checks the notes and guides the same way in a tag build and a rehearsal', () => {
+    const script = 'node scripts/studio-preview/packaging/releaseNotes.mjs';
+    const runs = (job: Job) => job.steps?.map(({ run }) => run);
+    expect(runs(release.jobs['code-quality'])).toContain(script);
+    expect(runs(manual.jobs['rehearse-release'])).toContain(`${script} --rehearse`);
+  });
+
+  it('rehearses with the staging steps of a real release, and cannot publish', () => {
+    const staging = (job: Job) => job.steps?.find(({ uses }) => uses === './.github/actions/stage-release')?.with;
+    expect(staging(release.jobs.release)).toEqual({ operation: 'stage' });
+    expect(staging(manual.jobs['rehearse-release'])).toEqual({ operation: 'rehearse' });
+    expect(manual.permissions).toEqual({ contents: 'read' });
+    for (const job of Object.values(manual.jobs)) expect(job.permissions).toBeUndefined();
+    expect(readProjectFile('.github/workflows/build-manual.yml')).not.toContain('gh release');
+    expect(readProjectFile('.github/actions/stage-release/action.yml')).not.toContain('gh release');
+  });
+});
+
+describe('release notes and guides', () => {
+  let directory: string;
+  const blob = 'https://github.com/handochan/aelix-studio/blob/main';
+  const write = (file: string, text: string) => {
+    mkdirSync(resolve(directory, file, '..'), { recursive: true });
+    writeFileSync(resolve(directory, file), text);
+  };
+
+  beforeEach(() => {
+    directory = mkdtempSync(resolve(tmpdir(), 'studio-release-notes-'));
+    write('package.json', JSON.stringify({ version: '1.2.3-beta.4' }));
+    write(
+      'docs/releases/v1.2.3-beta.4.md',
+      `[guide](${blob}/docs/guides/studio/limits.md#one) [text](${blob}/LICENSE)`
+    );
+    for (const name of ['install.md', 'limits.md', 'limits.ko-KR.md']) write(`docs/guides/studio/${name}`, '# Guide');
+    write('LICENSE', 'text');
+  });
+  afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+  it('accepts finished notes, and any tag only when it names this version', () => {
+    expect(releaseProblems(directory, 'v1.2.3-beta.4')).toEqual([]);
+    expect(releaseProblems(directory, undefined)).toEqual([]);
+    expect(releaseProblems(directory, 'v1.2.3')).toHaveLength(1);
+  });
+
+  it('finds missing notes, a missing install guide and a missing linked page', () => {
+    for (const file of ['docs/guides/studio/install.md', 'docs/guides/studio/limits.md', 'LICENSE']) {
+      const text = readFileSync(resolve(directory, file), 'utf8');
+      rmSync(resolve(directory, file));
+      expect(releaseProblems(directory, undefined)).toEqual([`Missing or empty: ${file}`]);
+      write(file, text);
+    }
+    rmSync(resolve(directory, 'docs/releases'), { recursive: true });
+    expect(releaseProblems(directory, undefined)).toEqual(['Missing or empty: docs/releases/v1.2.3-beta.4.md']);
+  });
+
+  it('finds an unfinished section by its marker or by its visible heading alone', () => {
+    const guide = 'docs/guides/studio/limits.ko-KR.md';
+    for (const text of [
+      '<!-- PENDING:start -->',
+      '# A\n\n## Pending: not merged yet',
+      '# A\n\n## 병합 대기: 남은 제한',
+    ]) {
+      write(guide, text);
+      expect(releaseProblems(directory, undefined)).toEqual([`Unfinished pending section: ${guide}`]);
+    }
+    write(guide, '# A\n\nA pending approval is shown in the chat.');
+    expect(releaseProblems(directory, undefined)).toEqual([]);
+  });
+
+  it('looks into folders below the guides, and ignores their pictures', () => {
+    write('docs/guides/studio/images/first-start.png', 'PENDING');
+    expect(releaseProblems(directory, undefined)).toEqual([]);
+    write('docs/guides/studio/more/page.md', '<!-- PENDING:start -->');
+    expect(releaseProblems(directory, undefined)).toHaveLength(1);
+  });
+
+  it('stops a tag build, and only warns in a rehearsal, where the run summary says so', () => {
+    const summary = resolve(directory, 'summary.md');
+    const check = (...args: string[]) => {
+      rmSync(summary, { force: true });
+      const script = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseNotes.mjs');
+      const env = { ...process.env, GITHUB_REF_NAME: 'v1.2.3-beta.4', GITHUB_STEP_SUMMARY: summary };
+      const { status, stdout } = spawnSync(process.execPath, [script, ...args], {
+        cwd: directory,
+        encoding: 'utf8',
+        env,
+      });
+      return { status, stdout, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '' };
+    };
+    const ready = 'The release notes and the user guides are ready.\n';
+    expect(check()).toEqual({ status: 0, stdout: ready, summary: '' });
+    expect(check('--rehearse')).toEqual({ status: 0, stdout: ready, summary: '' });
+
+    write('docs/guides/studio/limits.md', '<!-- PENDING:start -->');
+    const problem = 'Unfinished pending section: docs/guides/studio/limits.md';
+    expect(check()).toMatchObject({ status: 1, stdout: `::error::${problem}\n` });
+    const rehearsal = check('--rehearse');
+    expect(rehearsal).toMatchObject({ status: 0, stdout: `::warning::${problem}\n` });
+    expect(rehearsal.summary).toBe(`### A tag build would stop here\n\n- ${problem}\n\n`);
+  });
+});
+
+// The fake `gh` is an executable script, which Windows does not run. Every case starts about ten processes.
+describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000 }, () => {
+  const tag = 'v1.2.3-beta.4';
+  const title = 'Aelix Studio 1.2.3-beta.4';
+  const uploading = 'Uploading, do not publish (run 77.1)';
+  const older = { id: 1, tag_name: 'v0.0.1', name: 'Aelix Studio 0.0.1', draft: false };
+  type Release = { id: number; tag_name: string; name: string; draft: boolean };
+  const script = resolve(projectRoot, 'scripts/studio-preview/packaging/releaseDraft.mjs');
+  let directory: string;
+  let clone: string;
+  const git = (cwd: string, ...args: string[]) => {
+    const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+    const result = spawnSync('git', [...identity, ...args], { cwd, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr);
+  };
+  const read = (file: string) => JSON.parse(readFileSync(resolve(directory, file), 'utf8'));
+  const releases = () => read('releases.json') as Release[];
+
+  beforeAll(() => {
+    directory = mkdtempSync(resolve(tmpdir(), 'studio-release-draft-'));
+    clone = resolve(directory, 'clone');
+    const origin = resolve(directory, 'origin');
+    mkdirSync(origin);
+    git(origin, 'init', '-q');
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'one');
+    git(origin, 'tag', '-a', tag, '-m', 'release');
+    git(directory, 'clone', '-q', origin, clone);
+    mkdirSync(resolve(directory, 'staged'));
+    for (const name of ['a.dmg', 'b.json']) writeFileSync(resolve(directory, 'staged', name), name);
+    // Like GitHub: a failed upload leaves the draft behind, nothing stops a second one for the same tag, and an
+    // update that does not repeat the tag takes it away from the draft.
+    // FAKE lists what goes wrong during the upload, or what somebody else does in the meantime.
+    writeFileSync(
+      resolve(directory, 'gh'),
+      `#!${process.execPath}
+      const fs = require('node:fs'); const path = require('node:path'); const { createHash } = require('node:crypto');
+      const store = ${JSON.stringify(resolve(directory, 'releases.json'))};
+      const all = JSON.parse(fs.readFileSync(store)); const args = process.argv.slice(2);
+      const fake = (name) => (process.env.FAKE ?? '').split(' ').includes(name);
+      const save = (value) => fs.writeFileSync(store, JSON.stringify(value));
+      const last = Number(args.at(-1).split('/').at(-1));
+      if (args[0] === 'api' && args.includes('DELETE')) {
+        if (fake('delete-fails')) process.exit(1);
+        save(all.filter(({ id }) => id !== last));
+      } else if (args[0] === 'api' && args.includes('PATCH')) {
+        const id = Number(args[3].split('/').at(-1));
+        const fields = Object.fromEntries(args.filter((_, index) => args[index - 1] === '-f').map((field) => field.split('=')));
+        if (!fields.tag_name || fake('tag-lost')) fields.tag_name = '';
+        save(all.map((release) => (release.id === id ? { ...release, ...fields } : release)));
+        if (fake('answer-lost')) process.exit(1);
+      } else if (args[0] === 'api' && last) console.log(JSON.stringify(all.find(({ id }) => id === last)));
+      else if (args[0] === 'api') console.log(JSON.stringify([all]));
+      else {
+        fs.writeFileSync(${JSON.stringify(resolve(directory, 'created.json'))}, JSON.stringify(args));
+        const files = args.slice(args.lastIndexOf('--prerelease') + 1);
+        const assets = (fake('cut') ? files.slice(0, 1) : files).map((file) => ({
+          name: path.basename(file), size: fs.statSync(file).size,
+          digest: 'sha256:' + (fake('corrupt') ? '0' : createHash('sha256').update(fs.readFileSync(file)).digest('hex')),
+        }));
+        const add = (id, name, draft) => ({
+          id, tag_name: args[2], name, draft, prerelease: args.includes('--prerelease'), html_url: 'https://release/' + id, assets,
+        });
+        const name = fake('renamed') ? 'Renamed by hand' : args[args.indexOf('--title') + 1];
+        all.push(add(2, name, args.includes('--draft') && !fake('published')));
+        if (fake('other-draft')) all.push(add(3, ${JSON.stringify(title)}, true));
+        if (fake('other-published')) all.push(add(3, ${JSON.stringify(title)}, false));
+        save(all);
+        if (fake('cut')) process.exit(1);
+      }`
+    );
+    chmodSync(resolve(directory, 'gh'), 0o755);
+  }, 60_000);
+  beforeEach(() => writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older])));
+  afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+  const create = (fake = '') =>
+    spawnSync(process.execPath, [script, resolve(directory, 'staged')], {
+      cwd: clone,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${directory}${delimiter}${process.env.PATH}`,
+        GITHUB_REF_NAME: tag,
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_RUN_ID: '77',
+        GITHUB_RUN_ATTEMPT: '1',
+        FAKE: fake,
+      },
+    });
+
+  it('creates one pre-release draft with the reviewed notes, and refuses to add a second one', () => {
+    expect(create().status).toBe(0);
+    const created = read('created.json').join(' ');
+    expect(created).toContain('--draft --verify-tag');
+    expect(created).toContain(`--title ${uploading} --notes-file docs/releases/${tag}.md --prerelease`);
+    expect(created).not.toMatch(/--latest|--generate-notes/);
+    expect(releases()).toHaveLength(2);
+    const assets = [{ name: 'a.dmg' }, { name: 'b.json' }];
+    expect(releases()[1]).toMatchObject({ tag_name: tag, name: title, draft: true, prerelease: true, assets });
+
+    const again = create();
+    expect(again.status).toBe(1);
+    expect(again.stdout).toContain('https://release/2');
+    expect(releases()).toHaveLength(2);
+  });
+
+  it.each(['cut', 'corrupt', 'answer-lost', 'tag-lost'])(
+    'leaves no draft behind after "%s", so that a rerun works',
+    (fake) => {
+      const failed = create(fake);
+      expect(failed.status).toBe(1);
+      expect(failed.stdout).toContain('The draft of this run is deleted');
+      expect(releases()).toEqual([older]);
+      expect(create().status).toBe(0);
+    }
+  );
+
+  it.each(['other-draft', 'cut other-draft', 'cut other-published'])(
+    'keeps what somebody else made during the upload (%s)',
+    (fake) => {
+      const failed = create(fake);
+      expect(failed.status).toBe(1);
+      expect(releases().map(({ id }) => id)).toEqual([1, 3]);
+      if (fake === 'other-draft') expect(failed.stdout).toContain('https://release/3');
+    }
+  );
+
+  it('does not claim that nothing is left when it cannot find its draft', () => {
+    const failed = create('cut renamed');
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain('No draft of this run was found. Check the Releases page.');
+    expect(releases().map(({ id }) => id)).toEqual([1, 2]);
+  });
+
+  it('never deletes a published release, and says that files can be missing', () => {
+    const failed = create('cut published');
+    expect(failed.status).toBe(1);
+    expect(releases()[1]).toMatchObject({ id: 2, name: uploading, draft: false });
+    expect(failed.stdout).toContain('files can be missing: https://release/2');
+    expect(failed.stdout).not.toContain('deleted');
+  });
+
+  it.each(['cut', 'corrupt'])('says how to find an unfinished draft that it cannot delete (%s)', (fake) => {
+    const failed = create(`${fake} delete-fails`);
+    expect(failed.status).toBe(1);
+    // The draft gets its real title only after the comparison, so what is left never looks complete.
+    expect(releases()[1]).toMatchObject({ name: uploading, draft: true });
+    expect(failed.stdout).toContain(`Look for the draft "${uploading}"`);
+    expect(failed.stdout).not.toContain('is deleted');
+  });
+
+  it.each([
+    ['', title],
+    ['untagged-1a2b3c', 'Uploading, do not publish (run 76.1)'],
+  ])('finds an older draft that lost its tag ("%s", "%s")', (tag_name, name) => {
+    const left = { id: 9, tag_name, name, draft: true, html_url: 'https://release/9' };
+    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older, left]));
+    const refused = create();
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain('https://release/9');
+    expect(releases()).toEqual([older, left]);
+  });
+
+  it('is not disturbed by the upload of another version', () => {
+    const other = { id: 9, tag_name: 'v9.9.9', name: 'Uploading, do not publish (run 80.1)', draft: true };
+    writeFileSync(resolve(directory, 'releases.json'), JSON.stringify([older, other]));
+    expect(create().status).toBe(0);
+    expect(releases().map(({ name }) => name)).toEqual([older.name, other.name, title]);
+  });
+
+  it('refuses a tag that moved after the build started', () => {
+    const origin = resolve(directory, 'origin');
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'two');
+    git(origin, 'tag', '-f', '-a', tag, '-m', 'moved');
+    expect(create().status).toBe(1);
+    expect(releases()).toEqual([older]);
   });
 });
