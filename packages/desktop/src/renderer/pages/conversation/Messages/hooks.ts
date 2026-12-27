@@ -18,7 +18,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import { createContext } from '@renderer/utils/ui/createContext';
 import {
-  onConversationRuntimeStarted,
+  onConversationRuntimeReady,
   pendingConversationRuntime,
 } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import {
@@ -41,6 +41,8 @@ export type MessagePaginationState = {
   hasMoreAfter: boolean;
   isLoadingBefore: boolean;
   isLoadingAnchor: boolean;
+  /** The last row of an open search position, when messages behind it are not loaded. */
+  gapAfterId?: string;
 };
 
 const EMPTY_MESSAGE_PAGINATION_STATE: MessagePaginationState = {
@@ -817,28 +819,55 @@ function mergeLoadedPageWithCurrent(conversationId: string, messages: TMessage[]
 }
 
 /**
- * Show a page in place of the rows in `replaced`. The agent may have rewritten
- * them with new IDs, so a merge would show both versions. Only rows that are
- * newer than the page stay: rows that arrived after it was requested, and rows
- * behind its last one, such as the text of a running turn.
+ * How many rows of the list lie in front of a page of the newest messages, or
+ * -1 when that is not known.
+ *
+ * The agent may have rewritten the newest messages with new IDs. The IDs of
+ * older messages never change. So everything above the page's first row is
+ * older, if that row is shown. With an open search position, the page can start
+ * in the gap behind it.
  */
-function replaceWithLoadedPage(
+const countRowsAbove = (messages: TMessage[], list: TMessage[], gapAfterId: string | undefined): number => {
+  const first = list.findIndex((message) => message.id === messages[0]?.id);
+  if (first >= 0 || !gapAfterId) return first;
+  const loadedIds = new Set(messages.map((message) => message.id));
+  return list.some((message) => loadedIds.has(message.id))
+    ? list.findIndex((message) => message.id === gapAfterId) + 1 || -1
+    : -1;
+};
+
+/**
+ * Bring the list up to date with a page of the newest messages. Other clients
+ * may have added some, and rewritten ones have new IDs, so a merge would show
+ * both versions.
+ *
+ * The rows above the page stay: older pages, or a search position, that the
+ * user opened. Behind the page only newer rows stay: the text of a running
+ * turn, and rows that arrived after the page was requested.
+ */
+function updateFromNewestPage(
   conversationId: string,
   messages: TMessage[],
   currentList: TMessage[],
-  replaced: ReadonlySet<string>
+  { shownAtRequest, gapAfterId }: { shownAtRequest: TMessage[]; gapAfterId: string | undefined }
 ): TMessage[] {
+  const currentIds = new Set(currentList.map((message) => message.id));
+  if (messages.length && messages.every((message) => currentIds.has(message.id))) return currentList;
+
   const matches = (rows: TMessage[]) => {
     const ids = new Set(rows.map((row) => row.id));
     const keys = new Set(rows.map(getMessageMergeKey));
     return (message: TMessage) => ids.has(message.id) || keys.has(getMessageMergeKey(message));
   };
-  const lastIndex = currentList.findLastIndex(matches(messages.slice(-1)));
+  const above = Math.max(countRowsAbove(messages, currentList, gapAfterId), 0);
+  let end = currentList.findLastIndex(matches(messages.slice(-1)));
+  if (end < 0) end = currentList.findLastIndex(matches(shownAtRequest));
   const isLoaded = matches(messages);
-  const kept = currentList.filter(
-    (message, index) => !replaced.has(message.id) || (lastIndex >= 0 && index > lastIndex) || isLoaded(message)
-  );
-  return mergeLoadedPageWithCurrent(conversationId, messages, kept);
+  const live = currentList.filter((message, index) => index > end || (index >= above && isLoaded(message)));
+  return foldSupersededTips([
+    ...currentList.slice(0, above),
+    ...mergeLoadedPageWithCurrent(conversationId, messages, live),
+  ]);
 }
 
 export function prependHistoryMessages(currentList: TMessage[], messages: TMessage[]): TMessage[] {
@@ -945,6 +974,7 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
           hasMoreAfter: page.has_more_after,
           isLoadingBefore: false,
           isLoadingAnchor: false,
+          gapAfterId: page.has_more_after ? page.items.at(-1)?.id : undefined,
         });
         return true;
       } catch {
@@ -961,8 +991,8 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
  * Load the newest messages of a conversation and keep them up to date.
  *
  * `agentKeepsHistory`: the agent stores the conversation itself, and other
- * clients can continue it. The host then rewrites the stored messages when the
- * agent starts, so they are loaded again.
+ * clients can continue it. The host rewrites the stored messages when the agent
+ * loads its session, so they are read again.
  */
 export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   const update = useUpdateMessageList();
@@ -977,51 +1007,74 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   useEffect(() => {
     listRef.current = list;
   }, [list]);
+  const { gapAfterId } = useMessagePaginationState();
+  const gapAfterIdRef = useRef(gapAfterId);
+  useEffect(() => {
+    gapAfterIdRef.current = gapAfterId;
+  }, [gapAfterId]);
   // A page that was read before the messages were rewritten must not come back.
-  const rewriteRef = useRef(0);
-  // The list ref follows a render later, so a page that just arrived counts too.
-  const lastPageRef = useRef<TMessage[]>([]);
-  const loadMessages = useCallback(
-    async ({ replace = false }: { replace?: boolean } = {}): Promise<TMessage[]> => {
-      if (replace) rewriteRef.current += 1;
-      const rewrite = rewriteRef.current;
-      const shown = [...listRef.current, ...lastPageRef.current];
-      const result = await loadLatestConversationMessages(key, {
-        // Keep the older pages that are already open, as far as one request can.
-        limit: replace
-          ? Math.min(Math.max(listRef.current.length, DEFAULT_MESSAGE_PAGE_LIMIT), MAX_MESSAGE_PAGE_LIMIT)
-          : DEFAULT_MESSAGE_PAGE_LIMIT,
-        contentMode: 'compact',
+  const refreshRef = useRef(0);
+  const loadMessages = useCallback(async (): Promise<TMessage[]> => {
+    const refresh = refreshRef.current;
+    const result = await loadLatestConversationMessages(key, {
+      limit: DEFAULT_MESSAGE_PAGE_LIMIT,
+      contentMode: 'compact',
+    });
+    if (refresh !== refreshRef.current) return [];
+    const messages = result?.items?.map(normalizeDbMessage);
+    if (messages && Array.isArray(messages)) {
+      update((currentList) => mergeLoadedPageWithCurrent(key, messages, currentList));
+      setPagination({
+        oldestCursor: result.oldest_cursor ?? undefined,
+        newestCursor: result.newest_cursor ?? undefined,
+        hasMoreBefore: result.has_more_before,
+        hasMoreAfter: result.has_more_after,
+        isLoadingBefore: false,
+        isLoadingAnchor: false,
       });
-      if (rewrite !== rewriteRef.current) return [];
-      const messages = result?.items?.map(normalizeDbMessage);
-      if (messages && Array.isArray(messages)) {
-        const replaced = new Set(shown.map((message) => message.id));
-        lastPageRef.current = messages;
-        update((currentList) =>
-          replace
-            ? replaceWithLoadedPage(key, messages, currentList, replaced)
-            : mergeLoadedPageWithCurrent(key, messages, currentList)
-        );
-        setPagination({
-          oldestCursor: result.oldest_cursor ?? undefined,
-          newestCursor: result.newest_cursor ?? undefined,
-          hasMoreBefore: result.has_more_before,
-          hasMoreAfter: result.has_more_after,
-          isLoadingBefore: false,
-          isLoadingAnchor: false,
-        });
-        return messages;
-      }
-      return [];
-    },
-    [key, setPagination, update]
-  );
+      return messages;
+    }
+    return [];
+  }, [key, setPagination, update]);
+
+  const refreshMessages = useCallback(async (): Promise<void> => {
+    refreshRef.current += 1;
+    const refresh = refreshRef.current;
+    let shownAtRequest: TMessage[] = [];
+    // Runs in order with the other updates, so it also sees a page that just arrived.
+    update((list) => (shownAtRequest = list));
+    const read = async (limit: number) => {
+      const page = await loadLatestConversationMessages(key, { limit, contentMode: 'compact' });
+      const messages = page.items.map(normalizeDbMessage);
+      return { page, messages, above: countRowsAbove(messages, listRef.current, gapAfterIdRef.current) };
+    };
+    let newest = await read(DEFAULT_MESSAGE_PAGE_LIMIT);
+    // Look further back for a row that is shown, as far as messages are open.
+    const opened = Math.min(listRef.current.length, MAX_MESSAGE_PAGE_LIMIT);
+    if (newest.above < 0 && opened > DEFAULT_MESSAGE_PAGE_LIMIT) newest = await read(opened);
+    if (refresh !== refreshRef.current) return;
+
+    const { page, messages, above } = newest;
+    const gapAfterId = gapAfterIdRef.current;
+    // Every message has a new ID, so the search position is not in the new page. Keep it open.
+    if (above < 0 && gapAfterId) return;
+    update((currentList) => updateFromNewestPage(key, messages, currentList, { shownAtRequest, gapAfterId }));
+    setPagination((current) => ({
+      ...current,
+      newestCursor: page.newest_cursor ?? undefined,
+      ...(above < 0 && {
+        oldestCursor: page.oldest_cursor ?? undefined,
+        hasMoreBefore: page.has_more_before,
+        hasMoreAfter: page.has_more_after,
+        isLoadingBefore: false,
+      }),
+    }));
+  }, [key, setPagination, update]);
 
   useEffect(() => {
     if (!key) return;
     let cancelled = false;
-    const rewrite = rewriteRef.current;
+    const refresh = refreshRef.current;
     setLoading(true);
     setPagination({ ...EMPTY_MESSAGE_PAGINATION_STATE });
     void loadMessages()
@@ -1032,7 +1085,7 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       })
       .finally(() => {
         // A newer page is on its way and ends the loading state itself.
-        if (!cancelled && rewrite === rewriteRef.current) {
+        if (!cancelled && refresh === refreshRef.current) {
           setLoading(false);
         }
       });
@@ -1043,14 +1096,16 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
 
   useEffect(() => {
     if (!key || !agentKeepsHistory) return;
-    return onConversationRuntimeStarted(key, () => {
-      void loadMessages({ replace: true })
+    return onConversationRuntimeReady(key, () => {
+      void refreshMessages()
+        // The first page may have been dropped for this one, so it is worth a second try.
+        .catch(() => refreshMessages())
         .catch(() => {
-          console.error('[useMessageLstCache] Failed to reload messages after the agent started');
+          console.error('[useMessageLstCache] Failed to refresh messages after the agent loaded its session');
         })
         .finally(() => setLoading(false));
     });
-  }, [agentKeepsHistory, key, loadMessages, setLoading]);
+  }, [agentKeepsHistory, key, refreshMessages, setLoading]);
 
   useEffect(() => {
     if (!key) {

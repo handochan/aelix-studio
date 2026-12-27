@@ -3,16 +3,24 @@ import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import type { EnsureConversationRuntimeResponse } from '@/common/types/platform/acpTypes';
 
 const ensureRuntimeByConversation = new Map<string, Promise<EnsureConversationRuntimeResponse>>();
-const startListeners = new Map<string, Set<() => void>>();
+const readyListeners = new Map<string, Set<() => void>>();
 
-/** Run `listener` each time a request had to start this conversation's agent. */
-export function onConversationRuntimeStarted(conversation_id: string, listener: () => void): () => void {
-  const listeners = startListeners.get(conversation_id) ?? new Set();
-  startListeners.set(conversation_id, listeners.add(listener));
+/**
+ * Run `listener` each time this conversation's agent is known to run. It may
+ * have loaded its session just before, for this window or for another client.
+ * The host then rewrote the stored messages.
+ */
+export function onConversationRuntimeReady(conversation_id: string, listener: () => void): () => void {
+  const listeners = readyListeners.get(conversation_id) ?? new Set();
+  readyListeners.set(conversation_id, listeners.add(listener));
   return () => {
     listeners.delete(listener);
-    if (!listeners.size && startListeners.get(conversation_id) === listeners) startListeners.delete(conversation_id);
+    if (!listeners.size && readyListeners.get(conversation_id) === listeners) readyListeners.delete(conversation_id);
   };
+}
+
+export function notifyConversationRuntimeReady(conversation_id: string): void {
+  readyListeners.get(conversation_id)?.forEach((listener) => listener());
 }
 
 /** Settles when the requests that are waiting for this conversation's agent have ended. */
@@ -32,7 +40,7 @@ async function ensureRuntime(
     signal?.throwIfAborted();
     try {
       const runtime = await ipcBridge.conversation.ensureRuntime.invoke(params);
-      if (runtime?.recovered) startListeners.get(conversation_id)?.forEach((listener) => listener());
+      notifyConversationRuntimeReady(conversation_id);
       signal?.throwIfAborted();
       return runtime;
     } catch (error) {
@@ -62,5 +70,5 @@ export function ensureConversationRuntime(
 
 export function resetEnsureConversationRuntimeStateForTests(): void {
   ensureRuntimeByConversation.clear();
-  startListeners.clear();
+  readyListeners.clear();
 }
