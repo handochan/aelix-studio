@@ -60,7 +60,8 @@ release page.
 | Windows PowerShell | `Get-FileHash $HOME\Downloads\aelix-studio-*.exe` |
 | Linux              | `sha256sum ~/Downloads/aelix-studio-*.deb`        |
 
-If the values differ, delete the file and download it again. Do not install it.
+Upper and lower case do not matter: PowerShell prints capital letters, and GitHub shows small ones after
+`sha256:`. If anything else differs, delete the file and download it again. Do not install it.
 
 ## 4. Install
 
@@ -80,7 +81,7 @@ scan, called notarization. This Beta has neither, so macOS blocks it the first t
 After that, the app opens like any other. Since macOS 15, Control-clicking the app no longer skips
 these steps. Do not turn off Gatekeeper for this app.
 
-<!-- PENDING:start. Before the release, follow the steps above on a real Mac with a DMG downloaded by a browser, and send one message. If the agent answers, delete this block. If macOS blocks the programs inside the app, Studio needs a fix or this section stays; then remove only the PENDING comments. -->
+<!-- PENDING:start. #187 must be merged first: the message quoted here exists only there. Before the release, follow the steps above on a real Mac with a DMG downloaded by a browser, and send one message. If the agent answers, delete this block. If macOS blocks the programs inside the app, Studio needs a fix or this section stays; then remove only the PENDING comments. -->
 
 **If Studio says that macOS may have blocked part of it, nothing loads, or the agent does not start:** macOS marks
 every program inside the app as downloaded, and may still block those after step 4. You can remove the mark from this
@@ -113,7 +114,8 @@ Apple describes these steps in
 
 ### Windows
 
-1. Look at **Windows Security → App & browser control → Smart App Control** first. If it is **On**,
+1. On Windows 11, look at **Windows Security → App & browser control → Smart App Control** first. If
+   you do not see it, go on with step 2. If it is **On**,
    Windows blocks apps that are not signed and offers no way to allow a single one. This Beta does
    not run on that computer. Please wait for a signed version. We do not recommend turning the
    protection off for a Beta.

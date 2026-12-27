@@ -42,44 +42,35 @@ Studio와 터미널의 `aelix`가 함께 씁니다. **이 폴더를 예전 복�
 ## 업데이트 전에 데이터 복사하기
 
 1. Studio를 끝냅니다. 메뉴 막대나 알림 영역에 아이콘이 남아 있으면 거기서도 끝내세요.
-2. 폴더를 복사합니다.
+2. 아래 명령으로 폴더를 복사합니다. 복사할 때마다 날짜와 시각이 붙은 새 폴더가 생기므로 예전 복사본과
+   섞이지 않습니다.
 
 macOS:
 
 ```bash
-cp -Rp "$HOME/Library/Application Support/Aelix Studio" "$HOME/Aelix Studio backup"
+cp -Rp "$HOME/Library/Application Support/Aelix Studio" "$HOME/Aelix Studio backup $(date +%Y-%m-%d-%H%M%S)"
 ```
 
 Windows PowerShell:
 
 ```powershell
-Copy-Item "$env:APPDATA\Aelix Studio" "$HOME\Aelix Studio backup" -Recurse
+Copy-Item "$env:APPDATA\Aelix Studio" "$HOME\Aelix Studio backup $(Get-Date -Format yyyy-MM-dd-HHmmss)" -Recurse
 ```
 
 Linux:
 
 ```bash
-cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backup"
+cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backup $(date +%Y-%m-%d-%H%M%S)"
 ```
 
 ## 되돌리기
 
 1. Studio를 끝냅니다.
 2. 지금 데이터 폴더의 이름을 바꿉니다. 예: `Aelix Studio newer`. 아직 지우지 마세요.
-3. 백업을 데이터 폴더가 있던 자리에 `Aelix Studio`라는 이름으로 복사합니다.
+3. 날짜를 보고 업데이트하기 바로 전의 백업을 고릅니다. 데이터 폴더가 있던 자리에 `Aelix Studio`라는
+   이름으로 복사합니다.
 4. 이전 버전을 설치합니다. Linux에서는 `sudo apt install --allow-downgrades ./<이전 파일>.deb`를 씁니다.
 5. Studio를 열고 대화를 확인합니다.
 
 백업한 뒤 Studio에서 한 일은 이름을 바꾼 폴더에만 있습니다. 세션 자체는 `~/.aelix`에 그대로 있으므로 터미널의
 `aelix`로 열 수 있습니다.
-
-## 관리자용: 릴리스 철회
-
-- 공개한 버전의 파일을 바꾸지 말고 같은 태그를 다시 쓰지 마세요. 새 버전을 내세요.
-- 릴리스 노트 맨 위에 경고를 적습니다. 릴리스 불변 설정을 켜 두었다면 파일과 태그는 잠기고 노트는 고칠 수
-  있습니다.
-- 홈페이지의 다운로드 링크를 내립니다.
-- 첫 Beta에는 앱 내 업데이트가 닫혀 있어 멈출 업데이트 feed가 없습니다.
-- 코드 서명 없는 공개 승인은 0.1.0-beta.1에만 해당합니다. 서명 없는 버전을 또 내려면 소유자 결정과 함께
-  `releaseReceipt.mjs`와 태그 workflow를 고쳐야 합니다.
-- 나중 버전에서도 되돌릴 때 `~/.aelix`는 그대로 두어야 합니다.

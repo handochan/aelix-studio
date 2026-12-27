@@ -37,7 +37,10 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - Studio refuses an extension that needs another version of a library that Studio contains, and one
   that runs code whenever Python starts.
 - A file must be a Python wheel (`.whl`).
-- A private Git repository that asks you to sign in is not supported.
+- **Private Git repositories:** turn on **Private Git** in **Install settings** first. Studio then uses the
+  SSH keys and Git credential helpers that you already have. It cannot ask you for a password. It refuses
+  an extension that itself needs something from another private Git repository (#173).
+- On Windows you cannot install an extension from Git.
 - You can undo one change, not several.
 - After you update Studio, extensions that you installed by name or from Git may have to be
   downloaded again.

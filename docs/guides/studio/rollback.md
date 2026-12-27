@@ -44,45 +44,36 @@ copy.** You would lose everything that the terminal added since then.
 ## Copy your data before an update
 
 1. Quit Studio. If you see its icon in the menu bar or the notification area, quit it there too.
-2. Copy the folder.
+2. Copy the folder with the command below. Every copy gets its own folder with the date and time, so an
+   older copy is never mixed with a newer one.
 
 macOS:
 
 ```bash
-cp -Rp "$HOME/Library/Application Support/Aelix Studio" "$HOME/Aelix Studio backup"
+cp -Rp "$HOME/Library/Application Support/Aelix Studio" "$HOME/Aelix Studio backup $(date +%Y-%m-%d-%H%M%S)"
 ```
 
 Windows PowerShell:
 
 ```powershell
-Copy-Item "$env:APPDATA\Aelix Studio" "$HOME\Aelix Studio backup" -Recurse
+Copy-Item "$env:APPDATA\Aelix Studio" "$HOME\Aelix Studio backup $(Get-Date -Format yyyy-MM-dd-HHmmss)" -Recurse
 ```
 
 Linux:
 
 ```bash
-cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backup"
+cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backup $(date +%Y-%m-%d-%H%M%S)"
 ```
 
 ## Go back
 
 1. Quit Studio.
 2. Rename the current data folder, for example to `Aelix Studio newer`. Do not delete it yet.
-3. Copy your backup to the place of the data folder, under the name `Aelix Studio`.
+3. Choose the backup by its date: the last one from before the update. Copy it to the place of the data
+   folder, under the name `Aelix Studio`.
 4. Install the earlier version. On Linux, use
    `sudo apt install --allow-downgrades ./<earlier file>.deb`.
 5. Start Studio and check your conversations.
 
 What you did in Studio after the backup is only in the renamed folder. The sessions themselves are still
 in `~/.aelix`, so the terminal `aelix` can open them.
-
-## For maintainers: withdraw a release
-
-- Do not replace a file of a published version, and do not use its tag again. Publish a new version.
-- Put a warning at the top of the release notes. With release immutability on, GitHub locks the files
-  and the tag, and you can still edit the notes.
-- Remove the download links from the homepage.
-- There is no update feed to stop, because in-app updates are closed for the first Beta.
-- The approval for a release without code signing covers 0.1.0-beta.1 only. Another unsigned version needs
-  the owner's decision, and a change in `releaseReceipt.mjs` and in the tag workflow.
-- Later versions must keep `~/.aelix` as it is when someone goes back.

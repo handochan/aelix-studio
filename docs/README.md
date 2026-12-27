@@ -19,7 +19,7 @@ Documentation is organized by reader intent, not by document type.
 - New to the project? Start with [`architecture/overview.md`](architecture/overview.md).
 - Setting up a dev environment? See [`contributing/development.md`](contributing/development.md).
 - Writing code? The entry point for code-style, linting, formatting, and commit rules is [`AGENTS.md`](../AGENTS.md) at the repo root.
-- Deploying a server? [`guides/deploy-server.md`](guides/deploy-server.md).
+- Running Studio in a browser or on a server without a desktop? See [Standalone WebUI installation](studio-preview/identity.md#standalone-webui-installation).
 
 ## Where to put new docs
 
