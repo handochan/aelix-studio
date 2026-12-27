@@ -61,6 +61,10 @@ const PreviewDetails: React.FC<{ preview: ProfilePreview }> = ({ preview }) => {
   );
 };
 
+/** Arco gives a vertical radio one line of 32px. A profile has a description, which belongs beside the circle. */
+const PROFILE_CLASS =
+  '!flex items-start !lh-18px [&_.arco-radio-mask-wrapper]:mt-2px [&_.arco-radio-text]:flex-1 [&_.arco-radio-text]:min-w-0';
+
 /** Profile picker for one open builtin Aelix conversation: preview, apply while idle, and recover. */
 const ProfilePanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }) => {
   const { t } = useTranslation();
@@ -97,13 +101,13 @@ const ProfilePanel: React.FC<{ controls: AelixSessionControls }> = ({ controls }
           direction='vertical'
           value={previewName ?? undefined}
           onChange={(name: string) => void controls.inspect(name)}
-          className='flex flex-col gap-4px'
+          className='!flex flex-col gap-10px'
           data-testid='aelix-profile-list'
         >
           {profiles.profiles.map(({ ref, description }) => (
-            <Radio key={ref.name} value={ref.name} disabled={!capabilities.profilesShow}>
-              <span className='inline-flex flex-col min-w-0'>
-                <span className='inline-flex items-center gap-6px text-13px text-t-primary'>
+            <Radio key={ref.name} value={ref.name} disabled={!capabilities.profilesShow} className={PROFILE_CLASS}>
+              <span className='flex flex-col gap-2px min-w-0 break-words'>
+                <span className='flex flex-wrap items-center gap-6px text-13px text-t-primary'>
                   {ref.name}
                   <Tag size='small'>{scopeLabel(t, ref.scope)}</Tag>
                   {sameRef(ref, active) && (
