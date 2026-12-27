@@ -168,16 +168,19 @@ test.describe('Agent Extensions: terminal CLI', () => {
     expect(cliSettings()).not.toContain('-aelix-proof-hello');
 
     // Remove it.
-    await environment
-      .getByTestId('terminal-extension')
-      .filter({ hasText: 'proof-hello' })
-      .getByTestId('terminal-remove')
-      .click();
-    await accept();
-    await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
-    await takeScreenshot(page, 'agent-extensions/tc-aext-04/05-removed.png');
-    await close.click();
-    expect(cliList()).not.toContain('aelix-proof-hello');
+    const remove = async () => {
+      await environment
+        .getByTestId('terminal-extension')
+        .filter({ hasText: 'proof-hello' })
+        .getByTestId('terminal-remove')
+        .click();
+      await accept();
+      await expect(page.getByTestId('terminal-result-done')).toBeVisible({ timeout: 300_000 });
+      await takeScreenshot(page, 'agent-extensions/tc-aext-04/05-removed.png');
+      await close.click();
+      expect(cliList()).not.toContain('aelix-proof-hello');
+    };
+    await remove();
 
     // From a subdirectory of a repository, which Studio checks out and builds first.
     if (!process.env.AELIX_STUDIO_RUNTIME) return;
@@ -195,5 +198,6 @@ test.describe('Agent Extensions: terminal CLI', () => {
     await takeScreenshot(page, 'agent-extensions/tc-aext-04/07-installed-from-git.png');
     await close.click();
     expect(cliList()).toContain('aelix-proof-hello');
+    await remove();
   });
 });
