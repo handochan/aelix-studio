@@ -24,6 +24,7 @@ import { promises as fsp, existsSync, mkdirSync, copyFileSync, readFileSync } fr
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { guardStudioHome, isolatedEnvironment } from '../../scripts/local-run/isolation.mjs';
 
 const FIXTURE_CONFIG = '/Users/zhoukai/Downloads/aionui-config.txt';
 const FIXTURE_ARCHIVE = '/Users/zhoukai/Downloads/Archive';
@@ -86,6 +87,7 @@ function decodeConfigFile(file: string): Record<string, unknown> {
 
 describeIfFixtures('migrateAssistantsToBackend (real fixture)', () => {
   let backend: ChildProcess | null = null;
+  let verifyHostHome: (() => void) | undefined;
   let dataDir = '';
   let legacyAssistantsDir = '';
   let port = 0;
@@ -115,12 +117,14 @@ describeIfFixtures('migrateAssistantsToBackend (real fixture)', () => {
     // Spawn a real backend bound to dataDir.
     port = await findFreePort();
     const bin = resolveBackendBinary();
+    verifyHostHome = guardStudioHome({ roots: [dataDir] });
+    const env = isolatedEnvironment(dataDir, { ...process.env, RUST_LOG: 'warn' });
     backend = spawn(
       bin,
       ['--local', '--port', String(port), '--data-dir', dataDir, '--log-level', 'warn', '--app-version', 'test'],
       {
         stdio: ['ignore', 'inherit', 'inherit'],
-        env: { ...process.env, RUST_LOG: 'warn' },
+        env,
       }
     );
     await waitForHealthy(port);
@@ -129,26 +133,31 @@ describeIfFixtures('migrateAssistantsToBackend (real fixture)', () => {
 
   afterEach(async () => {
     delete (globalThis as unknown as { __backendPort?: number }).__backendPort;
-    if (backend) {
-      const p = backend;
+    try {
+      const child = backend;
       backend = null;
-      p.kill('SIGTERM');
-      await new Promise<void>((resolve) => {
-        const t = setTimeout(() => {
-          p.kill('SIGKILL');
-          resolve();
-        }, 3_000);
-        p.once('exit', () => {
-          clearTimeout(t);
-          resolve();
+      if (child?.pid && child.exitCode === null && child.signalCode === null) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => child.kill('SIGKILL'), 3_000);
+          child.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          child.kill('SIGTERM');
         });
-      });
+      }
+    } finally {
+      try {
+        verifyHostHome?.();
+      } finally {
+        verifyHostHome = undefined;
+        if (dataDir && existsSync(dataDir)) {
+          await fsp.rm(dataDir, { recursive: true, force: true });
+        }
+        vi.doUnmock('@/process/utils/initStorage');
+        vi.resetModules();
+      }
     }
-    if (dataDir && existsSync(dataDir)) {
-      await fsp.rm(dataDir, { recursive: true, force: true });
-    }
-    vi.doUnmock('@/process/utils/initStorage');
-    vi.resetModules();
   });
 
   it('imports 3 custom assistants and uploads 4 rule files; preserves legacy field; sets done flag', async () => {

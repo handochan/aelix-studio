@@ -1,4 +1,5 @@
 // Run with Bun and the local Host, ACP source and unchanged native runtime (see README).
+import { guardStudioHome, isolatedEnvironment } from '../../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -24,23 +25,21 @@ const root = await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(
 const workspace = join(root, 'workspace');
 const hostData = join(root, 'host');
 const agent = join(root, 'agent');
-const home = join(root, 'home');
 const tmp = join(root, 'tmp');
-const isolatedEnv = {
-  ...Object.fromEntries(
-    ['PATH', 'SYSTEMROOT', 'WINDIR'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))
-  ),
-  HOME: home,
-  USERPROFILE: home,
-  // Apple frameworks resolve the home directory from this one and ignore HOME.
-  CFFIXED_USER_HOME: home,
-  XDG_CONFIG_HOME: join(home, 'config'),
-  XDG_DATA_HOME: join(home, 'data'),
-  XDG_CACHE_HOME: join(home, 'cache'),
-  TMPDIR: tmp,
-  TMP: tmp,
-  TEMP: tmp,
-};
+const verifyHome = guardStudioHome({ roots: [root] });
+const isolatedEnv = isolatedEnvironment(
+  root,
+  {
+    ...Object.fromEntries(
+      ['PATH', 'SYSTEMROOT', 'WINDIR'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))
+    ),
+    TMPDIR: tmp,
+    TMP: tmp,
+    TEMP: tmp,
+  },
+  { data: 'host' }
+);
+const home = isolatedEnv.HOME;
 const wire = join(root, 'wire.jsonl');
 const launcher = join(root, 'launch.py');
 const adapterPid = join(root, 'adapter.pid');
@@ -200,7 +199,7 @@ const writes = async (): Promise<{ bytes: number; caption: boolean; count: numbe
     .map((line) => JSON.parse(line));
 
 try {
-  await Promise.all([workspace, hostData, agent, home, tmp].map((path) => mkdir(path)));
+  await Promise.all([workspace, agent, tmp].map((path) => mkdir(path)));
   await writeFile(wire, '');
   await writeFile(
     join(agent, 'models.json'),
@@ -673,5 +672,9 @@ server.main()
     processHost.kill();
     await processHost.exited;
   }
-  await rm(root, { recursive: true, force: true });
+  try {
+    verifyHome();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }

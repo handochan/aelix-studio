@@ -218,16 +218,19 @@ const MessageText: React.FC<{
 
   // Fork entry point: only when the agent declares the capability, and only on
   // messages the backend can actually fork at (any message for at_turn/codex,
-  // the last message otherwise) — see `isForkEnabled`.
+  // any reply for Aelix, the last message otherwise) — see `isForkEnabled`.
   const showForkButton = isForkEnabled(conversationContext?.forkCapability, {
     isLastMessage,
     hasTurnAnchor: hasForkAnchor,
+    hasNativePosition: message.position === 'left' && Boolean(message.native_message || message.backend_turn_id),
   });
   const forkButton = showForkButton ? (
     <Tooltip content={t('messages.fork.action')}>
       <div
         className='p-4px rd-4px cursor-pointer hover:bg-3 transition-colors opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto'
-        onClick={() => void forkConversation(message.msg_id ?? message.id, message.backend_turn_id)}
+        onClick={() =>
+          void forkConversation(message.msg_id ?? message.id, message.backend_turn_id, message.native_message)
+        }
         style={{ lineHeight: 0 }}
         data-testid='message-fork-button'
       >
