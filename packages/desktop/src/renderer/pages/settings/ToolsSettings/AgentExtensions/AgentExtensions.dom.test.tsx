@@ -887,6 +887,34 @@ describe('the agent extensions screen', () => {
     expect(screen.getByText('settings.agentExtensions.progress.output')).toBeInTheDocument();
   });
 
+  it.each(['PRIVATE_GIT_DEPENDENCY', 'DIRECT_REFERENCE'] as const)('says which package %s is about', async (code) => {
+    const detail = ['helper-lib in [project] dependencies is a Git dependency over SSH'];
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code,
+      detail,
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(`settings.agentExtensions.errors.${code}`);
+    fireEvent.click(screen.getByText('settings.agentExtensions.runtime.details'));
+    expect(await screen.findByText(detail[0])).toBeInTheDocument();
+  });
+
+  it('keeps the plain English detail of any other failure off the screen', () => {
+    const operation: ExtensionOperation = {
+      operationId: 'fixture-id',
+      action: 'install',
+      phase: 'failed',
+      code: 'REQUEST_MISMATCH',
+      detail: ['fixture-only reason'],
+    };
+    render(<OperationView operation={operation} onCancel={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByText('settings.agentExtensions.runtime.details')).toBeNull();
+    expect(screen.queryByText('fixture-only reason')).toBeNull();
+  });
+
   describe('a change in progress', () => {
     const startInstall = async (): Promise<void> => {
       fireEvent.click(await screen.findByTestId('agent-extensions-install'));
