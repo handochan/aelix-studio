@@ -73,13 +73,25 @@ const lost = () => Response.json({ success: false, code: 'EXT_OUTCOME_UNKNOWN', 
 
 /** The tool rows of the v0.1.1 worker under a profile with `tools: [read]`: a lock can keep a tool on or off. */
 const toolRow = (key: string, locked?: 'on' | 'off') => ({
-  ...{ key, label: key, role: 'item', loaded: true, saved: true, decidedBy: null, applied: true },
-  ...{ inForce: locked !== 'off', live: locked !== 'off', pending: false, problem: null },
+  key,
+  label: key,
+  role: 'item',
+  loaded: true,
+  saved: true,
+  decidedBy: null,
+  applied: true,
+  inForce: locked !== 'off',
+  live: locked !== 'off',
+  pending: false,
+  problem: null,
   lock: locked ? { kind: 'profile', value: locked === 'on', reason: 'profile-locked' } : null,
 });
 const toolList = (...items: ReturnType<typeof toolRow>[]) => ({
   ...(d16Result('selections-list-tool-first') as Json),
-  ...{ items, nextCursor: null, activeTools: null, toolOverride: null },
+  items,
+  nextCursor: null,
+  activeTools: null,
+  toolOverride: null,
 });
 /** The rows of the extensions list with one of them changed. */
 const withRow = (index: number, change: Partial<Row> & Json) => {
