@@ -1,4 +1,7 @@
-"""Observe writes from the bundled ACP and redirect its native Codex HTTP transport."""
+"""Observe writes from the bundled ACP and redirect its native Codex HTTP transport.
+
+`runtime.mjs` copies this file as `launch.py` into a mirror of the bundled runtime.
+"""
 import asyncio
 import base64
 import contextvars
@@ -7,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import sqlite3
 import sys
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
@@ -43,7 +45,6 @@ def check_mixed_references(text):
 
 def observe_acp(bundle, arguments):
     sys.path.insert(0, str(bundle / "adapter-site"))
-    from aelix_acp import image_policy
     from aelix_acp.session import Session
 
     receipt = Path(os.environ["STUDIO_FIXTURE_WRITES"])
@@ -78,7 +79,8 @@ def observe_acp(bundle, arguments):
             frame = json.loads(data)
             images = []
             for image in frame.get("images", []):
-                encoded = image["data"].removeprefix(image_policy.RUNNING_IMAGE_WIRE_PREFIX)
+                # ACP puts its own marker and a comma in front of a queued image's base64.
+                encoded = image["data"].rpartition(",")[2]
                 raw = base64.b64decode(encoded, validate=True)
                 images.append({"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
             text = frame.get("message") or ""
@@ -99,7 +101,7 @@ def observe_acp(bundle, arguments):
 
     Session.rpc = rpc
     asyncio.StreamWriter.write = write
-    prefix = ["-I", "-S", "-B", "-Xutf8", str(Path(__file__).resolve()), str(bundle), "native"]
+    prefix = ["-I", "-S", "-B", "-Xutf8", str(Path(__file__).resolve()), "native"]
     return ["--aelix", sys.executable, *["--aelix-arg=" + arg for arg in prefix], *arguments]
 
 
@@ -124,29 +126,17 @@ def redirect_codex(bundle):
     )
 
 
-def seed_builtin(database):
-    command, arguments, environment = json.load(sys.stdin)
-    with sqlite3.connect(database) as db:
-        db.execute(
-            """INSERT INTO agent_metadata
-            (id, agent_id, name, backend, agent_type, agent_source, command, args, env, created_at, updated_at)
-            VALUES ('fixture-images','fixture-images','Image Acceptance','aelix','acp','builtin',?,?,?,1,1)""",
-            (command, json.dumps(arguments), json.dumps(environment)),
-        )
-
-
 def main():
-    if sys.argv[1] == "seed":
-        seed_builtin(sys.argv[2])
-        return
-    directory, mode, *arguments = sys.argv[1:]
-    bundle = Path(directory).resolve()
+    config = json.loads(Path(__file__).with_name("acceptance.json").read_text(encoding="utf-8"))
+    bundle = Path(config["bundle"]).resolve()
+    mode, *arguments = sys.argv[1:]
+    if mode in ("acp", "native"):
+        os.environ.update(config["environment"])
     if mode == "acp":
-        arguments = observe_acp(bundle, arguments)
+        arguments = observe_acp(bundle, [*arguments, *config["acpArguments"]])
     elif mode == "native":
         redirect_codex(bundle)
-    else:
-        raise ValueError("Invalid fixture mode")
+    # Studio's own helper modes reach the bundled launcher unchanged.
     launch = str(bundle / "launch.py")
     sys.argv = [launch, mode, *arguments]
     runpy.run_path(launch, run_name="__main__")

@@ -134,9 +134,14 @@ Image acceptance uses the dispatch ref. The job rejects `pr_number` and
 `commit_sha` when image acceptance is enabled. Each report records the
 checked-out Git SHA.
 
-The test-only launcher lives outside the package. It uses ACP's MockTransport
-pattern to keep the production A-1b route unchanged
-(`openai-codex/gpt-6-luna`, `openai-codex-responses`,
+The test-only launcher lives outside the package. `runtime.mjs` mirrors the
+bundled runtime in the test profile and puts the launcher in the place of its
+`launch.py`. `AELIX_STUDIO_RUNTIME` names the mirror, so Studio starts it as its
+own `builtin-aelix`. The Host offers the relay to no other agent.
+`tests/integration/packagedImageRuntime.test.ts` checks this launch in every PR.
+
+The launcher uses ACP's MockTransport pattern to keep the production A-1b route
+unchanged (`openai-codex/gpt-6-luna`, `openai-codex-responses`,
 `https://chatgpt.com/backend-api`). It forwards the actual serialized
 Responses body to a socket listening on IPv4 loopback. The test uses a fresh
 agent directory and a synthetic key. A loopback server hashes each decoded
@@ -148,8 +153,12 @@ exercise both queues. It reloads the renderer after the provider sees the held
 turn so initial Host acceptance and active ACP state can settle independently.
 Each scenario starts with an empty conversation and queries the real Host
 message history. The idle first send adds one stored user row. For running
-scenarios the starting prompt remains the only stored user row, including
-when the image-only send adds a caption for the provider.
+scenarios the bundled ACP decides. If it offers `input/image-read`
+([#105](https://github.com/handochan/aelix-studio/issues/105)), each image that
+the model read adds one row, and the pixels shown there match the upload before
+and after a reload. With an older ACP the starting prompt remains the only
+stored user row. In both cases no row has the caption that ACP wrote for the
+provider.
 
 The suite observes the preparing notice for running image sends and the
 path-only fallback. It compares the five original upload references with
@@ -168,6 +177,8 @@ For Stop, the suite holds the image ACK, clears the draft to reveal the
 composer's Stop button, and stops the original turn. Host must report idle
 with the provider response still held. The runner then releases the image
 ACK and checks for one native image write and zero provider image occurrences.
+The notice says that Stop took the image back, or with an older ACP that its
+handling is not confirmed.
 
 For WebUI, a fresh profile obtains a throwaway admin password from the bundled
 Host's password-reset endpoint. The same package starts its `--webui` server on
@@ -178,6 +189,7 @@ its release archive. Both surfaces run the same scenarios with separate profiles
 
 `image-acceptance.json` and `image-acceptance-webui.json` contain the fixed
 fields and label their surface. The Actions job summary has a table for each.
+Its History images column says whether the images in the history were checked.
 Latency uses the renderer's monotonic clock from the send click until the Host
 response, with a separate timestamp for the Stop notice. RSS is sampled
 every 125 ms. Studio covers the Electron process tree excluding the Host
