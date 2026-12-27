@@ -80,7 +80,8 @@ describe('connections to the host', () => {
 });
 
 describe('fetchHost', () => {
-  it('sends and returns what fetch does', async () => {
+  // http.request sends the body of these two differently.
+  it.each(['POST', 'DELETE'])('sends and returns what fetch does for a %s', async (method) => {
     let received: unknown;
     const { port } = await serve((req, res) => {
       void text(req).then((body) => {
@@ -88,6 +89,7 @@ describe('fetchHost', () => {
           method: req.method,
           url: req.url,
           type: req.headers['content-type'],
+          length: req.headers['content-length'],
           mark: req.headers.mark,
           body,
         };
@@ -96,14 +98,15 @@ describe('fetchHost', () => {
       });
     });
     const reply = await fetchHost(`http://127.0.0.1:${port}/api/things?x=1`, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json', Mark: 'yes' },
       body: JSON.stringify({ name: '이름' }),
     });
     expect(received).toEqual({
-      method: 'POST',
+      method,
       url: '/api/things?x=1',
       type: 'application/json',
+      length: '17',
       mark: 'yes',
       body: '{"name":"이름"}',
     });

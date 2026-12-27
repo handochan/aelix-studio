@@ -20,6 +20,8 @@ export async function fetchHost(url: string, init?: RequestInit): Promise<Respon
   signal?.throwIfAborted();
   const request = new Request(url, init);
   const body = Buffer.from(await request.arrayBuffer());
+  // http.request leaves out the length for some methods, such as DELETE.
+  if (body.length) request.headers.set('content-length', String(body.length));
   try {
     const answer = await new Promise<IncomingMessage>((resolve, reject) => {
       const outgoing = http.request(url, {
