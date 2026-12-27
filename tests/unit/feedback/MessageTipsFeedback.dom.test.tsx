@@ -15,6 +15,7 @@ import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import manualApproval from '@renderer/services/runtime/NativeResources/acp-manual-approval-v1.json';
 import d16 from '@renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import koConversation from '@renderer/services/i18n/locales/ko-KR/conversation.json';
 
@@ -1161,6 +1162,7 @@ describe.each(['live stream', 'history row', 'serialized history row', 'HTTP sen
         },
         refusedCopy.profileReselectionRequired,
       ],
+      [manualApproval.undisplayableLoad.data, refusedCopy.profileUndisplayable],
       [
         { kind: 'restrictions_unenforceable', methods: ['agents/use'] },
         refusedCopy.restrictionsUnenforceable.replace('{{methods}}', 'agents/use'),
@@ -1218,6 +1220,23 @@ describe.each(['live stream', 'history row', 'serialized history row', 'HTTP sen
       expect(screen.getByText(refusedCopy.body)).toBeInTheDocument();
     });
 
+    // The Host accepts this prompt and then refuses it as a turn error, so it has no HTTP form.
+    it.skipIf(source === 'HTTP send failure')('leads a prompt refused after an unconfirmed Stop to a restart', () => {
+      renderGuidance(
+        tipFrom({
+          code: 'AIONUI_STATE_INCONSISTENT',
+          ownership: 'aionui',
+          retryable: false,
+          message: peerText,
+          resolution: { kind: 'reconnect_agent' },
+        })
+      );
+      const { codes, resolution, resolutionPrefix } = enConversation.agentError;
+      expect(screen.getByText(codes.AIONUI_STATE_INCONSISTENT.title)).toBeInTheDocument();
+      expect(screen.getByText(codes.AIONUI_STATE_INCONSISTENT.body)).toBeInTheDocument();
+      expect(screen.getByText(`${resolutionPrefix}${resolution.reconnect_agent}`)).toBeInTheDocument();
+    });
+
     it('shows the model selection guidance', () => {
       renderGuidance(tipFrom(modelRefusal()));
       expect(screen.getByText(refusedCopy.modelSelectionRequired.title)).toBeInTheDocument();
@@ -1238,7 +1257,10 @@ const guidanceCopy = (locale: typeof enConversation) => {
   return [
     locale.agentError.actions.chooseModel,
     locale.agentError.actions.openModelSettings,
+    codes.AIONUI_STATE_INCONSISTENT.title,
+    locale.agentError.resolution.reconnect_agent,
     codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.afterDispatchNote,
+    codes.USER_AGENT_OPERATION_REFUSED.profileUndisplayable,
     ...Object.values<string>(codes.USER_AGENT_OPERATION_REFUSED.modelSelectionRequired),
     ...['providerAuth', 'providerRateLimit', 'providerUnavailable', 'providerBadRequest', 'providerNetwork'].flatMap(
       (cause) => [causes[cause]?.title, causes[cause]?.body]
