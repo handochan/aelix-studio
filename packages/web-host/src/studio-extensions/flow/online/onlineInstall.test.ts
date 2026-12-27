@@ -729,7 +729,7 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
       try {
         await writeFile(
           helper,
-          `#!/bin/sh\necho "$1 $2" > '${marker}'\necho '${VALUE}' >&2\nprintf 'quit=%s\\n' '${VALUE}'\nexit 37\n`,
+          `#!/bin/sh\necho "$1 $2 $HOME" > '${marker}'\necho '${VALUE}' >&2\nprintf 'quit=%s\\n' '${VALUE}'\nexit 37\n`,
           { mode: 0o700 }
         );
         // Use a loopback origin; the service accepts only HTTPS, SSH, Git or file source URLs.
@@ -756,7 +756,8 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         );
         data(await save({ privateGit: true }));
         const state = await install();
-        expect(await readFile(marker, 'utf8')).toBe('qZ get\n');
+        // The helper has the user's HOME, not the one of Studio's Git.
+        expect(await readFile(marker, 'utf8')).toBe(`qZ get ${scratch}\n`);
         expect(state).toMatchObject({
           phase: 'failed',
           code: 'GIT_FETCH_FAILED',
@@ -866,7 +867,7 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         });
         expect(clone?.env.DBUS_SESSION_BUS_ADDRESS).toBe(process.platform === 'linux' ? 'fixture-bus' : undefined);
         expect(Object.values(clone?.env ?? {})).toContain(
-          gitCredentialEntries([['credential.helper', 'osxkeychain']])[0][1]
+          gitCredentialEntries([['credential.helper', 'osxkeychain']], { HOME: home })[0][1]
         );
         // Reading the clone reaches no remote: no credentials there either.
         const read = spawn.calls.find((call) => call.command === 'git' && call.args[0] === 'rev-parse');
@@ -882,8 +883,62 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
         expect(env).not.toHaveProperty('DBUS_SESSION_BUS_ADDRESS');
         expect(env.PATH).toBe('/usr/bin:/bin');
         expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
+        // Nor the user's HOME, which only the credential helpers of Studio's Git get.
+        expect(Object.values(env).join('\n')).not.toContain(home);
+        expect(Object.values(clone?.env ?? {}).join('\n')).toContain(`HOME='${home}'`);
       }
     );
+
+    it('leaves out a secret for another host, and says so when a submodule there needs the sign-in', async () => {
+      const server = createServer((_req, res) =>
+        res.writeHead(401, { 'www-authenticate': 'Basic realm="fixture"' }).end()
+      );
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const other = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      try {
+        const submodule = '[submodule "lib"]\n\tpath = lib\n\turl = https://other.invalid/lib.git\n';
+        await writeFile(path.join(repository, '.gitmodules'), submodule);
+        await git(repository, 'add', '.gitmodules');
+        await git(repository, 'update-index', '--add', '--cacheinfo', `160000,${commit},lib`);
+        await git(repository, 'commit', '-qm', 'add a submodule on another host');
+        const home = path.join(scratch, 'user-home');
+        await mkdir(home);
+        // The empty helper comes first, so the system's own, a keychain on macOS, is never asked.
+        await writeFile(
+          path.join(home, '.gitconfig'),
+          `[credential]\n\thelper =\n[credential "${other}"]\n\thelper = "!f() { echo username=u; echo password=hunter22; }; f"\n`
+        );
+        // The root comes from the local repository, the submodule from the server that wants a sign-in.
+        const rewrites = [
+          'protocol.http.allow=always',
+          `url.${pathToFileURL(repository).href}.insteadOf=https://git.invalid/owner/demo.git`,
+          `url.${other}/.insteadOf=https://other.invalid/`,
+        ].flatMap((setting) => ['-c', setting]);
+        const steps: string[] = [];
+        service = start({
+          env: { PATH: '/usr/bin', HOME: home },
+          spawn: (spec) => {
+            if (spec.command !== 'git') return spawn(spec);
+            steps.push(spec.args[0]);
+            return spawn({ ...spec, args: [...rewrites, ...spec.args] });
+          },
+        });
+        data(await save({ privateGit: true }));
+        const state = await settle(
+          await service.request(OWNER, {
+            action: 'install',
+            source: { kind: 'git', url: 'git+https://git.invalid/owner/demo.git@main' },
+          })
+        );
+        // The entry did not stop the install at once: the root was fetched before the submodule asked for it.
+        expect(steps).toEqual(expect.arrayContaining(['clone', 'checkout', 'submodule']));
+        expect(state).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_INLINE_SECRET' });
+        expect(JSON.stringify([state, spawn.calls.map((call) => call.env)])).not.toContain('hunter22');
+        expect(installer()).toBeUndefined();
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
 
     it.each([
       [1, 'INSTALLER_FAILED'],

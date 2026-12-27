@@ -204,7 +204,7 @@ export function managementEnvironment(
       ['protocol.ssh.allow', privateGit ? 'always' : 'user'],
       ['protocol.git.allow', 'user'],
       ['protocol.file.allow', 'user'],
-      ...gitCredentialEntries(privateGit?.credentials ?? []),
+      ...gitCredentialEntries(privateGit?.credentials ?? [], privateGit?.helperHome),
       // Git hands a proxy's credentials to the credential helpers once a request succeeds
       // (`credential_approve`). With private Git those are the user's own, and one may store
       // the relay's token. An empty helper for the proxy, after the user's entries, clears them

@@ -664,6 +664,7 @@
     "gitDiagnostic": {
       "authentication": "Git 身份验证失败。请检查此仓库使用的账户、SSH 密钥或凭据助手。",
       "helper": "Git 凭据助手运行失败。请检查此仓库的助手配置。",
+      "helperTimeout": "Git 凭据助手未在一分钟内完成，已被停止。请检查钥匙串是否已锁定，或是否有对话框在等待响应。",
       "network": "Git 无法连接到远程仓库。请检查网络和代理设置。",
       "repository": "Git 找不到仓库。",
       "revision": "Git 找不到请求的修订版本。",

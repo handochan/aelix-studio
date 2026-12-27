@@ -97,6 +97,7 @@ describe('reading the user credential configuration', () => {
     expect(access).toEqual({
       sshAuthSock: '/private/tmp/agent.sock',
       credentials: [['credential.helper', 'osxkeychain']],
+      helperHome: { HOME: '/Users/someone', XDG_CONFIG_HOME: '/Users/someone/.config' },
     });
     expect(spawn.calls).toEqual([
       {
@@ -332,6 +333,7 @@ describe('what private Git refuses and passes on', () => {
     ['a literal --pat', '/opt/helper --pat hunter22'],
     ['a literal option of the last command of a pipe', '!cat | /opt/helper --token hunter22 2>&1'],
     ['a literal option after ||', '!true || /opt/helper --password=hunter22'],
+    ['a literal option before a redirection that overwrites', '!/opt/helper --token hunter22 >| /tmp/x'],
     ['an assignment in a command substitution', `!f() { echo "$(echo password=hunter22)"; }; f`],
     ['a literal default inside a here-document', `!f() { cat <<EOF\npassword=\${TOKEN:-hunter22}\nEOF\n}; f`],
     [
@@ -390,12 +392,18 @@ describe('what private Git refuses and passes on', () => {
       return privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000, repository);
     };
 
-    it.each(['credential.https://other.example.com.helper', 'credential.https://*.example.org.helper'])(
-      'leaves %s out of an install from another host, and goes on',
-      async (name) => {
-        expect((await read(name, REPOSITORY)).credentials).toEqual([['credential.helper', 'osxkeychain']]);
-      }
-    );
+    it.each([
+      ['credential.https://other.example.com.helper', 'credential.https://other.example.com.helper'],
+      ['credential.https://*.example.org.helper', 'credential.https://*.example.org.helper'],
+      [
+        'credential.https://someone:hunter22@other.example.com:8443.helper',
+        'credential.https://other.example.com:8443.helper',
+      ],
+    ])('leaves what %s holds out of an install from another host, and goes on', async (name, left) => {
+      const { credentials } = await read(name, REPOSITORY);
+      expect(credentials.map(([entry]) => entry)).toEqual(['credential.helper', left]);
+      expect(JSON.stringify(credentials)).not.toContain('hunter22');
+    });
 
     it.each([
       ['the host of the repository', 'credential.https://git.example.com.helper', REPOSITORY],
@@ -911,6 +919,99 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     // The control: Git itself, given the same storing helper directly, writes the file there.
     await credential({ ...env, HOME: control }, cwd, 'approve', filled.stdout, ['-c', 'credential.helper=store']);
     expect(await readFile(path.join(control, '.git-credentials'), 'utf8')).toContain('stand-in-5e3');
+  });
+
+  /** Studio's network Git environment for a run in `scratch`, whose helpers have the user's `home`. */
+  const usersEnvironment = (scratch: string, home: string, helpers: string[]) =>
+    managementEnvironment({ PATH: '/usr/bin:/bin' }, process.platform, {
+      agentDirectory: path.join(root, 'agent'),
+      nativeSite: '/bundle/native-site',
+      constraintsUrl: 'file:///constraints.txt',
+      online: {
+        indexUrl: 'https://index.invalid/simple/',
+        home: path.join(scratch, 'home'),
+        work: path.join(scratch, 'work'),
+        access: {
+          privateGit: {
+            credentials: helpers.map((value): [string, string] => ['credential.helper', value]),
+            helperHome: { HOME: home },
+          },
+        },
+      },
+    });
+  const directories = async (name: string) => {
+    const scratch = path.join(root, name);
+    const [home, work, cwd, user] = ['home', 'work', 'cwd', "the user's home"].map((entry) =>
+      path.join(scratch, entry)
+    );
+    await Promise.all([home, work, cwd, user].map((directory) => mkdir(directory, { recursive: true })));
+    return { scratch, home, work, cwd, user };
+  };
+  const REQUEST = 'protocol=https\nhost=git.example.com\n\n';
+
+  it('gives the user’s HOME to the helper alone, so it finds what it finds in a terminal', async () => {
+    const { scratch, home, cwd, user } = await directories('users-home');
+    const seen = path.join(scratch, 'seen');
+    const recorder = await helper(
+      'home-recorder',
+      `echo "$HOME|\${XDG_CONFIG_HOME-unset}" >> '${seen}'\ncat > /dev/null`
+    );
+    await writeFile(path.join(user, '.git-credentials'), 'https://someone:stand-in-91b@git.example.com\n');
+    const env = usersEnvironment(scratch, user, [recorder, 'store', 'store --file relative-credentials']);
+    const filled = await credential(env, cwd, 'fill', REQUEST);
+    // Git's own `store` found the user's file. Git itself, which starts it, has the run's HOME.
+    expect(filled.stdout).toContain('password=stand-in-91b');
+    expect(await readFile(seen, 'utf8')).toBe(`${user}|unset\n`);
+    expect(env.HOME).toBe(home);
+    // What Git approves goes to that file too, and nothing stays in the run.
+    await credential(env, cwd, 'approve', filled.stdout.replace('stand-in-91b', 'stand-in-new'));
+    expect(await readFile(path.join(user, '.git-credentials'), 'utf8')).toContain('stand-in-new');
+    expect([...(await readdir(home)), ...(await readdir(cwd))]).toEqual([]);
+  });
+
+  it.each(['get', 'store'])('stops a helper that hangs on %s, and says so', async (operation) => {
+    const { scratch, home, cwd, user } = await directories(`hanging-${operation}`);
+    const pid = path.join(scratch, 'pid');
+    const hanging = await helper(
+      `hanging-helper-${operation}`,
+      `cat > /dev/null\ntest "$1" = ${operation} || exit 0\necho $$ > '${pid}'\nexec sleep 300`
+    );
+    const env = usersEnvironment(scratch, user, [hanging]);
+    const result = await runPrivateGit(
+      spawnChild,
+      { command: 'git', args: ['credential', operation === 'get' ? 'fill' : 'approve'], env, cwd },
+      {
+        timeoutMs: 60_000,
+        input: REQUEST.replace('\n\n', '\nusername=u\npassword=p\n\n').replace(
+          operation === 'get' ? /username=u\npassword=p\n/ : '',
+          ''
+        ),
+      },
+      { home, timeoutMs: 1500 }
+    );
+    expect(result).toMatchObject({ gitDiagnostic: 'helperTimeout', cancelled: false, timedOut: false, output: '' });
+    // The helper went with the Git that waited for it.
+    const process_ = Number(await readFile(pid, 'utf8'));
+    await vi.waitFor(() => expect(() => process.kill(process_, 0)).toThrow(), { timeout: 10_000 });
+  });
+
+  it('gives a slow helper its time, and does not count one that is gone', async () => {
+    const { scratch, home, cwd, user } = await directories('slow');
+    const slow = await helper('slow-helper', 'cat > /dev/null\nsleep 2\necho username=u\necho password=stand-in-c0f');
+    const env = usersEnvironment(scratch, user, [slow]);
+    // Left by a helper whose shell was killed: no process has this id.
+    await writeFile(path.join(home, '.studio-helper-2147483646'), '');
+    const result = await runPrivateGit(
+      spawnChild,
+      { command: 'git', args: ['credential', 'fill'], env, cwd },
+      { timeoutMs: 60_000, input: REQUEST },
+      { home, timeoutMs: 25_000 }
+    );
+    expect(result.stdout).toContain('password=stand-in-c0f');
+    const gone = scriptedSpawn((_spec, child) => void setTimeout(() => child.exit(0), 700));
+    expect(
+      (await runPrivateGit(gone, { command: 'git', args: [], env }, { timeoutMs: 5000 }, { home, timeoutMs: 100 })).code
+    ).toBe(0);
   });
 
   it('passes Git’s store to store --file with an absolute path, as Git does', async () => {

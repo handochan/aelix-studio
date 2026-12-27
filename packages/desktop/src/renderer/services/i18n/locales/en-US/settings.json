@@ -664,6 +664,7 @@
     "gitDiagnostic": {
       "authentication": "Git authentication failed. Check the account, SSH key or credential helper for this repository.",
       "helper": "The Git credential helper failed. Check the helper configured for this repository.",
+      "helperTimeout": "The Git credential helper did not finish within a minute and was stopped. It may be waiting for a locked keychain or an open dialog.",
       "network": "Git could not connect to the remote. Check the network and proxy settings.",
       "repository": "Git could not find the repository.",
       "revision": "Git could not find the requested revision.",
