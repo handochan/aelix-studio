@@ -124,7 +124,6 @@ const AcpChat: React.FC<{
         <ChildRecordsProvider
           conversationId={conversation_id}
           enabled={backend === 'aelix' && !teamRuntime && !teamSendMessage && !teamPermission}
-          prepareRuntime={sessionView?.ensure}
         >
           <QuestionRows />
           <div className={`${CHAT_SURFACE_CONTAINER_CLASS} flex-1 flex flex-col px-20px min-h-0`}>

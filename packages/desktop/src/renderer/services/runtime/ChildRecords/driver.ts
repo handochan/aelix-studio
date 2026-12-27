@@ -108,7 +108,7 @@ export type ChildRecordsDriver = ChildRecordsCommands & {
   getState: () => ChildRecordsState;
   /** The parent conversation went idle or started a turn; only an idle one is woken. */
   observeParent: (idle: boolean) => void;
-  /** The conversation has a live runtime now: a discovery that found none is out of date. */
+  /** The conversation's runtime is up, maybe another one than before: what the last discovery said may be out of date. */
   runtimeReady: () => void;
   dispose: () => void;
 };

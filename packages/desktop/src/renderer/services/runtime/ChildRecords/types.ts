@@ -350,7 +350,7 @@ export type ChildRecordsState = {
   conflicts: number;
   /** Binding of the live frame that last triggered discovery, probed once. */
   probedBinding: string | null;
-  /** The runtime came up while a discovery was in flight, so its refusal may already be out of date. */
+  /** The runtime came up after the last discovery was sent, so what that one says may be out of date. */
   recheck: boolean;
 };
 
@@ -397,7 +397,7 @@ export type ChildRecordsAction =
   | { type: 'dismissReceipt'; requestId: string }
   /** The parent conversation went idle or started a turn. */
   | { type: 'parent'; idle: boolean }
-  /** The Host reports a live runtime for the conversation. */
+  /** The conversation's runtime is up: started, restarted, or still the same one. */
   | { type: 'runtimeReady' }
   /** The user asked to add the waiting results now. */
   | { type: 'wakeNow' }

@@ -9,6 +9,7 @@ import {
   localSendStarted,
   resetConversationRuntimeViewStoreForTest,
 } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
+import { notifyConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import type { HostReply } from '@/renderer/services/runtime/ChildRecords';
 import { trace, type Wire } from '../../../../fixtures/studio-93-s3';
 import { CONVERSATION, createHost, fail, ok, settled } from '../../../../fixtures/studio-93-s3/host';
@@ -50,14 +51,9 @@ const deliver = (frames: () => void = () => {}): Promise<void> =>
 const parentTurn = (turn: string | null): Promise<void> => deliver(() => hydrateSucceeded(CONVERSATION, runtime(turn)));
 /** A chat whose list names one waiting notice round. */
 const createChatHost = (): Host => createHost({ list: { notice: { requestId: KEY } } });
-async function openChat(host: Host, prepareRuntime?: () => Promise<unknown>): Promise<void> {
+async function openChat(host: Host): Promise<void> {
   render(
-    <ChildRecordsProvider
-      conversationId={CONVERSATION}
-      enabled
-      transport={host.transport}
-      prepareRuntime={prepareRuntime}
-    >
+    <ChildRecordsProvider conversationId={CONVERSATION} enabled transport={host.transport}>
       <NoticeBar />
     </ChildRecordsProvider>
   );
@@ -217,19 +213,13 @@ describe('S3 chat opened before its runtime is up', () => {
     resetConversationRuntimeViewStoreForTest();
     const host = createChatHost();
     host.onDiscover = () => fail(409, 'EXT_NO_LIVE_TASK');
-    let ready: () => void = () => {};
-    await openChat(host, () => new Promise<void>((resolve) => (ready = resolve)));
+    await openChat(host);
     expect(host.calls).toEqual([]);
     host.onDiscover = () => undefined;
-    await deliver(() => ready());
+    await deliver(() => notifyConversationRuntimeReady('another-chat'));
+    expect(host.discoveries).toBe(1);
+    await deliver(() => notifyConversationRuntimeReady(CONVERSATION));
     expect(host.discoveries).toBe(2);
     expect(host.sent('list')).toHaveLength(1);
-  });
-
-  it('does not ask again when the runtime could not start', async () => {
-    const host = createChatHost();
-    host.onDiscover = () => fail(409, 'EXT_NO_LIVE_TASK');
-    await openChat(host, () => Promise.reject(new Error('held by another window')));
-    expect(host.discoveries).toBe(1);
   });
 });

@@ -8,13 +8,13 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
 import { syncOpenQuestions } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import {
   getConversationRuntimeViewSnapshot,
   subscribeConversationRuntimeView,
   type ConversationRuntimeView,
 } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
+import { onConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import {
   createHostChildRecordsTransport,
   questionsListed,
@@ -52,16 +52,13 @@ function hasOpenQuestion(state: ChildRecordsState | null): boolean | null | unde
 export const ChildRecordsProvider: React.FC<{
   conversationId: string;
   enabled: boolean;
-  /** Resolves once the chat's runtime is up. A discovery sent before that finds no task. */
-  prepareRuntime?: () => Promise<unknown>;
   transport?: ChildRecordsTransport;
   children: React.ReactNode;
-}> = ({ conversationId, enabled, prepareRuntime, transport, children }) => {
+}> = ({ conversationId, enabled, transport, children }) => {
   const [latest, setState] = useState<ChildRecordsState | null>(null);
   // Never the previous chat's, not even for the render in which the chat changes.
   const state = latest?.conversationId === conversationId ? latest : null;
   const driver = useRef<ChildRecordsDriver | null>(null);
-  const prepare = useLatestRef(prepareRuntime);
   useEffect(() => {
     setState(null);
     if (!enabled) return undefined;
@@ -71,12 +68,14 @@ export const ChildRecordsProvider: React.FC<{
       onChange: setState,
     });
     driver.current = started;
-    void prepare.current?.().then(started.runtimeReady, () => {});
+    // A chat opens before its runtime is up, and a restart replaces the one it knows.
+    const unlisten = onConversationRuntimeReady(conversationId, started.runtimeReady);
     return () => {
+      unlisten();
       driver.current = null;
       started.dispose();
     };
-  }, [conversationId, enabled, prepare, transport]);
+  }, [conversationId, enabled, transport]);
 
   const readIdle = useCallback(
     () => isParentIdle(getConversationRuntimeViewSnapshot(conversationId)),

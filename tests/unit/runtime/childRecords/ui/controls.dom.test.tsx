@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import { ChildRecordsProvider } from '@/renderer/pages/conversation/Messages/acp/SubagentProgress';
 import MessageToolGroupSummary from '@/renderer/pages/conversation/Messages/components/MessageToolGroupSummary';
+import { notifyConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import type { HostReply } from '@/renderer/services/runtime/ChildRecords';
-import { discoveryFor, trace } from '../../../../fixtures/studio-93-s3';
+import { discoveryFor, hostReply, trace } from '../../../../fixtures/studio-93-s3';
 import {
   CONVERSATION,
   EPOCH,
@@ -288,6 +289,30 @@ describe('S3 child controls', () => {
     expect(row('sub-a').getByText(CONTROLS + 'reconnecting')).toBeInTheDocument();
     fireEvent.click(stopButton('sub-a')!);
     expect(host.sent('stop')).toEqual([]);
+  });
+
+  it('leaves the children of a restarted runtime behind, although no frame says that it was replaced', async () => {
+    const host = createHost({ rows: BOTH });
+    await openChat(host);
+    host.onDiscover = () => hostReply(discoveryFor('b-22'));
+    host.epoch = NEW_EPOCH;
+    host.rows = [];
+    await deliver(() => notifyConversationRuntimeReady(CONVERSATION));
+    expect([steerButton('sub-a'), stopButton('sub-a')]).toEqual([null, null]);
+    expect(row('sub-a').getByText('acp.subagents.records.lastConfirmed')).toBeInTheDocument();
+  });
+
+  it('keeps the controls while it checks a runtime that turns out to be the same', async () => {
+    const host = createHost({ rows: BOTH });
+    await openChat(host);
+    const discovery = held();
+    host.onDiscover = () => discovery.reply;
+    await deliver(() => notifyConversationRuntimeReady(CONVERSATION));
+    expect(host.discoveries).toBe(2);
+    expect(stopButton('sub-a')).toBeEnabled();
+    await discovery.send(hostReply(discoveryFor()));
+    expect(stopButton('sub-a')).toBeEnabled();
+    expect(host.sent('list')).toHaveLength(1);
   });
 
   it('does not deliver a draft to the child that reuses the ID after a reload', async () => {

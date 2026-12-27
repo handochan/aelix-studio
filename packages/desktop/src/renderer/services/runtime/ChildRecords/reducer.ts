@@ -116,6 +116,8 @@ const nextAttempt = (state: ChildRecordsState): ChildRecordsState => ({
   attempt: state.attempt + 1,
   started: {},
   backoffScheduled: false,
+  // That includes a check of the binding, so it is due again.
+  recheck: state.recheck || state.started.discover !== undefined,
 });
 
 /** Whether a reply answers the request currently issued for its key. */
@@ -361,10 +363,13 @@ const isStaleBinding = (reply: HostReply): boolean =>
   reply.kind === 'failure' && (reply.code === 'EXT_STALE_BINDING' || reply.code === 'EXT_NO_LIVE_TASK');
 
 function onDiscovered(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
-  const current =
-    tag.kind === 'discover' && owns(state, tag) && tag.attempt === state.attempt && state.phase === 'discovering';
-  const settled = finish(state, tag);
-  if (!current) return settled;
+  const current = tag.kind === 'discover' && owns(state, tag) && tag.attempt === state.attempt;
+  const answered = finish(state, tag);
+  if (!current) return answered;
+  // A binding that is in use stays as it is while it is checked, and afterwards if it is still the live one.
+  const inUse = state.phase !== 'discovering';
+  if (inUse && reply.kind === 'success' && parseDiscovery(reply.data)?.bindingId === state.bindingId) return answered;
+  const settled = inUse ? { ...rediscover(answered), recheck: answered.recheck } : answered;
   if (reply.kind === 'failure') {
     if (isTransient(reply)) return discontinue(settled, false, reply.retryAfterMs);
     // The runtime came up after this request was sent, so ask again.
@@ -586,6 +591,7 @@ export function reduceChildRecords(state: ChildRecordsState, action: ChildRecord
         inFlight: relayed && tag.bindingId !== null ? { ...state.inFlight, [tag.id]: tag.bindingId } : state.inFlight,
         nextRequestId: Math.max(state.nextRequestId, tag.id + 1),
       };
+      if (tag.kind === 'discover') return { ...next, recheck: false };
       if (tag.kind === 'write' || tag.kind === 'lookup') return onSent(next, tag);
       if (tag.kind === 'answer') return onAnswerSent(next, tag.questionId);
       return tag.kind === 'questions' ? onQuestionsRequested(next, tag.id) : next;
@@ -669,8 +675,9 @@ export function reduceChildRecords(state: ChildRecordsState, action: ChildRecord
     case 'wakeNow':
       return state.heldWake === null ? state : { ...state, heldWake: null };
     case 'runtimeReady':
-      if (state.phase === 'discovering') return { ...state, recheck: true };
-      return state.phase === 'unsupported' && state.bindingId === null ? rediscover(state) : state;
+      if (state.phase === 'unsupported') return state.bindingId === null ? rediscover(state) : state;
+      // No frame says that a restart replaced the binding, so it has to be asked for.
+      return state.recheck ? state : { ...state, recheck: true };
     case 'expand':
       return updateChild(state, action.epoch, action.childId, (child) => {
         // Opening a failed child again is a retry.

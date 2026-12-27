@@ -37,6 +37,11 @@ export function selectChildRecordsNeeds(state: ChildRecordsState): ChildRecordsN
     epoch: state.epoch,
   });
   if (state.release) needs.push({ kind: 'release', bindingId: state.release });
+  // A dead binding cannot be subscribed to, so only one that was is checked.
+  const inUse = state.phase === 'snapshot' || state.phase === 'ready';
+  if (inUse && state.recheck && !state.started.discover) {
+    needs.push({ kind: 'discover', tag: tagOf('discover', 'discover') });
+  }
   for (const child of Object.values(state.children)) {
     if (child.live && child.read === 'retrying' && !child.retryScheduled) {
       needs.push({

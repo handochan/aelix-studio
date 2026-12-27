@@ -4,7 +4,7 @@ import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionLockView } from '@/renderer/pages/conversation/platforms/acp/SessionHolder/useSessionLockView';
 
-type ProviderProps = { conversationId: string; enabled: boolean; prepareRuntime?: unknown; children: React.ReactNode };
+type ProviderProps = { conversationId: string; enabled: boolean; children: React.ReactNode };
 const { provider, team } = vi.hoisted(() => ({
   provider: vi.fn(),
   team: { current: null as { warmupSession: () => Promise<void> } | null },
@@ -52,13 +52,9 @@ describe('S3 child model in an ACP chat', () => {
     team.current = null;
   });
 
-  it('runs for an Aelix chat, waits for that chat’s runtime and shows its rows and notice', () => {
+  it('runs for an Aelix chat and shows its rows and notice', () => {
     render(<AcpChat conversation_id='c-17' backend='aelix' sessionView={view} />);
-    expect(provider).toHaveBeenLastCalledWith({
-      conversationId: 'c-17',
-      enabled: true,
-      prepareRuntime: view.ensure,
-    });
+    expect(provider).toHaveBeenLastCalledWith({ conversationId: 'c-17', enabled: true });
     const chat = within(screen.getByTestId('s3'));
     expect(chat.getByTestId('question-rows')).toBeInTheDocument();
     expect(chat.getByTestId('notice-bar')).toBeInTheDocument();

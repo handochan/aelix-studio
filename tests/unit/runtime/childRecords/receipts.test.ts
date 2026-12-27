@@ -843,3 +843,68 @@ describe('S3 discovery of a runtime that comes up late', () => {
     expect(harness.needs()).toEqual([]);
   });
 });
+
+describe('S3 check of a binding that a restart may have replaced', () => {
+  /** The runtime is up, which makes the model ask for the live binding. */
+  const check = (harness: Harness): RequestTag => {
+    harness.dispatch({ type: 'runtimeReady' });
+    const tag = harness.start('discover');
+    if (!tag) throw new Error('no check due');
+    return tag;
+  };
+  const answer = (harness: Harness, tag: RequestTag, reply: HostReply): void => {
+    harness.dispatch({ type: 'discovered', tag, reply });
+  };
+
+  it('changes nothing while the same binding is live', () => {
+    const harness = ready();
+    const before = harness.state;
+    const tag = check(harness);
+    expect([block(harness, 'stop'), harness.needs()]).toEqual([null, []]);
+    answer(harness, tag, hostReply(discoveryFor()));
+    expect(harness.state).toEqual({ ...before, nextRequestId: tag.id + 1 });
+  });
+
+  it('leaves the children of the old worker behind when another binding is live', () => {
+    const harness = ready();
+    answer(harness, check(harness), hostReply(discoveryFor('b-22')));
+    expect(harness.state).toMatchObject({ phase: 'subscribing', bindingId: 'b-22', children: {} });
+    expect(harness.state.retired.map(({ id, live }) => [id, live])).toEqual([
+      ['sub-a', false],
+      ['sub-b', false],
+    ]);
+  });
+
+  it.each([
+    ['names the old binding', hostReply(discoveryFor())],
+    ['finds no task', fail(409, 'EXT_NO_LIVE_TASK')],
+  ])('asks again when an answer from before the runtime came up %s', (_name, reply) => {
+    const harness = ready();
+    const early = check(harness);
+    harness.dispatch({ type: 'runtimeReady' });
+    answer(harness, early, reply);
+    expect(harness.needs()).toEqual([expect.objectContaining({ kind: 'discover' })]);
+  });
+
+  it('asks again when a new list of the old worker discards the answer', () => {
+    const harness = ready();
+    const tag = check(harness);
+    hint(harness, [], EPOCH, { resync: true });
+    answer(harness, tag, hostReply(discoveryFor('b-22')));
+    expect(harness.state.bindingId).toBe('b-21');
+    expect(harness.needs()).toContainEqual(expect.objectContaining({ kind: 'discover' }));
+  });
+
+  it('takes no write while it cannot tell which binding is live', () => {
+    const harness = ready();
+    answer(harness, check(harness), fail(503));
+    expect(harness.state).toMatchObject({ phase: 'backoff', backoffNext: 'discover', bindingId: 'b-21' });
+    expect(block(harness, 'stop')).toBe('reconnecting');
+  });
+
+  it('shows no child as running once no runtime is left', () => {
+    const harness = ready();
+    answer(harness, check(harness), fail(409, 'EXT_NO_LIVE_TASK'));
+    expect(harness.state).toMatchObject({ phase: 'unsupported', bindingId: null, children: {} });
+  });
+});
