@@ -14,6 +14,7 @@ import {
   decidePrivateGitDependencies,
   dependencyNeedingGitAccess,
   gitCredentialEntries,
+  HELPER_TIMEOUT_MS,
   parseCredentialEntries,
   privateGitAccess,
   privateGitEnvironment,
@@ -97,6 +98,7 @@ describe('reading the user credential configuration', () => {
     expect(access).toEqual({
       sshAuthSock: '/private/tmp/agent.sock',
       credentials: [['credential.helper', 'osxkeychain']],
+      helperHome: { HOME: '/Users/someone', XDG_CONFIG_HOME: '/Users/someone/.config' },
     });
     expect(spawn.calls).toEqual([
       {
@@ -282,8 +284,18 @@ describe('what private Git refuses and passes on', () => {
     ['an example in a comment', `!f() { echo "password=$TOKEN"; } # password=example\nf`],
     ['an address example in a comment', '!pass show git # https://someone:hunter22@git.example.com'],
     ['a key file', '/opt/helper --key /run/keys/git.pem'],
-    ['a key file in the home', '/opt/helper --key=~/.config/helper/key'],
+    ['a token file', '/opt/helper --pat=~/.config/helper/pat'],
     ['an auth value that is a lookup', '/opt/helper --auth "$GIT_AUTH"'],
+    // The third review: an option that names what to look up, or how to sign in.
+    ['LastPass', `!f() { echo "password=$(lpass show --password github.com)"; }; f`],
+    ['LastPass before a pipe', '!lpass show --password github.com 2>/dev/null | sed s/^/password=/'],
+    ['gopass in backquotes', '!echo password=`gopass show --password git/github`'],
+    ['Google Secret Manager', '!echo "password=$(gcloud secrets versions access latest --secret=github-token)"'],
+    ['Google Secret Manager, two words', '!echo "password=$(gcloud secrets versions access 1 --secret git)"'],
+    ['an S3 object', '!echo "password=$(aws s3api get-object --bucket b --key github-token /dev/stdout)"'],
+    ['a sign-in mode', '/opt/helper --auth oauth'],
+    ['a sign-in mode after =', '/opt/helper --auth=browser'],
+    ['the name of a key', '/opt/helper --key github'],
     ['a literal percent before the placeholder', `!f() { printf 'password=%%%s\\n' "$T"; }; f`],
   ])('keeps the review case %s', (_case, value) => {
     expect(refusal(value)).toBeUndefined();
@@ -320,8 +332,10 @@ describe('what private Git refuses and passes on', () => {
     ['printf run through command', "!f() { command printf 'password=%s\\n' hunter22; }; f"],
     ['printf by its path', "!f() { /usr/bin/printf 'password=%s\\n' hunter22; }; f"],
     ['a literal --pat', '/opt/helper --pat hunter22'],
-    ['a literal --auth', '/opt/helper --auth=hunter22'],
-    ['a literal --key', '/opt/helper --key hunter22'],
+    ['a literal option of the last command of a pipe', '!cat | /opt/helper --token hunter22 2>&1'],
+    ['a literal option after ||', '!true || /opt/helper --password=hunter22'],
+    ['a literal option before a redirection that overwrites', '!/opt/helper --token hunter22 >| /tmp/x'],
+    ['an assignment in a command substitution', `!f() { echo "$(echo password=hunter22)"; }; f`],
     ['a literal default inside a here-document', `!f() { cat <<EOF\npassword=\${TOKEN:-hunter22}\nEOF\n}; f`],
     [
       'a here-document opened on a line that goes on',
@@ -366,6 +380,41 @@ describe('what private Git refuses and passes on', () => {
     await expect(
       privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000)
     ).rejects.toMatchObject({ code: 'PRIVATE_GIT_INLINE_SECRET' });
+  });
+
+  describe('a secret in an entry that names a host', () => {
+    const REPOSITORY = 'git+https://git.example.com/owner/demo.git@main';
+    const HELPER = '!f() { echo password=hunter22; }; f';
+    const read = (name: string, repository?: string) => {
+      const spawn = scriptedSpawn((_spec, child) => {
+        child.print(`credential.helper\nosxkeychain\0${name}\n${HELPER}\0`);
+        child.exit(0);
+      });
+      return privateGitAccess({ spawn, user: { HOME: '/Users/someone' } }, '/tmp/work', 1000, repository);
+    };
+
+    it.each([
+      ['credential.https://other.example.com.helper', 'credential.https://other.example.com.helper'],
+      ['credential.https://*.example.org.helper', 'credential.https://*.example.org.helper'],
+      [
+        'credential.https://someone:hunter22@other.example.com:8443.helper',
+        'credential.https://other.example.com:8443.helper',
+      ],
+    ])('leaves what %s holds out of an install from another host, and goes on', async (name, left) => {
+      const { credentials } = await read(name, REPOSITORY);
+      expect(credentials.map(([entry]) => entry)).toEqual(['credential.helper', left]);
+      expect(JSON.stringify(credentials)).not.toContain('hunter22');
+    });
+
+    it.each([
+      ['the host of the repository', 'credential.https://git.example.com.helper', REPOSITORY],
+      ['a wildcard for it', 'credential.https://*.example.com.helper', REPOSITORY],
+      ['no address Studio can read', 'credential.git.example.com.helper', REPOSITORY],
+      ['any host', 'credential.helper', REPOSITORY],
+      ['another host, when the repository is not given', 'credential.https://other.example.com.helper', undefined],
+    ])('refuses one for %s', async (_case, name, repository) => {
+      await expect(read(name, repository)).rejects.toMatchObject({ code: 'PRIVATE_GIT_INLINE_SECRET' });
+    });
   });
 });
 
@@ -440,10 +489,7 @@ describe('Git dependencies of a private Git install (Studio #173)', () => {
     const failure = await decidePrivateGitDependencies(found, probe()).catch((error: unknown) => error);
     expect(failure).toMatchObject({
       code: 'PRIVATE_GIT_DEPENDENCY',
-      detail: [
-        'runtime-dep in [project] dependencies is a Git dependency over SSH',
-        'build-dep in [build-system] requires is a Git dependency on the same host that cannot be read without credentials',
-      ],
+      detail: ['runtime-dep ([project] dependencies)', 'build-dep ([build-system] requires)'],
     });
     expect(JSON.stringify(failure)).not.toContain('example');
   });
@@ -600,15 +646,42 @@ describe('a Git dependency only pip finds (Studio #173)', () => {
       .map((line) => indent + line)
       .join('\n') + '\npip install failed (exit 1).\n';
   const clone = (address: string) => `clone --filter=blob:none --quiet ${address} /state/pip-install-1/lib_2`;
+  /** pip 26's report on another failed step: what the step printed, then pip's own last lines. */
+  const report = (step: string, printed: string, ...closing: string[]) =>
+    [
+      '  error: subprocess-exited-with-error',
+      `  × ${step} did not run successfully.`,
+      '  │ exit code: 1',
+      '  ╰─> [9 lines of output]',
+      ...printed.split('\n').map((line) => '      ' + line),
+      '      [end of output]',
+      '  note: This error originates from a subprocess, and is likely not a problem with pip.',
+      ...closing,
+      'pip install failed (exit 1).\n',
+    ].join('\n');
+  /** A build that prints a line like pip's, then fails for a reason of its own. */
+  const PRINTED =
+    "ERROR: Failed to build 'innocent-lib' when git clone ssh://git.example.com/x\nRuntimeError: no compiler";
 
   it.each([
     ['over SSH, refused', failed('lib', clone(SSH), 'git@git.example.com: Permission denied (publickey).')],
     ['over SSH, to an unknown host', failed('lib', clone(SSH), 'Host key verification failed.')],
     ['over HTTPS', failed('lib', clone(HTTPS), `${UNREAD} 'https://git.example.com': terminal prompts disabled`)],
     [
-      'of a build',
-      failed('lib', clone(SSH), 'Host key verification failed.', '      ') +
-        "ERROR: Failed to build 'demo' when installing build dependencies\n",
+      'a build requires',
+      report(
+        'installing build dependencies for demo',
+        failed('lib', clone(SSH), 'Host key verification failed.'),
+        "ERROR: Failed to build 'demo' when installing build dependencies for demo"
+      ),
+    ],
+    [
+      'the build backend adds',
+      report(
+        'installing backend dependencies for demo',
+        failed('lib', clone(SSH), 'Host key verification failed.'),
+        "ERROR: Failed to build 'demo' when installing backend dependencies"
+      ),
     ],
     ['whose submodule is private', failed('lib', 'submodule update --init --recursive -q', `${UNREAD} '${HTTPS}'`)],
     [
@@ -624,7 +697,34 @@ describe('a Git dependency only pip finds (Studio #173)', () => {
     ['the repository being installed, over HTTPS', failed(`git+${HTTPS}`, clone(HTTPS), `${UNREAD} 'https://h'`)],
     ['a repository that is not there', failed('lib', clone(HTTPS), `fatal: repository '${HTTPS}' not found`)],
     ['a host that does not answer', failed('lib', clone(HTTPS), `fatal: unable to access '${HTTPS}': timed out`)],
-    ['a build error after a sign-in message', `  ${UNREAD} 'https://h'\nERROR: Failed to build 'lib' when building`],
+    [
+      'a build that prints the line while it lists its requirements',
+      report(
+        'Getting requirements to build wheel',
+        PRINTED,
+        "ERROR: Failed to build 'git+file:/r' when getting requirements to build wheel"
+      ),
+    ],
+    [
+      'a build that prints the line while it writes its metadata',
+      report(
+        'Preparing metadata (pyproject.toml)',
+        PRINTED,
+        'error: metadata-generation-failed',
+        '',
+        '× Encountered …'
+      ),
+    ],
+    [
+      'a build that prints the line while it builds the wheel',
+      report(
+        'Building wheel for demo (pyproject.toml)',
+        PRINTED,
+        '  ERROR: Failed building wheel for demo',
+        'Failed to build demo',
+        'error: failed-wheel-build-for-install'
+      ),
+    ],
     ['a dependency conflict', 'ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/'],
     ['no output', ''],
   ])('leaves other failures to their own message: %s', (_case, output) => {
@@ -820,6 +920,129 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     // The control: Git itself, given the same storing helper directly, writes the file there.
     await credential({ ...env, HOME: control }, cwd, 'approve', filled.stdout, ['-c', 'credential.helper=store']);
     expect(await readFile(path.join(control, '.git-credentials'), 'utf8')).toContain('stand-in-5e3');
+  });
+
+  /** Studio's network Git environment for a run in `scratch`, whose helpers have the user's `home`. */
+  const usersEnvironment = (scratch: string, home: string, helpers: string[]) =>
+    managementEnvironment({ PATH: '/usr/bin:/bin' }, process.platform, {
+      agentDirectory: path.join(root, 'agent'),
+      nativeSite: '/bundle/native-site',
+      constraintsUrl: 'file:///constraints.txt',
+      online: {
+        indexUrl: 'https://index.invalid/simple/',
+        home: path.join(scratch, 'home'),
+        work: path.join(scratch, 'work'),
+        access: {
+          privateGit: {
+            credentials: helpers.map((value): [string, string] => ['credential.helper', value]),
+            helperHome: { HOME: home },
+          },
+        },
+      },
+    });
+  const directories = async (name: string) => {
+    const scratch = path.join(root, name);
+    const [home, work, cwd, user] = ['home', 'work', 'cwd', "the user's home"].map((entry) =>
+      path.join(scratch, entry)
+    );
+    await Promise.all([home, work, cwd, user].map((directory) => mkdir(directory, { recursive: true })));
+    return { scratch, home, work, cwd, user };
+  };
+  const REQUEST = 'protocol=https\nhost=git.example.com\n\n';
+
+  it('gives the user’s HOME to the helper alone, so it finds what it finds in a terminal', async () => {
+    const { scratch, home, cwd, user } = await directories('users-home');
+    const seen = path.join(scratch, 'seen');
+    const recorder = await helper(
+      'home-recorder',
+      `echo "$HOME|\${XDG_CONFIG_HOME-unset}" >> '${seen}'\ncat > /dev/null`
+    );
+    await writeFile(path.join(user, '.git-credentials'), 'https://someone:stand-in-91b@git.example.com\n');
+    const env = usersEnvironment(scratch, user, [recorder, 'store', 'store --file relative-credentials']);
+    const filled = await credential(env, cwd, 'fill', REQUEST);
+    // Git's own `store` found the user's file. Git itself, which starts it, has the run's HOME.
+    expect(filled.stdout).toContain('password=stand-in-91b');
+    expect(await readFile(seen, 'utf8')).toBe(`${user}|unset\n`);
+    expect(env.HOME).toBe(home);
+    // What Git approves goes to that file too, and nothing stays in the run.
+    await credential(env, cwd, 'approve', filled.stdout.replace('stand-in-91b', 'stand-in-new'));
+    expect(await readFile(path.join(user, '.git-credentials'), 'utf8')).toContain('stand-in-new');
+    expect([...(await readdir(home)), ...(await readdir(cwd))]).toEqual([]);
+  });
+
+  it.each(['get', 'store'])(
+    'stops a helper that hangs on %s after a minute, and says so',
+    async (operation) => {
+      const { scratch, home, cwd, user } = await directories(`hanging-${operation}`);
+      const pid = path.join(scratch, 'pid');
+      const hanging = await helper(
+        `hanging-helper-${operation}`,
+        `test "$1" = ${operation} || exec cat > /dev/null\necho $$ > '${pid}'\nexec sleep 300`
+      );
+      const env = usersEnvironment(scratch, user, [hanging]);
+      const [args, input] =
+        operation === 'get' ? [['fill'], REQUEST] : [['approve'], REQUEST.trimEnd() + '\nusername=u\npassword=p\n\n'];
+      // Only the clock that measures the helper moves, and only once the helper runs, so the test
+      // depends on no machine's speed.
+      const now = performance.now.bind(performance);
+      let ahead = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead);
+      try {
+        let result: Awaited<ReturnType<typeof runPrivateGit>> | undefined;
+        const run = runPrivateGit(
+          spawnChild,
+          { command: 'git', args: ['credential', ...args], env, cwd },
+          { timeoutMs: 80_000, input },
+          { home }
+        ).then((answer) => (result = answer));
+        const running = await vi.waitFor(
+          async () => {
+            const id = Number(await readFile(pid, 'utf8'));
+            expect(id).toBeGreaterThan(0);
+            return id;
+          },
+          { timeout: 40_000 }
+        );
+        // Another minute at every look: Studio sees the helper at one and the time it took at a later one.
+        await vi.waitFor(
+          () => {
+            ahead += HELPER_TIMEOUT_MS;
+            expect(result).toBeDefined();
+          },
+          { timeout: 30_000, interval: 200 }
+        );
+        expect(await run).toMatchObject({
+          gitDiagnostic: 'helperTimeout',
+          cancelled: false,
+          timedOut: false,
+          output: '',
+        });
+        // The helper went with the Git that waited for it.
+        await vi.waitFor(() => expect(() => process.kill(running, 0)).toThrow(), { timeout: 10_000 });
+      } finally {
+        clock.mockRestore();
+      }
+    },
+    90_000
+  );
+
+  it('gives a slow helper its time, and does not count one that is gone', async () => {
+    const { scratch, home, cwd, user } = await directories('slow');
+    const slow = await helper('slow-helper', 'cat > /dev/null\nsleep 2\necho username=u\necho password=stand-in-c0f');
+    const env = usersEnvironment(scratch, user, [slow]);
+    // Left by a helper whose shell was killed: no process has this id.
+    await writeFile(path.join(home, '.studio-helper-2147483646'), '');
+    const result = await runPrivateGit(
+      spawnChild,
+      { command: 'git', args: ['credential', 'fill'], env, cwd },
+      { timeoutMs: 60_000, input: REQUEST },
+      { home, timeoutMs: 25_000 }
+    );
+    expect(result.stdout).toContain('password=stand-in-c0f');
+    const gone = scriptedSpawn((_spec, child) => void setTimeout(() => child.exit(0), 700));
+    expect(
+      (await runPrivateGit(gone, { command: 'git', args: [], env }, { timeoutMs: 5000 }, { home, timeoutMs: 100 })).code
+    ).toBe(0);
   });
 
   it('passes Git’s store to store --file with an absolute path, as Git does', async () => {

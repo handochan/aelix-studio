@@ -6,8 +6,9 @@
 
 /**
  * Every code the helper or its channel answers, mapped to the screen's own text. The helper's
- * `detail` is plain English for logs and support; the screen shows the text for the code, and
- * the detail folded away only where the text needs it (`detailNamesPackage`).
+ * `detail` is plain English for logs and support; the screen shows the text for the code. Only
+ * where the detail holds no sentence but the package in question is it shown too, folded away
+ * (`detailNamesPackage`).
  */
 const CODES = [
   // Import refusals.
@@ -83,7 +84,10 @@ const NAMES_PACKAGE = new Set<string>([
   'PRIVATE_GIT_DEPENDENCY',
 ] satisfies (typeof CODES)[number][]);
 
-/** Whether the screen shows the helper's `detail` of a failure, since the user has to know the package it names. */
+/**
+ * Whether the screen shows the helper's `detail` of a failure: the user has to know the package,
+ * and there is nothing to translate, since these details are names, files and addresses.
+ */
 export const detailNamesPackage = (code: string | undefined): boolean => code !== undefined && NAMES_PACKAGE.has(code);
 
 /** For tests: every code that has its own text. */

@@ -664,6 +664,7 @@
     "gitDiagnostic": {
       "authentication": "Échec de l’authentification Git. Vérifiez le compte, la clé SSH ou l’assistant d’identification de ce dépôt.",
       "helper": "L’assistant d’identification Git a échoué. Vérifiez sa configuration pour ce dépôt.",
+      "helperTimeout": "L’assistant d’identification Git n’a pas terminé en une minute et a été arrêté. Il attend peut-être un trousseau verrouillé ou une boîte de dialogue ouverte.",
       "network": "Git ne peut pas joindre le dépôt distant. Vérifiez le réseau et les paramètres du proxy.",
       "repository": "Git ne trouve pas le dépôt.",
       "revision": "Git ne trouve pas la révision demandée.",

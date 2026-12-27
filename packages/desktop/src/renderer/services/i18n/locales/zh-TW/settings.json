@@ -664,6 +664,7 @@
     "gitDiagnostic": {
       "authentication": "Git 驗證失敗。請檢查此儲存庫使用的帳號、SSH 金鑰或認證助手。",
       "helper": "Git 認證助手執行失敗。請檢查此儲存庫的助手設定。",
+      "helperTimeout": "Git 認證助手未在一分鐘內完成，已被停止。請檢查鑰匙圈是否已鎖定，或是否有對話框在等待回應。",
       "network": "Git 無法連線至遠端儲存庫。請檢查網路與代理伺服器設定。",
       "repository": "Git 找不到儲存庫。",
       "revision": "Git 找不到指定的修訂版本。",

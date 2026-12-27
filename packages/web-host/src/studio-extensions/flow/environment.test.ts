@@ -162,6 +162,15 @@ describe('the environment of helper children', () => {
   const online = { indexUrl: 'https://mirror.invalid/simple/', home: '/data/installer-home', work: '/data/work' };
   const proxy = 'http://proxy.corp.example:3128';
 
+  it('keeps Git’s words English in online runs, whatever the locale is, since Studio reads them', () => {
+    const base = baseEnvironment({ ...SHELL, LANG: 'de_DE.UTF-8', LANGUAGE: 'de' }, 'linux');
+    expect(managementEnvironment(base, 'linux', { ...management, online })).toMatchObject({
+      LANG: 'de_DE.UTF-8',
+      LANGUAGE: 'en',
+    });
+    expect(managementEnvironment(base, 'linux', management)).not.toHaveProperty('LANGUAGE');
+  });
+
   it('sends every request of pip and Git through the proxy the user typed, and through no other', () => {
     const environment = managementEnvironment(baseEnvironment(SHELL, 'darwin'), 'darwin', {
       ...management,

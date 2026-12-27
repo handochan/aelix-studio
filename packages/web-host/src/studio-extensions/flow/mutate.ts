@@ -242,6 +242,23 @@ async function manifestBindings(
   return bound;
 }
 
+type Problem = { code: ExtensionFailureCode; message: string };
+
+/**
+ * The failure for what a check found, under the code of the first problem. The screen shows the
+ * detail of a direct reference as it is, so that one lists the references alone, which are names and
+ * addresses; the reasons of other problems are plain English for support.
+ */
+function refusal(problems: Problem[], output?: string): ExtensionFailure {
+  const code = problems[0]?.code ?? 'INVALID_WHEEL';
+  const told = code === 'DIRECT_REFERENCE' ? problems.filter((problem) => problem.code === code) : problems;
+  return new ExtensionFailure(
+    code,
+    told.map((problem) => problem.message),
+    output
+  );
+}
+
 type Installer = { native: string[]; importSet?: ImportSet; wheels: WheelFacts[] };
 type Preparation = Installer & { change: ChangeRequest };
 type OnlineInstaller = Installer & { source: OnlineExtensionSource; upgrade?: string };
@@ -317,11 +334,7 @@ async function prepare(
   const staged = await stageImport(context.layout, request.source, lock);
   try {
     const check = await checkImport(staged.target, staged.files, bundle);
-    if (check.problems.length > 0 || !check.target)
-      throw new ExtensionFailure(
-        check.problems[0]?.code ?? 'INVALID_WHEEL',
-        check.problems.map((problem) => problem.message)
-      );
+    if (check.problems.length > 0 || !check.target) throw refusal(check.problems);
     if (request.action === 'update' && owner !== check.target.name)
       throw new ExtensionFailure('REQUEST_MISMATCH', [
         `${check.target.filename} is ${check.target.name}; ${request.name} is provided by ${String(owner)}`,
@@ -392,17 +405,12 @@ function rejectedCredentials(
 /**
  * `PRIVATE_GIT_DEPENDENCY` for an installer that stopped at a dependency it has no Git access to
  * (Studio #173): the same refusal as before the installer, for what only pip can find. Its output
- * goes along, as it says which package asked for the dependency.
+ * goes along, as it says which package asked for the dependency; `detail` is its name alone.
  */
 function unreachableDependency(failed: RunResult): ExtensionFailure | undefined {
   if (failed.cancelled || failed.timedOut) return undefined;
   const name = dependencyNeedingGitAccess(failed.output);
-  if (name === undefined) return undefined;
-  return new ExtensionFailure(
-    'PRIVATE_GIT_DEPENDENCY',
-    [`${name} is a Git dependency that cannot be read without your Git access`],
-    failed.output
-  );
+  return name === undefined ? undefined : new ExtensionFailure('PRIVATE_GIT_DEPENDENCY', [name], failed.output);
 }
 
 type InstallerEnvironment = { env: Record<string, string>; cwd: string };
@@ -430,8 +438,12 @@ async function onlineEnvironment(
   const env = environment(access);
   // Only Git's disposable staging area ever opens user configuration. The installer's
   // separate HOME and work directory are created after that area has been removed.
+  const repository = source.kind === 'git' ? source.url : undefined;
   const privateGitEnv = privateGit
-    ? environment({ ...access, privateGit: await privateGitAccess(context, home, context.timeouts.verifyMs) })
+    ? environment({
+        ...access,
+        privateGit: await privateGitAccess(context, home, context.timeouts.verifyMs, repository),
+      })
     : undefined;
   return { env, cwd, privateGitEnv };
 }
@@ -507,7 +519,8 @@ async function resolveIndexUpgrade(
   );
   refuseSizeLimit(result);
   if (result.code !== 0) {
-    const refused = rejectedCredentials(context, relay, result);
+    // A new version that is a source archive is built here already, with what its build requires.
+    const refused = rejectedCredentials(context, relay, result) ?? unreachableDependency(result);
     if (refused) throw refused;
   }
   requireSuccess(result, { 1: 'INSTALLER_FAILED', 2: 'INSTALLER_NOT_RUN' }, 'resolving the index requirement');
@@ -916,13 +929,8 @@ export async function mutate(
     hooks.progress('preparing');
     unfinished = generationId(revision + 1, hooks.suffix());
     const candidate = await createCandidate(guarded, unfinished, parent);
-    const refuse = (problems: { code: ExtensionFailureCode; message: string }[], output?: string): void => {
-      if (problems.length > 0)
-        throw new ExtensionFailure(
-          problems[0].code,
-          problems.map((problem) => problem.message),
-          output
-        );
+    const refuse = (problems: Problem[], output?: string): void => {
+      if (problems.length > 0) throw refusal(problems, output);
     };
     const initial = await scanGeneration(candidate, facts, offlineImport);
     refuse(initial.problems);
