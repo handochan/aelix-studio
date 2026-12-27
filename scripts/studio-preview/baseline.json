@@ -56,9 +56,9 @@
   },
   "acp": {
     "repository": "handochan/aelix-acp",
-    "commit": "2fca8d21b7b02635164274da3bb7e0aa159dc5cc",
+    "commit": "76b8102f576144a230a48e6b03860f28756f9b4b",
     "version": "0.2.0a1",
-    "archiveSha256": "b8057a2171fbb8070d5bf290fd945ff3eddbd80add32098bad3193594fdd6fee",
+    "archiveSha256": "240e95e5bd0b07a84191ceabd5124a79cca3a3901b3964da69c465a8e7908b81",
     "runtimeReferenceSha256": "15b4d7a5313021d5dad448ca1965253ee32579c4ca416384c11af892f578e074"
   },
   "aioncore": {

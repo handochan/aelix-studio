@@ -349,7 +349,7 @@ The Draft box holds its queue meanwhile, also after the user leaves the conversa
   `detail:"undisplayable-change"`. Studio names that reason.
 
 Studio’s D16 and manual approval vectors are byte-identical to the fixtures of the pinned
-[ACP commit `b7b8a6ff311a09688739de12e58465cd680b9d08`](https://github.com/handochan/aelix-acp/tree/b7b8a6ff311a09688739de12e58465cd680b9d08/tests/fixtures):
+[ACP commit `76b8102f576144a230a48e6b03860f28756f9b4b`](https://github.com/handochan/aelix-acp/tree/76b8102f576144a230a48e6b03860f28756f9b4b/tests/fixtures):
 `studio-7-d16-v1.json` for decisions and refusals, and `acp-manual-approval-v1.json` for the
 card, reply and no-card refusals.
 

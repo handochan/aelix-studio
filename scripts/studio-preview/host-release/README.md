@@ -239,7 +239,7 @@ The current pin is `host-v0.2.2-aelix.15`. It adds:
 - the reason for a refused send (host #84), and the sign-in rules of Studio #26.
 
 Migration 050 ends the way back: `host-v0.2.2-aelix.14` and earlier refuse a data folder that this
-release has opened. The native v0.1.1 wheels and ACP `b7b8a6ff` are pinned in `baseline.json`.
+release has opened. The native v0.1.1 wheels and ACP `76b8102f` are pinned in `baseline.json`.
 Every pin change is qualified with fresh owned outputs; previous runtime/payload/resources are
 archived.
 The Linux acceptance gate is zero external attempts and zero unparsed records
