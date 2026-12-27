@@ -25,6 +25,8 @@ import MarkdownView from '@renderer/components/Markdown';
 import { stripThinkTags, hasThinkTags } from '@renderer/utils/chat/thinkTagFilter';
 import { buildTurnClipboardText } from '@renderer/utils/chat/turnCopy';
 import { stripSkillSuggest, hasSkillSuggest } from '@renderer/utils/chat/skillSuggestParser';
+import { plainRunningImages, splitRunningImages } from '@renderer/services/runtime/RunningInput/History/marker';
+import { RunningImageHistory } from '@/renderer/pages/conversation/runtime/RunningInput/RunningImages';
 import { isForkEnabled } from '@/common/chat/forkConversation';
 import { useForkConversation } from '@/renderer/hooks/chat/useForkConversation';
 import ForkBranchIcon from '@renderer/components/base/ForkBranchIcon';
@@ -134,10 +136,12 @@ const MessageText: React.FC<{
   const senderName = message.content.senderName;
   const senderAgentType = message.content.senderAgentType;
   const senderConversationId = message.content.senderConversationId;
-  const { text, files } = useMemo(
-    () => parseFileMarker(contentToRender, isUserMessage),
+  // Images sent while a turn was running arrive as a marker behind the user's own text.
+  const { text: ownText, images: runningImages } = useMemo(
+    () => (isUserMessage ? splitRunningImages(contentToRender) : { text: contentToRender }),
     [contentToRender, isUserMessage]
   );
+  const { text, files } = useMemo(() => parseFileMarker(ownText, isUserMessage), [ownText, isUserMessage]);
   // Cross-session markers. Both live on USER messages: the sender-side
   // `[[AION_SESSIONS]]` block is appended to the user's own message, and a
   // delivery is persisted as a user message too. Not parsing them would show
@@ -187,7 +191,9 @@ const MessageText: React.FC<{
     const fileList = files.length ? `Files:\n${files.map((path) => `- ${path}`).join('\n')}\n\n` : '';
     // An AI turn split by tool calls / thinking stores several text messages;
     // the row sits on the last one but must copy the whole reply.
-    const textToCopy = turnTexts?.length ? buildTurnClipboardText(turnTexts) : fileList + baseText;
+    const textToCopy = turnTexts?.length
+      ? buildTurnClipboardText(turnTexts)
+      : fileList + baseText || plainRunningImages(contentToRender);
     copyText(textToCopy)
       .then(() => {
         setShowCopyAlert(true);
@@ -309,8 +315,10 @@ const MessageText: React.FC<{
             )}
           </div>
         )}
+        {runningImages && <RunningImageHistory value={runningImages} />}
         <div
           className={classNames('min-w-0 [&>p:first-child]:mt-0px [&>p:last-child]:mb-0px', {
+            hidden: runningImages && !renderedText,
             'bg-aou-2 p-6px md:p-8px': isUserMessage || cronMeta,
             'bg-3 p-6px md:p-8px': isTeammateMessage,
             'w-full': !(isUserMessage || cronMeta || isTeammateMessage),

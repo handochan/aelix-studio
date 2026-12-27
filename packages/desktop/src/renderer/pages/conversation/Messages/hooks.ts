@@ -17,6 +17,7 @@ import {
 } from '@/common/chat/chatLib';
 import { useCallback, useEffect, useRef } from 'react';
 import { createContext } from '@renderer/utils/ui/createContext';
+import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput/History/marker';
 import {
   DEFAULT_MESSAGE_PAGE_LIMIT,
   loadConversationAnchorWindow,
@@ -774,6 +775,9 @@ export function normalizeDbMessage(msg: TMessage): TMessage {
 }
 
 const getMessageMergeKey = (message: TMessage): string => {
+  // A transcript replay gives a live row a new ID. Its images still name the same submission.
+  const imageRequestId = runningImagesRequestId(message);
+  if (imageRequestId) return `running-images:${imageRequestId}`;
   if (message.msg_id) return `${message.type}:${message.msg_id}`;
   return `id:${message.id}`;
 };

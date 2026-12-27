@@ -82,7 +82,7 @@ export type RunningImageController = {
   receipts: readonly {
     receipt: RunningInputReceipt & { pixels: RunningImageBatch };
     phase: RunningInputTurnPhase;
-    /** Lookup is available only on the receipt's original live binding. */
+    /** A lookup needs the receipt's original live binding, or an ACP that records image outcomes. */
     canLookup: boolean;
   }[];
   /** Only queued receipts can expose a URL. Render icon + sent dimensions when absent. */
@@ -539,7 +539,9 @@ export function useRunningInput({
               {
                 receipt: { ...receipt, pixels: receipt.pixels },
                 phase: phaseOf(receipt, receiptChannel, stopPhases),
-                canLookup: channel.status === 'ready' && channel.canLookup && channel.bindingId === receipt.bindingId,
+                canLookup:
+                  channel.status === 'ready' &&
+                  (!!channel.imageRecords || (channel.canLookup && channel.bindingId === receipt.bindingId)),
               },
             ]
           : []

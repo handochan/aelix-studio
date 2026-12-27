@@ -388,6 +388,66 @@ describe('running image receipts', () => {
     expect(screen.getByText('acp.runningInput.dismissAll')).toBeInTheDocument();
   });
 
+  it.each([
+    [{ status: 'withdrawn' }, 'acp.runningInput.images.withdrawn'],
+    [{ status: 'undelivered' }, 'acp.runningInput.images.undelivered'],
+  ] as const)('says that images did not reach the conversation (%o)', (state, key) => {
+    const view = renderNotices(
+      controller({
+        preview: (_requestId, sha256) => (sha256 === DOWNSCALED.sent.sha256 ? 'blob:kept' : undefined),
+        receipts: [{ receipt: receipt(state), phase: 'stopped', canLookup: true }],
+      })
+    );
+    const row = screen.getByTestId('running-input-notice');
+    expect(row).toHaveTextContent(`${key} {"mode":"acp.runningInput.mode.steer"}`);
+    // The outcome is final, so there is nothing left to check. Its images stay recognizable.
+    expect(within(row).queryByText('acp.runningInput.images.checkResult')).toBeNull();
+    expect(within(row).getByTestId('running-image-thumbnail')).toHaveAttribute('src', 'blob:kept');
+    fireEvent.click(within(row).getByLabelText('acp.runningInput.dismiss'));
+    expect(view.onDismiss).toHaveBeenCalledWith(['request-1']);
+  });
+
+  it('promises no draft or original size for a receipt read back after a reload', () => {
+    const image = { width: 640, height: 480, bytes: 20_000 };
+    const pixels: RunningImageBatch = {
+      images: [
+        { original: image, sent: { ...image, sha256: '' }, downscaled: false, orientationOnly: false },
+        { original: image, sent: { ...image, sha256: '' }, downscaled: false, orientationOnly: false },
+      ],
+      estimatedLineBytes: 0,
+    };
+    const restored = { imageCount: 2 };
+    const entry = (value: Partial<Receipt> & Pick<Receipt, 'status'>) => ({
+      receipt: receipt({ pixels, restored, ...value }),
+      phase: 'ended' as const,
+      canLookup: true,
+    });
+    renderNotices(
+      controller({
+        receipts: [
+          entry({ status: 'queued' }),
+          entry({ status: 'unknown', requestId: 'request-2' }),
+          entry({
+            status: 'rejected',
+            reason: 'interrupted',
+            requestId: 'request-3',
+            pixels: { images: [], estimatedLineBytes: 0 },
+          }),
+        ],
+      })
+    );
+    const [queued, unknown, refused] = screen.getAllByTestId('running-input-notice');
+    expect(within(queued).getAllByTestId('running-image-icon')).toHaveLength(2);
+    expect(within(queued).queryByTestId('running-image-size')).toBeNull();
+    expect(queued).not.toHaveTextContent('sizes.');
+    expect(unknown).toHaveTextContent('acp.runningInput.images.restoredUnknown');
+    expect(within(unknown).getByText('acp.runningInput.images.checkResult')).toBeInTheDocument();
+    expect(refused).toHaveTextContent(
+      'acp.runningInput.images.restoredRejected {"mode":"acp.runningInput.mode.steer","reason":"acp.runningInput.images.reason.interrupted'
+    );
+    expect(refused).toHaveTextContent('"total":2');
+  });
+
   it('renders each pixel receipt once, outside the grouped text notices', () => {
     const pixels = receipt({ status: 'queued' });
     const text = { ...TARGET, requestId: 'text-1', status: 'queued' } as RunningInputReceipt;
