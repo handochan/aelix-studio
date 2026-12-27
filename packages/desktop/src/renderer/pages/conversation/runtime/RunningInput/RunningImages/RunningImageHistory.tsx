@@ -39,19 +39,35 @@ const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image,
       </div>
     );
   }
+  if (load || loading) {
+    return (
+      <Tooltip content={t('acp.runningInput.images.loadStored')}>
+        <Button
+          size='small'
+          className='!rd-8px'
+          icon={<Pic theme='outline' size='14' className='me-6px' />}
+          loading={loading}
+          aria-label={label}
+          onClick={load}
+          data-testid='history-image-placeholder'
+        >
+          {size}
+        </Button>
+      </Tooltip>
+    );
+  }
+  // Without a live session there is nothing to press, but the size stays readable.
   return (
-    <Tooltip content={t(load ? 'acp.runningInput.images.loadStored' : 'acp.runningInput.images.storedOnly')}>
-      <Button
-        size='small'
-        icon={<Pic theme='outline' size='14' />}
-        loading={loading}
-        disabled={!load && !loading}
+    <Tooltip content={t('acp.runningInput.images.storedOnly')}>
+      <div
+        role='img'
         aria-label={label}
-        onClick={load}
+        className='h-28px px-12px flex items-center gap-6px rd-8px bg-fill-2 text-14px text-t-secondary'
         data-testid='history-image-placeholder'
       >
+        <Pic theme='outline' size='14' />
         {size}
-      </Button>
+      </div>
     </Tooltip>
   );
 };
@@ -64,7 +80,7 @@ const RunningImageHistory: React.FC<{ value: HistoryImages }> = ({ value }) => {
   const conversationId = useConversationContextSafe()?.conversation_id;
   return (
     <div
-      className='mt-6px flex flex-wrap items-center justify-end gap-8px min-w-0 max-w-full self-end'
+      className='my-6px flex flex-wrap items-center justify-end gap-8px min-w-0 max-w-full self-end'
       data-testid='running-image-history'
       data-request-id={value.requestId}
     >

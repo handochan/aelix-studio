@@ -181,7 +181,7 @@ describe('images in the conversation history', () => {
     const stored = serve(image);
     open(marker([describeImage(image)]));
     const placeholder = screen.getByTestId('history-image-placeholder');
-    expect(placeholder).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /images\.thumbnail/ })).toBeNull();
     expect(placeholder).toHaveTextContent(/width\W+640\W+height\W+480/);
     expect(stored.requests).toHaveLength(0);
     act(() => publishHistoryBinding(conversationId, 'binding', composer));
