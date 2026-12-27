@@ -1669,6 +1669,7 @@ export type I18nKey =
   | 'messages.fork.errorHeadChanged'
   | 'messages.fork.errorHeadUnavailable'
   | 'messages.fork.errorParentUnbound'
+  | 'messages.fork.errorPointUnavailable'
   | 'messages.fork.errorPointUnsupported'
   | 'messages.fork.errorTurnInFlight'
   | 'messages.fork.errorUnsupported'
