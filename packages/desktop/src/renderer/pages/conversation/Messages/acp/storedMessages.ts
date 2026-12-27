@@ -72,6 +72,10 @@ const isUnchanged = (stored: TMessage, shown: TMessage | undefined): boolean =>
 
 const isAfter = (message: TMessage, other: TMessage): boolean => (message.created_at ?? 0) > (other.created_at ?? 0);
 
+/** The order of the host. */
+const compareStored = (a: TMessage, b: TMessage): number =>
+  (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : 1);
+
 /** True while an event of the stream still has to settle the message. */
 export const isOpen = (message: TMessage): boolean => {
   if (message.type === 'thinking') return message.content.status !== 'done';
@@ -177,7 +181,7 @@ export function showStoredMessages(
     return (index < gapEnd || continuesList) && !isAfter(message, stored[0]);
   };
   // After search jumps they can be in another order. The chat groups tool cards that are neighbours in the list.
-  const older = list.filter(isOlder).toSorted((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
+  const older = list.filter(isOlder).toSorted(compareStored);
   // The stored messages in front of the list's first one are older, if the list has not been opened that far.
   const top = storedAt.get(0);
   const first = hasMoreBefore && top !== undefined && isUnchanged(stored[top], list[0]) ? top : 0;
