@@ -2093,6 +2093,67 @@ class FindingLinesTests(unittest.TestCase):
         self.assertEqual((len(lines), lines[-1]), (audit.FINDING_LINES + 1, '61 more findings are in the saved report'))
 
 
+class BoundSocketNameTests(unittest.TestCase):
+    """strace -yy names a socket once; one bound before its connect never shows a peer (Issue #183)."""
+
+    LOCAL = 'TCP:[127.0.0.1:45413]'
+    # Verbatim strace 7.3 output for the Web host's loopback relay (`localAddress`), Linux 7.0.
+    RELAY = ('connect(41<TCP:[127.0.0.1:45413]>, {sa_family=AF_INET, sin_port=htons(39193), '
+             'sin_addr=inet_addr("127.0.0.1")}, 16) = -1 EINPROGRESS (Operation now in progress)',
+             'write(41<TCP:[127.0.0.1:45413]>, ""..., 293) = 293')
+
+    def analyze(self, calls):
+        """The app (pid 1) makes these calls while the enforced host loses a close result."""
+        findings = FindingLinesTests()
+        events, ordinal = [], 0
+        for call in calls:
+            ordinal += 1
+            name, fd = call.split('(')[0], int(call.split('(')[1].split('<')[0])
+            index = {'connect': 1, 'sendto': 2, 'write': 5}[name]
+            returned = -115 if name == 'connect' else int(call.rsplit('= ', 1)[1])
+            hook = {'connect': 4, 'sendto': 3, 'write': 2}[name]
+            for kind, value, result in (('P', fd, 0), ('N', fd, 0), ('H', hook, 2), ('X', fd, returned)):
+                events.append(dict(kind=kind, time=2 + len(events), pid=1, tgid=1, kernelPid=101, kernelTgid=101,
+                                   call=index, ordinal=ordinal, value=value, result=result, nativeSyscall=0))
+        lines = findings.LINES
+        return findings.analyze([*lines[:3], *('1<app> ' + call for call in calls), *lines[3:]], *events)
+
+    def test_relay_write_takes_its_peer_from_the_only_connect_and_releases_exact_proofs(self):
+        scoped, whole = self.analyze(self.RELAY)
+        self.assertEqual((whole['externalAttempts'], whole['destinationAttempts'], whole['unparsedRecords']), (0, 2, 0))
+        self.assertEqual((scoped['unparsedRecords'], scoped['kernelMetadataResolvedRecords']), (0, 1))
+        self.assertEqual(scoped['proofsWithheldOutsideScope'], [])
+
+    def test_completed_name_still_reports_an_external_peer(self):
+        for write in (self.RELAY[1], f'sendto(41<{self.LOCAL}>, ""..., 293, MSG_NOSIGNAL, NULL, 0) = 293'):
+            with self.subTest(write=write):
+                _, whole = self.analyze([self.RELAY[0].replace('"127.0.0.1"', '"203.0.113.1"'), write])
+                self.assertEqual((whole['externalAttempts'], whole['unparsedRecords']), (2, 0))
+                self.assertEqual({(event['address'], event['port']) for event in whole['external']}, {('203.0.113.1', 39193)})
+
+    def test_ipv6_name_is_completed_with_brackets(self):
+        connect, write = (call.replace('TCP:[127.0.0.1:45413]', 'TCPv6:[[::1]:45413]') for call in self.RELAY)
+        connect = connect.replace('sa_family=AF_INET, sin_port=htons(39193), sin_addr=inet_addr("127.0.0.1")',
+            'sa_family=AF_INET6, sin6_port=htons(39193), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "2001:db8::1", '
+            '&sin6_addr), sin6_scope_id=0')
+        _, whole = self.analyze([connect, write])
+        self.assertEqual((whole['externalAttempts'], whole['unparsedRecords']), (2, 0))
+
+    def test_unknown_or_conflicting_peers_still_withhold_every_proof(self):
+        connect, write = self.RELAY
+        for calls in ([write],
+                      [connect, connect.replace('39193', '39194'), write],
+                      [connect, connect.replace('"127.0.0.1"', '"203.0.113.1"'), write],
+                      [connect.replace(self.LOCAL, 'TCP:[127.0.0.1:45414]'), write],
+                      [connect, write.replace(self.LOCAL, 'TCP:[224108850]')]):
+            with self.subTest(calls=calls):
+                scoped, whole = self.analyze(calls)
+                self.assertEqual({issue['reason'] for issue in whole['classificationIssues']},
+                                 {'kernel_socket_destination_unparsed'})
+                self.assertEqual((scoped['unparsedRecords'], scoped['kernelMetadataResolvedRecords']), (1, 0))
+                self.assertEqual(scoped['proofsWithheldOutsideScope'][0]['record'].split('(')[0], 'write')
+
+
 class RegisterResumePaddingTests(unittest.TestCase):
     """strace 7.3 pads the unreadable-register resume to column 40 (Issue #59)."""
 

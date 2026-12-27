@@ -75,6 +75,8 @@ CALL = re.compile(r'^(\w+)\(')
 RESUMED = re.compile(r'^<\.\.\. (\w+) resumed>')
 ADDR = re.compile(r'sa_family=AF_INET6?\b[^{}]*')
 QUOTED = r'"(?:[^"\\]|\\.)*"'
+# A TCP socket that strace named by its local address alone, e.g. <TCP:[127.0.0.1:45413]>.
+BOUND_SOCKET = re.compile(r'^\w+\(\d+<(TCP(?:v6)?:\[(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]):\d{1,5})\]>')
 REGISTER_ENTRY = '???( <unfinished ...>'
 REGISTER_RESUME_HEAD = '<... ??? resumed>)'
 # strace 7.3 (https://github.com/strace/strace/blob/v7.3/) print_event_exit()
@@ -292,6 +294,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
     terminal_at, terminal_shapes = {}, {}
     register_holes, hole_resumes = {}, set()
     result_holes = {}
+    bound_peers = {}
     # The strace text behind each open gap, for the redacted failure report only.
     current = {'sequence': 0, 'text': None}
     gap_records = {}
@@ -500,6 +503,14 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             classification_issue('unknown_syscall', pid); return
         accepted=call in ('accept','accept4')
         if accepted and re.search(r'=\s+-1\b',line):return
+        # strace -yy looks a socket up once and keeps that name. A socket bound
+        # before its connect is therefore named without a peer for its whole life.
+        # Every connect on it carries the same name, so complete the name from
+        # those connects, and only when they all agree on one destination.
+        bound=BOUND_SOCKET.match(line)
+        if bound and call!='connect' and not accepted and len(bound_peers.get(bound[1],()))==1:
+            peer,=bound_peers[bound[1]]
+            line=line.replace(bound[1]+']>',bound[1]+'->'+peer+']>',1)
         def destination(address, port):
             try:
                 parsed = ipaddress.ip_address(address.strip('[]'))
@@ -524,6 +535,9 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             port = re.search(r'sin6?_port=htons\((\d+)\)', value)
             if not address or not port:
                 unparsed(pid,'address_fields',call=call); continue
+            if bound and call=='connect':
+                bound_peers.setdefault(bound[1],set()).add(
+                    (f'[{address[1]}]' if ':' in address[1] else address[1])+':'+port[1])
             destination(address[1], port[1])
         if accepted and not destinations and not any(family in line for family in ('AF_UNIX','UNIX')):
             peer=re.search(r'=\s+\d+<(?:TCP|UDP)(?:v6)?:\[(.*?)\]>',line)

@@ -313,6 +313,15 @@ Each task's residual `unparsedRecordKinds` records fixed reason codes and
 allowlisted syscall names with counts. It contains no trace text, FD annotation,
 path, argv or buffer. Independent register/result proofs remove their own keyed
 counts; this diagnostic never exempts or resolves a record by itself.
+`unparsedRecordShapes` keeps the syntax of up to 50 records behind the open gaps,
+because the trace itself is deleted. Only a fixed vocabulary survives: call names,
+numbers, error names, punctuation, socket peers and known kernel file kinds. Paths,
+strings and any other word become placeholders. `proofsWithheldOutsideScope` names
+kernel operations outside the enforced trees that were not reconciled: one of them
+anywhere in the capture withholds every exact proof, including a selected tree's.
+The auditor prints the same findings to the job log, one line each and at most 40,
+and `auditedSessions.py` names each session and its expected exit code first, so the
+rejected controls cannot be read as product results.
 Pre-entry mismatches remain fatal. Their `kernel_pre_entry_mismatch` record
 retains only timestamp, kernel/namespace TID, ordinal, decoded old/new call and
 executed syscall number so a failed capture can be investigated without raw
@@ -552,6 +561,14 @@ send/output hooks also catch paths such as splice and io_uring. Protocol-specifi
 `setsockopt(IPPROTO_SCTP, SCTP_SOCKOPT_CONNECTX)` are also **not traced**; this is not
 a claim to cover every socket API. Only sendmmsg destination vectors are unabbreviated; their data
 buffers remain suppressed. Unknown peers/vectors fail closed in their process.
+strace looks up a socket's name once and [keeps it by inode](https://github.com/strace/strace/blob/v7.3/src/socketutils.c).
+Since Linux 6.8 that lookup also finds a TCP socket that is bound but not yet
+connected, so a socket bound before its `connect`, such as the Web host's loopback
+relay, keeps a name without a peer (`TCP:[127.0.0.1:45413]`). Its connects carry
+the same name. The parser completes the name for later sends only when every
+recorded connect with that name has the same destination, and then judges that
+destination like any other. With no connect, or with two different ones, the peer
+stays unknown and the kernel comparison still fails.
 Executable paths are used privately for selection and are omitted from JSON;
 raw traces are deleted. Terminal records are retained during parsing; missing or
 detached tasks cannot be counted as a complete capture. Reported comm names are bounded printable identifiers.
