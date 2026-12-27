@@ -345,6 +345,55 @@ describe('message merging', () => {
     ).toBe('finish');
   });
 
+  it('keeps a user message below the words that the agent wrote before it', async () => {
+    vi.mocked(ipcBridge.database.getConversationMessages.invoke).mockResolvedValue({
+      items: [],
+      oldest_cursor: null,
+      newest_cursor: null,
+      has_more_before: false,
+      has_more_after: false,
+    });
+    let emitUserCreated: ((payload: any) => void) | undefined;
+    vi.mocked(ipcBridge.conversation.userCreated.on).mockImplementation((cb: any) => {
+      emitUserCreated = cb;
+      return () => {};
+    });
+
+    const { result } = renderHook(
+      () => {
+        useMessageLstCache(CONVERSATION_ID);
+        return useMessageHarness();
+      },
+      { wrapper: CacheWrapper }
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The live text still waits for its timer when the row of the user message arrives.
+    act(() => {
+      result.current.addOrUpdateMessage(createTextMessage('answer-1', 'the last '));
+      result.current.addOrUpdateMessage(createTextMessage('answer-1', 'words'));
+      emitUserCreated?.({
+        conversation_id: CONVERSATION_ID,
+        msg_id: 'read-midturn',
+        content: 'read in the middle of the turn',
+        position: 'right',
+        status: 'finish',
+        hidden: false,
+        created_at: Date.now(),
+      });
+      result.current.addOrUpdateMessage(createTextMessage('answer-2', 'the next answer'));
+    });
+    await flushMessageQueue();
+
+    expect(result.current.messages.map((message) => (message as IMessageText).content.content)).toEqual([
+      'the last words',
+      'read in the middle of the turn',
+      'the next answer',
+    ]);
+  });
+
   it('ignores message.statusChanged for a different conversation', async () => {
     const invoke = vi.mocked(ipcBridge.database.getConversationMessages.invoke);
     invoke.mockResolvedValue({

@@ -9,6 +9,7 @@ import { Message } from '@arco-design/web-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
+import { onConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import {
   createRunningInputClient,
   resolveRunningInputReferences,
@@ -82,7 +83,7 @@ export type RunningImageController = {
   receipts: readonly {
     receipt: RunningInputReceipt & { pixels: RunningImageBatch };
     phase: RunningInputTurnPhase;
-    /** Lookup is available only on the receipt's original live binding. */
+    /** A lookup needs the receipt's original live binding, or an ACP that records image outcomes. */
     canLookup: boolean;
   }[];
   /** Only queued receipts can expose a URL. Render icon + sent dimensions when absent. */
@@ -188,6 +189,16 @@ export function useRunningInput({
   useEffect(() => {
     void session?.client.refresh();
   }, [session, host, hostTurnId]);
+
+  // The host calls a conversation idle before its agent runs, and there is nothing to discover then.
+  useEffect(() => {
+    if (!session) return;
+    return onConversationRuntimeReady(session.conversationId, () => {
+      // A running turn proves that the discovered session lives. Asking again would interrupt a send.
+      const alive = observedHostTurnId.current !== null && session.client.getSnapshot().channel.status === 'ready';
+      if (!alive) void session.client.refresh();
+    });
+  }, [session, observedHostTurnId]);
 
   const imageBinding = channel.status === 'ready' && channel.pixelModes?.length ? channel.bindingId : undefined;
   const imageTurn = channel.status === 'ready' ? channel.turn.turnId : null;
@@ -539,7 +550,9 @@ export function useRunningInput({
               {
                 receipt: { ...receipt, pixels: receipt.pixels },
                 phase: phaseOf(receipt, receiptChannel, stopPhases),
-                canLookup: channel.status === 'ready' && channel.canLookup && channel.bindingId === receipt.bindingId,
+                canLookup:
+                  channel.status === 'ready' &&
+                  (!!channel.imageRecords || (channel.canLookup && channel.bindingId === receipt.bindingId)),
               },
             ]
           : []

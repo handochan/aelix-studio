@@ -1,5 +1,6 @@
 import type { TMessage } from '@/common/chat/chatLib';
 import type { TChatConversation } from '@/common/config/storage';
+import { plainRunningImages } from '@/renderer/services/runtime/RunningInput/History/marker';
 
 const INVALID_FILENAME_CHARS_RE = /[<>:"/\\|?*]/g;
 const padTimestampPart = (value: number): string => String(value).padStart(2, '0');
@@ -46,7 +47,7 @@ export const readMessageContent = (message: TMessage): string => {
   }
 
   if (content && typeof content === 'object' && typeof content.content === 'string') {
-    return content.content;
+    return plainRunningImages(content.content);
   }
 
   try {

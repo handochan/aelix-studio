@@ -17,6 +17,7 @@ import {
 } from '@/common/chat/chatLib';
 import { useCallback, useEffect, useRef } from 'react';
 import { createContext } from '@renderer/utils/ui/createContext';
+import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput/History/marker';
 import {
   DEFAULT_MESSAGE_PAGE_LIMIT,
   loadConversationAnchorWindow,
@@ -49,6 +50,9 @@ const [useMessagePaginationState, MessagePaginationProvider, useUpdateMessagePag
   createContext<MessagePaginationState>(EMPTY_MESSAGE_PAGINATION_STATE);
 
 const beforeUpdateMessageListStack: Array<(list: TMessage[]) => TMessage[]> = [];
+
+/** Live messages wait in batches for a timer. Each entry writes one batch to its list at once. */
+const waitingBatches = new Set<() => void>();
 
 // 消息索引缓存类型定义
 // Message index cache type definitions
@@ -414,7 +418,9 @@ export const useMergeLiveMessage = () => {
   const rafRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flush = useCallback(() => {
+    if (rafRef.current !== null) clearTimeout(rafRef.current);
     rafRef.current = null;
+    waitingBatches.delete(flush);
 
     const pending = pendingRef.current;
     if (!pending.length) return;
@@ -472,11 +478,12 @@ export const useMergeLiveMessage = () => {
 
   useEffect(() => {
     return () => {
+      waitingBatches.delete(flush);
       if (rafRef.current !== null) {
         clearTimeout(rafRef.current);
       }
     };
-  }, []);
+  }, [flush]);
 
   return useCallback(
     (message: TMessage | undefined, add = false) => {
@@ -484,6 +491,7 @@ export const useMergeLiveMessage = () => {
         return;
       }
       pendingRef.current.push({ message, add });
+      waitingBatches.add(flush);
       if (rafRef.current === null) {
         rafRef.current = setTimeout(flush);
       }
@@ -774,6 +782,9 @@ export function normalizeDbMessage(msg: TMessage): TMessage {
 }
 
 const getMessageMergeKey = (message: TMessage): string => {
+  // A transcript replay gives a live row a new ID. Its images still name the same submission.
+  const imageRequestId = runningImagesRequestId(message);
+  if (imageRequestId) return `running-images:${imageRequestId}`;
   if (message.msg_id) return `${message.type}:${message.msg_id}`;
   return `id:${message.id}`;
 };
@@ -984,6 +995,8 @@ export const useMessageLstCache = (key: string) => {
         return;
       }
 
+      // The agent may have read this message in the middle of its answer. The words before it go first.
+      for (const flush of waitingBatches) flush();
       update((list) => {
         const index = getOrBuildIndex(list);
         return composeMessageWithIndex(

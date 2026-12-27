@@ -128,7 +128,7 @@ export function buildRunningInputNotices(
       notices.push(notice);
     } else if (receipt.status === 'rejected') {
       notices.push({ kind: 'rejected', key: requestId, requestIds: [requestId], mode, reason: rejectReason(receipt) });
-    } else {
+    } else if (receipt.status === 'pending' || receipt.status === 'unknown') {
       notices.push({ kind: receipt.status, key: requestId, requestIds: [requestId], mode });
     }
   }

@@ -1,4 +1,5 @@
 import type { TMessage } from '@/common/chat/chatLib';
+import { splitRunningImages } from '@/renderer/services/runtime/RunningInput/History/marker';
 
 export function getConversationInputHistory(messages: TMessage[], conversation_id?: string): string[] {
   if (!conversation_id) {
@@ -10,17 +11,13 @@ export function getConversationInputHistory(messages: TMessage[], conversation_i
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (
-      message.conversation_id !== conversation_id ||
-      message.type !== 'text' ||
-      message.position !== 'right' ||
-      !message.content.content.trim()
-    ) {
+    if (message.conversation_id !== conversation_id || message.type !== 'text' || message.position !== 'right') {
       continue;
     }
 
-    const content = message.content.content;
-    if (seen.has(content)) {
+    // Images sent during a run cannot be recalled into the composer. The words that came with them can.
+    const content = splitRunningImages(message.content.content).text;
+    if (!content.trim() || seen.has(content)) {
       continue;
     }
 

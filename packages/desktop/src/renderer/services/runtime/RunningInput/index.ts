@@ -5,6 +5,7 @@ import {
   type ImagePreparationOptions,
 } from './Images';
 import { createRunningImagePreviews, describeRunningImages } from './imagePreviews';
+import { publishHistoryBinding } from './History';
 import {
   emptyNativeImageLine,
   IMAGE_REJECTIONS,
@@ -13,6 +14,7 @@ import {
   RUNNING_IMAGE_LIMITS,
   type RunningImageRejection,
 } from './imageProtocol';
+import { mergeImageRecords, parseImageRecords, startedImages, type RunningImageRecord } from './Records';
 import { wsEmitter } from '@/common/adapter/httpBridge';
 import { refreshSession } from '@/common/adapter/sessionRefresh';
 import { createRequestId, INPUT_METHODS, isRecord, requestRelay, type RelayCall, type RelayFailure } from './transport';
@@ -92,6 +94,13 @@ function parseOutcome(value: unknown, original: RunningInputReceipt): RunningInp
   return { status: 'unknown' };
 }
 
+/** Outcomes that only ACP can report, so its next list must contain them. */
+const ACP_OUTCOMES: ReadonlySet<RunningInputReceipt['status']> = new Set(['queued', 'withdrawn', 'undelivered']);
+
+/** The outcome is known. A later, weaker observation cannot replace it. */
+const isSettled = ({ status }: Pick<RunningInputReceipt, 'status'>): boolean =>
+  status !== 'pending' && status !== 'unknown';
+
 function failureOutcome(failure: RelayFailure): RunningInputOutcome {
   const { status, code } = failure;
   if (code === 'EXT_OUTCOME_UNKNOWN' || status === 0 || status >= 500 || (status >= 200 && status < 400)) {
@@ -130,7 +139,12 @@ export function createRunningInputClient(
   let inFlightReceipt: RunningInputReceipt | undefined;
   let generation = 0;
   let imageObservation = 0;
+  let mergedObservation = 0;
   let disposed = false;
+  /** Image submissions this client started. The journal of an earlier page does not apply to them. */
+  const ownImages = new Set<string>();
+  /** The outcome each dismissed image notice showed. A worse one later shows again. */
+  const dismissedImages = new Map<string, RunningInputReceipt['status']>();
   /**
    * The composer context of each pixel write whose final ACP answer can still arrive, by
    * direct reply or by original-key lookup. Released when its receipt leaves the notices.
@@ -154,6 +168,7 @@ export function createRunningInputClient(
   function setBinding(next?: string): void {
     if (binding === next) return;
     binding = next;
+    if (!next) publishHistoryBinding(conversationId, undefined, lifetime);
     // Keep this conversation's pixel receipts tied to their original binding,
     // including pending writes whose result can no longer be looked up.
     update({
@@ -219,6 +234,8 @@ export function createRunningInputClient(
     }
 
     setBinding(bindingId);
+    const reader = requests.includes(INPUT_METHODS.imageRead) ? bindingId : undefined;
+    publishHistoryBinding(conversationId, reader, lifetime);
     if (!snapshot.negotiated) update({ negotiated: true });
     // H1 advertises requests only. The snapshot is read after discovery, without a socket subscription.
     const state = await requestRelay(
@@ -246,6 +263,7 @@ export function createRunningInputClient(
           modes,
           canLookup: requests.includes(INPUT_METHODS.lookup),
           ...(pixelModes.length ? { pixelModes } : {}),
+          ...(pixelModes.length && requests.includes(INPUT_METHODS.imageDismiss) ? { imageRecords: true } : {}),
         },
       });
     } else {
@@ -306,9 +324,10 @@ export function createRunningInputClient(
     const { requestId, bindingId, turnId, mode, hostTurnId, pixels } = original;
     const visible = snapshot.receipts.find((entry) => entry.requestId === requestId);
     const inFlight = inFlightReceipt?.requestId === requestId ? inFlightReceipt : undefined;
-    const current = inFlight ?? visible ?? original;
     // A definitive lookup result survives transport uncertainty and dismissal of the notice.
-    if (current.status === 'queued' || current.status === 'rejected') return current;
+    // An ACP record can also settle the visible receipt before the direct reply arrives.
+    const current = [visible, inFlight, original].find((entry) => entry && isSettled(entry)) ?? original;
+    if (isSettled(current)) return current;
 
     const receipt = { requestId, bindingId, turnId, mode, hostTurnId, ...(pixels && { pixels }), ...outcome };
     if (inFlight) inFlightReceipt = receipt;
@@ -365,8 +384,54 @@ export function createRunningInputClient(
       : undefined;
   }
 
+  /** Adopt ACP's records of image submissions, which outlive this window, its bindings and the worker. */
+  function adoptImageRecords(records: readonly RunningImageRecord[], acknowledged: ReadonlySet<string>): void {
+    if (!binding) return;
+    const hidden: string[] = [];
+    const listed = records.filter(({ requestId, status }) => {
+      const seen = dismissedImages.get(requestId);
+      if (seen === undefined) return true;
+      if (status === 'pending') return false;
+      if (status === 'queued' || status === (seen === 'rejected' ? 'refused' : seen)) {
+        hidden.push(requestId);
+        return false;
+      }
+      dismissedImages.delete(requestId);
+      return true;
+    });
+    // ACP has settled these, so a reload can read them back from there.
+    for (const { requestId, status } of records) if (status !== 'pending') startedImages.remove(requestId);
+    const { receipts: previous } = snapshot;
+    const receipts = mergeImageRecords(previous, listed, {
+      bindingId: binding,
+      acknowledged,
+      started: startedImages.list(conversationId).filter(({ requestId }) => !ownImages.has(requestId)),
+      now: Date.now(),
+    });
+    const changed = receipts.filter((receipt) => !previous.includes(receipt));
+    if (changed.length || receipts.length !== previous.length) update({ receipts });
+    for (const receipt of changed) if (receipt.status === 'rejected') blockRejectedPixels(receipt);
+    // ACP still lists what the user dismissed here, so the earlier call was lost.
+    if (hidden.length) void hideImageRecords(hidden);
+  }
+
+  /** Tell ACP which outcomes the user has read. A lost call is repeated after the next read. */
+  async function hideImageRecords(requestIds: readonly string[]): Promise<void> {
+    if (!binding || snapshot.channel.status !== 'ready' || !snapshot.channel.imageRecords) return;
+    // ACP takes 64 IDs at once and never lists more.
+    const payload = { requestIds: requestIds.slice(-64) };
+    const call: RelayCall = { bindingId: binding, method: INPUT_METHODS.imageDismiss, payload };
+    await requestRelay(path, JSON.stringify(call));
+  }
+
   async function readImageState(target: { bindingId: string; turnId: string | null }, signal = lifetime.signal) {
     const observation = ++imageObservation;
+    // Only what ACP already held can disappear from the list it is about to send.
+    const acknowledged = new Set(
+      snapshot.receipts
+        .filter(({ pixels, restored, status }) => pixels && (restored || ACP_OUTCOMES.has(status)))
+        .map(({ requestId }) => requestId)
+    );
     const reply = await requestRelay(
       path,
       JSON.stringify({
@@ -376,10 +441,13 @@ export function createRunningInputClient(
       } satisfies RelayCall),
       signal
     );
-    const state = parseImageState(
-      reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined,
-      target.turnId
-    );
+    const result = reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined;
+    const state = parseImageState(result, target.turnId);
+    const records = parseImageRecords(result);
+    if (records && !disposed && binding === target.bindingId && observation > mergedObservation) {
+      mergedObservation = observation;
+      adoptImageRecords(records, acknowledged);
+    }
     const { channel } = snapshot;
     if (
       observation === imageObservation &&
@@ -446,8 +514,8 @@ export function createRunningInputClient(
     'invalid-image-header',
     'model-unverified',
   ]);
-  const isPathRejection = (reason: RunningImageRejection): reason is RunningImagePathRejection =>
-    PATH_REJECTIONS.has(reason);
+  const isPathRejection = (reason: RunningImageRejection | 'interrupted'): reason is RunningImagePathRejection =>
+    reason !== 'interrupted' && PATH_REJECTIONS.has(reason);
 
   async function submitImages({
     bindingId,
@@ -521,6 +589,9 @@ export function createRunningInputClient(
         },
       });
     preparing();
+    const started = { conversationId, requestId, mode, count: sources.length };
+    ownImages.add(requestId);
+    startedImages.put(started);
     try {
       const initial = await readImageState(identity, signal);
       if (!current()) return interrupted();
@@ -580,6 +651,7 @@ export function createRunningInputClient(
 
         previews.retain(identity, requestId, prepared.images);
         pixelClicks.set(requestId, { identity, batch, measurements, isCurrent, signal });
+        startedImages.put({ ...started, dispatchedAt: Date.now() });
         const sent = await dispatch(
           { ...identity, hostTurnId, status: 'pending', pixels: batch },
           makeBody(verified.map(({ id }) => id)),
@@ -595,6 +667,10 @@ export function createRunningInputClient(
     } catch (error) {
       if (signal.aborted || !isCurrent()) return blocked('cancelled');
       return blocked(error instanceof ImagePreparationError ? error.code : 'state-unavailable');
+    } finally {
+      // A write without an answer may never have reached ACP. Only this note can tell the next page.
+      const left = snapshot.receipts.find((entry) => entry.requestId === requestId);
+      if (left?.status !== 'unknown') startedImages.remove(requestId);
     }
   }
 
@@ -692,7 +768,18 @@ export function createRunningInputClient(
     async lookup(requestId: string): Promise<RunningInputLookupResult> {
       const original = snapshot.receipts.find((entry) => entry.requestId === requestId);
       const { channel } = snapshot;
-      if (disposed || !original || original.bindingId !== binding) {
+      if (!disposed && original?.pixels && channel.status === 'ready' && channel.imageRecords) {
+        // ACP's record also answers for an earlier binding or worker.
+        await readImageState({ bindingId: channel.bindingId, turnId: channel.turn.turnId });
+        const receipt = snapshot.receipts.find((entry) => entry.requestId === requestId);
+        if (!receipt) return { status: 'completed', receipt: original };
+        if (isSettled(receipt)) {
+          blockRejectedPixels(receipt);
+          return { status: 'completed', receipt };
+        }
+        if (receipt.status === 'pending') return { status: 'pending' };
+      }
+      if (disposed || !original || original.restored || original.bindingId !== binding) {
         return { status: 'binding-changed', refreshHistory: true };
       }
       if (channel.status === 'ready' && channel.canLookup) {
@@ -735,11 +822,19 @@ export function createRunningInputClient(
 
     /** Hide a receipt or clear all notices. An in-flight reply cannot recreate a dismissed receipt. */
     dismiss(requestId?: string): void {
-      update({ receipts: requestId ? snapshot.receipts.filter((entry) => entry.requestId !== requestId) : [] });
+      const leaving = snapshot.receipts.filter((entry) => !requestId || entry.requestId === requestId);
+      update({ receipts: snapshot.receipts.filter((entry) => !leaving.includes(entry)) });
+      const images = leaving.filter(({ pixels }) => pixels);
+      for (const { requestId: id, status } of images) {
+        dismissedImages.set(id, status);
+        if (status !== 'pending') startedImages.remove(id);
+      }
+      if (images.length) void hideImageRecords(images.map((entry) => entry.requestId));
     },
 
     /** Release the conversation client and its local receipt state. Outstanding writes remain owned by the host. */
     dispose(): void {
+      publishHistoryBinding(conversationId, undefined, lifetime);
       disposed = true;
       lifetime.abort();
       previews.prune([]);
