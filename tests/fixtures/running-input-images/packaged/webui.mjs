@@ -1,3 +1,4 @@
+import { guardStudioHome, isolatedEnvironment } from '../../../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -21,9 +22,10 @@ export async function startWebUI({ executable, cwd, env, password, setupPage, st
   const windows = process.platform === 'win32';
   const args = ['--webui', '--port=' + port];
   if (process.platform === 'linux' && process.getuid?.() === 0) args.push('--no-sandbox');
+  const verifyHome = guardStudioHome({ roots: [cwd] });
   const child = spawn(executable, args, {
     cwd,
-    env,
+    env: isolatedEnvironment(cwd, env),
     stdio: 'ignore',
     detached: !windows,
     windowsHide: true,
@@ -62,7 +64,11 @@ export async function startWebUI({ executable, cwd, env, password, setupPage, st
     try {
       await browser?.close();
     } finally {
-      await stop();
+      try {
+        await stop();
+      } finally {
+        verifyHome();
+      }
     }
   };
   try {

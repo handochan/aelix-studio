@@ -1,3 +1,4 @@
+import { isolatedEnvironment, launchIsolatedElectron } from '../../../../scripts/local-run/isolation.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -129,31 +130,21 @@ function executable() {
 function isolatedEnv(root, agent) {
   const keys = ['PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'DISPLAY', 'XAUTHORITY', 'LANG', 'LC_ALL'];
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => keys.includes(key.toUpperCase())));
-  const home = path.join(root, 'home');
   const temp = path.join(root, 'temp');
-  for (const key of [home, temp, path.join(home, 'appdata'), path.join(home, 'localappdata')])
-    fs.mkdirSync(key, { recursive: true });
-  return {
+  fs.mkdirSync(temp);
+  return isolatedEnvironment(root, {
     ...env,
-    HOME: home,
-    USERPROFILE: home,
-    APPDATA: path.join(home, 'appdata'),
-    LOCALAPPDATA: path.join(home, 'localappdata'),
-    XDG_CONFIG_HOME: path.join(home, 'config'),
-    XDG_DATA_HOME: path.join(home, 'data'),
-    XDG_CACHE_HOME: path.join(home, 'cache'),
     TMP: temp,
     TEMP: temp,
     TMPDIR: temp,
     AELIX_CODING_AGENT_DIR: agent,
     AIONUI_E2E_TEST: '1',
-    AIONUI_E2E_USER_DATA_DIR: path.join(root, 'studio'),
     AIONUI_DISABLE_AUTO_UPDATE: '1',
     AIONUI_DISABLE_DEVTOOLS: '1',
     AIONUI_CDP_PORT: '0',
     AIONUI_EXTENSIONS_PATH: path.join(root, 'extensions'),
     AIONUI_EXTENSION_STATES_FILE: path.join(root, 'extension-states.json'),
-  };
+  });
 }
 
 async function newHostConversation(page, name, workspace) {
@@ -581,7 +572,11 @@ try {
   };
   Object.assign(env, fixtureEnv);
   const launch = async () => {
-    const candidate = await electron.launch({ executablePath: executable(), cwd: root, args: [], env, timeout: 60000 });
+    const candidate = await launchIsolatedElectron(
+      electron,
+      { executablePath: executable(), cwd: root, args: [], env, timeout: 60000 },
+      root
+    );
     candidate.process().stdout?.resume();
     candidate.process().stderr?.resume();
     return candidate;
