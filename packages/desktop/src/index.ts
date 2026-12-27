@@ -601,6 +601,7 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
         },
         readAutoCheck: async () => !readOfflineMode() && (await readAutoCheckPreference()),
         discontinued: Boolean(process.env.IS_DISCONTINUED_BUILD),
+        version: app.getVersion(),
       });
     })
     .catch((error) => {

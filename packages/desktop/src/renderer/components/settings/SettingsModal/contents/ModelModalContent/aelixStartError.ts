@@ -1,3 +1,4 @@
+import { getHttpAelixRefusalBody } from '@/renderer/pages/conversation/Messages/acp/aelixErrorGuidance';
 import type { TFunction } from 'i18next';
 import { BackendConnectionError, isBackendHttpError } from '@/common/adapter/httpBridge';
 import { AelixInitialModelUnconfirmed } from '@/renderer/services/runtime/aelixInitialModel';
@@ -58,6 +59,9 @@ export function getAelixStartErrorMessage(error: unknown, t: TFunction, starting
   if (failure instanceof BackendConnectionError) {
     return t('settings.nativeAuth.failed', { code: 'CONNECTION_LOST' });
   }
+
+  const refusal = getHttpAelixRefusalBody(failure, t);
+  if (refusal) return refusal;
 
   if (isBackendHttpError(failure)) {
     const { backendMessage, details, body } = failure;

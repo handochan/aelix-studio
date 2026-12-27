@@ -52,6 +52,7 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=8192
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      STUDIO_APPROVED_UPDATE_VERSION: ${{ vars.STUDIO_APPROVED_UPDATE_VERSION }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -160,7 +161,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           xvfb-run -a python -I -B scripts/studio-preview/fixtures/outboundAudit.py --report .local/outbound/monaco-outbound.json -- node scripts/outbound-audit/bundles/monacoSmoke.mjs .local/outbound/monaco.json
-      - name: Qualify default-on Studio update checks with blocked network
+      - name: Qualify the installed startup update policy with blocked network
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           PROVIDER_APP_EXECUTABLE: /opt/Aelix Studio/aelix-studio

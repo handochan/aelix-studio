@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import {
+  isChildCard,
+  presentChildRecord,
+  readCardChild,
+} from '@/renderer/pages/conversation/Messages/acp/SubagentProgress/cardChildren';
+import type { ChildEvent, ChildRecord } from '@/renderer/services/runtime/ChildRecords';
+
+const EPOCH = 'bb91de8c2a574845aefc7348cd6cf1ea';
+const record = (events: ChildEvent[], extra: Partial<ChildRecord> = {}): ChildRecord => ({
+  id: 'sub-b',
+  epoch: EPOCH,
+  cardId: 'aelix-child:sub-b',
+  parentToolCallId: null,
+  profile: 'worker',
+  state: 'running',
+  end: null,
+  wrappingUp: false,
+  identitySeq: 1,
+  knownSeq: events.at(-1)?.seq ?? 0,
+  lowSeq: 1,
+  cursor: events.at(-1)?.seq ?? 0,
+  events,
+  gaps: [],
+  recovering: false,
+  trimmed: false,
+  read: 'open',
+  live: true,
+  ...extra,
+});
+
+describe('S3 child record presentation', () => {
+  it('closes a tool start with its own end by call ID', () => {
+    const view = presentChildRecord(
+      record([
+        { kind: 'toolStart', seq: 1, callId: 't1', name: 'read', args: 'a.txt' },
+        { kind: 'toolStart', seq: 2, callId: 't2', name: 'write', args: '' },
+        { kind: 'toolEnd', seq: 3, callId: 't1', status: 'no_result' },
+        { kind: 'toolEnd', seq: 4, callId: 't9', status: 'ok' },
+      ])
+    );
+    expect(view.items.map((item) => (item.kind === 'tool' ? [item.callId, item.status] : item.kind))).toEqual([
+      ['t1', 'noResult'],
+      ['t2', 'running'],
+      ['t9', 'ok'],
+    ]);
+  });
+
+  it('places one missing marker where the delivered records resume', () => {
+    const view = presentChildRecord(
+      record(
+        [
+          { kind: 'text', seq: 1, text: 'before' },
+          { kind: 'text', seq: 4, text: 'after' },
+        ],
+        { gaps: [{ from: 2, through: 3 }] }
+      )
+    );
+    expect(view.items.map((item) => item.kind)).toEqual(['text', 'gap', 'text']);
+    expect(view.items[1]).toMatchObject({ from: 2, through: 3 });
+  });
+
+  it('marks an approval open only while asked', () => {
+    const view = presentChildRecord(
+      record([
+        { kind: 'approval', seq: 1, callId: 't9', toolName: 'bash', step: 'asked' },
+        { kind: 'approval', seq: 2, callId: 't9', toolName: 'bash', step: 'withdrawn' },
+      ])
+    );
+    expect(view.items.map((item) => item.kind === 'approval' && item.open)).toEqual([true, false]);
+  });
+
+  it('binds records to agent cards and per-child cards, never to a nested child tool', () => {
+    const child = { 'aelix/child': { id: 'sub-b', epoch: EPOCH, seq: 5, event: 'tool_start' } };
+    expect(isChildCard('aelix-child:sub-b', undefined)).toBe(true);
+    expect(isChildCard('call-1', { 'aelix/subagents': { version: 1, children: [] } })).toBe(true);
+    expect(isChildCard('sub-b:t9', { ...child, parentToolCallId: 'aelix-child:sub-b' })).toBe(false);
+    expect(isChildCard('call-3', { other: true })).toBe(false);
+  });
+
+  it('reads the epoch and adapter close of a saved card', () => {
+    const meta = { 'aelix/child': { id: 'sub-a', epoch: EPOCH, seq: 5, event: 'state', closedBy: 'adapter' } };
+    expect(readCardChild(meta)).toEqual({ epoch: EPOCH, closedByAdapter: true });
+    expect(readCardChild({})).toEqual({ closedByAdapter: false });
+  });
+});

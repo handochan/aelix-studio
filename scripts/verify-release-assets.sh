@@ -5,7 +5,7 @@ set -euo pipefail
 OUTPUT_DIR="${1:-release-assets}"
 ERRORS=0
 
-for f in latest.yml latest-mac.yml latest-linux.yml latest-linux-arm64.yml; do
+for f in latest.yml latest-mac.yml latest-arm64-mac.yml latest-linux.yml latest-linux-arm64.yml; do
   if [ ! -f "$OUTPUT_DIR/$f" ]; then
     echo "FAIL: missing canonical metadata: $f"
     ERRORS=$((ERRORS + 1))
@@ -56,7 +56,7 @@ assert_metadata_points_to_existing_file "latest-mac.yml" "(mac-x64|darwin-x64|x6
 assert_metadata_points_to_existing_file "latest-linux.yml" "(linux|AppImage|deb)"
 assert_metadata_points_to_existing_file "latest-linux-arm64.yml" "(arm64|aarch64)"
 
-for f in latest-win-arm64.yml latest-arm64-mac.yml; do
+for f in latest-arm64-mac.yml; do
   if [ ! -f "$OUTPUT_DIR/$f" ]; then
     echo "FAIL: missing arch-specific updater metadata: $f"
     ERRORS=$((ERRORS + 1))
@@ -65,7 +65,7 @@ for f in latest-win-arm64.yml latest-arm64-mac.yml; do
   fi
 done
 
-for f in aelix-studio-1.0.0-win-x64.exe aelix-studio-1.0.0-win-arm64.exe aelix-studio-1.0.0-mac-x64.dmg aelix-studio-1.0.0-mac-arm64.dmg aelix-studio-1.0.0.deb aelix-studio-1.0.0-arm64.deb; do
+for f in aelix-studio-1.0.0-win-x64.exe aelix-studio-1.0.0-mac-x64.dmg aelix-studio-1.0.0-mac-arm64.dmg aelix-studio-1.0.0.deb aelix-studio-1.0.0-arm64.deb; do
   if [ ! -f "$OUTPUT_DIR/$f" ]; then
     echo "FAIL: missing distributable: $f"
     ERRORS=$((ERRORS + 1))

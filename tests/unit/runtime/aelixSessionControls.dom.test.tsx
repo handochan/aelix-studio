@@ -19,7 +19,12 @@ import {
 import ProfileChangeCard from '@/renderer/pages/conversation/runtime/AelixSessionControls/ProfileChangeCard';
 import RecoveryCard from '@/renderer/pages/conversation/runtime/AelixSessionControls/RecoveryCard';
 import { restorePlan } from '@/renderer/pages/conversation/runtime/AelixSessionControls/useAelixSessionControls';
-import type { ProfileCatalogView, ResourceFailure, SessionProfiles } from '@/renderer/services/runtime/NativeResources';
+import type {
+  ProfileCatalogView,
+  ResourceFailure,
+  SessionProfiles,
+  SessionSelections,
+} from '@/renderer/services/runtime/NativeResources';
 import type { HostTurnState } from '@/renderer/services/runtime/RunningInput/decideSend';
 import fixtures from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import { createInstance } from 'i18next';
@@ -33,11 +38,19 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
+const reconnectHandlers = vi.hoisted(() => new Set<() => void>());
+
 vi.mock('@/common/adapter/httpBridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/common/adapter/httpBridge')>()),
   getBaseUrl: () => '',
   resolveCoreCsrfToken: () => 'csrf',
-  wsEmitter: () => ({ on: () => () => {}, emit: () => {} }),
+  wsEmitter: (name: string) => ({
+    on: (run: () => void) => {
+      if (name === 'realtime.reconnected') reconnectHandlers.add(run);
+      return () => reconnectHandlers.delete(run);
+    },
+    emit: () => {},
+  }),
 }));
 
 // ---- D16 fixtures ---------------------------------------------------------------------------
@@ -434,6 +447,98 @@ describe('Aelix conversation controls: tools', () => {
     expect(screen.getByTestId('aelix-tools-pill')).toHaveTextContent(`${K}.tools.none`);
   });
 
+  it.each([false, true])(
+    'discards earlier-binding edits when the replacement list has arrived: %s',
+    async (readReplacement) => {
+      render(<Routed />);
+      await settle();
+      await openPanel('tools');
+      fireEvent.click(screen.getByTestId('aelix-tools-none'));
+      const initialList = replies.get(SELECTIONS)!;
+      const delayed: Array<() => void> = [];
+      replies.set(
+        SELECTIONS,
+        (payload) =>
+          new Promise((resolve) => {
+            delayed.push(() => resolve(initialList(payload)));
+          })
+      );
+      discovery = () => {
+        const body = fixture<{ success: true; data: Json }>('relay-discovery', '/response/body');
+        return Response.json({ ...body, data: { ...body.data, bindingId: 'replacement-binding' } });
+      };
+      act(() => reconnectHandlers.forEach((reconnect) => reconnect()));
+      await settle();
+      if (readReplacement) {
+        act(() => delayed.forEach((finish) => finish()));
+        await settle();
+      }
+      const save = screen.queryByTestId('aelix-tools-save');
+      if (save) fireEvent.click(save);
+      expect(postsOf(SET_TOOLS)).toEqual([]);
+    }
+  );
+
+  it('blocks a draft during a refresh of the same binding until its latest list arrives', async () => {
+    render(<Routed />);
+    await settle();
+    await openPanel('tools');
+    fireEvent.click(screen.getByTestId('aelix-tools-none'));
+    replies.set(SELECTIONS, ({ kind }) =>
+      kind === 'tool' ? new Promise(() => {}) : relay(fixture('selections-list-skill', '/result'))
+    );
+    act(() => reconnectHandlers.forEach((reconnect) => reconnect()));
+    await settle();
+    expect(screen.getByTestId('aelix-tools-save')).toBeDisabled();
+    expect(screen.getByTestId('aelix-controls-blocked')).toHaveTextContent(`${K}.status.rereading`);
+    fireEvent.click(screen.getByTestId('aelix-tools-save'));
+    expect(postsOf(SET_TOOLS)).toEqual([]);
+  });
+
+  it('says the profile is being re-read instead of ignoring Apply during a same-binding refresh', async () => {
+    render(<Routed />);
+    await settle();
+    await openPanel('profile');
+    await inspect('writer');
+    replies.set(LIST, () => new Promise(() => {}));
+    act(() => reconnectHandlers.forEach((reconnect) => reconnect()));
+    await settle();
+    expect(screen.getByTestId('aelix-profile-apply')).toBeDisabled();
+    expect(screen.getByTestId('aelix-controls-blocked')).toHaveTextContent(`${K}.status.rereading`);
+    expect(postsOf(USE)).toEqual([]);
+  });
+
+  it('does not apply a profile preview from the previous binding while the new catalog is loading', async () => {
+    render(<Routed />);
+    await settle();
+    await openPanel('profile');
+    await inspect('writer');
+    replies.set(LIST, () => new Promise(() => {}));
+    discovery = () => {
+      const body = fixture<{ success: true; data: Json }>('relay-discovery', '/response/body');
+      return Response.json({ ...body, data: { ...body.data, bindingId: 'replacement-binding' } });
+    };
+    act(() => reconnectHandlers.forEach((reconnect) => reconnect()));
+    await settle();
+    const apply = screen.queryByTestId('aelix-profile-apply');
+    if (apply) fireEvent.click(apply);
+    expect(postsOf(USE)).toEqual([]);
+  });
+
+  it('can replace an inherited empty list with an explicit empty override', async () => {
+    state.activeTools = [];
+    render(<Routed />);
+    await settle();
+    await openPanel('tools');
+    expect(postsOf(SELECTIONS).find((post) => post.payload.kind === 'tool')).toBeDefined();
+    fireEvent.click(screen.getByTestId('aelix-tools-none'));
+    fireEvent.click(screen.getByTestId('aelix-tools-save'));
+    await settle();
+
+    expect(postsOf(SET_TOOLS).map((post) => post.payload.names)).toEqual([[]]);
+    expect(screen.getByTestId('aelix-tools-mode')).toHaveTextContent(`${K}.tools.modeNone`);
+  });
+
   it('keeps an unsaved draft when the list is read again and says the list changed', async () => {
     const view = render(<Routed />);
     await settle();
@@ -448,6 +553,10 @@ describe('Aelix conversation controls: tools', () => {
 
     expect(screen.getByTestId('aelix-tools-list-changed')).toHaveTextContent(`${K}.tools.listChanged`);
     expect(screen.getAllByText(`${K}.tools.discard`)).toHaveLength(1);
+    expect(screen.getByTestId('aelix-tools-save')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('aelix-tools-discard'));
+    await settle();
+    fireEvent.click(screen.getByTestId('aelix-tools-none'));
     fireEvent.click(screen.getByTestId('aelix-tools-save'));
     await settle();
     expect(postsOf(SET_TOOLS).map((post) => post.payload.names)).toEqual([[]]);
@@ -927,6 +1036,43 @@ describe('Aelix conversation controls: legacy name-only recovery', () => {
     const original = screen.getByTestId('aelix-recovery-original');
     expect(original).toHaveTextContent(`${K}.profile.legacy`);
     expect(original).not.toHaveTextContent(`${K}.profile.none`);
+  });
+
+  it('names earlier tools by their labels and never by their selection keys', () => {
+    const tools = {
+      ...toolList(),
+      source: 'session',
+      conversationId: 'c-17',
+      bindingId: 'b-21',
+      complete: true,
+      toolOverride: [],
+      items: [
+        { ...(toolList().items as Json[])[0], key: 'opaque:read', label: 'Read files' },
+        { ...(toolList().items as Json[])[0], key: 'opaque:blank', label: '  ' },
+      ],
+    } as unknown as SessionSelections;
+    const { container } = render(
+      <RecoveryCard
+        recovery={{
+          failure: declined,
+          baseline: {
+            profile: null,
+            activeAgent: 'quiet',
+            toolOverride: ['opaque:read', 'opaque:gone', 'opaque:blank'],
+          },
+        }}
+        profiles={catalog(null, 'quiet')}
+        tools={tools}
+        blocked={null}
+        restoring={false}
+        onRestore={() => {}}
+        onClose={() => {}}
+      />
+    );
+    const pick = screen.getByTestId('aelix-recovery-pick-tools');
+    expect(pick).toHaveTextContent('Read files');
+    expect(pick).toHaveTextContent(`Read files, ${K}.tools.unknownTool, ${K}.tools.unknownTool`);
+    expect(container.innerHTML).not.toContain('opaque:');
   });
 });
 

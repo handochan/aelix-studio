@@ -251,4 +251,14 @@ describe('Layout sider brand Home button', () => {
       window.removeEventListener('aionui-open-update-modal', openListener);
     }
   });
+
+  it('opens About when a closed-updater entry point asks for the update notice', async () => {
+    const { OPEN_ABOUT_EVENT } = await import('@/renderer/components/settings/useUpdateNotificationController');
+    platformMocks.isElectronDesktopMock.mockReturnValue(true);
+    renderLayout();
+
+    window.dispatchEvent(new CustomEvent(OPEN_ABOUT_EVENT));
+
+    expect(navigate).toHaveBeenCalledWith('/settings/about');
+  });
 });

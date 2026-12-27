@@ -74,6 +74,7 @@ import UpdateModal from '@/renderer/components/settings/UpdateModal';
 
 describe('UpdateModal manual install fallback', () => {
   beforeEach(() => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
     vi.stubGlobal('__APP_VERSION__', '2.1.15');
     mocks.manualProgressHandler = null;
     mocks.autoStatusHandler = null;

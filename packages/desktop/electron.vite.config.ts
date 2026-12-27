@@ -124,6 +124,9 @@ export default defineConfig(({ mode }) => {
       },
       define: {
         'process.env.NODE_ENV': JSON.stringify(mode),
+        __STUDIO_UPDATES_APPROVED__: JSON.stringify(
+          process.env.STUDIO_APPROVED_UPDATE_VERSION === rootPackageJson.version
+        ),
         'process.env.env': JSON.stringify(process.env.env),
         // Discontinued-build fork flag (see discontinuedBuild.ts). Only AionUi's
         // final `-final` tag build sets IS_DISCONTINUED_BUILD=true in CI.
@@ -279,6 +282,9 @@ export default defineConfig(({ mode }) => {
       },
       define: {
         'process.env.NODE_ENV': JSON.stringify(mode),
+        __STUDIO_UPDATES_APPROVED__: JSON.stringify(
+          process.env.STUDIO_APPROVED_UPDATE_VERSION === rootPackageJson.version
+        ),
         'process.env.env': JSON.stringify(process.env.env),
         'process.env.AIONUI_MULTI_INSTANCE': JSON.stringify(process.env.AIONUI_MULTI_INSTANCE ?? ''),
         // Inject the real AionUi version (root package.json) so renderer code

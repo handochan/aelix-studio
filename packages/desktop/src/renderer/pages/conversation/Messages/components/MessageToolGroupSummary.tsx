@@ -11,8 +11,11 @@ import { normalizeToolMessages } from '@/common/chat/normalizeToolCall';
 import LocalImageView from '@/renderer/components/media/LocalImageView';
 import { downloadFileFromPath } from '@/renderer/utils/file/download';
 import SubagentProgressPanel, {
+  isChildCard,
   presentCancelReport,
   presentSubagentTool,
+  readCardChild,
+  type ChildCard,
   type SubagentPresentation,
 } from '../acp/SubagentProgress';
 import { readAcpCompaction, type AcpCompaction } from '../acp/compaction';
@@ -42,7 +45,8 @@ const ToolItemDetail: React.FC<{
   item: NormalizedToolCall;
   subagents?: SubagentPresentation | null;
   compaction?: AcpCompaction | null;
-}> = ({ item, subagents, compaction }) => {
+  card?: ChildCard | null;
+}> = ({ item, subagents, compaction, card }) => {
   const { t, i18n } = useTranslation();
   const interrupted = subagents?.interrupted ?? false;
   // The call's own status: a parent projected from stopped rows has not delivered its result yet.
@@ -180,7 +184,9 @@ const ToolItemDetail: React.FC<{
           </span>
         )}
       </div>
-      {subagents && <SubagentProgressPanel progress={subagents.progress} report={report} />}
+      {(subagents || card) && (
+        <SubagentProgressPanel progress={subagents?.progress ?? null} report={report} card={card} />
+      )}
       {expanded && hasDetail && (
         <div className='tool-detail-panel m-l-20px m-t-4px'>
           {loadingFull && <div className='tool-detail-label'>Loading...</div>}
@@ -242,7 +248,9 @@ const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messag
         const extension = extensionsByCall.get(item.key);
         const subagents = extension ? presentSubagentTool(extension, item.status) : null;
         const compaction = readAcpCompaction(extension);
-        return { item: subagents ? { ...item, status: subagents.parentStatus } : item, subagents, compaction };
+        // S3 (Studio #93): the child records bound to this card, by its ACP tool-call identity.
+        const card = isChildCard(item.key, extension) ? { id: item.key, ...readCardChild(extension) } : null;
+        return { item: subagents ? { ...item, status: subagents.parentStatus } : item, subagents, compaction, card };
       }),
     [normalized, extensionsByCall]
   );
@@ -275,8 +283,8 @@ const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messag
       </div>
       {showMore && (
         <div className='tool-group-summary__body'>
-          {presented.map(({ item, subagents, compaction }) => (
-            <ToolItemDetail key={item.key} item={item} subagents={subagents} compaction={compaction} />
+          {presented.map(({ item, subagents, compaction, card }) => (
+            <ToolItemDetail key={item.key} item={item} subagents={subagents} compaction={compaction} card={card} />
           ))}
         </div>
       )}

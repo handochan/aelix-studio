@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { _electron as electron, expect } from '@playwright/test';
+import { installProtocolDiagnostics } from '../studio-preview/host-release/probes/protocolDiagnostics.mjs';
+import { readIdentityWithRetry } from '../studio-preview/host-release/verification.mjs';
 
 export function isolatedAppEnvironment(root, source = process.env) {
   const environment = {};
@@ -26,6 +28,11 @@ export function isolatedAppEnvironment(root, source = process.env) {
     AELIX_CODING_AGENT_SESSION_DIR: path.join(root, 'sessions'),
     AELIX_AUTH_PATH: path.join(root, 'agent', 'auth.json'),
   };
+}
+
+/** Mirror the app's update policy: the first Beta and unapproved versions keep the updater closed. */
+export function studioUpdatesOpen(installedVersion, approvedVersion) {
+  return installedVersion !== '0.1.0-beta.1' && installedVersion === approvedVersion;
 }
 
 /** Use the app's normal document guest and verify loopback loading and blocked external assets. */
@@ -416,6 +423,16 @@ async function assertUpdateMenu(app, enabled) {
   );
 }
 
+/** A closed updater answers Help > Check for Updates with the About notice, never with a check. */
+async function qualifyClosedUpdaterMenu(app, page) {
+  await assertUpdateMenu(app, true);
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('studio-check-for-updates').click());
+  await expect.poll(() => page.evaluate(() => window.location.hash), { timeout: 10000 }).toBe('#/settings/about');
+  await expect(page.getByTestId('studio-updates-closed')).toBeVisible();
+  await expect(page.getByTestId('update-notification-card')).toHaveCount(0);
+  return { entry: 'help-menu', shown: 'about-closed-updater-notice' };
+}
+
 export async function qualifyOfflineExtensions(page, root) {
   const { writeWheel } = await import('../../packages/web-host/tests/fixtures/extensionWheels.ts');
   const name = 'studio-g12-offline';
@@ -504,7 +521,17 @@ export async function qualifyOfflineMcp(page) {
   }
 }
 
-async function main() {
+function readStartupIdentity(electron) {
+  const { app } = electron ?? this;
+  return {
+    pid: process.pid,
+    name: app.getName(),
+    userData: app.getPath('userData'),
+    logs: app.getPath('logs'),
+  };
+}
+
+export async function main() {
   const executablePath = process.env.PROVIDER_APP_EXECUTABLE;
   const output = process.argv[2];
   const offlineMode = process.argv.includes('--offline-mode');
@@ -546,15 +573,16 @@ async function main() {
     offlineMode,
   };
   let app;
+  const protocol = installProtocolDiagnostics(() => {});
   try {
     app = await electron.launch({ executablePath, args: [], cwd: root, env: environment, timeout: 60000 });
-    const paths = await app.evaluate(({ app }) => ({
-      name: app.getName(),
-      userData: app.getPath('userData'),
-      logs: app.getPath('logs'),
-    }));
-    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
+    protocol.restore();
     const page = await app.firstWindow();
+    const observation = (report.startupIdentity = { status: 'failed' });
+    const { name, userData, logs } = await readIdentityWithRetry(app, protocol, readStartupIdentity, { observation });
+    observation.status = 'identified';
+    const paths = { name, userData, logs };
+    assert.deepEqual(paths, { name: 'Aelix Studio', userData: profile, logs: path.join(profile, 'logs') });
     await page.waitForFunction(() => window.__backendPort > 0, undefined, { timeout: 60000 });
     await expect(page.getByTestId('guid-send-btn')).toBeVisible({ timeout: 30000 });
     await expect(page).toHaveTitle('Aelix Studio');
@@ -564,25 +592,38 @@ async function main() {
     report.studioProfile = true;
     // Stay offline through the scheduled startup check before exercising a live toggle.
     await page.waitForTimeout(report.observationMs);
+    report.installedVersion = await app.evaluate(({ app }) => app.getVersion());
+    report.updaterOpen = studioUpdatesOpen(report.installedVersion, process.env.STUDIO_APPROVED_UPDATE_VERSION);
     if (offlineMode) {
       await page.evaluate(() => {
         window.location.hash = '/settings/about';
       });
       const toggle = page.getByRole('switch', { name: 'Offline mode' });
       await expect(toggle).toHaveAttribute('aria-checked', 'true');
-      await expect(page.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
-      await expect(page.getByText('Update checks are disabled in offline mode.')).toBeVisible();
+      const offlineHint = page.getByText('Update checks are disabled in offline mode.');
+      if (report.updaterOpen) {
+        await expect(page.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
+        await expect(offlineHint).toBeVisible();
+      } else {
+        // Offline mode is not why a closed updater does not check: show only the closed notice.
+        await expect(page.getByTestId('studio-updates-closed')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Check for updates' })).toHaveCount(0);
+        await expect(offlineHint).toHaveCount(0);
+      }
       await assertUpdateMenu(app, false);
       report.preview = await qualifyOfflinePreview(page, root);
       report.transport = await qualifyOfflineTransport(app, page, toggle);
       report.extensions = await qualifyOfflineExtensions(page, root);
       report.mcp = await qualifyOfflineMcp(page);
+    } else if (!report.updaterOpen) {
+      report.closedUpdaterMenu = await qualifyClosedUpdaterMenu(app, page);
     }
     report.status = 'passed';
   } catch (error) {
     report.errorKind = error?.name ?? 'Error';
     throw error;
   } finally {
+    protocol.dispose();
     await app?.close();
     fs.mkdirSync(path.dirname(output), { recursive: true });
     fs.writeFileSync(output, JSON.stringify(report, null, 2) + '\n');
