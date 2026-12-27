@@ -94,6 +94,11 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
         />
       ))}
       {result && installs && <Changes result={result} ended={ended} />}
+      {result?.commit && (
+        <span className='text-12px text-t-secondary break-all' data-testid='terminal-result-commit'>
+          {t('settings.agentExtensions.terminal.result.commit', { commit: result.commit })}
+        </span>
+      )}
       {phase === 'failed' && result?.exitCode !== undefined && (
         <span className='text-12px text-t-secondary' data-testid='terminal-result-exit'>
           {t('settings.agentExtensions.terminal.result.exitCode', { code: result.exitCode })}

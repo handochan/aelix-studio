@@ -1481,9 +1481,22 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   - **시작 코드.** 변경 뒤 site 맨 위의 `.pth`·`sitecustomize`·`usercustomize`가 새로 생겼거나 같은 이름으로 내용이
     바뀌었으면(의존성이 가져온 것 포함) `STARTUP_CODE`로 끝나고, Studio는 그 CLI를 다시 띄우지 않는다. 이 파일이나 변경 뒤의
     site를 읽지 못해 대조할 수 없을 때도 띄우지 않는다(`HEALTH_NOT_CHECKED`).
-  - **Git 하위 경로와 비공개 Git.** 아직 `TERMINAL_GIT_SUBDIRECTORY`와 `TERMINAL_PRIVATE_GIT`으로 답하고 아무것도 실행하지 않는다. 설치 도구에는 사용자의 Git 인증을
-    넘기지 않으므로(5.10), 둘 다 Studio가 먼저 확인한 checkout에서 설치해야 한다. 비공개 Git을 켜 둔 동안은 공개 저장소의
-    Git 설치도 같은 답이다. #165 후속 PR이 1b의 checkout을 터미널 경로로 넓힌다(완료 조건에 남아 있다).
+  - **Git 하위 경로와 비공개 Git.** 하위 경로는 무엇이든 빌드되기 전에 확인해야 하고, 설치 도구에는 사용자의 Git 인증을 넘기지
+    않는다(5.10). 그래서 이 둘은 주소를 native에 넘기지 않는다(`needsCheckout`). 비공개 Git을 켜 둔 동안은 공개 저장소의 root
+    설치도 여기에 든다. Studio가 1b와 같은 코드(`fetchGitSource`)로 가져온다: clone, revision, 필요한 submodule, 하위 경로 확인,
+    링크를 따라가지 않는 사본. 사본은 helper 상태 디렉터리에 두므로 이동안 변경 잠금을 잡고, 번들 interpreter가 잠금과 복사를
+    맡는다. 번들이 없으면 시작 전에 `RUNTIME_UNAVAILABLE`이다. Git 의존성도 1b처럼 빌드 전에 판단해
+    `PRIVATE_GIT_DEPENDENCY`로 거절한다.
+    - 그다음 native가 그 환경에서 쓰는 설치 도구로 wheel 하나를 빌드한다. pip이 있으면 `pip wheel --no-deps`이고, 없으면
+      `uv build --wheel`이다. 둘 다 그 환경의 interpreter에 맞춰 빌드한다. 저장소의 빌드 코드가 여기서 실행된다. 설치 도구 실행이므로 사용자의
+      Git 인증이 없고, 빌드가 남긴 프로세스는 환경을 잡아 둔다.
+    - 빌드한 wheel은 반입한 wheel처럼 CLI와 겹치는지, 시작 코드가 있는지 검사해 `terminal-imports`에 두고, native에는 그 경로를 준다.
+      native는 저장소가 아니라 이 wheel을 기록하고 여기서 복원한다. 의존성은 반입과 달리 온라인으로 받는다(이름 설치와 같은 index와
+      proxy). URL로 적은 의존성도 설치 도구가 받는다. 그래서 설치 도구에 미리 묻는 것(dry run)은 하지 않고, 의존성의 내용은 이름·Git
+      설치처럼 설치한 뒤에만 확인한다.
+    - 사본은 설치 전에 지운다. 지우지 못하면 설치하지 않는다. 비공개 Git이 쓴 `HOME`과 임시 디렉터리는 따로 두고 빌드 전에 지운다.
+      저장소의 코드가 도는 빌드와 설치는 다른 `HOME`을 받는다.
+    - 결과의 `commit`은 checkout한 커밋이다. 새 커밋이 같은 버전이어도 아래 "같은 버전의 다른 wheel"의 규칙으로 바뀐다.
 - **제거.** native는 패키지를 통째로 지우고, 되돌릴 방법이 없다. 그래서 요청은 확장 이름 하나가 아니라 사용자가 본 것을 댄다:
   패키지(`distribution`)와 목록이 보여 준 그 패키지의 모든 확장(`extensions`). 지금 그 환경에 그 패키지의 확장이 없으면
   `NOT_INSTALLED`, 확장이 다르면 `TERMINAL_PACKAGE_CHANGED`로 답하고 아무것도 실행하지 않는다. 그사이 같은 확장 이름을 차지한 다른
@@ -1522,7 +1535,8 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
 - **비밀이 가는 곳.** 명령행에는 비밀이 없다: index·Git 주소의 사용자 정보와 query는 요청에서 거절되고, SSH 주소는 사용자
   이름만 남는다. 자식 환경에 들어가는 것은 하나다. 인증이 필요한 proxy면 그 변경 전용 loopback relay의 일회용 token이
   `PIP_PROXY`·`http(s)_proxy`·Git `http.proxy`에 들어간다. 사용자의 proxy 비밀번호는 relay 안에만 있다. 사용자의 Git credential
-  helper·SSH agent·키는 설치기와 health check 어디에도 가지 않는다. 설치기 출력은 relay token의 형태들을 리터럴로 가린 뒤 URL
+  helper·SSH agent·키는 설치기, Studio가 가져온 저장소의 빌드, health check 어디에도 가지 않는다. 비공개 Git을 켰을 때 Studio 자신의
+  Git만 받는다(5.10). 설치기 출력은 relay token의 형태들을 리터럴로 가린 뒤 URL
   인증 정보·홈·사용자 이름 규칙을 적용한다. 같은 OS 사용자의 프로세스가 자식의 환경을 읽는 것은 막지 못한다.
 - **uv tool 환경.** pip이 없는 환경에서 native는 `PATH`의 첫 절대 경로 `uv`로 설치한다. Studio는 사용자 셸의 PATH를
   모르므로 이 프로세스의 PATH와 uv가 보통 설치되는 곳(`~/.local/bin`, `~/.cargo/bin`, Homebrew, `/usr/local/bin`)에서 찾아
@@ -1605,13 +1619,17 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     목록을 5초마다 다시 읽어, 저절로 풀린 것을 보여 준다. "잠금 풀기"는 목록을 먼저 다시 읽는다. 남은 것이 없으면 묻지 않고,
     있으면 지금 도는 프로세스와 풀었을 때 잘못될 수 있는 것을 말하고 확인을 받는다. 질문이 열린 동안 다른 잠금이 걸렸으면 그것은
     풀리지 않고, 화면이 그렇다고 말한다. 확장이 남긴 프로세스는 결과에 알리기만 한다.
-  - 안 되는 것은 누르기 전에 이유를 보여 준다: 가상 환경이 아닌 설치, Git 하위 경로, 비공개 Git을 켜 둔 동안의 Git 설치, 전역
-    디렉터리 항목의 제거.
+  - Studio가 저장소를 먼저 가져오는 설치(하위 경로, 비공개 Git)의 질문은 Studio의 Git과 빌드가 먼저 돈다고 말하고, 하위 경로도
+    함께 적는다. 비공개 Git이 켜져 있으면 그 Git이 SSH agent·키와 credential helper를 쓸 수 있고 빌드와 설치에는 넘기지 않는다는
+    것도 적는다. 켜져 있는지는 묻기 직전에 설정을 다시 읽어 정한다. 결과에는 빌드한 커밋이 나온다.
+  - 안 되는 것은 누르기 전에 이유를 보여 준다: 가상 환경이 아닌 설치, 전역 디렉터리 항목의 제거. Windows의 Git 설치는 Studio 설치와
+    같이 탭이 꺼져 있다.
 - **실제 CLI 확인.** `packages/web-host/tests/terminalCliQualification.ts`가 redirect한 HOME의 throwaway CLI로 다음을 실행하고,
   단계마다 그 CLI 자신에게 목록(`extension list`)과 로드(`resources/list`)를 묻는다: 동의 없는 거부, 의존성이 빠진 오프라인
   반입과 의존성이 CLI의 파일을 덮는 반입의 거절과 무변경, 설치, 상태, 끄기, 켜기, 제거, 같은 버전으로 다시 빌드한 wheel, 목록을 읽은
   뒤 패키지가 바뀐 제거의 거절. 바꾸기 전에 목록의 유일한 환경이 그 scratch 환경인지 대조하고, 물어본
-  실행이 종료 코드 0으로 끝나야 답으로 본다. macOS에서 세 환경을 공개 릴리스 aelix-ai v0.1.1로 통과했다: uv tool 환경(pip 없음, uv로
+  실행이 종료 코드 0으로 끝나야 답으로 본다. runtime 번들을 주면 이 기계의 저장소에서 Git 설치도 확인한다: 하위 경로(의존성은
+  스크립트가 이 기계에서 여는 index에서 받는다), 같은 버전의 새 커밋, 비공개 Git을 켠 root 설치(빌드가 받은 환경에 사용자의 Git 인증이 없음), 남은 사본이 없음, 제거. macOS에서 세 환경을 공개 릴리스 aelix-ai v0.1.1로 통과했다: uv tool 환경(pip 없음, uv로
   설치), 자기 pip이 있는 환경, pipx의 배치(공용 디렉터리의 pip을 `pipx_shared.pth`로 본다)로 만든 환경. 준비 명령과 wheel 해시는 그
   파일 머리에 있다. 표시 파일이 없는 HOME에서는 실행하지
   않는다. 설치 도구에 묻는 것은 단위 시험 `plan.test.ts`가 실제 pip과, 있으면 실제 uv로 확인한다. 실행 결속의 Python 쪽(활성 prefix, import 전 위치 확인, site 판정)은 단위 시험 `entry.test.ts`가 실제 Python의 링크
@@ -1636,8 +1654,9 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
   helper 구현을 따른다.
 - **대조를 넣은 뒤의 재구축과 전부 차단한 반입.** 5.5의 요청 대조를 넣은 뒤로는 기록을 다시 설치하는 재구축과
   네트워크를 전부 막은 반입을 다시 실행하지 않았다. 둘은 2차 절차로 실행했다.
-- **사용자의 터미널 CLI 변경의 Windows·Linux 실기, 공개 PyPI 이름 설치, 공개 Git 설치.** 9절 "터미널 CLI 관리"의 실제 확인은
-  macOS의 uv tool·pipx 환경(redirect한 HOME, aelix-ai v0.1.1)에서 wheel 반입으로 했다.
+- **사용자의 터미널 CLI 변경의 Windows·Linux 실기, 공개 PyPI 이름 설치, 원격 Git 저장소의 설치.** 9절 "터미널 CLI 관리"의 실제
+  확인은 macOS의 uv tool·pip 환경(redirect한 HOME, aelix-ai v0.1.1)에서 wheel 반입과 이 기계의 저장소(`file://`)·index로 했다. 원격
+  저장소, SSH, credential helper로 하는 로그인은 터미널 경로에서 실행하지 않았다. 그 부분은 1b와 같은 코드다.
 - **터미널 CLI 목록의 Windows·Linux 실기, pipx 설치.** macOS의 uv tool 설치만 실제로 읽었다. pipx·Linux·Windows는
   소스에서 정한 경로와 그 배치를 흉내 낸 시험이다. Windows의 단계별 링크 해석(`lstat`·`readlink`)과 junction도
   macOS에서 win32 규칙으로 흉내 냈을 뿐이다. 한계로 수용한 것은 9절에 있다.

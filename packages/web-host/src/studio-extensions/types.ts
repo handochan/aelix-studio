@@ -156,10 +156,10 @@ export type ExtensionCommand =
  * runs (`NOT_INSTALLED`, `TERMINAL_PACKAGE_CHANGED`).
  *
  * Installs take the sources and settings of Studio installs: online ones the proxy and its
- * credentials (`proxyCredentials`, as for `install`); a file import runs offline, and writes only
- * wheels the installer named beforehand in a dry run and Studio checked. A Git
- * subdirectory (`TERMINAL_GIT_SUBDIRECTORY`), and any Git source while private Git is on
- * (`TERMINAL_PRIVATE_GIT`), are not offered here yet.
+ * credentials (`proxyCredentials`, as for `install`) and private Git; a file import runs
+ * offline, and writes only wheels the installer named beforehand in a dry run and Studio checked.
+ * A Git subdirectory, and any Git source while private Git is on, is checked out by Studio and
+ * installed as the wheel built from it, which needs the bundled runtime.
  */
 export type TerminalCommand =
   | {
@@ -371,10 +371,6 @@ export type ExtensionFailureCode =
    * list was read. Nothing ran. The screen reads the list again, and asks again.
    */
   | 'TERMINAL_PACKAGE_CHANGED'
-  /** A Git subdirectory cannot be installed into the terminal CLI yet. Nothing ran. */
-  | 'TERMINAL_GIT_SUBDIRECTORY'
-  /** Nothing can be installed from Git into the terminal CLI yet while private Git is on. Nothing ran. */
-  | 'TERMINAL_PRIVATE_GIT'
   /** That CLI has no extension selection (an `aelix` before control-v1 `selections`, aelix-ai #624). */
   | 'SELECTIONS_UNSUPPORTED'
   /** That CLI ended before it answered (an extension it loads may have ended it). Nothing was changed. */
@@ -490,6 +486,11 @@ export type TerminalChangeResult = {
    * its manifest, or refused to load it (it may load by code only, or not at all).
    */
   exitCode?: number;
+  /**
+   * The commit Studio checked out and built the installed wheel from (a Git subdirectory, or
+   * private Git). Native records the kept wheel there, not the repository.
+   */
+  commit?: string;
   /** Distributions whose version changed, appeared or went, sorted by name. */
   changes: TerminalDistributionChange[];
   /**

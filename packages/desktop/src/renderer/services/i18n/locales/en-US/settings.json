@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "This runs the terminal CLI (aelix) and its installer (pip or uv). The installer installs the package and what it needs; a source package also runs its build code.",
+          "checkout": "Studio fetches the repository with Git and has this environment's installer (pip or uv) build the package, which runs the package's build code. Then it runs the terminal CLI (aelix), whose installer installs the built package and what it needs.",
           "remove": "This runs the terminal CLI (aelix) and its installer (pip or uv) to remove the package. The packages it needed stay.",
           "change": "This runs the terminal CLI (aelix) and the extensions installed in it to apply the change. The code of those extensions runs, as when you start aelix in your terminal.",
           "state": "This runs the terminal CLI (aelix) and the extensions installed in it to read the state. The code of those extensions runs, as when you start aelix in your terminal. Opening this screen alone never runs anything.",
           "release": "It may still be changing files here. If you unlock and change something else now, the two can mix, and this aelix may stop working. Studio does not stop the process."
         },
+        "privateGit": "Private Git is on: to fetch the repository, Git may use your SSH agent and keys and your Git credential helpers. The build and the install do not get them.",
         "shared": "The setting is shared: every terminal aelix that uses the same settings follows it from its next start, not only this one.",
         "alsoInstalls": "All terminal aelix share one record of installed extensions. The next time they start, these, installed with uv tool, may install this extension too: {{locations}}",
         "package": "aelix removes the whole package {{package}}.",
@@ -731,6 +733,7 @@
         "added": "added ({{version}})",
         "removed": "removed ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Built from commit {{commit}}.",
         "noRollback": "These changes stay: Studio does not undo changes in the terminal aelix.",
         "cancelled": "Stopped. What the installer had already changed stays; see the list below.",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "The change was sent but could not be confirmed. It may be saved: check the state again.",
       "TERMINAL_STILL_RUNNING": "Something an earlier install or removal started in this environment is still running. Wait until it has ended, or unlock the environment in the list.",
       "TERMINAL_LOCK_CHANGED": "Something else has started in this environment since you were asked, so it stays locked. The list shows what is running now.",
-      "TERMINAL_PACKAGE_CHANGED": "This package has changed since the list was read: it now has other extensions than you were shown. Nothing was removed. Check the list and try again.",
-      "TERMINAL_GIT_SUBDIRECTORY": "A Git subdirectory cannot be installed into the terminal aelix yet. Install the repository without a subdirectory, or a wheel.",
-      "TERMINAL_PRIVATE_GIT": "While private Git is on, nothing can be installed from Git into the terminal aelix yet. Turn it off in the install settings to install a public repository, or install a wheel."
+      "TERMINAL_PACKAGE_CHANGED": "This package has changed since the list was read: it now has other extensions than you were shown. Nothing was removed. Check the list and try again."
     }
   },
   "modelDescription": "Configure LLM providers and API keys for use across all assistants. Only Aion CLI supports custom models; other agents use their own built-in models.",

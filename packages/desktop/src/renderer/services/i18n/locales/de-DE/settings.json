@@ -690,11 +690,13 @@
         },
         "runs": {
           "install": "Dies führt die Terminal-CLI (aelix) und ihr Installationsprogramm (pip oder uv) aus. Es installiert das Paket und dessen Abhängigkeiten; ein Quellpaket führt auch seinen Build-Code aus.",
+          "checkout": "Studio holt das Repository mit Git und lässt das Installationsprogramm dieser Umgebung (pip oder uv) das Paket bauen; dabei läuft der Build-Code des Pakets. Danach führt Studio die Terminal-CLI (aelix) aus, deren Installationsprogramm das gebaute Paket und dessen Abhängigkeiten installiert.",
           "remove": "Dies führt die Terminal-CLI (aelix) und ihr Installationsprogramm (pip oder uv) aus, um das Paket zu entfernen. Mitinstallierte Abhängigkeiten bleiben.",
           "change": "Dies führt die Terminal-CLI (aelix) und die darin installierten Erweiterungen aus, um die Änderung anzuwenden. Der Code dieser Erweiterungen wird ausgeführt, wie beim Start von aelix im Terminal.",
           "state": "Dies führt die Terminal-CLI (aelix) und die darin installierten Erweiterungen aus, um den Status zu lesen. Der Code dieser Erweiterungen wird ausgeführt, wie beim Start von aelix im Terminal. Das bloße Öffnen dieser Seite führt nichts aus.",
           "release": "Der Prozess ändert hier womöglich noch Dateien. Wenn Sie jetzt entsperren und etwas anderes ändern, können sich beide Änderungen vermischen, und dieses aelix funktioniert womöglich nicht mehr. Studio beendet den Prozess nicht."
         },
+        "privateGit": "Privates Git ist eingeschaltet: Um das Repository zu holen, darf Git Ihren SSH-Agent, Ihre Schlüssel und Git-Credential-Helper verwenden. Build und Installation bekommen sie nicht.",
         "shared": "Die Einstellung ist gemeinsam: Nicht nur dieses, sondern jedes Terminal-aelix mit denselben Einstellungen richtet sich ab dem nächsten Start danach.",
         "alsoInstalls": "Alle Terminal-aelix führen eine gemeinsame Liste der installierten Erweiterungen. Auch diese, mit uv tool installiert, können die Erweiterung beim nächsten Start installieren: {{locations}}",
         "package": "aelix entfernt das ganze Paket {{package}}.",
@@ -721,6 +723,7 @@
         "added": "hinzugefügt ({{version}})",
         "removed": "entfernt ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Gebaut aus Commit {{commit}}.",
         "noRollback": "Diese Änderungen bleiben: Studio macht Änderungen im Terminal-aelix nicht rückgängig.",
         "cancelled": "Angehalten. Was das Installationsprogramm bereits geändert hat, bleibt; siehe die Liste unten.",
         "unverified": {
@@ -830,9 +833,7 @@
       "SELECTION_NOT_CONFIRMED": "Die Änderung wurde gesendet, konnte aber nicht bestätigt werden. Sie ist womöglich gespeichert: Prüfen Sie den Status erneut.",
       "TERMINAL_STILL_RUNNING": "Etwas, das eine frühere Installation oder Entfernung in dieser Umgebung gestartet hat, läuft noch. Warten Sie, bis es beendet ist, oder entsperren Sie die Umgebung in der Liste.",
       "TERMINAL_LOCK_CHANGED": "Während der Rückfrage ist in dieser Umgebung etwas anderes gestartet, deshalb bleibt sie gesperrt. Die Liste zeigt, was jetzt läuft.",
-      "TERMINAL_PACKAGE_CHANGED": "Dieses Paket hat sich geändert, seit die Liste gelesen wurde: Es enthält jetzt andere Erweiterungen als angezeigt. Nichts wurde entfernt. Prüfen Sie die Liste und versuchen Sie es erneut.",
-      "TERMINAL_GIT_SUBDIRECTORY": "Ein Git-Unterverzeichnis lässt sich noch nicht in das Terminal-aelix installieren. Installieren Sie das Repository ohne Unterverzeichnis oder ein Wheel.",
-      "TERMINAL_PRIVATE_GIT": "Solange privates Git eingeschaltet ist, lässt sich aus Git noch nichts in das Terminal-aelix installieren. Schalten Sie es in den Installationseinstellungen aus, um ein öffentliches Repository zu installieren, oder installieren Sie ein Wheel."
+      "TERMINAL_PACKAGE_CHANGED": "Dieses Paket hat sich geändert, seit die Liste gelesen wurde: Es enthält jetzt andere Erweiterungen als angezeigt. Nichts wurde entfernt. Prüfen Sie die Liste und versuchen Sie es erneut."
     }
   },
   "modelDescription": "LLM-Anbieter und API-Schlüssel für alle Assistenten konfigurieren. Nur Aion CLI unterstützt eigene Modelle; andere Agenten nutzen ihre integrierten Modelle.",

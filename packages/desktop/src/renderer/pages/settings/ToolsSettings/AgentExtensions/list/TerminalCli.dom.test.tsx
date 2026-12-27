@@ -883,35 +883,69 @@ describe('installing and removing', () => {
     LONG
   );
 
+  /** Type a repository on the Git tab, and a subdirectory of it, if any, and install it. */
+  const typeRepository = async (url: string, subdirectory?: string): Promise<void> => {
+    fireEvent.click(await screen.findByTestId('install-git-tab'));
+    fireEvent.change(await screen.findByTestId('install-git-url'), { target: { value: url } });
+    if (subdirectory) fireEvent.change(screen.getByTestId('install-subdirectory'), { target: { value: subdirectory } });
+    fireEvent.click(screen.getByTestId('install-submit'));
+  };
+
   it(
-    'says on the Git tab what is not offered there yet, and names the revision to confirm',
+    'names the repository and revision it leaves to aelix and its installer',
     async () => {
-      const listed = await open();
-      fireEvent.click(within(listed).getByTestId('terminal-install'));
-      fireEvent.click(await screen.findByTestId('install-git-tab'));
-      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(
-        failureKey('TERMINAL_GIT_SUBDIRECTORY')
-      );
-      expect(screen.getByLabelText('settings.agentExtensions.install.subdirectory')).toBeDisabled();
-      fireEvent.change(screen.getByTestId('install-git-url'), {
-        target: { value: 'https://git.example/pack.git@v1' },
-      });
-      fireEvent.click(screen.getByTestId('install-submit'));
-      expect(await asking()).toHaveTextContent('"subject":"https://git.example/pack.git@v1"');
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await typeRepository('https://git.example/pack.git@v1');
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent('"subject":"https://git.example/pack.git@v1"');
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.install`);
+      expect(within(dialog).queryByTestId('terminal-confirm-private-git')).toBeNull();
     },
     LONG
   );
 
   it(
-    'offers no Git install into the terminal CLI while private Git is on',
+    'says that Studio fetches and builds a subdirectory first, sends it, and tells the commit it was built from',
     async () => {
+      host.ends.push({
+        phase: 'completed',
+        terminal: { environmentId: ID, exitCode: 0, changes: [], cliStarts: true, commit: 'c0ffee' },
+      });
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await typeRepository('https://git.example/pack.git@v1', 'packages/demo');
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent('"subject":"https://git.example/pack.git@v1 (packages/demo)"');
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.checkout`);
+      // Without private Git, that Git has nothing of the user's.
+      expect(within(dialog).queryByTestId('terminal-confirm-private-git')).toBeNull();
+      await answer(true);
+      expect(within(await ended()).getByTestId('terminal-result-commit')).toHaveTextContent('"commit":"c0ffee"');
+      expect(sent()).toEqual([
+        {
+          action: 'terminal_install',
+          environmentId: ID,
+          source: { kind: 'git', url: 'https://git.example/pack.git@v1', subdirectory: 'packages/demo' },
+          confirmed: true,
+        },
+      ]);
+    },
+    LONG
+  );
+
+  it(
+    'says that Git may use the user’s access once private Git is on, as the settings are when it asks',
+    async () => {
+      await open();
+      // Turned on in another window, after this screen read the settings.
       host.settings = { ...host.settings, privateGit: true };
-      const listed = await open();
-      fireEvent.click(within(listed).getByTestId('terminal-install'));
-      fireEvent.click(await screen.findByTestId('install-git-tab'));
-      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(failureKey('TERMINAL_PRIVATE_GIT'));
-      expect(screen.getByTestId('install-git-url')).toBeDisabled();
-      expect(screen.getByTestId('install-submit')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await typeRepository('https://git.example/pack.git');
+      const dialog = await asking();
+      expect(within(dialog).getByTestId('terminal-confirm-private-git')).toHaveTextContent(`${T}.confirm.privateGit`);
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.checkout`);
+      expect(sent()).toEqual([]);
     },
     LONG
   );

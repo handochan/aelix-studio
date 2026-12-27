@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "這會執行終端機 CLI（aelix）及其安裝工具（pip 或 uv）。安裝工具會安裝套件與相依項目；原始碼套件還會執行其建置程式碼。",
+          "checkout": "Studio 會用 Git 取得儲存庫，並用此環境的安裝工具（pip 或 uv）建置套件，這會執行套件的建置程式碼。然後執行終端機 CLI（aelix），由其安裝工具安裝建置好的套件與相依項目。",
           "remove": "這會執行終端機 CLI（aelix）及其安裝工具（pip 或 uv）來移除套件。隨之安裝的相依項目會保留。",
           "change": "這會執行終端機 CLI（aelix）以及其中已安裝的擴充功能來套用變更。與在終端機啟動 aelix 時一樣，這些擴充功能的程式碼會執行。",
           "state": "這會執行終端機 CLI（aelix）以及其中已安裝的擴充功能來讀取狀態。與在終端機啟動 aelix 時一樣，這些擴充功能的程式碼會執行。僅開啟此頁面不會執行任何內容。",
           "release": "該程序可能仍在變更此處的檔案。如果現在解鎖並進行其他變更，兩次變更可能混在一起，導致此 aelix 無法運作。Studio 不會結束該程序。"
         },
+        "privateGit": "私人 Git 已開啟：取得儲存庫時，Git 可能會使用你的 SSH agent、金鑰和 Git 憑證協助程式。建置和安裝不會得到它們。",
         "shared": "此設定是共用的：不只此 aelix，使用相同設定的所有終端機 aelix 都會從下次啟動起生效。",
         "alsoInstalls": "所有終端機 aelix 共用一份安裝記錄。以下由 uv tool 安裝的 aelix 下次啟動時也可能安裝此擴充功能：{{locations}}",
         "package": "aelix 會移除整個套件 {{package}}。",
@@ -731,6 +733,7 @@
         "added": "已新增（{{version}}）",
         "removed": "已移除（{{version}}）",
         "changed": "{{before}} → {{after}}",
+        "commit": "建置所用的提交：{{commit}}",
         "noRollback": "這些變更會保留：Studio 不會復原終端機 aelix 中的變更。",
         "cancelled": "已停止。安裝工具已做的變更會保留，請查看下方清單。",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "變更已送出，但無法確認。它可能已儲存：請再次查看狀態。",
       "TERMINAL_STILL_RUNNING": "先前的安裝或移除在此環境中啟動的程序仍在執行。請等待其結束，或在清單中解鎖此環境。",
       "TERMINAL_LOCK_CHANGED": "在詢問期間，此環境中啟動了其他程序，因此仍保持鎖定。清單顯示了目前正在執行的內容。",
-      "TERMINAL_PACKAGE_CHANGED": "讀取清單後，此套件發生了變化：它現在包含的擴充功能與向你顯示的不同。沒有移除任何內容。請查看清單後重試。",
-      "TERMINAL_GIT_SUBDIRECTORY": "目前無法將 Git 子目錄安裝到終端機 aelix。請不指定子目錄安裝儲存庫，或使用 wheel。",
-      "TERMINAL_PRIVATE_GIT": "私人 Git 開啟時，目前無法從 Git 安裝到終端機 aelix。請在安裝設定中關閉私人 Git 後安裝公開儲存庫，或使用 wheel。"
+      "TERMINAL_PACKAGE_CHANGED": "讀取清單後，此套件發生了變化：它現在包含的擴充功能與向你顯示的不同。沒有移除任何內容。請查看清單後重試。"
     }
   },
   "modelDescription": "設定大模型服務商與 API Key，供所有助手使用。目前僅 Aion CLI 支援自訂模型，其它 Agent 使用各自內建的模型。",

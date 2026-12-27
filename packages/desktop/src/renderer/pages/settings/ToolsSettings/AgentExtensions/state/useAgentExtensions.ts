@@ -62,7 +62,7 @@ const subjectOf = (source: ExtensionSource): string =>
   source.kind === 'file'
     ? (source.path.split(/[\\/]/).pop() ?? source.path)
     : source.kind === 'git'
-      ? shownAddress(source.url)
+      ? shownAddress(source.url) + (source.subdirectory ? ` (${source.subdirectory})` : '')
       : 'requirement' in source
         ? source.requirement
         : source.version
@@ -394,8 +394,15 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   /** Ask before a terminal change; whether the user went on. */
   const confirmTerminal = (flow: Flow, change: TerminalAsk): Promise<boolean> =>
     flow.ask(() => asksRef.current.confirmTerminal(change));
-  const confirmTerminalInstall = (flow: Flow, location: string, source: ExtensionSource): Promise<boolean> =>
-    confirmTerminal(flow, {
+  const confirmTerminalInstall = async (flow: Flow, location: string, source: ExtensionSource): Promise<boolean> => {
+    // The helper checks out and builds a subdirectory, and with private Git any repository
+    // (`needsCheckout`). Whether it uses the user's Git access is part of what is asked: as the
+    // settings say now, read without touching the form on the screen.
+    const reply = source.kind === 'git' ? await flow.step(send({ action: 'get_settings' }, flow)) : undefined;
+    const now = reply && reply !== 'declined' && reply.ok ? (reply.data as ExtensionSettingsState) : undefined;
+    const privateGit = (now ?? settingsRef.current)?.settings.privateGit === true;
+    const checkout = source.kind === 'git' && (privateGit || source.subdirectory !== undefined);
+    return confirmTerminal(flow, {
       kind: 'install',
       location,
       subject: subjectOf(source),
@@ -403,7 +410,9 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       others: (terminalRef.current?.environments ?? [])
         .filter((other) => other.id && other.location !== location && other.foundBy.includes('uv_tool'))
         .map((other) => other.location),
+      ...(checkout ? { checkout: { privateGit } } : {}),
     });
+  };
 
   const actions = {
     install: (source: ExtensionSource) => runFlow(() => sendOnline(startFlow(true), { action: 'install', source })),

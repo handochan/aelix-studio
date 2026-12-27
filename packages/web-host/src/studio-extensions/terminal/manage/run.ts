@@ -17,7 +17,9 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { checkImport, type ImportProblem } from '../../flow/importCheck.js';
+import type { FlowContext } from '../../flow/candidate.js';
 import type { OnlineAccess } from '../../flow/environment.js';
+import { dependencyNeedingGitAccess } from '../../flow/online/credentials.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
@@ -36,7 +38,7 @@ import {
   type Spawn,
   type SpawnSpec,
 } from '../../process.js';
-import { ensureLayout, type Layout } from '../../store/layout.js';
+import { ensureLayout, type Bundle, type Layout } from '../../store/layout.js';
 import {
   ExtensionFailure,
   type ExtensionPhase,
@@ -49,7 +51,8 @@ import {
   type TerminalUnverified,
 } from '../../types.js';
 import { maskText, type Masks } from '../list.js';
-import { terminalEnvironment, type TerminalEnvironmentOptions } from './environment.js';
+import { buildFromCheckout, needsCheckout } from './checkout.js';
+import { ending, terminalEnvironment, type TerminalEnvironmentOptions } from './environment.js';
 import { planInstall, type Installer } from './plan.js';
 import { converseSelections } from './selections.js';
 import { assertSameTarget, isSameTarget, resolveTarget, type TargetOptions, type TerminalTarget } from './target.js';
@@ -72,8 +75,15 @@ export type TerminalContext = {
   platform: NodeJS.Platform;
   /** The allow-listed base environment (`baseEnvironment`). */
   base: Record<string, string>;
-  timeouts: { installerMs: number; verifyMs: number };
+  timeouts: FlowContext['timeouts'];
   signal?: AbortSignal;
+  /** The user's variables private Git may use (`privateGitEnvironment`): for Studio's own Git alone. */
+  user?: Record<string, string>;
+  /**
+   * The bundled runtime, for a Git install Studio checks out itself (`needsCheckout`): its
+   * interpreter holds the state lock and copies the checkout. Nothing else here needs it.
+   */
+  bundle?: Bundle;
   layout: Layout;
   vault: ProxyCredentialVault;
   /** The extension settings, read once when the change starts and used to its end. */
@@ -86,6 +96,12 @@ export type TerminalContext = {
   isHeld?: (root: string) => boolean;
   /** Set by `changeTerminal`: starts an installer, whose leftovers hold the environment (`TerminalHeld`). */
   spawnInstaller?: Spawn;
+  /**
+   * Set by `changeTerminal`: starts Studio's own runs for a checkout (`buildFromCheckout`): Git, the
+   * state lock, the copy. What the user's credential helpers leave running, such as Git's cache
+   * daemon, is theirs: it is not told, as for Studio installs.
+   */
+  spawnOwn?: Spawn;
   /** Set by `changeTerminal`: what the installers of this change left running, if anything. */
   leftovers?: () => Promise<Leftovers | undefined>;
   /**
@@ -124,24 +140,12 @@ async function leftoversOf(children: Child[]): Promise<Leftovers | undefined> {
 /** What the installer of a held change left that still runs, or undefined once nothing does. */
 export const stillRunning = (held: TerminalHeld): Promise<Leftovers | undefined> => leftoversOf(held.children);
 
-/** How long a stopped run's output may stay open past its end (`RunOptions.closeMs`). */
-const CLOSE_MS = 3000;
-
-/**
- * How every process of a change runs: it stops with the change, its whole group with it, and
- * what it leaves behind when it ends by itself is not waited for.
- */
-const ending = (context: TerminalContext): Pick<RunOptions, 'signal' | 'closeMs' | 'endGroup'> => ({
-  signal: context.signal,
-  closeMs: CLOSE_MS,
-  endGroup: true,
-});
-
+/** Run one process of a change (`ending`). */
 const runChild = (
   context: TerminalContext,
   spec: SpawnSpec,
   options: Omit<RunOptions, 'signal' | 'closeMs' | 'endGroup'>
-): Promise<RunResult> => runToExit(context.spawn, spec, { ...options, ...ending(context) });
+): Promise<RunResult> => runToExit(context.spawn, spec, { ...options, ...ending(context.signal) });
 
 /**
  * Start a child, or one that failed to start where the system refused the file itself: Node
@@ -355,8 +359,8 @@ type KeptSet = {
   links: string;
   distribution: string;
   installer: Installer;
-  /** What the install may write: each distribution with its version. */
-  planned: Map<string, string>;
+  /** What the install may write: each distribution with its version. Not known before one that goes online. */
+  planned?: Map<string, string>;
   created?: string;
   lease: string;
   cleanupFailed?: true;
@@ -414,6 +418,11 @@ async function keepWheels(
  * restores from); one this change made that nothing installed from and native does not name is
  * released (`releaseKept`).
  *
+ * With `built`, the installer that built it, `requested` is a wheel Studio made of a repository
+ * (`buildFromCheckout`), whose install goes online. It is checked alone: its dependencies, by address
+ * too, are the installer's to fetch from there, and like those of a name or Git install they are
+ * looked at once they are installed.
+ *
  * @throws ExtensionFailure an import refusal, `INVALID_INPUT` for the CLI's own distributions, or
  * what `planInstall` throws
  */
@@ -422,7 +431,8 @@ async function keepSet(
   staged: string,
   requested: string,
   before: SiteSnapshot,
-  target: TerminalTarget
+  target: TerminalTarget,
+  built?: Installer
 ): Promise<KeptSet> {
   const work = path.dirname(staged);
   const cli = cliFacts(before);
@@ -436,7 +446,7 @@ async function keepSet(
   if (wanted && CLI_DISTRIBUTIONS.has(wanted.name))
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not installed or changed through this path']);
   if (wanted) check.problems.push(...problemsOf(wanted, cli.topLevel));
-  refuseProblems(check.problems);
+  refuseProblems(check.problems.filter(({ code }) => !built || code !== 'DIRECT_REFERENCE'));
   if (!wanted) throw new ExtensionFailure('INVALID_WHEEL');
   const wheels = new Map<WheelFacts, string>();
   // oxlint-disable-next-line no-await-in-loop -- one file at a time, as they were copied
@@ -444,19 +454,21 @@ async function keepSet(
   // What it writes is the installer's to say. Nothing undoes an install there: what a dependency
   // would replace or run is refused before it, like what the requested wheel would.
   await assertSameTarget(target);
-  const plan = await planInstall({
-    target,
-    requested: wanted,
-    wheels,
-    env: terminalEnvironment(context.base, context.platform, target, {
-      work,
-      offlineLinks: staged,
-      constraints: await cliConstraints(before, work, false),
-    }),
-    work,
-    run: (spec) => runChild(context, spec, { timeoutMs: context.timeouts.installerMs, tailLimit: PLAN_LIMIT }),
-    mask: scrubber(context.masks),
-  });
+  const plan = built
+    ? { installer: built, wheels: [] }
+    : await planInstall({
+        target,
+        requested: wanted,
+        wheels,
+        env: terminalEnvironment(context.base, context.platform, target, {
+          work,
+          offlineLinks: staged,
+          constraints: await cliConstraints(before, work, false),
+        }),
+        work,
+        run: (spec) => runChild(context, spec, { timeoutMs: context.timeouts.installerMs, tailLimit: PLAN_LIMIT }),
+        mask: scrubber(context.masks),
+      });
   refuseProblems(plan.wheels.flatMap((wheel) => problemsOf(wheel, cli.topLevel)));
   // Only what was named and checked goes on: the installer cannot reach another wheel.
   const pinned = [...new Set([wanted, ...plan.wheels])].toSorted((a, b) => (a.filename < b.filename ? -1 : 1));
@@ -520,7 +532,7 @@ async function keepSet(
     links: kept,
     distribution: wanted.name,
     installer: plan.installer,
-    planned: new Map(pinned.map(({ name, version }) => [name, version])),
+    ...(built ? {} : { planned: new Map(pinned.map(({ name, version }) => [name, version])) }),
     lease,
     ...(created ? { created: kept } : {}),
     ...(cleanupFailed ? { cleanupFailed: true as const } : {}),
@@ -724,25 +736,15 @@ type Prepared = {
   lease?: string;
   /** The staging copy of the wheel set could not be removed. */
   cleanupFailed?: true;
-  /** The kept wheel native is given: what must be installed when it is done. */
+  /** The commit Studio checked out and built the wheel from (`buildFromCheckout`). */
+  commit?: string;
+  /** The kept wheel native is given (`keepSet`): what must be installed when it is done. */
   wheel?: string;
   /** With `wheel`: the installer that was asked what it would write, which is the one native runs. */
   installer?: Installer;
   /** With `wheel`: every distribution the install may write, with its version (`planInstall`). */
   planned?: Map<string, string>;
 };
-
-/**
- * What this path does not offer, refused before anything runs. The installer never gets the
- * user's Git credentials (Studio #173): private Git, like a subdirectory, needs a checkout of
- * Studio's own that is then installed from, which terminal installs do not have yet.
- */
-function refuseUnsupported(context: TerminalContext, request: TerminalRequest): void {
-  if (request.action !== 'terminal_install' || request.source.kind !== 'git') return;
-  if (context.platform === 'win32') throw new ExtensionFailure('UNSUPPORTED_PLATFORM');
-  if (request.source.subdirectory !== undefined) throw new ExtensionFailure('TERMINAL_GIT_SUBDIRECTORY');
-  if (context.settings.settings.privateGit) throw new ExtensionFailure('TERMINAL_PRIVATE_GIT');
-}
 
 async function prepareInstall(
   context: TerminalContext,
@@ -753,27 +755,25 @@ async function prepareInstall(
   target: TerminalTarget
 ): Promise<Prepared> {
   const { source } = request;
+  /** What a kept set gives the install: what must and may be installed, its lease, what to clean up. */
+  const from = ({ wheel, distribution, installer, planned, lease, created, cleanupFailed }: KeptSet) => ({
+    wheel,
+    expected: distribution,
+    installer,
+    planned,
+    lease,
+    ...(created ? { kept: created } : {}),
+    ...(cleanupFailed ? { cleanupFailed } : {}),
+  });
   if (source.kind === 'file') {
-    const { wheel, links, distribution, installer, planned, created, lease, cleanupFailed } = await keepWheels(
-      context,
-      source,
-      work,
-      before,
-      target
-    );
+    const set = await keepWheels(context, source, work, before, target);
     // A file import runs offline (ADR 5.9): no index, dependencies from the kept set only, a
     // dead proxy. Native's own `--offline` is not given: with it native hands the installer
     // the indexes this CLI registered, credentials and all, on its command line.
     return {
-      native: ['extension', 'install', wheel, '--yes'],
-      wheel,
-      installer,
-      planned,
-      environment: { work, offlineLinks: links, constraints },
-      expected: distribution,
-      lease,
-      ...(created ? { kept: created } : {}),
-      ...(cleanupFailed ? { cleanupFailed } : {}),
+      native: ['extension', 'install', set.wheel, '--yes'],
+      environment: { work, offlineLinks: set.links, constraints },
+      ...from(set),
     };
   }
   const requirement = source.kind === 'index' ? indexRequirement(source) : undefined;
@@ -791,13 +791,33 @@ async function prepareInstall(
   try {
     const proxy = relay?.url ?? upstream?.proxy;
     const access: OnlineAccess = proxy === undefined ? {} : { proxy };
+    const environment = { work, online: { indexUrl, home, access }, constraints };
+    if (source.kind === 'git' && needsCheckout(source, context.settings.settings.privateGit)) {
+      const online = { indexUrl, home, access, relay };
+      const { wheel, installer, commit, cleanupFailed } = await buildFromCheckout(
+        context,
+        target,
+        source,
+        work,
+        online
+      );
+      const set = await keepSet(context, path.dirname(wheel), path.basename(wheel), before, target, installer);
+      return {
+        native: ['extension', 'install', set.wheel, '--yes'],
+        environment,
+        relay,
+        commit,
+        ...(cleanupFailed ? { cleanupFailed: true as const } : {}),
+        ...from(set),
+      };
+    }
     const native =
       source.kind === 'index'
         ? ['extension', 'install', indexTarget(source), '--index-url', indexUrl, '--yes']
         : ['extension', 'install', source.url, '--yes'];
     return {
       native,
-      environment: { work, online: { indexUrl, home, access }, constraints },
+      environment,
       relay,
       ...(requirement ? { expected: canonicalName(requirement.name) } : {}),
       ...(source.kind === 'git' ? { git: source } : {}),
@@ -821,6 +841,9 @@ function failureOf(run: RunResult, relay: ProxyRelay | undefined, remove: boolea
   if (run.code === 0 || (!remove && run.code === 3)) return undefined;
   if (relay?.credentialsRejected())
     return new ExtensionFailure('PROXY_CREDENTIALS_REJECTED', ['the proxy refused the credentials'], run.output);
+  // The installer has no Git access of the user's: what only it can find says so, as for Studio.
+  const dependency = remove ? undefined : dependencyNeedingGitAccess(run.output);
+  if (dependency !== undefined) return new ExtensionFailure('PRIVATE_GIT_DEPENDENCY', [dependency], run.output);
   return new ExtensionFailure(
     run.code === 2 || run.failedToStart ? 'INSTALLER_NOT_RUN' : 'INSTALLER_FAILED',
     [`${what} ended with exit code ${String(run.code)}`],
@@ -834,7 +857,9 @@ function scrubbed(context: TerminalContext, failure: ExtensionFailure): Extensio
   return new ExtensionFailure(
     failure.code,
     failure.detail.map(text),
-    failure.output === undefined ? undefined : text(failure.output)
+    failure.output === undefined ? undefined : text(failure.output),
+    failure.gitDiagnostic,
+    failure.gitStep
   );
 }
 
@@ -1167,7 +1192,11 @@ async function installOrRemove(
     // Nothing after the installer goes online; the relay and its token end here.
     await prepared.relay?.close();
   }
-  const result: TerminalChangeResult = { environmentId: target.id, changes: [] };
+  const result: TerminalChangeResult = {
+    environmentId: target.id,
+    ...(prepared.commit === undefined ? {} : { commit: prepared.commit }),
+    changes: [],
+  };
   const known: Before = { prepared, removed, before, guardedBefore, startupBefore };
   const judged = (ended: RunResult): Promise<Verdict> => {
     if (ended.code === null) delete result.exitCode;
@@ -1366,7 +1395,7 @@ async function selection(
       env: terminalEnvironment(context.base, context.platform, target, { work }),
       cwd: work,
       timeoutMs: context.timeouts.verifyMs,
-      ending: ending(context),
+      ending: ending(context.signal),
       mask: (text) => maskText(text, context.masks),
     },
     request.action === 'terminal_set_enabled' ? { key: request.key, enabled: request.enabled } : undefined
@@ -1434,6 +1463,7 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
     ...context,
     spawn: (spec) => started(spec, children),
     spawnInstaller: (spec) => started(spec, children, installers),
+    spawnOwn: (spec) => startChild(context.spawn, spec),
     leftovers: () => leftoversOf(installers),
     cleanups,
   };
@@ -1446,7 +1476,8 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
     return clean;
   };
   change.progress('checking');
-  refuseUnsupported(change, request);
+  if (request.action === 'terminal_install' && request.source.kind === 'git' && change.platform === 'win32')
+    throw new ExtensionFailure('UNSUPPORTED_PLATFORM');
   let target: TerminalTarget;
   try {
     target = await resolveTarget(request.environmentId, change.target);

@@ -34,12 +34,8 @@ type Props = {
   proxy: string | null;
   /** Choose a wheel on the host: the OS dialog in the app, the host file picker in the WebUI. */
   pickWheel: () => Promise<string | undefined>;
-  /**
-   * Installing into the user's terminal CLI (Studio #165): the masked location of that
-   * environment, and whether private Git is on. Git subdirectories, and any Git install while
-   * private Git is on, are not offered there yet and say so.
-   */
-  terminal?: { location: string; privateGit: boolean };
+  /** Installing into the user's terminal CLI (Studio #165): the masked location of that environment. */
+  terminal?: { location: string };
   onCancel: () => void;
   onSubmit: (source: ExtensionSource) => void;
 };
@@ -106,8 +102,7 @@ const InstallModal: React.FC<Props> = ({
     forgetUserParts();
     onCancel();
   };
-  const privateGitBlocks = terminal?.privateGit === true;
-  const gitBlocked = gitOff || !onlineAllowed || privateGitBlocks;
+  const gitBlocked = gitOff || !onlineAllowed;
   const source = ((): ExtensionSource | undefined => {
     const index = indexUrl.trim() ? { indexUrl: indexUrl.trim() } : {};
     if (tab === 'index' && onlineAllowed && name.trim())
@@ -116,7 +111,7 @@ const InstallModal: React.FC<Props> = ({
       return {
         kind: 'git',
         url: gitUrl.trim(),
-        ...(subdirectory.trim() && !terminal ? { subdirectory: subdirectory.trim() } : {}),
+        ...(subdirectory.trim() ? { subdirectory: subdirectory.trim() } : {}),
         ...index,
       };
     if (tab === 'file' && wheel.trim())
@@ -235,20 +230,13 @@ const InstallModal: React.FC<Props> = ({
               aria-label={t('settings.agentExtensions.install.gitUrl')}
               data-testid='install-git-url'
             />
-            {terminal && (
-              <Alert
-                type={privateGitBlocks ? 'warning' : 'info'}
-                // The helper's own refusals, said before it is asked.
-                content={t(failureKey(privateGitBlocks ? 'TERMINAL_PRIVATE_GIT' : 'TERMINAL_GIT_SUBDIRECTORY'))}
-                data-testid='install-terminal-git'
-              />
-            )}
             <Input
-              value={terminal ? '' : subdirectory}
+              value={subdirectory}
               onChange={setSubdirectory}
-              disabled={gitBlocked || terminal !== undefined}
+              disabled={gitBlocked}
               placeholder={t('settings.agentExtensions.install.subdirectoryPlaceholder')}
               aria-label={t('settings.agentExtensions.install.subdirectory')}
+              data-testid='install-subdirectory'
             />
             {!gitBlocked && indexField}
           </div>
