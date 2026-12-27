@@ -12,7 +12,9 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { _electron as electron, expect } from '@playwright/test';
+import enConversation from '../../../../packages/desktop/src/renderer/services/i18n/locales/en-US/conversation.json' with { type: 'json' };
 import httpBridge from '../../../../tests/e2e/helpers/httpBridge.ts';
+import { isolatedEnvironment, launchIsolatedElectron } from '../../../local-run/isolation.mjs';
 import { closeElectron, launchWithIdentity, verifyInstalledBackend } from '../verification.mjs';
 import * as client from './terminalClient.mjs';
 
@@ -25,15 +27,21 @@ assert.ok(python && output && executablePath, 'Use --python, --output and PROVID
 const slow = { timeout: 60_000 };
 const holder = client.expectedHolder();
 const target = `${process.platform}-${process.arch}`;
-const report = { status: 'failed', target, stage: 'launch', holder, rechecks: 0, checks: [] };
+const report = { status: 'failed', target, stage: 'launch', holder, rechecks: 0, checks: [], startedAtSecond: {} };
 // Saved at every step, because a launch failure inside Playwright can end this process at once.
 const save = () => fs.writeFileSync(path.join(output, 'session-holder.json'), JSON.stringify(report, null, 2) + '\n');
 save();
 function enter(stage) {
   report.stage = stage;
+  report.startedAtSecond[stage] = Math.round(performance.now() / 1000);
   save();
 }
 const passed = (check) => report.checks.push(check);
+function fail(error) {
+  report.status = 'failed';
+  report.error ??= String(error?.message ?? error).slice(0, 2000);
+  process.exitCode = 1;
+}
 
 const sandbox = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studio 세션-'));
 function folder(...names) {
@@ -41,35 +49,29 @@ function folder(...names) {
   fs.mkdirSync(directory, { recursive: true });
   return directory;
 }
-const [home, agent, workspace] = ['home', 'agent', 'workspace'].map((name) => folder(name));
+const [agent, workspace] = [folder('agent'), folder('workspace')];
 
-/** Keep the variables of the system. Drop everything that routes a provider or configures Aelix or Studio. */
-function isolatedEnvironment() {
-  const foreign =
-    /API_KEY|AUTH_TOKEN|ACCESS_TOKEN|BASE_URL|PROXY|^(AELIX|AIONUI|ANTHROPIC|OPENAI|AWS|GOOGLE|GEMINI|AZURE|OPENROUTER)_|^(DEBUG|PATH)$/i;
-  const system = process.env.SystemRoot ?? process.env.SYSTEMROOT;
-  return {
+// Both programs share one scratch home. Drop everything that routes a provider or configures Aelix or Studio.
+const foreign =
+  /API_KEY|AUTH_TOKEN|ACCESS_TOKEN|BASE_URL|PROXY|^(AELIX|AIONUI|ANTHROPIC|OPENAI|AWS|GOOGLE|GEMINI|AZURE|OPENROUTER)_|^(DEBUG|PATH)$/i;
+const system = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+const env = isolatedEnvironment(
+  sandbox,
+  {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !foreign.test(name))),
     PATH: process.platform === 'win32' ? `${system}\\System32;${system}` : '/usr/bin:/bin',
-    HOME: home,
-    USERPROFILE: home,
-    CFFIXED_USER_HOME: home,
-    XDG_CONFIG_HOME: folder('home', 'config'),
-    XDG_CACHE_HOME: folder('home', 'cache'),
-    APPDATA: folder('home', 'appdata'),
-    LOCALAPPDATA: folder('home', 'localappdata'),
     NO_PROXY: '127.0.0.1,localhost',
     AELIX_CODING_AGENT_DIR: agent,
-  };
-}
-const env = isolatedEnvironment();
-const settings = { 'update.autoCheck': false, 'network.offlineMode': true };
+  },
+  { overrides: false }
+);
+const settings = { 'update.autoCheck': false, 'network.offlineMode': true, language: 'en-US' };
 const encoded = Buffer.from(encodeURIComponent(JSON.stringify(settings))).toString('base64');
 fs.writeFileSync(path.join(folder('studio', 'config'), 'aionui-config.txt'), encoded);
 
 const model = await client.startModel();
 client.writeAgentFiles(agent, model.baseUrl);
-const saw = (prompt) => model.requests.some((request) => request.prompt === prompt);
+const requestFor = (prompt) => model.requests.find((request) => request.prompt === prompt);
 const markers = (texts) =>
   texts.map((text) => [...Object.entries(REPLIES).flat(), REFUSED].find((marker) => text.includes(marker)) ?? text);
 
@@ -105,7 +107,7 @@ async function clientGetsSession(file) {
   turn = client.startClientTurn({ python, file, workspace, env });
   let ended = false;
   void turn.done.then(() => (ended = true));
-  while (!ended && !saw('SESSION_TERMINAL_TURN')) await delay(50);
+  while (!ended && !requestFor('SESSION_TERMINAL_TURN')) await delay(50);
   return !ended;
 }
 
@@ -123,7 +125,7 @@ async function shareOneSession() {
   const conversation = `/conversation/${id}`;
   await goTo(conversation);
   await send('SESSION_STUDIO_FIRST');
-  const file = client.findSession(home);
+  const file = client.findSession(env.HOME);
 
   enter('client-while-studio-holds');
   assert.equal(await clientGetsSession(file), false, 'The client wrote to a session that Studio has open');
@@ -144,9 +146,7 @@ async function shareOneSession() {
   const bar = page.getByTestId('session-holder-bar');
   const recheck = bar.getByRole('button');
   await expect(bar).toBeVisible(slow);
-  const language = await page.evaluate(() => document.documentElement.lang);
-  const locale = path.join('packages/desktop/src/renderer/services/i18n/locales', language, 'conversation.json');
-  const texts = JSON.parse(fs.readFileSync(locale, 'utf8')).sessionHolder;
+  const texts = enConversation.sessionHolder;
   const checkAgain = async () => {
     report.rechecks++;
     const isAnswer = (response) => new URL(response.url()).pathname === `${route}/runtime/ensure`;
@@ -191,34 +191,37 @@ async function shareOneSession() {
   passed('client_turn_is_shown_once');
   await send('SESSION_STUDIO_NEXT');
   const [first, second] = Object.entries(REPLIES);
-  assert.deepEqual(markers(model.requests.at(-1).history), [...first, ...second]);
+  assert.deepEqual(markers(requestFor('SESSION_STUDIO_NEXT').history), [...first, ...second]);
   passed('next_turn_builds_on_the_client_turn');
 
   const session = client.readSession(file);
   assert.deepEqual(markers(session.prompts), Object.keys(REPLIES));
   assert.equal(session.oneLine, true, 'The session file has a second branch, so a turn is lost');
-  assert.equal(saw(REFUSED), false);
+  assert.equal(requestFor(REFUSED), undefined);
   passed('session_file_holds_every_turn_once_in_one_line');
 }
 
 try {
   const launched = await launchWithIdentity(
     (remaining) =>
-      electron.launch({
-        executablePath,
-        args: [],
-        cwd: sandbox,
-        env: {
-          ...env,
-          AIONUI_E2E_TEST: '1',
-          AIONUI_E2E_USER_DATA_DIR: path.join(sandbox, 'studio'),
-          AIONUI_DISABLE_DEVTOOLS: '1',
-          AIONUI_CDP_PORT: '0',
-          AIONUI_EXTENSIONS_PATH: folder('extensions'),
-          AIONUI_EXTENSION_STATES_FILE: path.join(sandbox, 'extension-states.json'),
+      launchIsolatedElectron(
+        electron,
+        {
+          executablePath,
+          args: [],
+          cwd: sandbox,
+          env: {
+            ...env,
+            AIONUI_E2E_TEST: '1',
+            AIONUI_DISABLE_DEVTOOLS: '1',
+            AIONUI_CDP_PORT: '0',
+            AIONUI_EXTENSIONS_PATH: folder('extensions'),
+            AIONUI_EXTENSION_STATES_FILE: path.join(sandbox, 'extension-states.json'),
+          },
+          timeout: Math.min(remaining, 60_000),
         },
-        timeout: Math.min(remaining, 60_000),
-      }),
+        sandbox
+      ),
     // Intel Mac runners need longer for the first window.
     { launchNumber: 1, record() {}, launchTimeoutMs: target === 'darwin-x64' ? 120_000 : 90_000 }
   );
@@ -236,14 +239,15 @@ try {
       throw new Error('The check took longer than 240 seconds');
     }),
   ]);
-  Object.assign(report, { status: 'passed', stage: 'done' });
+  report.status = 'passed';
+  enter('done');
 } catch (error) {
-  report.error = String(error?.message ?? error).slice(0, 2000);
+  fail(error);
   await page?.screenshot({ path: path.join(output, 'session-holder-failure.png') }).catch(() => {});
-  process.exitCode = 1;
 } finally {
   closing = true;
-  await closeElectron(app);
+  // This also fails when a local run changed the real home.
+  await closeElectron(app).catch(fail);
   turn?.child.kill();
   await model.close();
   save();
