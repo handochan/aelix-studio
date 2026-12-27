@@ -749,6 +749,18 @@ describe('useAcpMessage', () => {
     nowSpy.mockRestore();
   });
 
+  it.each([null, 'turn-1'])('shows a restarting agent as work only while a turn runs (turn: %s)', async (turn_id) => {
+    // The Host still puts the agent away when the user comes straight back to the chat.
+    vi.mocked(getConversationOrNull).mockResolvedValue({
+      runtime: { state: 'restarting', turn_id, is_processing: true },
+    } as never);
+    const { result } = renderHook(() => useAcpMessage('conv-1'));
+
+    await waitFor(() => expect(result.current.hasHydratedRunningState).toBe(true));
+    expect(result.current.aiProcessing).toBe(turn_id !== null);
+    expect(result.current.running).toBe(turn_id !== null);
+  });
+
   it('drops a stale turn start timestamp when hydration reports the conversation idle', async () => {
     vi.mocked(getConversationOrNull).mockResolvedValue(null);
 
