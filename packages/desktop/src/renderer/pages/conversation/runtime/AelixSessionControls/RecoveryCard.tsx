@@ -68,9 +68,7 @@ const RecoveryCard: React.FC<RecoveryCardProps> = ({
       className='flex flex-col gap-8px rounded-8px border border-solid border-b-base bg-fill-1 p-10px'
       data-testid='aelix-recovery-card'
     >
-      <div className='text-14px font-medium text-t-primary'>
-        {recoveryTitle(t, recovery.failure.status, recovery.failure.reason)}
-      </div>
+      <div className='text-14px font-medium text-t-primary'>{recoveryTitle(t, recovery.failure)}</div>
       <div className='text-12px text-t-secondary'>{t(`${KEY}.recovery.noResend`)}</div>
       <div className='text-12px text-t-secondary' data-testid='aelix-recovery-original'>
         {t(`${KEY}.recovery.original`, { profile: originalLabel })}

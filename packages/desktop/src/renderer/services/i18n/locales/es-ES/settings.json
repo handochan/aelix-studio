@@ -1825,6 +1825,8 @@
       "detached": "Abre primero esta conversación y luego vuelve para gestionar los ajustes del proyecto.",
       "stale": "La conversación se volvió a conectar. Recarga para continuar.",
       "busy": "Aelix está ocupado. Inténtalo de nuevo cuando esté inactivo.",
+      "notSent": "El cambio no se envió a Aelix, así que no se guardó nada. Si sigue ocurriendo, reconecta el agente en la conversación y guarda de nuevo.",
+      "undisplayable": "Este cambio es demasiado grande para mostrarlo para su aprobación, así que no se guardó nada. Guarda menos elementos a la vez.",
       "locked": "{{key}} está bloqueado y no se modificó.",
       "missing": "{{key}} ya no existe. Recarga y vuelve a elegir.",
       "readOnly": "Este ámbito es de solo lectura.",

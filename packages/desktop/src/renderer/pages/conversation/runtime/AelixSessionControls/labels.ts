@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ProfileDifference, ProfileRef } from '@/renderer/services/runtime/NativeResources';
+import type { ProfileDifference, ProfileRef, ResourceFailure } from '@/renderer/services/runtime/NativeResources';
 import type { TFunction } from 'i18next';
 
 export const KEY = 'conversation.aelixControls';
@@ -99,8 +99,10 @@ const RECOVERY_CAUSES = new Set([
 ]);
 
 /** Title key for the recovery card, by the cause the runtime reported. */
-export function recoveryTitle(t: TFunction, status: string, reason: string): string {
+export function recoveryTitle(t: TFunction, { status, reason, detail }: ResourceFailure): string {
   if (status === 'unknown') return t(`${KEY}.recovery.cause.unknown`);
+  // Aelix showed no card, so the user did not leave one unanswered.
+  if (detail) return t(`${KEY}.recovery.cause.undisplayable`);
   if (!RECOVERY_CAUSES.has(reason)) return t(`${KEY}.recovery.cause.other`);
   const key = reason.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
   return t(`${KEY}.recovery.cause.${key}`);

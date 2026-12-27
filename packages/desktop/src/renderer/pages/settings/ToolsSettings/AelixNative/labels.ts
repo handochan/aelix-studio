@@ -109,6 +109,8 @@ export function failureLabel(failure: ResourceFailure, label = ''): Label {
       return { key: `${PREFIX}.failure.invalid` };
     case 'refused':
       if (failure.reason === 'BUSY' || failure.reason === 'busy') return { key: `${PREFIX}.failure.busy` };
+      if (failure.reason === 'EXT_UNAVAILABLE') return { key: `${PREFIX}.failure.notSent` };
+      if (failure.detail) return { key: `${PREFIX}.failure.undisplayable` };
       if (failure.reason === 'SELECTION_LOCKED') return { key: `${PREFIX}.failure.locked`, values: { key } };
       if (failure.reason === 'SELECTION_MISSING') return { key: `${PREFIX}.failure.missing`, values: { key } };
       if (failure.reason === 'SCOPE_READONLY' || failure.reason === 'scope-readonly') {

@@ -80,8 +80,9 @@ test('development WebUI hands Node resolution the exact alternate bundle verifie
   const binary = path.join(directory, process.platform === 'win32' ? 'aelix-studio-host.exe' : 'aelix-studio-host');
   const verifyDefaultHostBundle = vi.fn();
   const startWebHost = vi.fn().mockResolvedValue({ backendPort: 55555, localUrl: 'http://127.0.0.1:33000' });
-  const signals = ['SIGINT', 'SIGTERM'] as const;
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   const oldListeners = Object.fromEntries(signals.map((signal) => [signal, process.listeners(signal)]));
+  const oldExits = process.listeners('exit');
   vi.stubEnv('AIONUI_BACKEND_BIN', undefined);
   vi.stubEnv('AIONUI_BACKEND_BUNDLED_DIR', alternate);
   vi.stubEnv('AIONUI_DATA_DIR', workDir);
@@ -103,11 +104,20 @@ test('development WebUI hands Node resolution the exact alternate bundle verifie
     expect(backend.resolveBackend()).toBe(binary);
     expect(verifyDefaultHostBundle).toHaveBeenCalledWith(directory, target);
     expect(app.bundledHostDirectory).toBe(directory);
+    // Each of these, also a closed terminal, stops the host and removes the scratch home.
+    await vi.waitFor(() =>
+      expect(signals.filter((signal) => process.listenerCount(signal) === oldListeners[signal].length)).toEqual([])
+    );
   } finally {
     for (const signal of signals) {
       for (const listener of process.listeners(signal)) {
         if (!oldListeners[signal].includes(listener)) process.removeListener(signal, listener);
       }
+    }
+    // The script removes its scratch home at process exit, which a test worker does not run.
+    for (const listener of process.listeners('exit').filter((added) => !oldExits.includes(added))) {
+      process.removeListener('exit', listener);
+      listener(0);
     }
     vi.unstubAllEnvs();
     vi.doUnmock('@aionui/web-host');

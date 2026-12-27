@@ -10,6 +10,7 @@ import { resolveStandaloneStudioUserDataPath, startWebHost } from '../../package
 import httpBridge from '../../tests/e2e/helpers/httpBridge.ts';
 import { observeProviderConversationStart } from './host-release/probes/providerConversationDiagnostics.mjs';
 import { boundedWait, closeElectron, launchWithIdentity, waitForProviderWindow } from './host-release/verification.mjs';
+import { assertSandboxHome } from '../local-run/isolation.mjs';
 
 const { httpGet, httpPost } = httpBridge;
 
@@ -17,6 +18,8 @@ const sandbox = process.env.PROVIDER_SANDBOX;
 const output = process.env.PROVIDER_OUTPUT;
 const driverPython = process.env.PROVIDER_DRIVER_PYTHON;
 assert.ok(sandbox && output && process.env.PROVIDER_ENDPOINT && driverPython);
+// Fail closed when run by hand: providerSmoke.py supplies the isolated environment and the home guard.
+assertSandboxHome(sandbox);
 const offlineProvider = process.env.STUDIO_PROVIDER_SCENARIO === 'offline-provider';
 const outputFile = (name) => path.join(output, offlineProvider ? `offline-${name}` : name);
 const firstWindowReport = { file: outputFile('first-window.json'), waits: [] };

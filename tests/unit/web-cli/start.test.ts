@@ -14,7 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn), spawnSync: vi.fn(() => ({ status: 0 })) };
 });
 
-const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const STANDALONE = '../../../packages/web-cli/src/index';
 const DEVELOPMENT = '../../../scripts/webui';
 
@@ -22,14 +22,19 @@ let directory: string;
 let events: string[];
 let exits: unknown[];
 let argv: string[];
+let environment: NodeJS.ProcessEnv;
 let handlers: Map<NodeJS.Signals, NodeJS.SignalsListener[]>;
+let exitHandlers: NodeJS.ExitListener[];
 
 beforeEach(async () => {
   vi.resetModules();
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-web-cli-'));
+  environment = { ...process.env };
+  // `bun run webui` names its directories by their real path.
+  directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'studio-web-cli-')));
   await fs.writeFile(path.join(directory, 'index.html'), '<!doctype html><title>Studio</title>');
   for (const [name, value] of Object.entries({
     AIONUI_DATA_DIR: path.join(directory, 'data'),
+    AIONUI_LOG_DIR: undefined,
     AIONUI_STATIC_DIR: directory,
     // Any existing file: the stand-in answers for the host binary.
     AIONUI_BACKEND_BIN: path.join(directory, 'index.html'),
@@ -46,6 +51,7 @@ beforeEach(async () => {
   }
   argv = process.argv;
   handlers = new Map(SIGNALS.map((signal) => [signal, process.listeners(signal)]));
+  exitHandlers = process.listeners('exit');
   exits = [];
   vi.spyOn(process, 'exit').mockImplementation((code) => void exits.push(code) as never);
 });
@@ -57,8 +63,15 @@ afterEach(async () => {
       if (!handlers.get(signal)!.includes(handler)) process.removeListener(signal, handler);
     }
   }
+  // At its exit, `bun run webui` removes the scratch home it ran with. A test worker goes on.
+  for (const handler of process.listeners('exit').filter((added) => !exitHandlers.includes(added))) {
+    process.removeListener('exit', handler);
+    handler(0);
+  }
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  for (const name of Object.keys(process.env)) if (!(name in environment)) delete process.env[name];
+  Object.assign(process.env, environment);
   await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -91,9 +104,15 @@ const listeners = (): string[] => events.filter((event) => event.startsWith('lis
 const at = (part: string): number => events.findIndex((event) => event.includes(part));
 
 describe.each([
-  { command: 'aelix-studio-web start', entry: STANDALONE, args: ['start'] },
-  { command: 'bun run webui', entry: DEVELOPMENT, args: [] },
-])('$command', ({ entry, args }) => {
+  { command: 'aelix-studio-web start', entry: STANDALONE, args: ['start'], reset: () => 'bun run resetpass' },
+  {
+    command: 'bun run webui',
+    entry: DEVELOPMENT,
+    args: [],
+    // Its default is a temporary profile, so the command names the data directory in use.
+    reset: () => `bun run resetpass --data-dir ${path.join(directory, 'data')}`,
+  },
+])('$command', ({ entry, args, reset }) => {
   it('gives a new operator a password before other devices can connect', async () => {
     const host = await run(entry, [...args, '--remote']);
     expect(at(`Generated initial admin password: ${host.password}`)).toBeGreaterThan(-1);
@@ -115,7 +134,7 @@ describe.each([
       replies.set('/api/webui/reset-password', { status: 500 });
     });
     expect(listeners()).toEqual(['listen 127.0.0.1', 'listen ::1']);
-    expect(at('resetpass')).toBeGreaterThan(-1);
+    expect(at(`run \`${reset()}\``)).toBeGreaterThan(-1);
     await stop(host);
   });
 });

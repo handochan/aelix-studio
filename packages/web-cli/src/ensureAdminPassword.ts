@@ -36,7 +36,7 @@ export type EnsureAdminPasswordOptions = {
   /**
    * Command to show in fallback hints ("Forgot the password? Stop WebUI, then run ..."). Varies
    * by launch context — packaged tarball = `aelix-studio-web resetpass`, in-repo dev
-   * = `bun run resetpass`. Defaults to the packaged form.
+   * = `bun run resetpass --data-dir <directory>`. Defaults to the packaged form.
    */
   resetCommand?: string;
 };

@@ -1825,6 +1825,8 @@
       "detached": "Open this conversation first, then come back to manage project settings.",
       "stale": "The conversation reconnected. Reload to continue.",
       "busy": "Aelix is busy. Try again when it is idle.",
+      "notSent": "The change was not sent to Aelix, so nothing was saved. If this keeps happening, reconnect the agent in the conversation, then save again.",
+      "undisplayable": "This change is too large to show for approval, so nothing was saved. Save fewer items at a time.",
       "locked": "{{key}} is locked and was not changed.",
       "missing": "{{key}} no longer exists. Reload and choose again.",
       "readOnly": "This scope is read-only.",
