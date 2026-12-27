@@ -599,6 +599,7 @@
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
     "midturnBlockedSendHint": "目前 Agent 正在處理，暫時不能直接傳送。可以先存到草稿箱，稍後傳送。",
+    "approvalBlocked": "有核准要求正在等待回應。請先回應，或將此訊息存到草稿箱。",
     "addToQueueBusyHint": "先存到草稿箱，稍後傳送。"
   },
   "contextUsage": {

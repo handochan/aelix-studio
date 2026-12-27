@@ -924,6 +924,7 @@ export type I18nKey =
   | 'conversation.commandQueue.addToQueue'
   | 'conversation.commandQueue.addToQueueBusyHint'
   | 'conversation.commandQueue.addToQueueShortcut'
+  | 'conversation.commandQueue.approvalBlocked'
   | 'conversation.commandQueue.cancelEdit'
   | 'conversation.commandQueue.clear'
   | 'conversation.commandQueue.clearConfirmContent'

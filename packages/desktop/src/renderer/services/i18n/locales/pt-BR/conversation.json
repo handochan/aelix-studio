@@ -604,7 +604,8 @@
     "midturnBlocked": "Não é possível interromper enquanto este agente está respondendo. Use Adicionar à caixa de rascunhos.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Este agente ainda está trabalhando, então a mensagem não pode ser enviada diretamente. Adicione-a à caixa de rascunhos e envie-a mais tarde.",
+    "approvalBlocked": "Um pedido de aprovação aguarda resposta. Responda primeiro ou adicione esta mensagem à caixa de rascunhos.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {

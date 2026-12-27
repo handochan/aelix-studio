@@ -606,7 +606,8 @@
     "midturnBlocked": "Втручання не підтримується, поки цей агент відповідає. Використайте «Додати до чернеток».",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Цей агент ще працює, тому повідомлення не можна надіслати напряму. Додайте його до чернеток і надішліть пізніше.",
+    "approvalBlocked": "Запит на підтвердження чекає на відповідь. Спочатку дайте відповідь або додайте це повідомлення до чернеток.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {

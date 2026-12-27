@@ -598,7 +598,8 @@
     "midturnBlocked": "وقتی این عامل در حال پاسخ‌دهی است، مداخله پشتیبانی نمی‌شود. در عوض از «افزودن به جعبه پیش‌نویس» استفاده کنید.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "این عامل هنوز در حال کار است، بنابراین نمی‌توان پیام را مستقیم فرستاد. آن را به جعبه پیش‌نویس اضافه کنید و بعداً بفرستید.",
+    "approvalBlocked": "یک درخواست تأیید منتظر پاسخ است. ابتدا به آن پاسخ دهید یا این پیام را به جعبه پیش‌نویس اضافه کنید.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {

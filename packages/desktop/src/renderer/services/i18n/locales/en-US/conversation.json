@@ -599,6 +599,7 @@
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
     "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "approvalBlocked": "An approval request is waiting. Answer it first, or save this message to Draft box.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {

@@ -606,7 +606,8 @@
     "midturnBlocked": "Вставка сообщений не поддерживается, пока этот агент отвечает. Используйте «Добавить в черновики».",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Этот агент ещё работает, поэтому сообщение нельзя отправить напрямую. Добавьте его в черновики и отправьте позже.",
+    "approvalBlocked": "Запрос подтверждения ждёт ответа. Сначала ответьте на него или добавьте это сообщение в черновики.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {

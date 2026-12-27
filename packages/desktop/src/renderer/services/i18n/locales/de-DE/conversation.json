@@ -599,7 +599,8 @@
     "midturnBlocked": "Ein Einwurf wird nicht unterstützt, während dieser Agent antwortet. Verwende stattdessen „Zum Entwurfsfach hinzufügen“.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Dieser Agent arbeitet noch, daher kann die Nachricht nicht direkt gesendet werden. Füge sie zum Entwurfsfach hinzu und sende sie später.",
+    "approvalBlocked": "Eine Freigabeanfrage wartet auf Antwort. Beantworte sie zuerst oder füge diese Nachricht zum Entwurfsfach hinzu.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {
