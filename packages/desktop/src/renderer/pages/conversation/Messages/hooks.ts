@@ -30,6 +30,7 @@ import {
   getPageRowKey,
   hasNewWords,
   isOpen,
+  isStoreBehind,
   showStoredMessages,
 } from './acp/storedMessages';
 import {
@@ -997,6 +998,8 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   const refreshRef = useRef(0);
   // The list can differ from what is stored. The end of the next turn puts it right.
   const isOutdatedRef = useRef(false);
+  // Words of a reply have arrived, but not its end.
+  const isWritingRef = useRef(false);
   const loadMessages = useCallback(async (): Promise<TMessage[]> => {
     const refresh = refreshRef.current;
     const result = await loadLatestConversationMessages(key, {
@@ -1070,7 +1073,8 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
 
   /**
    * Show what is stored, as if the chat had been opened again. While a turn runs or a card waits, nothing changes: what
-   * the list has from the stream is ahead of the store. The end of the turn brings the rest.
+   * the list has from the stream is ahead of the store. The end of the turn brings the rest. The same goes for a reply
+   * that background results start, which is no turn for the host.
    */
   const refreshMessages = useCallback(
     async (isAfterTurn = false): Promise<void> => {
@@ -1083,13 +1087,15 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       let shownAtRequest = listRef.current;
       update((list) => (shownAtRequest = list));
       // This window can have missed the start or the end of a turn, so only the host knows.
-      const isRunning = isConversationProcessing(await getConversationOrNull(key));
+      const conversation = await getConversationOrNull(key);
       if (refresh !== refreshRef.current) return;
-      if (isRunning) return addHistory();
+      if (isConversationProcessing(conversation)) return addHistory();
 
       const { newest, top, stored } = await readStoredMessages();
       if (refresh !== refreshRef.current) return;
       if (hasNewWords(listRef.current, shownAtRequest)) return addHistory();
+      const canWrite = isWritingRef.current && conversation?.runtime?.has_task;
+      if (canWrite && isStoreBehind(stored, listRef.current)) return;
 
       const { gapAfterId, hasMoreBefore } = paginationRef.current;
       const reachesStart = !top.has_more_before;
@@ -1119,6 +1125,14 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     },
     [addHistory, key, readStoredMessages, setPagination, update]
   );
+
+  const endTurn = useCallback(() => {
+    isWritingRef.current = false;
+    if (!agentKeepsHistory || !isOutdatedRef.current) return;
+    void refreshMessages(true).catch(() => {
+      console.error('[useMessageLstCache] Failed to refresh messages after the turn ended');
+    });
+  }, [agentKeepsHistory, refreshMessages]);
 
   useEffect(() => {
     if (!key) return;
@@ -1163,6 +1177,16 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       stopReconnected();
     };
   }, [agentKeepsHistory, key, refreshMessages, setLoading]);
+
+  useEffect(() => {
+    if (!key || !agentKeepsHistory) return;
+    return ipcBridge.conversation.responseStream.on(({ conversation_id, type }) => {
+      if (conversation_id !== key) return;
+      if (type === 'content' || type === 'text' || type === 'thinking') isWritingRef.current = true;
+      // The only end of a reply that is no turn for the host. All its words are stored by then.
+      else if (type === 'finish' || type === 'error') endTurn();
+    });
+  }, [agentKeepsHistory, endTurn, key]);
 
   useEffect(() => {
     if (!key) {
@@ -1249,13 +1273,9 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
         });
       }
 
-      if (agentKeepsHistory && isOutdatedRef.current) {
-        void refreshMessages(true).catch(() => {
-          console.error('[useMessageLstCache] Failed to refresh messages after the turn ended');
-        });
-      }
+      endTurn();
     });
-  }, [agentKeepsHistory, key, loadMessages, refreshMessages]);
+  }, [endTurn, key, loadMessages]);
 };
 
 export const beforeUpdateMessageList = (fn: (list: TMessage[]) => TMessage[]) => {

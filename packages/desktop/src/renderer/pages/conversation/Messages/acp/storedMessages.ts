@@ -139,6 +139,21 @@ export function hasNewWords(list: TMessage[], shownAtRequest: TMessage[]): boole
   });
 }
 
+/**
+ * True when the store lacks words of the newest reply in the list, because the
+ * host stores a text only now and then, and a thinking block at its end. If the
+ * agent has loaded its session since, the reply is over and has a new row.
+ */
+export function isStoreBehind(stored: TMessage[], list: TMessage[]): boolean {
+  const reply = list.findLast((message) => wordsOf(message) !== undefined);
+  if (!reply || isReplayed(reply)) return false;
+  const row = stored.find((message) => getStoredRowKey(message) === getStoredRowKey(reply));
+  if (row) return row.status === 'work';
+  const positions = findInList(stored, list);
+  const known = positions.findIndex((position) => position >= 0);
+  return known >= 0 && !stored.some((message, index) => index > known && isReplayed(message) && positions[index] < 0);
+}
+
 type StoredMessages = {
   /** The list when the host was asked whether a turn runs. */
   shownAtRequest: TMessage[];

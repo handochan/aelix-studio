@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   page: vi.fn(),
   /** What the host says. A window can have missed the start or the end of a turn. */
   isRunning: false,
+  hasTask: true,
+  frame: undefined as undefined | ((frame: { conversation_id: string; type: string }) => void),
   reconnected: undefined as undefined | (() => void),
   userCreated: undefined as undefined | ((message: unknown) => void),
   turnCompleted: undefined as undefined | ((turn: unknown) => void),
@@ -25,7 +27,8 @@ vi.mock('@/common', () => {
     ipcBridge: {
       conversation: {
         ensureRuntime: { invoke: mocks.ensure },
-        get: { invoke: async () => ({ runtime: { is_processing: mocks.isRunning } }) },
+        get: { invoke: async () => ({ runtime: { is_processing: mocks.isRunning, has_task: mocks.hasTask } }) },
+        responseStream: { on: (listener: typeof mocks.frame) => ((mocks.frame = listener), () => {}) },
         userCreated: { on: (listener: (message: unknown) => void) => ((mocks.userCreated = listener), () => {}) },
         statusChanged: silent,
         turnCompleted: { on: (listener: (turn: unknown) => void) => ((mocks.turnCompleted = listener), () => {}) },
@@ -201,7 +204,19 @@ const frame = (type: string, msg_id: string, data: unknown) =>
     created_at: (clock += 1_000),
   } as never);
 const stream = async (chat: Chat, type: string, msg_id: string, data: unknown) => {
-  act(() => chat.current.merge(frame(type, msg_id, data)));
+  act(() => {
+    mocks.frame?.({ conversation_id: CONVERSATION_ID, type });
+    chat.current.merge(frame(type, msg_id, data));
+  });
+  await settle();
+};
+/** The end of a reply. A turn of the user has another one behind it. */
+const finish = async () => {
+  act(() => mocks.frame?.({ conversation_id: CONVERSATION_ID, type: 'finish' }));
+  await settle();
+};
+const reconnect = async () => {
+  act(() => mocks.reconnected?.());
   await settle();
 };
 /** Finished tool calls of the running turn. */
@@ -231,6 +246,7 @@ const send = async (id: string, content: string) => {
   await settle();
 };
 const endTurn = async () => {
+  await finish();
   mocks.isRunning = false;
   act(() => mocks.turnCompleted?.({ session_id: CONVERSATION_ID, turn_id: 'turn' }));
   await settle();
@@ -248,6 +264,7 @@ describe('messages that the agent keeps', () => {
     mocks.page.mockReset().mockImplementation(async (params: Query) => query(params));
     resetEnsureConversationRuntimeStateForTests();
     mocks.isRunning = false;
+    mocks.hasTask = true;
     clock = 0;
     stored = [];
     store(...earlier);
@@ -434,10 +451,7 @@ describe('messages that the agent keeps', () => {
 
     it.each([
       ['when the turn ends', endTurn],
-      [
-        'when the connection is back',
-        async () => ((mocks.isRunning = false), act(() => mocks.reconnected?.()), settle()),
-      ],
+      ['when the connection is back', async () => ((mocks.isRunning = false), reconnect())],
     ])('adds what a lost connection swallowed %s', async (_name, comeBack) => {
       const chat = await openChat();
       await send('question-2', 'Do it');
@@ -460,8 +474,7 @@ describe('messages that the agent keeps', () => {
       await stream(chat, 'thinking', 'turn', { content: 'Compare', status: 'thinking' });
       mocks.isRunning = false;
       load([...replayedEarlier, replayed('e', 'Do it', 'right'), replayed('f', 'Done.')]);
-      act(() => mocks.reconnected?.());
-      await settle();
+      await reconnect();
       const list = ['Question', 'Answer', 'Do it', 'Done.'];
       expect(shown(chat)).toEqual(list);
       await stream(chat, 'thinking', 'turn', { content: '', status: 'done', duration: 5 });
@@ -569,6 +582,73 @@ describe('messages that the agent keeps', () => {
       await refresh();
       await endTurn();
       expect(shown(chat).slice(3)).toEqual(['First I look. Then I fix them.', 'acp_permission']);
+    });
+  });
+
+  describe('while the agent answers to background results, which is no turn for the host', () => {
+    const thinking = (content: string, status: string) =>
+      ({ ...text('notice'), type: 'thinking', content: { content, status } }) as TMessage;
+
+    it.each([
+      [
+        'a reply',
+        'content',
+        'Both are done.',
+        [unfinished(text('notice', 'Both'))],
+        text('notice', 'Both are done. Next?'),
+      ],
+      ['the start of a reply', 'content', 'Both', [], text('notice', 'Both are done.')],
+      [
+        'a thinking block',
+        'thinking',
+        { content: 'Compare', status: 'thinking' },
+        [],
+        thinking('Compare both.', 'done'),
+      ],
+    ])(
+      'keeps %s when the connection is back, and completes it at its end',
+      async (_name, type, words, partly, whole) => {
+        const chat = await openChat();
+        await stream(chat, type, 'notice', words);
+        store(...partly);
+        const { messages } = chat.current;
+        await reconnect();
+        expect(chat.current.messages).toBe(messages);
+
+        stored = stored.slice(0, earlier.length);
+        store(whole);
+        await finish();
+        expect(shown(chat)).toEqual(['Question', 'Answer', label(whole)]);
+      }
+    );
+
+    it('shows the whole reply when the chat has missed its end', async () => {
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both');
+      store(text('notice', 'Both are done.'));
+      await reconnect();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Both are done.']);
+    });
+
+    it.each([
+      ['for the first time', []],
+      ['again', replayedEarlier],
+    ])('shows it once when the agent has loaded its session %s since', async (_name, before) => {
+      if (before.length) load(before);
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both');
+      load([...replayedEarlier, replayed('e', 'Both are done.')]);
+      await reconnect();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Both are done.']);
+    });
+
+    it('shows what is stored when the agent is gone', async () => {
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both are');
+      store(unfinished(text('notice', 'Both')));
+      mocks.hasTask = false;
+      await reconnect();
+      expect(shown(chat)).toEqual(['Question', 'Answer', 'Both']);
     });
   });
 
