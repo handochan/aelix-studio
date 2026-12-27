@@ -124,12 +124,97 @@ async function readBoundedJson(response: Response, limit: number): Promise<JsonB
   }
 }
 
-/** Use the normal desktop credential or WebUI cookie without the generic bridge's logging and replay. */
+/** The Host takes four calls of one session at a time. It refuses the next one with 429 and passes nothing on. */
+const MAX_CALLS = 4;
+/** Reads leave a place free, so that a message or a stop does not wait for them. */
+const MAX_READS = 3;
+/** These methods only read. Any other call may change something. */
+const READS = /\/(?:list|show|events|lookup|state|image-state|image-read)$/;
+/** How often a refused read is repeated. */
+const MAX_READ_RETRIES = 5;
+
+type SessionCalls = { active: number; reads: number; waitingWrites: (() => void)[]; waitingReads: (() => void)[] };
+/** The calls of each session, from all parts of its chat in this window. */
+const sessionCalls = new Map<string, SessionCalls>();
+
+function takePlace(calls: SessionCalls, isRead: boolean): boolean {
+  if (calls.active >= MAX_CALLS || (isRead && calls.reads >= MAX_READS)) return false;
+  calls.active += 1;
+  if (isRead) calls.reads += 1;
+  return true;
+}
+
+/** Send one call of a session as soon as it has a place among the others. A waiting write goes before all reads. */
+async function sendInTurn(
+  path: string,
+  isRead: boolean,
+  lifetime: AbortSignal | undefined,
+  send: () => Promise<RelayReply>
+): Promise<RelayReply> {
+  const calls = sessionCalls.get(path) ?? { active: 0, reads: 0, waitingWrites: [], waitingReads: [] };
+  sessionCalls.set(path, calls);
+  if (!takePlace(calls, isRead)) {
+    await new Promise<void>((start) => (isRead ? calls.waitingReads : calls.waitingWrites).push(start));
+  }
+  let hasPlace = true;
+  const leave = () => {
+    if (!hasPlace) return;
+    hasPlace = false;
+    calls.active -= 1;
+    if (isRead) calls.reads -= 1;
+    while (calls.waitingWrites.length > 0 && takePlace(calls, false)) calls.waitingWrites.shift()?.();
+    while (calls.waitingReads.length > 0 && takePlace(calls, true)) calls.waitingReads.shift()?.();
+    if (calls.active === 0) sessionCalls.delete(path);
+  };
+  // A closed chat gives its places back at once. The Host keeps them until the agent has answered, so a chat that is
+  // opened again right away can still be refused.
+  lifetime?.addEventListener('abort', leave, { once: true });
+  try {
+    return await send();
+  } finally {
+    lifetime?.removeEventListener('abort', leave);
+    leave();
+  }
+}
+
+/**
+ * Use the normal desktop credential or WebUI cookie without the generic bridge's logging and replay.
+ *
+ * All parts of a chat share the Host's limit for calls to the agent, so their calls take turns here. Other windows
+ * share it, too. A read that the Host refused for its limit is repeated for as long as `isWanted` says so. A write is
+ * never repeated: the user decides whether it still makes sense.
+ */
 export async function requestRelay(
   path: string,
   body?: string,
   lifetime?: AbortSignal,
-  maxResponseBytes?: number
+  maxResponseBytes?: number,
+  isWanted?: () => boolean
+): Promise<RelayReply> {
+  const send = () => sendRelay(path, body, lifetime, maxResponseBytes);
+  // Discovery and byte grants are no calls to the agent.
+  const call =
+    body !== undefined && path.endsWith('/acp-extensions')
+      ? (JSON.parse(body) as Pick<RelayCall, 'method'>)
+      : undefined;
+  const isRead = body === undefined || (call !== undefined && READS.test(call.method));
+  for (let retries = 0; ; retries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one request at a time
+    const reply = await (call ? sendInTurn(path, isRead, lifetime, send) : send());
+    const isRefused = reply.kind === 'failure' && reply.failure.status === 429;
+    if (!isRefused || !isRead || retries === MAX_READ_RETRIES || !isWanted?.()) return reply;
+    const wait = reply.failure.retryAfterMs ?? 1_000;
+    // oxlint-disable-next-line no-await-in-loop -- the Host says when
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (!isWanted()) return reply;
+  }
+}
+
+async function sendRelay(
+  path: string,
+  body: string | undefined,
+  lifetime: AbortSignal | undefined,
+  maxResponseBytes: number | undefined
 ): Promise<RelayReply> {
   const headers: Record<string, string> = {};
   if (body !== undefined) {

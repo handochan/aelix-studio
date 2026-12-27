@@ -161,7 +161,7 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
   async function discover(): Promise<ResourceResult<SessionCapabilities>> {
     if (owner.aborted) return staleBinding();
     const run = ++discovery;
-    const reply = await requestRelay(path, undefined, owner, RELAY_RESPONSE_BYTES);
+    const reply = await requestRelay(path, undefined, owner, RELAY_RESPONSE_BYTES, () => run === discovery);
     if (owner.aborted || run !== discovery) return staleBinding();
     if (reply.kind === 'failure') {
       clearBinding();
@@ -213,7 +213,8 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
     if (unavailable) return unavailable;
     const body = JSON.stringify({ bindingId: context.source.bindingId, method: methods[method], payload });
     if (byteLength(body) > RELAY_REQUEST_BYTES) return failure('invalid-input', 'EXT_TOO_LARGE');
-    const reply = await requestRelay(path, body, context.lifetime.signal, RELAY_RESPONSE_BYTES);
+    const isWanted = () => context === binding;
+    const reply = await requestRelay(path, body, context.lifetime.signal, RELAY_RESPONSE_BYTES, isWanted);
     if (context !== binding || owner.aborted) {
       return mutation ? failure('unknown', 'EXT_STALE_BINDING', 'lookup-and-refresh') : staleBinding();
     }
@@ -372,7 +373,8 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
       if (owner.aborted) return { outcome: staleBinding() };
       const fresh =
         report.refresh?.status === 'success' && refreshedBinding !== binding ? staleBinding() : report.refresh;
-      const notSent = outcome.status === 'refused' && outcome.reason === 'EXT_UNAVAILABLE';
+      const notSent =
+        outcome.status === 'refused' && (outcome.reason === 'EXT_UNAVAILABLE' || outcome.reason === 'EXT_RATE_LIMITED');
       if (binding !== context && !notSent && outcome.status !== 'stale' && outcome.status !== 'detached') {
         return {
           outcome: failure('unknown', 'EXT_STALE_BINDING', 'lookup-and-refresh'),

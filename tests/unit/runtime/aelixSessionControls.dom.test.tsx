@@ -1094,8 +1094,11 @@ describe('Aelix conversation controls: writes around a manual approval', () => {
     expect(postsOf(LOOKUP)).toHaveLength(0);
   });
 
-  it('says tools were not sent without sending them again', async () => {
-    replies.set(SET_TOOLS, () => failure(409, 'EXT_UNAVAILABLE'));
+  it.each([
+    [409, 'EXT_UNAVAILABLE'],
+    [429, 'EXT_RATE_LIMITED'],
+  ])('says tools were not sent without sending them again (%i %s)', async (status, code) => {
+    replies.set(SET_TOOLS, () => failure(status, code));
     render(<Routed />);
     await settle();
     await openPanel('tools');
@@ -1107,6 +1110,26 @@ describe('Aelix conversation controls: writes around a manual approval', () => {
     expect(screen.getByTestId('aelix-tools-pill')).toHaveTextContent(`${K}.tools.inherited`);
     expect(postsOf(SET_TOOLS)).toHaveLength(1);
     expect(postsOf(LOOKUP)).toHaveLength(0);
+  });
+
+  it.each([
+    [409, 'EXT_UNAVAILABLE'],
+    [429, 'EXT_RATE_LIMITED'],
+  ])('says a profile was not sent, also when another runtime takes over (%i %s)', async (status, code) => {
+    replies.set(USE, () => {
+      const next = fixture<{ data: { bindingId: string } }>('relay-discovery', '/response/body');
+      next.data.bindingId = 'b-next';
+      discovery = () => Response.json(next);
+      replies.set(LIST, () => {
+        replies.delete(LIST);
+        return failure(409, 'EXT_STALE_BINDING');
+      });
+      return failure(status, code);
+    });
+    await applyWriter();
+
+    expect(screen.getByTestId('aelix-controls-notice')).toHaveTextContent(`${K}.notice.notSent`);
+    expect(postsOf(USE)).toHaveLength(1);
   });
 
   it('says a replaced binding was read again, as before', async () => {

@@ -75,6 +75,7 @@ export function extensionNotice(
     case 'busy':
       return { tone: 'warning', key: outcome.cause === 'children-running' ? 'extensionAgentsRunning' : 'busy' };
     case 'EXT_UNAVAILABLE':
+    case 'EXT_RATE_LIMITED':
       return { tone: 'warning', key: 'notSent' };
     case 'profile-changed':
       return { tone: 'warning', key: 'extensionProfileChanged', values };
