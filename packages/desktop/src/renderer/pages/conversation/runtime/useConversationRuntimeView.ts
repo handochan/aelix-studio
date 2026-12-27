@@ -34,7 +34,7 @@ import {
   type ConversationRuntimeSendFailure,
 } from './conversationRuntimeViewStore';
 
-type UseConversationRuntimeViewReturn = {
+export type UseConversationRuntimeViewReturn = {
   view: ConversationRuntimeView;
   hydrated: boolean;
   state: ConversationRuntimeView['state'];
@@ -42,6 +42,8 @@ type UseConversationRuntimeViewReturn = {
   canSendMessage: boolean;
   activeTurnId: string | null;
   supportsMidturnDelivery: boolean;
+  /** Read the Host's summary again, for a change it does not push. Undefined once this view is gone. */
+  refreshRuntime: () => Promise<ConversationRuntimeView | undefined>;
   refreshMissingRuntime: () => Promise<ConversationRuntimeView>;
   markSendStarted: () => void;
   markSendAccepted: (turn_id: string, runtime: TConversationRuntimeSummary, msg_id?: string) => void;
@@ -129,12 +131,18 @@ export const useConversationRuntimeView = (conversation_id: string): UseConversa
     };
   }, [conversation_id, getSnapshot]);
 
-  const refreshMissingRuntime = useCallback(async () => {
-    const view = getSnapshot();
+  const refreshRuntime = useCallback(async () => {
     const mounted = reader.current;
-    if ((!view.hydrated || !view.hasBackendRuntime) && mounted?.id === conversation_id) await mounted.read();
+    if (mounted?.id !== conversation_id) return undefined;
+    await mounted.read();
     return getSnapshot();
   }, [conversation_id, getSnapshot]);
+
+  const refreshMissingRuntime = useCallback(async () => {
+    const view = getSnapshot();
+    if (!view.hydrated || !view.hasBackendRuntime) await refreshRuntime();
+    return getSnapshot();
+  }, [getSnapshot, refreshRuntime]);
 
   useEffect(() => {
     if (!conversation_id) {
@@ -233,6 +241,7 @@ export const useConversationRuntimeView = (conversation_id: string): UseConversa
     canSendMessage: view.canSendMessage,
     activeTurnId: view.activeTurnId,
     supportsMidturnDelivery: view.supportsMidturnDelivery,
+    refreshRuntime,
     refreshMissingRuntime,
     markSendStarted,
     markSendAccepted,

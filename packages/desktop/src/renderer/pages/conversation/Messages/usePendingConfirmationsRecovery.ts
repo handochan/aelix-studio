@@ -14,7 +14,7 @@ import {
   type TMessage,
 } from '@/common/chat/chatLib';
 import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useUpdateMessageList } from './hooks';
 
 export const pendingConfirmationMsgId = (confirmationId: string) => `confirmation:${confirmationId}`;
@@ -140,14 +140,21 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   };
 }
 
-export function usePendingConfirmationsRecovery(conversation_id: string) {
+/**
+ * Keep the pending cards in the message list. Returns whether a manual approval card is waiting, or
+ * undefined until the Host's list or a live card has said so.
+ */
+export function usePendingConfirmationsRecovery(conversation_id: string): boolean | undefined {
   const updateMessageList = useUpdateMessageList();
+  const [manualCards, setManualCards] = useState<readonly string[]>();
 
   useEffect(() => {
+    setManualCards(undefined);
     if (!conversation_id) return;
     return watchPendingConfirmations(conversation_id, {
       list: (confirmations, arrived) => {
         const pending = new Set([...arrived, ...confirmations.map(({ call_id }) => call_id)]);
+        setManualCards([...pending].filter(isStudioManualCallId));
         updateMessageList((messages) => {
           const next = messages.filter(
             (msg) =>
@@ -163,13 +170,20 @@ export function usePendingConfirmationsRecovery(conversation_id: string) {
           return next;
         });
       },
-      remove: (id) => updateMessageList((list) => removePermissionMessage(list, { id, call_id: id })),
-      arrive: (confirmation) =>
+      remove: (id) => {
+        setManualCards((cards) => cards?.filter((card) => card !== id));
+        updateMessageList((list) => removePermissionMessage(list, { id, call_id: id }));
+      },
+      arrive: (confirmation) => {
+        setManualCards((cards = []) => [...cards, confirmation.call_id]);
         updateMessageList((list) =>
           hasPermissionMessageForCallId(list, confirmation.call_id)
             ? list
             : [...list, buildPendingConfirmationMessage(conversation_id, confirmation)]
-        ),
+        );
+      },
     });
   }, [conversation_id, updateMessageList]);
+
+  return manualCards && manualCards.length > 0;
 }

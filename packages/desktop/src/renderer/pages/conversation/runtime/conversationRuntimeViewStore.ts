@@ -107,6 +107,17 @@ export const createDefaultConversationRuntimeView = (conversation_id: string): C
   supportsMidturnDelivery: false,
 });
 
+/**
+ * The Host is idle but takes no prompt. It reports this only after a Stop whose cancellation it could not
+ * confirm, and only a restarted agent clears it.
+ */
+export const requiresAgentRestart = ({
+  hasBackendRuntime,
+  state,
+  isProcessing,
+  canSendMessage,
+}: ConversationRuntimeView): boolean => hasBackendRuntime && state === 'idle' && !isProcessing && !canSendMessage;
+
 const summarizeView = (view: ConversationRuntimeView): Record<string, unknown> => ({
   conversation_id: view.conversation_id,
   activeTurnId: view.activeTurnId,

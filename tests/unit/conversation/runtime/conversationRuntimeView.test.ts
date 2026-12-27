@@ -23,6 +23,7 @@ import {
   localStopAcknowledgedConversationRuntimeView,
   localStopRequested,
   localStopRequestedConversationRuntimeView,
+  requiresAgentRestart,
   resetConversationRuntimeViewStoreForTest,
   turnCompleted,
   turnCompletedConversationRuntimeView,
@@ -600,6 +601,23 @@ describe('conversationRuntimeViewStore', () => {
     );
 
     expect(view.canSendMessage).toBe(false);
+  });
+
+  it('asks for a restart only when the idle host refuses prompts', () => {
+    const view = (overrides: Partial<TConversationRuntimeSummary>) =>
+      hydrateSucceededConversationRuntimeView(undefined, conversation_id, runtime({ has_task: true, ...overrides }))
+        .view;
+    const refusing = view({ can_send_message: false });
+    expect(requiresAgentRestart(refusing)).toBe(true);
+
+    expect(requiresAgentRestart(view({}))).toBe(false);
+    for (const state of ['running', 'waiting_confirmation', 'restarting', 'cancelling'] as const) {
+      expect(requiresAgentRestart(view({ state, can_send_message: false, is_processing: true })), state).toBe(false);
+    }
+    expect(requiresAgentRestart(createDefaultConversationRuntimeView(conversation_id))).toBe(false);
+    expect(requiresAgentRestart(localRestartStartedConversationRuntimeView(refusing, conversation_id).view)).toBe(
+      false
+    );
   });
 
   it('defaults to an idle view before hydration', () => {

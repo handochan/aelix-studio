@@ -58,6 +58,7 @@ const {
   getConversationInvokeMock,
   updateConversationInvokeMock,
   setConfigOptionInvokeMock,
+  restartRuntimeInvokeMock,
 } = vi.hoisted(() => ({
   sendMessageInvokeMock: vi.fn(),
   addOrUpdateMessageMock: vi.fn(),
@@ -81,7 +82,7 @@ const {
   runtimeViewMock: {
     hydrated: true,
     hasBackendRuntime: true,
-    state: 'idle' as 'idle' | 'running' | 'starting',
+    state: 'idle' as 'idle' | 'running' | 'starting' | 'waiting_confirmation',
     isProcessing: false,
     canSendMessage: true,
     activeTurnId: null as string | null,
@@ -91,6 +92,10 @@ const {
     markSendFailed: vi.fn(),
     markStopRequested: vi.fn(),
     markStopAcknowledged: vi.fn(),
+    markRestartStarted: vi.fn(),
+    markRestartSucceeded: vi.fn(),
+    markRestartFailed: vi.fn(),
+    refreshRuntime: vi.fn(),
     resetLocalGate: vi.fn(),
   },
   useConversationCommandQueueSpy: vi.fn(),
@@ -108,6 +113,7 @@ const {
   getConversationInvokeMock: vi.fn(),
   updateConversationInvokeMock: vi.fn(),
   setConfigOptionInvokeMock: vi.fn(),
+  restartRuntimeInvokeMock: vi.fn(),
 }));
 
 const {
@@ -188,6 +194,7 @@ vi.mock('@/common', () => ({
       stop: {
         invoke: stopInvokeMock,
       },
+      restartRuntime: { invoke: restartRuntimeInvokeMock },
     },
     database: { getConversationMessages: { invoke: getMessagesInvokeMock } },
   },
@@ -204,7 +211,9 @@ vi.mock('@/renderer/components/chat/SendBox', () => ({
     active,
     onFocused,
     disabled,
+    loading,
     sendDisabled,
+    sendDisabledTooltip,
     onAddToDraft,
     addToDraftDisabled,
     selectedSessions,
@@ -223,7 +232,9 @@ vi.mock('@/renderer/components/chat/SendBox', () => ({
     active?: boolean;
     onFocused?: () => void;
     disabled?: boolean;
+    loading?: boolean;
     sendDisabled?: boolean;
+    sendDisabledTooltip?: string;
     onAddToDraft?: () => void;
     addToDraftDisabled?: boolean;
     selectedSessions?: Array<{ id: string }>;
@@ -239,7 +250,9 @@ vi.mock('@/renderer/components/chat/SendBox', () => ({
       active,
       onFocused,
       disabled,
+      loading,
       sendDisabled,
+      sendDisabledTooltip,
       onAddToDraft,
       addToDraftDisabled,
       selectedSessions,
@@ -446,6 +459,13 @@ vi.mock('@/renderer/pages/conversation/runtime/AelixSessionControls', () => ({
 }));
 
 vi.mock('@arco-design/web-react', () => ({
+  Alert: ({ title, content, action, ...props }: Record<'title' | 'content' | 'action', React.ReactNode>) => (
+    <div role='alert' {...props}>
+      {title}
+      {content}
+      {action}
+    </div>
+  ),
   Message: {
     success: vi.fn(),
     error: vi.fn(),
@@ -1971,6 +1991,177 @@ describe('AcpSendBox', () => {
         />
       );
       expect(useRunningInputSpy.mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
+    });
+  });
+
+  describe('a manual approval that no turn owns', () => {
+    const lastProps = () =>
+      sendBoxPropsSpy.mock.calls.at(-1)?.[0] as {
+        loading?: boolean;
+        sendDisabled?: boolean;
+        sendDisabledTooltip?: string;
+        onSend: (message: string, draft: { slashCommand: boolean; hasQuote: boolean }) => Promise<void | false>;
+        onStop: () => Promise<void>;
+      };
+    const lastGate = () =>
+      (useConversationCommandQueueSpy.mock.calls.at(-1)![0] as { runtimeGate: Record<string, boolean> }).runtimeGate;
+    const sendHello = () => lastProps().onSend('Hello', { slashCommand: false, hasQuote: false });
+    const composer = (manualApprovalPending: boolean | undefined, team = {}) => (
+      <AcpSendBox
+        conversation_id='conv-1'
+        backend='aelix'
+        messageState={makeMessageState()}
+        manualApprovalPending={manualApprovalPending}
+        {...team}
+      />
+    );
+    const idleRuntime = { state: 'idle', can_send_message: true, is_processing: false, turn_id: null };
+    const unconfirmed = () =>
+      new BackendHttpError({
+        method: 'POST',
+        path: '/api/conversations/conv-1/cancel',
+        status: 409,
+        body: { success: false, code: 'CONFLICT', error: 'Previous protected session cancellation is unconfirmed' },
+      });
+    /** The Host's next summary after an unconfirmed Stop: idle, but Send is not advertised. */
+    const readRefusal = () => {
+      runtimeViewMock.refreshRuntime.mockImplementation(async () => {
+        runtimeViewMock.canSendMessage = false;
+        return runtimeViewMock;
+      });
+    };
+    const RESTART_HINT = 'conversation.agentError.resolution.reconnect_agent';
+
+    beforeEach(() => {
+      runningInputMock.handlesSubmit = true;
+      runtimeViewMock.refreshRuntime.mockReset().mockResolvedValue(runtimeViewMock);
+      restartRuntimeInvokeMock.mockResolvedValue({ runtime: idleRuntime });
+      stopInvokeMock.mockReset().mockResolvedValue({ runtime: idleRuntime });
+    });
+
+    it('offers Stop while the card waits and stops the Host without a turn ID', async () => {
+      render(composer(true));
+      expect(lastProps().loading).toBe(true);
+      await act(async () => lastProps().onStop());
+      expect(stopInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1', turn_id: '' });
+      expect(runtimeViewMock.markStopAcknowledged).toHaveBeenCalledWith('', idleRuntime);
+      expect(runningInputMock.finishStop).toHaveBeenCalledExactlyOnceWith('done');
+      expect(screen.queryByTestId('agent-restart-required')).toBeNull();
+    });
+
+    it('stays busy until the Host has settled the Stop, although the card is already gone', async () => {
+      let settle!: (value: unknown) => void;
+      stopInvokeMock.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+      const view = render(composer(true));
+      act(() => void lastProps().onStop());
+      view.rerender(composer(false));
+      expect(lastProps().loading).toBe(true);
+      expect(lastGate().isProcessing).toBe(true);
+      await act(async () => settle({ runtime: idleRuntime }));
+      expect(lastProps().loading).toBe(false);
+      expect(lastGate().isProcessing).toBe(false);
+    });
+
+    it('keeps the draft and the queue while the card waits', async () => {
+      render(composer(true));
+      await act(async () => {
+        await expect(sendHello()).resolves.toBe(false);
+      });
+      expect(messageWarningMock).toHaveBeenCalledWith('conversation.commandQueue.midturnBlocked');
+      expect(lastGate().isProcessing).toBe(true);
+      expect(runningInputMock.submit).not.toHaveBeenCalled();
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the turn, not the card, while a turn is active', async () => {
+      runtimeViewMock.activeTurnId = 'turn-1';
+      getMessagesInvokeMock.mockResolvedValue({
+        items: [{ type: 'text', position: 'right', content: { content: 'Keep working' } }],
+      });
+      render(composer(true));
+      await waitFor(() => expect(lastProps().onStop).toBeTypeOf('function'));
+      await act(async () => lastProps().onStop());
+      expect(stopInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1', turn_id: 'turn-1' });
+    });
+
+    it('reads the runtime again once the card is gone from a summary that still waits for it', async () => {
+      runtimeViewMock.state = 'waiting_confirmation';
+      runtimeViewMock.isProcessing = true;
+      const view = render(composer(undefined));
+      view.rerender(composer(true));
+      expect(runtimeViewMock.refreshRuntime).not.toHaveBeenCalled();
+      view.rerender(composer(false));
+      expect(runtimeViewMock.refreshRuntime).toHaveBeenCalledOnce();
+    });
+
+    it('stops a wait that the Host reports before its card is listed', async () => {
+      runtimeViewMock.state = 'waiting_confirmation';
+      runtimeViewMock.isProcessing = true;
+      render(composer(undefined));
+      expect(lastProps().loading).toBe(true);
+      await act(async () => lastProps().onStop());
+      expect(stopInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1', turn_id: '' });
+    });
+
+    it('shows an unconfirmed Stop, reads the runtime again and offers a restart', async () => {
+      stopInvokeMock.mockRejectedValue(unconfirmed());
+      readRefusal();
+      const view = render(composer(true));
+      await act(async () => lastProps().onStop());
+      // The Host withdrew the card when it took the Stop.
+      view.rerender(composer(false));
+
+      expect(runtimeViewMock.refreshRuntime).toHaveBeenCalledOnce();
+      expect(runningInputMock.finishStop).toHaveBeenCalledExactlyOnceWith('failed');
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent('conversation.agentError.codes.AIONUI_STATE_INCONSISTENT.title');
+      expect(notice).toHaveTextContent(RESTART_HINT);
+      expect(vi.mocked(Message.error)).not.toHaveBeenCalled();
+
+      await act(async () => fireEvent.click(screen.getByText('agent.runtimeRestart.tooltip')));
+      expect(restartRuntimeInvokeMock).toHaveBeenCalledExactlyOnceWith({ conversation_id: 'conv-1' });
+      expect(runtimeViewMock.markRestartSucceeded).toHaveBeenCalledWith(idleRuntime);
+    });
+
+    it('sends no prompt and points at the restart while the Host refuses prompts', async () => {
+      runtimeViewMock.canSendMessage = false;
+      render(composer(false));
+      expect(screen.getByTestId('agent-restart-required')).toBeInTheDocument();
+      expect(lastProps()).toMatchObject({ loading: false, sendDisabled: true, sendDisabledTooltip: RESTART_HINT });
+      await act(async () => {
+        await expect(sendHello()).resolves.toBe(false);
+      });
+      expect(messageWarningMock).toHaveBeenCalledWith(RESTART_HINT);
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+    });
+
+    it('still reports an unconfirmed Stop when the runtime could not be read', async () => {
+      stopInvokeMock.mockRejectedValue(unconfirmed());
+      render(composer(true));
+      await act(async () => lastProps().onStop());
+      expect(vi.mocked(Message.error)).toHaveBeenCalledExactlyOnceWith(
+        'conversation.agentError.codes.AIONUI_STATE_INCONSISTENT.body'
+      );
+    });
+
+    it('asks for no restart when the Stop failed for another reason', async () => {
+      stopInvokeMock.mockRejectedValue(new Error('Stop failed'));
+      render(composer(true));
+      await act(async () => lastProps().onStop());
+      expect(runningInputMock.finishStop).toHaveBeenCalledExactlyOnceWith('failed');
+      expect(runtimeViewMock.resetLocalGate).toHaveBeenCalledWith('stop_failed');
+      expect(runtimeViewMock.refreshRuntime).not.toHaveBeenCalled();
+      expect(vi.mocked(Message.error)).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('agent-restart-required')).toBeNull();
+    });
+
+    it('leaves team chats on their own runtime', async () => {
+      runtimeViewMock.canSendMessage = false;
+      render(composer(true, { teamSendMessage: vi.fn().mockResolvedValue(undefined) }));
+      expect(screen.queryByTestId('agent-restart-required')).toBeNull();
+      expect(lastGate().isProcessing).toBe(false);
+      await act(async () => lastProps().onStop());
+      expect(stopInvokeMock).not.toHaveBeenCalled();
     });
   });
 
