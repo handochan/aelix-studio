@@ -60,7 +60,7 @@ const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image,
       <Tooltip content={t('acp.runningInput.images.loadStored')}>
         <Button
           size='small'
-          className='!h-62px !rd-8px'
+          className='!h-60px !rd-8px'
           icon={<Pic theme='outline' size='14' className='me-6px' />}
           loading={loading}
           aria-label={label}
@@ -78,7 +78,7 @@ const StoredImage: React.FC<StoredImageProps> = ({ conversationId, entry, image,
       <div
         role='img'
         aria-label={label}
-        className='h-62px px-12px flex items-center gap-6px rd-8px bg-fill-2 text-14px text-t-secondary'
+        className='h-60px px-12px flex items-center gap-6px rd-8px bg-fill-2 text-14px text-t-secondary'
         data-testid='history-image-placeholder'
       >
         <Pic theme='outline' size='14' />

@@ -170,6 +170,9 @@ export async function borrowHistoryImage(
         try {
           const blob = signal.aborted || cache.has(key) ? undefined : await readImage(source, signal);
           if (blob) cache.set(key, { url: URL.createObjectURL(blob), bytes: blob.size, users: 0 });
+        } catch {
+          // Out of memory, for example. The row offers this image again, and the waiting ones are still read.
+          console.error('[RunningImages] Failed to read a stored image');
         } finally {
           resolve();
         }

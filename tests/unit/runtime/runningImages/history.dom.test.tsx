@@ -316,6 +316,23 @@ describe('images in the conversation history', () => {
     expect(stored.requests).toHaveLength(4);
   }, 15_000);
 
+  it('reads the other images after one that the window could not keep, and offers that one again', async () => {
+    const image = new Uint8Array(500).fill(7);
+    const stored = serve(image, image);
+    vi.spyOn(URL, 'createObjectURL').mockImplementationOnce(() => {
+      throw new Error('no memory');
+    });
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    publishHistoryBinding(conversationId, 'binding', composer);
+    open(marker([describeImage(image), describeImage(image)]));
+    await waitFor(() => expect(screen.getByTestId('history-image')).toBeInTheDocument());
+    expect(reported).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /images\.thumbnail/ }));
+    await waitFor(() => expect(screen.getAllByTestId('history-image')).toHaveLength(2));
+    expect(stored.requests.map(({ payload }) => payload.index)).toEqual([0, 1, 0]);
+    vi.restoreAllMocks();
+  });
+
   it('never shows bytes that differ from the message', async () => {
     const stored = serve(new Uint8Array(500));
     publishHistoryBinding(conversationId, 'binding', composer);
