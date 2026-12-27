@@ -6,7 +6,9 @@
 
 /**
  * Every code the helper or its channel answers, mapped to the screen's own text. The helper's
- * `detail` is plain English for logs and support; the screen shows the text for the code.
+ * `detail` is plain English for logs and support; the screen shows the text for the code. Only
+ * where the detail holds no sentence but the package in question is it shown too, folded away
+ * (`detailNamesPackage`).
  */
 const CODES = [
   // Import refusals.
@@ -40,6 +42,9 @@ const CODES = [
   'PROXY_CHANGED',
   'GIT_FETCH_FAILED',
   'SUBDIRECTORY_INVALID',
+  'CHECKOUT_COPY_REFUSED',
+  'PRIVATE_GIT_INLINE_SECRET',
+  'PRIVATE_GIT_DEPENDENCY',
   'BUNDLE_CHANGED',
   'BUSY',
   'CONFLICT',
@@ -72,6 +77,18 @@ const KNOWN = new Set<string>(CODES);
 export function failureKey(code: string | undefined): string {
   return `settings.agentExtensions.errors.${code && KNOWN.has(code) ? code : 'UNKNOWN'}`;
 }
+
+/** Refusals over a dependency: their text says "a package", and only the detail says which one. */
+const NAMES_PACKAGE = new Set<string>([
+  'DIRECT_REFERENCE',
+  'PRIVATE_GIT_DEPENDENCY',
+] satisfies (typeof CODES)[number][]);
+
+/**
+ * Whether the screen shows the helper's `detail` of a failure: the user has to know the package,
+ * and there is nothing to translate, since these details are names, files and addresses.
+ */
+export const detailNamesPackage = (code: string | undefined): boolean => code !== undefined && NAMES_PACKAGE.has(code);
 
 /** For tests: every code that has its own text. */
 export const KNOWN_CODES: readonly string[] = CODES;

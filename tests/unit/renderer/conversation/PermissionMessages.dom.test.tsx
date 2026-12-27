@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMessageAcpPermission, IMessagePermission } from '@/common/chat/chatLib';
 import MessageAcpPermission from '@/renderer/pages/conversation/Messages/acp/MessageAcpPermission';
 import ko from '@/renderer/services/i18n/locales/ko-KR/conversation.json';
-import d16 from '@/renderer/services/runtime/NativeResources/studio-7-d16-v1.json';
 import MessagePermission from '@/renderer/pages/conversation/Messages/components/MessagePermission';
+import { hostManualCard } from '../../_helpers/manualApprovalCard';
 
 const { genericInvoke, acpInvoke } = vi.hoisted(() => ({
   genericInvoke: vi.fn(),
@@ -50,6 +52,9 @@ vi.mock('react-i18next', () => ({
         (field === 'title' || field === 'allow' || field === 'reject')
       ) {
         return ko.aelixControls.manualApproval[purpose][field];
+      }
+      if (parts[2] === 'manualApproval' && purpose === 'project' && field === 'description') {
+        return ko.aelixControls.manualApproval.project.description;
       }
       return options?.defaultValue ?? key;
     },
@@ -106,19 +111,10 @@ describe('permission message adapters', () => {
   });
 
   it('requires a one-shot click on the bound profile-reselection card', () => {
-    const approval = d16.find(({ id }) => id === 'load-drift-open')!.acpToClient!.params!;
     const id = 'studio-manual-profile-fixture';
     const message = makeGenericMessage();
-    message.content = {
-      id,
-      call_id: id,
-      title: approval.toolCall!.title,
-      description: approval.toolCall!.rawInput!.description,
-      options: [
-        ...approval.options!.map(({ name, optionId }) => ({ label: name, value: optionId })),
-        { label: 'Always allow', value: 'proceed_always' },
-      ],
-    };
+    const card = hostManualCard('profile', id);
+    message.content = { ...card, options: [...card.options, { label: 'Always allow', value: 'proceed_always' }] };
     render(<MessagePermission message={message} />);
     expect(screen.queryByText('Always allow')).toBeNull();
     expect(genericInvoke).not.toHaveBeenCalled();
@@ -154,6 +150,32 @@ describe('permission message adapters', () => {
     expect(screen.getByText(copy.title)).toBeInTheDocument();
     expect(screen.getByTestId('message-permission-option-allow-once')).toHaveTextContent(copy.allow);
     expect(screen.getByTestId('message-permission-option-reject-once')).toHaveTextContent(copy.reject);
+  });
+
+  it.each([
+    ['profile', undefined],
+    ['project', ko.aelixControls.manualApproval.project.description],
+  ] as const)('shows every line ACP wrote on the bound %s card, and no generic badge', (purpose, lead) => {
+    const message = makeGenericMessage();
+    message.content = hostManualCard(purpose, 'studio-manual-lines-fixture');
+    render(<MessagePermission message={message} />);
+
+    const card = screen.getByTestId('message-permission-card');
+    const shown = [lead, message.content.description].filter(Boolean).join('\n');
+    expect(within(card).getByText((_text, element) => element?.textContent === shown)).toBeInTheDocument();
+    expect(shown.split('\n').length).toBeGreaterThan(3);
+    expect(within(card).queryByText('tool')).toBeNull();
+  });
+
+  it('lays the description out with its line breaks', () => {
+    const css = readFileSync(
+      resolve(
+        __dirname,
+        '../../../../packages/desktop/src/renderer/pages/conversation/Messages/components/MessagePermission/PermissionRequestPanel.module.css'
+      ),
+      'utf8'
+    );
+    expect(/^\.description \{([^}]*)\}/m.exec(css)?.[1]).toContain('white-space: pre-wrap;');
   });
 
   it('keeps the generic payload exact and defaults confirmation to proceed_once', async () => {

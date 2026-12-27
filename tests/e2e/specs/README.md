@@ -241,7 +241,8 @@ TEAM_AGENT=gemini E2E_PACKAGED=1 bun run test:e2e:team:create
 | `E2E_DEV=1`      | 无                  | 强制使用 dev 模式（electron .）                                                                                                                             |
 | `TEAM_AGENT`     | 空（三种全跑）      | leader 类型过滤，支持逗号分隔（`gemini` 或 `claude,codex`）。过滤在 `helpers/teamConfig.ts` 集中处理，所有 test 文件通过 `TEAM_SUPPORTED_BACKENDS` 自动生效 |
 
-packaged 模式下 app 使用用户本地已配置的 API key，**不需要任何额外配置**。
+app 在用完即删的临时 home 中运行，**读不到用户本地的 CLI 登录和 API key**。依赖真实模型的用例需要另行提供凭据，
+见 [local run isolation](../../../docs/contributing/local-run-isolation.md)。
 
 **npm scripts 一览：**
 

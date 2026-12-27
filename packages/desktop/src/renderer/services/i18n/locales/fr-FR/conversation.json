@@ -417,6 +417,7 @@
         "runtimeControlRequired": "Cette opération nécessite le contrôle de l’exécution. Utilisez les commandes d’exécution de la session.",
         "clientActionRequired": "Cette opération nécessite une action du client. Effectuez l’action demandée dans Studio.",
         "profileReselectionRequired": "Rétablissez le profil d’origine, puis rouvrez cette conversation.",
+        "profileUndisplayable": "Le profil enregistré a changé, mais ce changement n’a pas pu être affiché pour approbation. Rétablissez le profil d’origine, puis rouvrez cette conversation.",
         "managedExtensionConflict": "Une extension entre en conflit avec la configuration gérée de cette conversation. Résolvez le conflit, puis rouvrez la conversation.",
         "managedExtensionNotApplied": "Une extension gérée désactivée a été chargée. Vérifiez les paramètres de démarrage, puis rouvrez cette conversation.",
         "modelSelectionRequired": {
@@ -609,7 +610,8 @@
     "midturnBlocked": "L'interjection n'est pas prise en charge pendant que cet agent répond. Utilisez plutôt Ajouter à la boîte de brouillons.",
     "enterShortcut": "Enter",
     "actionMode": "Choose send action",
-    "midturnBlockedSendHint": "This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.",
+    "midturnBlockedSendHint": "Cet agent travaille encore, le message ne peut donc pas être envoyé directement. Ajoutez-le à la boîte de brouillons et envoyez-le plus tard.",
+    "approvalBlocked": "Une demande d'approbation attend une réponse. Répondez-y d'abord ou ajoutez ce message à la boîte de brouillons.",
     "addToQueueBusyHint": "Save to Draft box and send it later."
   },
   "contextUsage": {
@@ -1039,7 +1041,9 @@
       "toolUnavailable": "{{name}} n'est pas chargé dans cette conversation.",
       "profileUnavailable": "Le profil {{name}} n'est plus disponible.",
       "profileRefused": "Aelix a refusé ce profil.",
+      "profileUndisplayable": "Ce profil est trop volumineux pour être affiché en entier ; il n'a donc pas été appliqué.",
       "writeFailed": "La modification n'a pas pu être enregistrée.",
+      "notSent": "Le changement n'a pas été envoyé à Aelix, donc rien n'a changé. Si cela se reproduit, reconnectez l'agent, puis choisissez à nouveau.",
       "profileFailed": "Le profil n'a pas pu être appliqué.",
       "toolsFailed": "Les outils n'ont pas pu être enregistrés.",
       "toolsInherited": "Cette conversation utilise maintenant les outils hérités.",
@@ -1064,6 +1068,7 @@
         "declined": "Le changement de profil a été refusé",
         "cancelled": "Le changement de profil a été annulé",
         "unanswered": "La demande d'approbation est restée sans réponse",
+        "undisplayable": "Le profil modifié n'a pas pu être affiché pour approbation ; il n'a donc pas été appliqué",
         "changedAgain": "Le profil a de nouveau changé avant d'être appliqué",
         "profileUnavailable": "Le profil n'est plus disponible",
         "guardUnavailable": "Ce runtime Aelix ne peut pas appliquer un profil vérifié",

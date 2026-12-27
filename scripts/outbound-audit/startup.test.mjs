@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
-import { isolatedAppEnvironment } from './startup.mjs';
+import fs from 'node:fs';
+import { makeScratchRoot } from '../local-run/isolation.mjs';
+import { assertProductionDefaultsPlatform, isolatedAppEnvironment } from './startup.mjs';
 
-test('production startup does not inherit credentials, proxies or network-disable test guards', () => {
-  const environment = isolatedAppEnvironment('/owned', {
+test('production startup does not inherit credentials, proxies, test overrides or network-disable test guards', (t) => {
+  const root = makeScratchRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const environment = isolatedAppEnvironment(root, {
     HOME: '/real/home',
     PATH: '/developer/tools',
     OPENAI_API_KEY: 'synthetic-key',
@@ -24,15 +28,25 @@ test('production startup does not inherit credentials, proxies or network-disabl
     'GITHUB_ACTIONS',
     'AIONUI_E2E_TEST',
     'AIONUI_DISABLE_AUTO_UPDATE',
+    'AIONUI_E2E_USER_DATA_DIR',
+    'AIONUI_DATA_DIR',
+    'AIONUI_LOG_DIR',
   ]) {
     assert.equal(environment[key], undefined);
   }
-  assert.equal(environment.HOME, path.join('/owned', 'home'));
-  assert.equal(environment.AELIX_AUTH_PATH, path.join('/owned', 'agent', 'auth.json'));
+  assert.equal(environment.HOME, path.join(fs.realpathSync(root), 'home'));
+  assert.equal(environment.AELIX_AUTH_PATH, path.join(root, 'agent', 'auth.json'));
 });
 
-test('preserves only the display transport and OS runtime required to launch an installed app', () => {
-  const environment = isolatedAppEnvironment('/owned', {
+test('refuses a production-defaults audit on Windows, where Electron ignores the scratch profile', () => {
+  assert.throws(() => assertProductionDefaultsPlatform('win32'), /Windows Electron/);
+  assert.doesNotThrow(() => assertProductionDefaultsPlatform('linux'));
+});
+
+test('preserves only the display transport and OS runtime required to launch an installed app', (t) => {
+  const root = makeScratchRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const environment = isolatedAppEnvironment(root, {
     DISPLAY: ':99',
     XAUTHORITY: '/owned/xauth',
     SystemRoot: 'C:\\Windows',
