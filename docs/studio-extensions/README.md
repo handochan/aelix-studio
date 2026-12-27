@@ -697,40 +697,53 @@ HTTP 요청을 하는 pack을 오프라인 설정으로 반입하니 로드 검�
     `INSTALLER_NOT_RUN` 같은 설치 도구 실패는 비공개 Git이 켜져 있어도 공개 Git과 같은 가림(주소의 사용자 부분,
     relay token)을 거친 출력과 실패 코드의 문구로 보여 준다.
     공개 Git, 이름·파일 설치 및 오프라인 되돌리기는 기존 경로를 따른다.
-  - **Git 의존성 (잠정 제한, 소유자 결정 대기).** 1b에서는 설치 도구 환경 전체가 비공개 Git 접근을 받았으므로
-    확장이 다른 비공개 저장소를 Git 직접 참조(`name @ git+…`)로 요구해도 pip의 Git이 가져왔다. 지금 설치 도구는 그
-    접근을 받지 않는다. 그래서 Studio는 설치 도구를 실행하기 전에 확인한 복사본의 `pyproject.toml`에서
-    `[project].dependencies`(PEP 621)와 `[build-system].requires`(PEP 518)를 번들 Python의 `tomllib`로 읽는다.
-    빌드 코드는 실행하지 않고, 링크를 따라가지 않으며, 1 MiB까지만 읽는다.
-    - 세는 참조: SSH(`git+ssh://`와 pip이 SSH로 읽는 `git+user@host:path`, 호스트와 무관. 설치 도구의 SSH에는 키·
-      agent·사용자 설정이 없고 Git 호스트는 SSH 연결마다 인증한다)와, 설치하는 저장소와 같은 호스트의 HTTPS 중
+  - **Git 의존성 (첫 Beta에서는 거절).** [사용자 결정 2026-12-27](https://github.com/handochan/aelix-studio/issues/173#issuecomment-8115119542):
+    비공개 Git 저장소를 의존성으로 요구하는 확장은 찾아서 안내하고 거절하며, 설치 도구에 Git 인증 정보를 넘기지
+    않는다. Studio가 그 의존성까지 직접 가져와 로컬 경로로 넘기는 방식은 첫 Beta 뒤로 미룬다. 1b에서는 설치 도구 환경
+    전체가 비공개 Git 접근을 받았으므로 확장이 다른 비공개 저장소를 Git 직접 참조(`name @ git+…`)로 요구해도 pip의
+    Git이 가져왔다. 어느 경로든 아무것도 설치하지 않고 현재 세대는 그대로다.
+
+    | 설치 경로                                                                           | 찾는 때                | 결과                                      |
+    | ----------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------- |
+    | wheel 파일(같은 폴더의 의존성 wheel 포함)                                           | 설치 도구 실행 전      | `DIRECT_REFERENCE`(모든 직접 참조를 거절) |
+    | Git, 비공개 Git 켬: 프로젝트가 선언한 것                                            | 빌드 전                | `PRIVATE_GIT_DEPENDENCY`                  |
+    | 이름, 비공개 Git을 끈 Git, 의존성의 의존성, 빌드가 계산하는 것, 다른 호스트의 HTTPS | pip이 가져오려고 할 때 | `PRIVATE_GIT_DEPENDENCY`와 설치 도구 출력 |
+    - 빌드 전: Studio는 설치 도구를 실행하기 전에 확인한 복사본의 `pyproject.toml`에서 `[project].dependencies`(PEP 621)와
+      `[build-system].requires`(PEP 518)를 번들 Python의 `tomllib`로 읽는다. 빌드 코드는 실행하지 않고, 링크를
+      따라가지 않으며, 1 MiB까지만 읽는다. 판정은 `flow/online/credentials.ts`의 `decidePrivateGitDependencies` 한
+      곳에서만 한다.
+    - 세는 참조: SSH(`git+ssh://`와 `git+user@host:path`, 호스트와 무관. 설치 도구의 SSH에는 키·agent·사용자 설정이
+      없고 Git 호스트는 SSH 연결마다 인증한다)와, 설치하는 저장소와 같은 호스트의 HTTPS 중
       인증 정보 없이 읽을 수 없는 것(주소에 자체 암호가 있는 것은 제외). 같은 호스트의 HTTPS는 의존성마다 한 번
       인증 정보 없이 확인한다. 설치 도구와 같은 환경(helper·askpass·prompt 없음, 사용자 proxy와 Studio 전송 정책)에서
       `git -c protocol.version=2 ls-remote <저장소> HEAD`를 15초 제한으로 실행하고 출력은 버린다. 성공하면 공개
       저장소로 보고 세지 않으므로 같은 호스트의 공개 fork는 1b처럼 설치된다. 실패하거나 시간을 넘기면 센다. 이
       확인은 설치가 이미 접속한 루트의 호스트에만 접속하고, 오프라인 모드에서는 온라인 설치 자체가 시작 전에
       거절되고 켜는 순간 진행 중인 것도 취소되므로 실행되지 않는다. 다른 호스트의 HTTPS, `git://`, `file:`, 평문
-      HTTP는 세지도 확인하지도 않는다. 그런 저장소가 인증을 요구하면 설치 도구가 실패하고 그 출력이 보인다. 환경
-      marker는 평가하지 않으므로 다른 플랫폼용 참조도 센다.
-    - 세는 참조가 있으면 아무것도 빌드하기 전에 `PRIVATE_GIT_DEPENDENCY`로 거절한다. `detail`에는 의존성 이름과
-      선언 위치만 남기고 주소는 남기지 않는다. 화면은 그 패키지를 이름으로 지정해 내부 패키지 index나 wheel
-      파일로 설치하라고 안내한다.
-    - 정적으로 읽을 수 없는 것은 확인하지 않고 설치를 계속한다. `[project].dynamic`에 `dependencies`가 있거나
-      `[project]` 표가 없거나(`setup.py` 프로젝트) `pyproject.toml`을 읽을 수 없을 때의 런타임 의존성, 빌드 backend가
-      `get_requires_for_build_wheel`로 더하는 요구, extras(`optional-dependencies`), 의존성의 의존성이다. 그중
-      사용자 접근이 필요한 Git 의존성은 설치 도구에서 실패한다.
-    - 감지한 것은 모두 `flow/online/credentials.ts`의 `decidePrivateGitDependencies` 한 곳으로 가고 판정도 거기서만
-      한다. 설치 도구에 이 경우만 사용자 Git 인증 정보를 줄지, Studio가 그 의존성도 직접 가져와 로컬 경로로 넘길지는
-      소유자 결정을 기다린다. 지금 동작은 그때까지의 잠정 제한이다. **[실행: 실제 `tomllib`로 정적·동적·여러 줄
-      배열·표 없음·파일 없음·링크·TOML 아님, 판정 단위 시험, 실제 Git 확인이 공개 저장소(dumb HTTP)는 공개로, 401과
-      응답 없음(시간 초과)은 공개가 아닌 것으로 보는 것, 서비스에서 SSH 의존성(런타임·빌드)이 설치 도구 실행 전에
-      거절되고, 같은 호스트의 공개 의존성은 확인 한 번 뒤 설치 도구로 가고 로그인을 요구하면 거절되며, 확인이
-      사용자 helper·agent 없는 환경에서 실행되는 것, 동적 의존성과 공개 Git은 설치 도구로 가는 것, 설치 앱
+      HTTP는 세지도 확인하지도 않는다. 환경 marker는 평가하지 않으므로 다른 플랫폼용 참조도 센다.
+    - pip이 가져오려고 할 때: `[project].dynamic`에 `dependencies`가 있거나 `[project]` 표가 없거나(`setup.py`
+      프로젝트) `pyproject.toml`을 읽을 수 없을 때의 런타임 의존성, 빌드 backend가 `get_requires_for_build_wheel`로
+      더하는 요구, extras(`optional-dependencies`), 의존성의 의존성, 이름 설치의 의존성은 설치 도구를 실행해야 알 수
+      있다. 설치 도구가 실패하고, pip의 마지막 오류 줄(`ERROR: Failed to build '<이름>' when git …`)이 이름 있는
+      의존성을 가리키고, 그 주소가 SSH이거나 Git이 로그인을 요구했으면(`dependencyNeedingGitAccess`) 같은
+      `PRIVATE_GIT_DEPENDENCY`로 끝낸다. 설치하는 저장소 자체가 로그인을 요구한 경우(pip은 이름 대신 `git+` 주소를
+      적는다)와 저장소 없음·네트워크·빌드 오류는 `INSTALLER_FAILED` 그대로다. pip의 문구가 바뀌거나 Git의 문구가 번역되어
+      있으면 `INSTALLER_FAILED`와 같은 출력으로 끝나며, 인증 정보가 넘어가지 않는 것은 이 문구와 무관하다.
+    - 화면은 그 패키지를 이름으로 지정해 내부 패키지 index나 wheel 파일로 설치하라고 안내하고, 접힌 "자세히"에
+      `detail`을 보여 준다. 빌드 전 거절의 `detail`에는 의존성 이름과 선언 위치만 있고 주소는 없다. wheel의
+      `DIRECT_REFERENCE`도 같은 방식으로 어느 패키지인지 보여 준다.
+    - **[실행: 실제 `tomllib`로 정적·동적·여러 줄 배열·표 없음·파일 없음·링크·TOML 아님, 판정 단위 시험, 실제 Git
+      확인이 공개 저장소(dumb HTTP)는 공개로, 401과 응답 없음(시간 초과)은 공개가 아닌 것으로 보는 것, 서비스에서 SSH
+      의존성(런타임·빌드)이 설치 도구 실행 전에 거절되고, 같은 호스트의 공개 의존성은 확인 한 번 뒤 설치 도구로
+      가고 로그인을 요구하면 거절되며, 확인이 사용자 helper·agent 없는 환경에서 실행되는 것, 설치 앱
       qualification에서 번들 Python의 reader가 SSH 의존성을 읽어 거절하는 것(reader가 읽지 못하면 설치가 계속되므로
-      조용히 꺼지지 않게 확인한다). 단위 시험은 PATH의 Python 3.11 이상 `tomllib`로 reader를 실행한다
-      (docs/contributing/development.md)]**
+      조용히 꺼지지 않게 확인한다). 번들의 native·pip 26.2.2로 이름 설치, 이름 설치 의존성의 의존성, Git 설치의 빌드
+      요구가 `PRIVATE_GIT_DEPENDENCY`로 끝나는 것(`tests/integration/studioExtensions.test.ts`). 단위 시험은 PATH의
+      Python 3.11 이상 `tomllib`로 reader를 실행한다(docs/contributing/development.md)]**
+
   - WebUI도 같은 서비스 응답을 쓴다. 터미널 CLI(#171)가 재사용할 설정 읽기·helper 변환·비공개 Git 실행 함수는
     `flow/online/credentials.ts`에 있다.
+
 - **Git 하위 경로.** [같은 결정](https://github.com/handochan/aelix-studio/issues/32#issuecomment-7011959904)대로
   지원한다. 요청은 URL fragment가 아니라 별도 필드(`subdirectory`)로 받는다. `#subdirectory=` 등 URL fragment는
   여전히 pip 실행 전에 거절한다. 필드는 `/`로 이은 일반 이름만 받는다(`.`·`..`·빈 이름·절대 경로·드라이브·
