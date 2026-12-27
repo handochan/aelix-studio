@@ -718,8 +718,9 @@ describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000
     for (const name of ['a.dmg', 'b.json']) writeFileSync(resolve(directory, 'staged', name), name);
     // Like GitHub: a failed upload leaves the draft behind, nothing stops a second one for the same tag, and an
     // update that does not repeat the tag takes it away from the draft.
-    // FAKE lists what goes wrong during the upload, or what somebody else does in the meantime. With "file-late-2"
-    // or "draft-late-2", the first two lists after the upload miss the last file or the whole draft.
+    // FAKE lists what goes wrong during the upload, or what somebody else does in the meantime. With "file-late-2",
+    // the first two answers are old: the last file is missing. "draft-late-2" hides the whole draft, "digest-late-2"
+    // shows the last file before it is complete, and "title-late-2" shows the draft before its last update.
     writeFileSync(
       resolve(directory, 'gh'),
       `#!${process.execPath}
@@ -729,12 +730,14 @@ describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000
       const fake = (name) => (process.env.FAKE ?? '').split(' ').includes(name);
       const save = (value) => fs.writeFileSync(store, JSON.stringify(value));
       const late = ${JSON.stringify(resolve(directory, 'late.json'))};
-      const list = () => {
-        const { what, times } = fs.existsSync(late) ? JSON.parse(fs.readFileSync(late)) : { times: 0 };
-        if (!times) return all;
-        fs.writeFileSync(late, JSON.stringify({ what, times: times - 1 }));
-        if (what === 'draft') return all.filter(({ id }) => id !== 2);
-        return all.map((release) => (release.id === 2 ? { ...release, assets: release.assets.slice(0, -1) } : release));
+      const [, what, times] = /(file|draft|digest|title)-late-(\\d+)/.exec(process.env.FAKE) ?? [];
+      const answerLate = (route, old, count = Number(times)) =>
+        fs.writeFileSync(late, JSON.stringify({ route, old, count }));
+      const answer = (route, now) => {
+        const saved = fs.existsSync(late) ? JSON.parse(fs.readFileSync(late)) : {};
+        const isLate = saved.route === route && saved.count > 0;
+        if (isLate) answerLate(route, saved.old, saved.count - 1);
+        console.log(JSON.stringify(isLate ? saved.old : now));
       };
       const last = Number(args.at(-1).split('/').at(-1));
       if (args[0] === 'api' && args.includes('DELETE')) {
@@ -745,16 +748,18 @@ describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000
         const fields = Object.fromEntries(args.filter((_, index) => args[index - 1] === '-f').map((field) => field.split('=')));
         if (!fields.tag_name || fake('tag-lost')) fields.tag_name = '';
         save(all.map((release) => (release.id === id ? { ...release, ...fields } : release)));
+        if (what === 'title') answerLate('one', all.find((release) => release.id === id));
         if (fake('answer-lost')) process.exit(1);
-      } else if (args[0] === 'api' && last) console.log(JSON.stringify(all.find(({ id }) => id === last)));
-      else if (args[0] === 'api') console.log(JSON.stringify([list()]));
+      } else if (args[0] === 'api' && last) answer('one', all.find(({ id }) => id === last));
+      else if (args[0] === 'api') answer('list', [all]);
       else {
         fs.writeFileSync(${JSON.stringify(resolve(directory, 'created.json'))}, JSON.stringify(args));
         const files = args.slice(args.lastIndexOf('--prerelease') + 1);
         const assets = (fake('cut') ? files.slice(0, 1) : files).map((file) => ({
-          name: path.basename(file), size: fs.statSync(file).size,
+          name: path.basename(file), size: fs.statSync(file).size + (fake('resized') ? 1 : 0), state: 'uploaded',
           digest: 'sha256:' + (fake('corrupt') ? '0' : createHash('sha256').update(fs.readFileSync(file)).digest('hex')),
         }));
+        if (fake('extra-file')) assets.push({ ...assets[0], name: 'unknown.txt' });
         const add = (id, name, draft) => ({
           id, tag_name: args[2], name, draft, prerelease: args.includes('--prerelease'), html_url: 'https://release/' + id, assets,
         });
@@ -763,8 +768,11 @@ describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000
         if (fake('other-draft')) all.push(add(3, ${JSON.stringify(title)}, true));
         if (fake('other-published')) all.push(add(3, ${JSON.stringify(title)}, false));
         save(all);
-        const [, what, times] = /(file|draft)-late-(\\d+)/.exec(process.env.FAKE) ?? [];
-        if (what) fs.writeFileSync(late, JSON.stringify({ what, times: Number(times) }));
+        const before = (files) => [all.map((release) => (release.id === 2 ? { ...release, assets: files } : release))];
+        if (what === 'draft') answerLate('list', [all.filter(({ id }) => id !== 2)]);
+        if (what === 'file') answerLate('list', before(assets.slice(0, -1)));
+        if (what === 'digest')
+          answerLate('list', before(assets.with(-1, { ...assets.at(-1), size: 0, state: 'starter', digest: null })));
         if (fake('cut')) process.exit(1);
       }`
     );
@@ -808,27 +816,31 @@ describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000
     expect(releases()).toHaveLength(2);
   });
 
-  it.each(['file-late-1', 'draft-late-1'])('reads the list again when it lags once behind the upload (%s)', (fake) => {
-    const { status, stdout } = create(fake);
-    expect(status).toBe(0);
-    expect(stdout.match(/Reading the list again/g)).toHaveLength(1);
-    expect(releases()[1]).toMatchObject({ tag_name: tag, name: title, draft: true });
-  });
+  it.each(['file-late-1', 'draft-late-1', 'digest-late-1', 'title-late-1'])(
+    'reads again when one answer lags behind a change (%s)',
+    (fake) => {
+      const { status, stdout } = create(fake);
+      expect(status).toBe(0);
+      expect(stdout.match(/Reading again/g)).toHaveLength(1);
+      expect(releases()[1]).toMatchObject({ tag_name: tag, name: title, draft: true });
+    }
+  );
 
-  it('does not wait for ever for a file that never appears', () => {
+  it.each(['file-late-99', 'digest-late-99', 'title-late-99'])('gives up when every answer stays old (%s)', (fake) => {
     // Without the pauses between the reads.
-    const failed = create('file-late-99', { NODE_OPTIONS: '--import=data:text/javascript,Atomics.wait=()=>{}' });
+    const failed = create(fake, { NODE_OPTIONS: '--import=data:text/javascript,Atomics.wait=()=>{}' });
     expect(failed.status).toBe(1);
-    expect(failed.stdout.match(/Reading the list again/g)).toHaveLength(4);
+    expect(failed.stdout.match(/Reading again/g)).toHaveLength(4);
     expect(failed.stdout).toContain('The draft of this run is deleted');
     expect(releases()).toEqual([older]);
   });
 
-  it.each(['cut', 'corrupt', 'answer-lost', 'tag-lost'])(
-    'leaves no draft behind after "%s", so that a rerun works',
+  it.each(['cut', 'corrupt', 'resized', 'extra-file', 'answer-lost', 'tag-lost'])(
+    'fails at once after "%s" and leaves no draft behind, so that a rerun works',
     (fake) => {
       const failed = create(fake);
       expect(failed.status).toBe(1);
+      expect(failed.stdout).not.toContain('Reading again');
       expect(failed.stdout).toContain('The draft of this run is deleted');
       expect(releases()).toEqual([older]);
       expect(create().status).toBe(0);
