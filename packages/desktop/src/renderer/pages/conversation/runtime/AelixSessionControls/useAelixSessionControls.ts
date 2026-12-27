@@ -35,6 +35,10 @@ const PAGE_LIMIT = 25;
 /** The Host refused a write with one of these before it sent anything. */
 const NOT_SENT = ['EXT_UNAVAILABLE', 'EXT_RATE_LIMITED'];
 
+/** The user has to hear about a write like this, also when another runtime took over right after it. */
+const isUnsaved = (outcome: ResourceResult<unknown>): outcome is ResourceFailure =>
+  outcome.status === 'unknown' || outcome.status === 'refused';
+
 export type Availability =
   | { kind: 'checking' }
   | { kind: 'detached' }
@@ -675,7 +679,7 @@ export function useAelixSessionControls({
       if (!current(target)) return false;
       if (!isBindingCurrent(target, bindingId)) {
         await refresh();
-        if (report.outcome.status === 'unknown') patch(target, { notice: refusalNotice(report.outcome, 'profile') });
+        if (isUnsaved(report.outcome)) patch(target, { notice: refusalNotice(report.outcome, 'profile') });
         return false;
       }
       await settleLists(target, report.refresh);
@@ -749,7 +753,7 @@ export function useAelixSessionControls({
       if (!report || !current(target)) return false;
       if (!isBindingCurrent(target, bindingId)) {
         await refresh();
-        if (report.outcome.status === 'unknown') patch(target, { notice: refusalNotice(report.outcome, 'tools') });
+        if (isUnsaved(report.outcome)) patch(target, { notice: refusalNotice(report.outcome, 'tools') });
         return false;
       }
       await settleLists(target, undefined, report.refresh);
