@@ -82,6 +82,7 @@ test('development WebUI hands Node resolution the exact alternate bundle verifie
   const startWebHost = vi.fn().mockResolvedValue({ backendPort: 55555, localUrl: 'http://127.0.0.1:33000' });
   const signals = ['SIGINT', 'SIGTERM'] as const;
   const oldListeners = Object.fromEntries(signals.map((signal) => [signal, process.listeners(signal)]));
+  const oldExits = process.listeners('exit');
   vi.stubEnv('AIONUI_BACKEND_BIN', undefined);
   vi.stubEnv('AIONUI_BACKEND_BUNDLED_DIR', alternate);
   vi.stubEnv('AIONUI_DATA_DIR', workDir);
@@ -108,6 +109,11 @@ test('development WebUI hands Node resolution the exact alternate bundle verifie
       for (const listener of process.listeners(signal)) {
         if (!oldListeners[signal].includes(listener)) process.removeListener(signal, listener);
       }
+    }
+    // The script removes its scratch home at process exit, which a test worker does not run.
+    for (const listener of process.listeners('exit').filter((added) => !oldExits.includes(added))) {
+      process.removeListener('exit', listener);
+      listener(0);
     }
     vi.unstubAllEnvs();
     vi.doUnmock('@aionui/web-host');

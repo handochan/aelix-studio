@@ -353,10 +353,12 @@ describe('isolated launchers', () => {
 
     it('records a home change in the exit code when the app exits before close', async () => {
       const { electron, child } = fakeElectron();
-      await isolation.launchIsolatedElectron(electron, { env: e2e });
+      const app = await isolation.launchIsolatedElectron(electron, { env: e2e });
       retarget();
       child.emit('exit', 1, null);
       expect(process.exitCode).toBe(1);
+      // Only close removes the launcher's scratch root, and it still reports the change.
+      await expect(app.close()).rejects.toThrow(/changed real-home state/);
     });
 
     it('rejects with the launch error and removes the scratch root', async () => {
