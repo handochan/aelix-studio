@@ -70,6 +70,7 @@ import AboutModalContent from '@/renderer/components/settings/SettingsModal/cont
 
 describe('About panel check-update in discontinued build', () => {
   beforeEach(() => {
+    vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true);
     vi.stubGlobal('__APP_VERSION__', '2.1.40');
   });
 

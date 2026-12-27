@@ -1,4 +1,4 @@
-"""Prepare an isolated exact-source native/ACP and immutable host release baseline."""
+"""Prepare isolated native and host releases with the exact ACP source."""
 import hashlib
 import argparse
 import json
@@ -54,6 +54,28 @@ def download(url, destination, expected):
             destination.write_bytes(response.read())
     if digest(destination) != expected:
         raise ValueError('Checksum mismatch: ' + destination.name)
+
+
+def download_native_wheels(native, directory):
+    source = native['sourceTag']
+    release = f"{source['repository']}/releases/download/{source['tag']}"
+    sums_file = directory / 'SHA256SUMS'
+    download(f'{release}/SHA256SUMS', sums_file, native['sha256sums'])
+    published = {}
+    for line in sums_file.read_text(encoding='utf-8').splitlines():
+        sha256, filename = line.split()
+        if filename in published:
+            raise ValueError('Duplicate native release checksum: ' + filename)
+        published[filename] = sha256
+
+    for wheel in native['wheels']:
+        filename = wheel['filename']
+        if published.get(filename) != wheel['sha256']:
+            raise ValueError('Native release checksum differs from pin: ' + filename)
+    for wheel in native['wheels']:
+        filename = wheel['filename']
+        download(f'{release}/{filename}', directory / filename, wheel['sha256'])
+    return [directory / wheel['filename'] for wheel in native['wheels']]
 
 
 def extract(archive, destination):
@@ -130,7 +152,7 @@ def main(output=OUTPUT, expected_target=None):
         raise ValueError('Host target has no qualified AionCore asset')
     # Never replace an existing environment or an operator's runtime.
     output.mkdir(parents=True, exist_ok=False)
-    env = {key: os.environ[key] for key in ('PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TMP', 'TEMP') if key in os.environ}
+    env = {key: os.environ[key] for key in ('PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TMP', 'TEMP', 'PYTHONPYCACHEPREFIX') if key in os.environ}
     env.update(UV_NO_CONFIG='1', UV_DEFAULT_INDEX='https://pypi.org/simple', UV_LINK_MODE='copy', PYTHONDONTWRITEBYTECODE='1')
 
     def run(*args, capture=False):
@@ -143,13 +165,23 @@ def main(output=OUTPUT, expected_target=None):
     extract(archive, output / 'source')
     source = output / 'source' / ('aelix-acp-' + acp['commit'])
     reference = source / 'runtime-reference.json'
-    if digest(reference) != acp['runtimeReferenceSha256'] or json.loads(reference.read_text())['commit'] != config['native']['sourceTag']['commit']:
-        raise ValueError('ACP runtime reference differs from the pinned native')
+    if digest(reference) != acp['runtimeReferenceSha256']:
+        raise ValueError('ACP runtime reference checksum differs from pin')
+    native_spec = config['native']
+    runtime_reference = json.loads(reference.read_text())
+    expected_reference = dict(native_spec['sourceTag'], version=native_spec['nativeVersion'],
+                              sha256sums=native_spec['sha256sums'],
+                              wheels={wheel['filename']: wheel['sha256'] for wheel in native_spec['wheels']})
+    if any(runtime_reference.get(key) != expected for key, expected in expected_reference.items()):
+        raise ValueError('ACP runtime reference differs from the pinned native release')
     uv = shutil.which('uv')
     if not uv:
         raise ValueError('Build prerequisite missing: uv')
     python_root = output / 'python-base'
     run(uv, '--no-config', 'python', 'install', config['python'], '--no-bin', '--no-registry', '--install-dir', python_root)
+    # The standalone distribution can ship precompiled standard-library caches.
+    for cache in python_root.rglob('__pycache__'):
+        shutil.rmtree(cache)
     python = managed_python(python_root)
     for name in ('native', 'adapter'):
         run(uv, '--no-config', 'venv', '--python', python, '--no-project', output / name)
@@ -157,35 +189,14 @@ def main(output=OUTPUT, expected_target=None):
     adapter = venv_path(output, 'adapter')
     wheels = output / 'wheels'
     wheels.mkdir()
-    native_spec = config['native']['sourceTag']
-    native_archive = output / 'native.tar.gz'
-    download(f"https://codeload.github.com/handochan/aelix-ai/tar.gz/{native_spec['commit']}", native_archive, native_spec['archiveSha256'])
-    extract(native_archive, output / 'native-source')
-    native_source = output / 'native-source' / ('aelix-ai-' + native_spec['commit'])
-    original = {file.relative_to(native_source).as_posix(): digest(file) for file in native_source.rglob('*') if file.is_file()}
+    native_wheels = download_native_wheels(native_spec, wheels)
     env['SOURCE_DATE_EPOCH'] = '315532800'
     constraints = Path(__file__).parent / 'packaging/build-requirements.txt'
-    for package in (native_source, *(native_source / 'packages' / name for name in ('aelix-ai', 'aelix-agent-core', 'aelix-coding-agent'))):
-        run(uv, '--no-config', 'build', '--wheel', '--no-sources', '--python', native, '--build-constraint', constraints, '--out-dir', wheels, package)
-    for relative, expected in original.items():
-        if digest(native_source / relative) != expected:
-            raise ValueError('Native source was modified during the build')
-    native_wheels = []
-    import zipfile
-    import email.parser
-    for wheel in sorted(wheels.glob('*.whl')):
-        with zipfile.ZipFile(wheel) as archive:
-            metadata_name, = (name for name in archive.namelist() if name.endswith('.dist-info/METADATA'))
-            info = email.parser.Parser().parsestr(archive.read(metadata_name).decode())
-        native_wheels.append(dict(distribution=info['Name'], version=info['Version'], filename=wheel.name, sha256=digest(wheel), size=wheel.stat().st_size))
-    if {spec['distribution'] for spec in native_wheels} != {'aelix', 'aelix-ai', 'aelix-agent-core', 'aelix-coding-agent'}:
-        raise ValueError('Expected exactly four native source wheels')
-    config['native']['wheels'] = native_wheels
-    config['native']['sourceInventorySha256'] = hashlib.sha256(json.dumps(original, sort_keys=True).encode()).hexdigest()
     dependency_lock = Path(__file__).parent / 'packaging/native-requirements.lock'
     run(uv, '--no-config', 'pip', 'sync', '--python', native, '--index-url', 'https://pypi.org/simple',
         '--require-hashes', '--only-binary', ':all:', dependency_lock)
-    run(uv, '--no-config', 'pip', 'install', '--python', native, '--no-deps', *sorted(wheels.glob('*.whl')))
+    run(uv, '--no-config', 'pip', 'install', '--python', native, '--no-index', '--no-deps', *native_wheels)
+    run(uv, '--no-config', 'pip', 'check', '--python', native)
     for bootstrap in config.get('platformBootstrap', {}).get(target, []):
         download(bootstrap['url'], wheels / bootstrap['filename'], bootstrap['sha256'])
     run(uv, '--no-config', 'build', '--wheel', '--no-sources', '--python', native, '--build-constraint', constraints, '--out-dir', output / 'acp-wheel', source)
@@ -199,9 +210,7 @@ def main(output=OUTPUT, expected_target=None):
     (output / 'qualification.json').write_text(json.dumps(qualification, indent=2) + '\n')
     policy_path = ROOT / 'scripts/studio-preview/host-release/default.json'
     if digest(policy_path) != config['aioncore']['sourceManifestSha256']:
-        raise ValueError('Default host release policy differs from candidate baseline')
-    # Host preparation downloads the pinned release. Native build/qualification
-    # above uses a separate sanitized environment and unmodified candidate source.
+        raise ValueError('Default host release policy differs from the pinned baseline')
     subprocess.run(['node', '-e',
         "const p=require('./packages/shared-scripts/src/prepare-aioncore.js');p.prepareAioncore(JSON.parse(process.argv[1]));",
         json.dumps(dict(projectRoot=str(ROOT), platform=sys.platform, arch=target.split('-')[1], python=str(native)))],
@@ -210,6 +219,8 @@ def main(output=OUTPUT, expected_target=None):
     shutil.copytree(source_bundle, output / 'aioncore', symlinks=True)
     binary = output / 'aioncore' / ('aelix-studio-host.exe' if sys.platform == 'win32' else 'aelix-studio-host')
     shutil.copy(Path(__file__).parent / 'host-release/launch.cjs', output / 'launch.cjs')
+    if next(output.rglob('*.pyc'), None) is not None:
+        raise ValueError('Prepared runtime contains Python bytecode')
     receipt = dict(config, target=target, baselineSha256=digest(MANIFEST), acpWheelSha256=digest(wheel),
                    aioncoreBinary=str(binary.relative_to(output)), aioncoreBinarySha256=digest(binary),
                    aioncoreBundleManifestSha256=digest(output / 'aioncore/manifest.json'),

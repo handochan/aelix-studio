@@ -401,9 +401,12 @@
         "body": "에이전트가 이 작업을 거부했습니다. 상세 정보와 설정을 확인한 뒤 계속하세요.",
         "restrictionsUnenforceable": "요청한 제한을 적용할 수 없습니다: {{methods}}. 계속하기 전에 제한 설정을 확인하세요.",
         "profileUnavailable": "프로필을 사용할 수 없습니다: {{profile}}. 프로필을 복구하거나 새 세션을 시작하세요.",
-        "extensionOwnedByLaunch": "실행 설정에서 관리하는 확장입니다: {{source}}. 해당 설정에서 변경하세요.",
+        "extensionOwnedByLaunch": "실행 설정에서 관리하는 확장입니다. 해당 설정에서 변경하세요.",
         "runtimeControlRequired": "런타임 제어가 필요한 작업입니다. 세션의 런타임 제어를 사용하세요.",
         "clientActionRequired": "클라이언트 동작이 필요한 작업입니다. Studio에서 요청된 동작을 완료하세요.",
+        "profileReselectionRequired": "원래 프로필을 복원한 뒤 이 대화를 다시 여세요.",
+        "managedExtensionConflict": "확장이 이 대화의 관리형 구성과 충돌합니다. 충돌을 해결한 뒤 대화를 다시 여세요.",
+        "managedExtensionNotApplied": "꺼진 관리형 확장이 로드되었습니다. 실행 설정을 확인한 뒤 이 대화를 다시 여세요.",
         "modelSelectionRequired": {
           "title": "먼저 모델을 선택하세요",
           "body": "선택된 모델이 없어 메시지를 보내지 않았습니다. 모델을 선택한 뒤 다시 보내세요.",
@@ -854,8 +857,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "CLI에서 실행 중",
-      "body": "이 세션은 Aelix CLI나 다른 Aelix 프로세스에서 열려 있습니다. 그 프로세스가 세션을 닫을 때까지 Studio에서는 보기만 할 수 있습니다."
+      "title": "다른 곳에서 사용 중",
+      "body": "이 세션은 Aelix CLI나 다른 Studio 대화·창 같은 다른 Aelix 프로세스에서 열려 있습니다. 그쪽에서 세션을 닫을 때까지 여기서는 보기만 할 수 있습니다."
+    },
+    "cli": {
+      "title": "Aelix CLI에서 사용 중",
+      "body": "이 세션은 Aelix CLI에서 열려 있습니다. CLI가 세션을 닫을 때까지 Studio에서는 보기만 할 수 있습니다."
+    },
+    "studio": {
+      "title": "다른 Studio 대화에서 사용 중",
+      "body": "이 세션은 다른 Aelix Studio 대화나 창에서 열려 있습니다. 그쪽 대화를 닫거나 그쪽에서 다른 대화로 전환할 때까지 여기서는 보기만 할 수 있습니다."
     },
     "other": {
       "title": "다른 프로세스에서 사용 중",
@@ -873,6 +884,19 @@
     "paused": "확인에 성공할 때까지 보내기와 Draft Box는 멈춰 있습니다."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "변경된 프로필을 사용할까요?",
+        "allow": "이번에 이 프로필 사용",
+        "reject": "원래 프로필 복원"
+      },
+      "project": {
+        "title": "프로젝트 설정을 만들까요?",
+        "allow": "이번에 만들기",
+        "reject": "거부",
+        "description": "이 프로젝트에 .aelix/settings.json을 만듭니다."
+      }
+    },
     "profile": {
       "label": "프로필",
       "title": "프로필",
@@ -906,6 +930,7 @@
       "skills": "사용 중인 스킬: {{skills}}",
       "inherit": "상속된 도구 사용",
       "selectNone": "모두 해제",
+      "unknownTool": "사용할 수 없는 도구",
       "save": "이 대화에 저장",
       "listChanged": "편집하는 동안 도구 목록이 바뀌었습니다. 저장하기 전에 선택을 확인하세요.",
       "discard": "변경 취소",
@@ -938,6 +963,7 @@
       "readFailed": "이 설정을 읽지 못했습니다.",
       "busy": "Aelix가 쉬고 있을 때 사용할 수 있습니다.",
       "notIdle": "대화가 열리고 쉬고 있을 때 사용할 수 있습니다.",
+      "rereading": "현재 설정을 확인하는 중…",
       "writing": "다른 변경이 진행 중입니다.",
       "applying": "적용하는 중... Aelix가 승인을 요청하면 대화에서 답하세요.",
       "saving": "저장하는 중..."

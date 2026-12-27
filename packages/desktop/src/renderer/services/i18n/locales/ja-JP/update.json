@@ -1,6 +1,8 @@
 {
   "modalTitle": "アップデートがあります",
   "checking": "更新を確認しています...",
+  "inAppUpdatesDisabled": "このバージョンではアプリ内アップデートが無効です。更新するには、新しいインストーラーをダウンロードして実行してください。",
+  "downloadInstaller": "インストーラーをダウンロード",
   "checkFailed": "更新の確認に失敗しました",
   "upToDateTitle": "最新です",
   "alreadyLatest": "すでに最新バージョンです",

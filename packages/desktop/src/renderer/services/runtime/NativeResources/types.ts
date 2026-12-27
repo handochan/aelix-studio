@@ -140,6 +140,7 @@ export type ResourceFailure = {
   key?: string;
   name?: string;
   cause?: string;
+  methods?: readonly string[];
   scope?: 'project';
   written?: readonly string[];
   mismatches?: readonly ResourceMismatch[];

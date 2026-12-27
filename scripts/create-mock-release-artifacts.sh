@@ -5,16 +5,15 @@ set -euo pipefail
 ARTIFACTS_DIR="${1:-build-artifacts}"
 
 rm -rf "$ARTIFACTS_DIR"
-mkdir -p "$ARTIFACTS_DIR/windows-build-x64"
-mkdir -p "$ARTIFACTS_DIR/windows-build-arm64"
-mkdir -p "$ARTIFACTS_DIR/macos-build-x64"
-mkdir -p "$ARTIFACTS_DIR/macos-build-arm64"
-mkdir -p "$ARTIFACTS_DIR/linux-build-x64"
-mkdir -p "$ARTIFACTS_DIR/linux-build-arm64"
+mkdir -p "$ARTIFACTS_DIR/studio-build-win32-x64"
+mkdir -p "$ARTIFACTS_DIR/studio-build-darwin-x64"
+mkdir -p "$ARTIFACTS_DIR/studio-build-darwin-arm64"
+mkdir -p "$ARTIFACTS_DIR/studio-build-linux-x64"
+mkdir -p "$ARTIFACTS_DIR/studio-build-linux-arm64"
 
 # Windows x64
-touch "$ARTIFACTS_DIR/windows-build-x64/aelix-studio-1.0.0-win-x64.exe"
-cat > "$ARTIFACTS_DIR/windows-build-x64/latest.yml" <<'EOF'
+touch "$ARTIFACTS_DIR/studio-build-win32-x64/aelix-studio-1.0.0-win-x64.exe"
+cat > "$ARTIFACTS_DIR/studio-build-win32-x64/latest.yml" <<'EOF'
 version: 1.0.0
 files:
   - url: aelix-studio-1.0.0-win-x64.exe
@@ -25,23 +24,10 @@ sha512: fake-sha512-x64
 releaseDate: '2025-01-01'
 EOF
 
-# Windows arm64
-touch "$ARTIFACTS_DIR/windows-build-arm64/aelix-studio-1.0.0-win-arm64.exe"
-cat > "$ARTIFACTS_DIR/windows-build-arm64/latest.yml" <<'EOF'
-version: 1.0.0
-files:
-  - url: aelix-studio-1.0.0-win-arm64.exe
-    sha512: fake-sha512-arm64
-    size: 100000
-path: aelix-studio-1.0.0-win-arm64.exe
-sha512: fake-sha512-arm64
-releaseDate: '2025-01-01'
-EOF
-
 # macOS x64
-touch "$ARTIFACTS_DIR/macos-build-x64/aelix-studio-1.0.0-mac-x64.dmg"
-touch "$ARTIFACTS_DIR/macos-build-x64/aelix-studio-1.0.0-mac-x64.zip"
-cat > "$ARTIFACTS_DIR/macos-build-x64/latest-mac.yml" <<'EOF'
+touch "$ARTIFACTS_DIR/studio-build-darwin-x64/aelix-studio-1.0.0-mac-x64.dmg"
+touch "$ARTIFACTS_DIR/studio-build-darwin-x64/aelix-studio-1.0.0-mac-x64.zip"
+cat > "$ARTIFACTS_DIR/studio-build-darwin-x64/latest-mac.yml" <<'EOF'
 version: 1.0.0
 files:
   - url: aelix-studio-1.0.0-mac-x64.dmg
@@ -50,9 +36,9 @@ files:
 EOF
 
 # macOS arm64
-touch "$ARTIFACTS_DIR/macos-build-arm64/aelix-studio-1.0.0-mac-arm64.dmg"
-touch "$ARTIFACTS_DIR/macos-build-arm64/aelix-studio-1.0.0-mac-arm64.zip"
-cat > "$ARTIFACTS_DIR/macos-build-arm64/latest-mac.yml" <<'EOF'
+touch "$ARTIFACTS_DIR/studio-build-darwin-arm64/aelix-studio-1.0.0-mac-arm64.dmg"
+touch "$ARTIFACTS_DIR/studio-build-darwin-arm64/aelix-studio-1.0.0-mac-arm64.zip"
+cat > "$ARTIFACTS_DIR/studio-build-darwin-arm64/latest-arm64-mac.yml" <<'EOF'
 version: 1.0.0
 files:
   - url: aelix-studio-1.0.0-mac-arm64.dmg
@@ -61,8 +47,8 @@ files:
 EOF
 
 # Linux x64
-touch "$ARTIFACTS_DIR/linux-build-x64/aelix-studio-1.0.0.deb"
-cat > "$ARTIFACTS_DIR/linux-build-x64/latest-linux.yml" <<'EOF'
+touch "$ARTIFACTS_DIR/studio-build-linux-x64/aelix-studio-1.0.0.deb"
+cat > "$ARTIFACTS_DIR/studio-build-linux-x64/latest-linux.yml" <<'EOF'
 version: 1.0.0
 files:
   - url: aelix-studio-1.0.0.deb
@@ -71,8 +57,8 @@ files:
 EOF
 
 # Linux arm64
-touch "$ARTIFACTS_DIR/linux-build-arm64/aelix-studio-1.0.0-arm64.deb"
-cat > "$ARTIFACTS_DIR/linux-build-arm64/latest-linux-arm64.yml" <<'EOF'
+touch "$ARTIFACTS_DIR/studio-build-linux-arm64/aelix-studio-1.0.0-arm64.deb"
+cat > "$ARTIFACTS_DIR/studio-build-linux-arm64/latest-linux-arm64.yml" <<'EOF'
 version: 1.0.0
 files:
   - url: aelix-studio-1.0.0-arm64.deb

@@ -7,7 +7,7 @@
 import { Alert, Button, Checkbox, Modal, Typography } from '@arco-design/web-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ResourceChange } from '@/renderer/services/runtime/NativeResources';
+import { shownLabel, type ResourceChange } from '@/renderer/services/runtime/NativeResources';
 import {
   changedSinceSave,
   compareRecovery,
@@ -47,6 +47,7 @@ const RecoveryModal: React.FC<RecoveryModalProps> = ({ visible, record, listing,
       : on
         ? t('settings.aelixNative.on')
         : t('settings.aelixNative.off');
+  const unknown = t('settings.aelixNative.unknownValue');
   const explicitKey =
     record.target.scope === 'project'
       ? 'settings.aelixNative.recovery.explicitProject'
@@ -102,7 +103,7 @@ const RecoveryModal: React.FC<RecoveryModalProps> = ({ visible, record, listing,
           rows.map((row) => (
             <div
               key={row.key}
-              data-testid={`aelix-recovery-row-${row.key}`}
+              data-testid={`aelix-recovery-row-${shownLabel(row.label) ?? unknown}`}
               className='flex items-center justify-between gap-12px rd-8px bg-fill-1 px-12px py-8px'
             >
               <Checkbox
@@ -110,14 +111,16 @@ const RecoveryModal: React.FC<RecoveryModalProps> = ({ visible, record, listing,
                 disabled={row.state !== 'restorable' || saving}
                 onChange={(checked) => toggle(row.key, checked)}
               >
-                <span className='text-13px text-t-primary'>{row.key}</span>
+                <span className='text-13px text-t-primary'>{shownLabel(row.label) ?? unknown}</span>
               </Checkbox>
               <div className='flex flex-col items-end text-12px text-t-secondary'>
                 <span>{t('settings.aelixNative.recovery.previous', { value: value(row.before.on) })}</span>
                 <span>{t('settings.aelixNative.recovery.current', { value: value(row.current) })}</span>
                 {row.state === 'restorable' ? null : <span>{t(STATE_KEYS[row.state])}</span>}
                 {row.state === 'restorable' && restorePlan(record.target, row).explicitWhereInherited ? (
-                  <span data-testid={`aelix-recovery-explicit-${row.key}`}>{t(explicitKey)}</span>
+                  <span data-testid={`aelix-recovery-explicit-${shownLabel(row.label) ?? unknown}`}>
+                    {t(explicitKey)}
+                  </span>
                 ) : null}
               </div>
             </div>

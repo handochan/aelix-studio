@@ -233,6 +233,25 @@ def runtime_inventory(payload):
     return inventory
 
 
+def release_signing_required():
+    return os.environ.get('STUDIO_RELEASE_SIGNING') == 'required'
+
+
+def verify_app_signature(app):
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True,
+                   timeout=EXTENSIONS_SIGNATURE_TIMEOUT)
+    if release_signing_required():
+        team = os.environ.get('APPLE_TEAM_ID', '')
+        if not re.fullmatch(r'[A-Z0-9]{10}', team):
+            raise ValueError('Missing Apple Developer Team ID for qualification')
+        requirement = ('=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+                       f' and certificate leaf[subject.OU] = "{team}"')
+        subprocess.run(['codesign', '--verify', '--strict', '-R', requirement, str(app)], check=True,
+                       timeout=EXTENSIONS_SIGNATURE_TIMEOUT)
+        subprocess.run(['xcrun', 'stapler', 'validate', str(app)], check=True,
+                       timeout=EXTENSIONS_SIGNATURE_TIMEOUT)
+
+
 def qualify_extensions(audits, env, payload, app, kind, installed_python, report_path, *, capture_timeout):
     before = runtime_inventory(payload)
     try:
@@ -249,10 +268,10 @@ def qualify_extensions(audits, env, payload, app, kind, installed_python, report
         if runtime_inventory(payload) != before:
             raise RuntimeError('Extension qualification changed the installed runtime')
         if kind == 'dmg':
-            subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True,
-                           timeout=EXTENSIONS_SIGNATURE_TIMEOUT)
+            verify_app_signature(app)
     report = json.loads(report_path.read_text(encoding='utf-8'))
-    report.update(installedRuntimeUnchanged=True, adHocSignatureVerifiedAfter=kind == 'dmg')
+    report.update(installedRuntimeUnchanged=True, appSignatureVerifiedAfter=kind == 'dmg',
+                  adHocSignatureVerifiedAfter=kind == 'dmg' and not release_signing_required())
     report_path.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
 
 
@@ -380,7 +399,7 @@ def installed(artifact, directory, installer_receipt=None):
             subprocess.run(['ditto', str(mount / 'Aelix Studio.app'), str(app)], check=True)
         finally:
             subprocess.run(['hdiutil', 'detach', str(mount)], check=True, stdout=subprocess.DEVNULL)
-        subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+        verify_app_signature(app)
         return app / 'Contents/MacOS/Aelix Studio', app / 'Contents/Resources/studio-preview', app, 'dmg', None
     if sys.platform == 'win32':
         assert_windows_install_unused()
@@ -660,8 +679,11 @@ def main(args):
                           aioncoreCodeIdentityMatched=True, originalAioncoreSha256=prepared['aioncoreBinarySha256'],
                           aioncoreIdentity=identity,
                           unicodeAndSpaceInstallPath=sys.platform != 'linux', unicodeAndSpaceRuntimeRelocation=True,
-                          unicodeAndSpaceUserState=True, adHocSignatureVerified=sys.platform == 'darwin',
-                          developerId=False, notarized=False, installedNativeWheelMembers=checked, nativePatches=[],
+                          unicodeAndSpaceUserState=True,
+                          adHocSignatureVerified=kind == 'dmg' and not release_signing_required(),
+                          developerId=kind == 'dmg' and release_signing_required(),
+                          notarized=kind == 'dmg' and release_signing_required(),
+                          installedNativeWheelMembers=checked, nativePatches=[],
                           standaloneRuntimeSourceDenied=sys.platform == 'darwin', standaloneIsolatedOwnedImports=True,
                           systemNodePythonNotUsedByRuntime=True, guiRestrictedPath=True,
                           installedUi=json.loads((ROOT / '.local/studio-provider/host.json').read_text(encoding='utf-8')),

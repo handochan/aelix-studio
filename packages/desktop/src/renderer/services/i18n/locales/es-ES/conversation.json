@@ -401,9 +401,12 @@
         "body": "El agente rechazó esta operación. Revise los detalles y la configuración.",
         "restrictionsUnenforceable": "No se pueden aplicar las restricciones solicitadas: {{methods}}. Revise las restricciones.",
         "profileUnavailable": "Perfil no disponible: {{profile}}. Restáurelo o inicie una nueva sesión.",
-        "extensionOwnedByLaunch": "Esta extensión se controla desde la configuración de inicio: {{source}}. Modifíquela allí.",
+        "extensionOwnedByLaunch": "Esta extensión se controla desde la configuración de inicio. Modifíquela allí.",
         "runtimeControlRequired": "Esta operación requiere control de ejecución. Use los controles de ejecución de la sesión.",
         "clientActionRequired": "Esta operación requiere una acción del cliente. Complete la acción solicitada en Studio.",
+        "profileReselectionRequired": "Restaura el perfil original y vuelve a abrir esta conversación.",
+        "managedExtensionConflict": "Una extensión entra en conflicto con la configuración administrada de esta conversación. Resuelve el conflicto y vuelve a abrir la conversación.",
+        "managedExtensionNotApplied": "Se cargó una extensión administrada desactivada. Revisa los ajustes de inicio y vuelve a abrir esta conversación.",
         "modelSelectionRequired": {
           "title": "Elige un modelo primero",
           "body": "Tu mensaje no se envió porque no hay ningún modelo seleccionado. Elige un modelo y vuelve a enviar el mensaje.",
@@ -855,8 +858,16 @@
   },
   "sessionHolder": {
     "native": {
-      "title": "En ejecución en la CLI",
-      "body": "Esta sesión está abierta en la CLI de Aelix u otro proceso de Aelix. Studio la muestra en solo lectura hasta que ese proceso cierre la sesión."
+      "title": "En uso en otro lugar",
+      "body": "Esta sesión está abierta en otro proceso de Aelix, como la CLI de Aelix u otra conversación o ventana de Studio. Esta vista será de solo lectura hasta que se cierre allí."
+    },
+    "cli": {
+      "title": "Abierta en la CLI de Aelix",
+      "body": "Esta sesión está abierta en la CLI de Aelix. Studio la muestra en solo lectura hasta que la CLI cierre la sesión."
+    },
+    "studio": {
+      "title": "Abierta en otra conversación de Studio",
+      "body": "Esta sesión está abierta en otra conversación o ventana de Aelix Studio. Esta vista será de solo lectura hasta que la otra conversación se cierre o cambie a otra desde allí."
     },
     "other": {
       "title": "En uso por otro proceso",
@@ -874,6 +885,19 @@
     "paused": "El envío y la bandeja de borradores seguirán en pausa hasta que una comprobación tenga éxito."
   },
   "aelixControls": {
+    "manualApproval": {
+      "profile": {
+        "title": "¿Usar el perfil modificado?",
+        "allow": "Usar este perfil una vez",
+        "reject": "Restaurar el perfil original"
+      },
+      "project": {
+        "title": "¿Crear los ajustes del proyecto?",
+        "allow": "Crear una vez",
+        "reject": "Rechazar",
+        "description": "Se creará .aelix/settings.json en este proyecto."
+      }
+    },
     "profile": {
       "label": "Perfil",
       "title": "Perfil",
@@ -907,6 +931,7 @@
       "skills": "Habilidades en uso: {{skills}}",
       "inherit": "Usar herramientas heredadas",
       "selectNone": "No seleccionar ninguna",
+      "unknownTool": "Herramienta no disponible",
       "save": "Guardar para esta conversación",
       "listChanged": "La lista de herramientas cambió mientras editabas. Revisa tu selección antes de guardar.",
       "discard": "Descartar mis cambios",
@@ -939,6 +964,7 @@
       "readFailed": "No se pudo leer esta configuración.",
       "busy": "Disponible cuando Aelix esté inactivo.",
       "notIdle": "Disponible cuando la conversación esté abierta e inactiva.",
+      "rereading": "Comprobando la configuración actual…",
       "writing": "Hay otro cambio en curso.",
       "applying": "Aplicando... Si Aelix pide aprobación, respóndela en la conversación.",
       "saving": "Guardando..."

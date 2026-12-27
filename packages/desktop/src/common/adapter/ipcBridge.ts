@@ -12,7 +12,7 @@
  * native dialogs, auto-update, devtools, zoom, CDP, deep links) remain as IPC.
  */
 
-import type { IConfirmation } from '@/common/chat/chatLib';
+import { isStudioManualCallId, type IConfirmation } from '@/common/chat/chatLib';
 import type { AcpSlashCommandApiItem } from '@/common/chat/slash/types';
 import { bridge } from '@/common/platform/bridge';
 import { buildListTasksPath } from './teamTaskPath';
@@ -113,6 +113,7 @@ import {
   httpPost,
   httpPut,
   httpRequest,
+  resolveCoreCsrfToken,
   stubProvider,
   withResponseMap,
   wsEmitter,
@@ -556,7 +557,11 @@ export const conversation = {
       { conversation_id: string; msg_id: string; data: unknown; call_id: string; always_allow?: boolean }
     >(
       (p) => `/api/conversations/${p.conversation_id}/confirmations/${encodeURIComponent(p.call_id)}/confirm`,
-      (p) => ({ msg_id: p.msg_id, data: p.data, always_allow: p.always_allow ?? false })
+      (p) => ({ msg_id: p.msg_id, data: p.data, always_allow: p.always_allow ?? false }),
+      (p) =>
+        isStudioManualCallId(p.call_id)
+          ? { headers: { 'x-csrf-token': resolveCoreCsrfToken() }, refreshAuth: false }
+          : {}
     ),
     list: httpGet<IConfirmation<unknown>[], { conversation_id: string }>(
       (p) => `/api/conversations/${p.conversation_id}/confirmations`

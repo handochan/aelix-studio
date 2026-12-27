@@ -341,6 +341,7 @@ export function createSessionResources(conversationId: string, owner: AbortSigna
   return {
     discover,
     invalidate,
+    currentBindingId: () => binding?.source.bindingId,
     listProfiles,
     nextProfiles,
     showProfile,

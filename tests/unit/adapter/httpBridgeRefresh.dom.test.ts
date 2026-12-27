@@ -5,6 +5,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STUDIO_CSRF_COOKIE_NAME } from '@aionui/web-host/webui-cookies';
+import { conversation } from '@/common/adapter/ipcBridge';
 import { httpRequest } from '@/common/adapter/httpBridge';
 
 type WindowWithPort = { __backendPort?: number };
@@ -114,6 +116,33 @@ describe('httpRequest 401 → refresh → replay (WebUI #4124 fix)', () => {
       code: 'SOURCE_FORBIDDEN',
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a bound manual approval with WebUI CSRF and never replays it on authentication failure', async () => {
+    document.cookie = `${STUDIO_CSRF_COOKIE_NAME}=fixture-csrf; path=/`;
+    const token = 'studio-manual-fixture';
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => errorResponse(401, { code: 'AUTH_REQUIRED' }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      await expect(
+        conversation.confirmation.confirm.invoke({
+          conversation_id: 'c-1',
+          call_id: token,
+          msg_id: token,
+          data: { value: 'allow-once' },
+        })
+      ).rejects.toMatchObject({ status: 401 });
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        `/api/conversations/c-1/confirmations/${token}/confirm`,
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ 'x-csrf-token': 'fixture-csrf' }),
+          body: JSON.stringify({ msg_id: token, data: { value: 'allow-once' }, always_allow: false }),
+        })
+      );
+    } finally {
+      document.cookie = `${STUDIO_CSRF_COOKIE_NAME}=; path=/; max-age=0`;
+    }
   });
 
   it('throws the original 401 when the refresh also fails (no infinite retry)', async () => {

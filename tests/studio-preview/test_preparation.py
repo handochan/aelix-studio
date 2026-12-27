@@ -79,6 +79,30 @@ class PreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Checksum mismatch'):
                 prepare.download('https://unused.invalid', target, '0' * 64)
 
+    def test_native_release_requires_published_and_pinned_wheel_hashes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            wheel = directory / 'aelix-0.1.1-py3-none-any.whl'
+            wheel.write_bytes(b'release wheel')
+            sha256 = prepare.digest(wheel)
+            sums = directory / 'SHA256SUMS'
+            sums.write_text(f'{sha256}  {wheel.name}\n{"0" * 64}  aelix-0.1.1.tar.gz\n')
+            native = {
+                'sourceTag': {'repository': 'https://unused.invalid/aelix', 'tag': 'v0.1.1'},
+                'sha256sums': prepare.digest(sums),
+                'wheels': [{'filename': wheel.name, 'sha256': sha256}],
+            }
+            self.assertEqual(prepare.download_native_wheels(native, directory), [wheel])
+            wheel.write_bytes(b'changed wheel')
+            with self.assertRaisesRegex(ValueError, 'Checksum mismatch: aelix'):
+                prepare.download_native_wheels(native, directory)
+            sums.write_text(f'{"0" * 64}  {wheel.name}\n')
+            with self.assertRaisesRegex(ValueError, 'Checksum mismatch: SHA256SUMS'):
+                prepare.download_native_wheels(native, directory)
+            native['sha256sums'] = prepare.digest(sums)
+            with self.assertRaisesRegex(ValueError, 'Native release checksum differs from pin'):
+                prepare.download_native_wheels(native, directory)
+
     def test_archive_traversal_is_refused_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:
             archive = Path(temporary) / 'source.tar'

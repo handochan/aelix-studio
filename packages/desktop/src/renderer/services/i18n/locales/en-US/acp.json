@@ -74,6 +74,42 @@
       "missing": "No report of what the stopped agents did was returned.",
       "unreadable": "The report could not be matched to each task. Its full text is in the tool output.",
       "loadFailed": "The full report could not be loaded."
+    },
+    "records": {
+      "show": "Show records",
+      "hide": "Hide records",
+      "title": "Records of {{id}}",
+      "empty": "No records yet.",
+      "lastConfirmed": "Last confirmed",
+      "unavailable": "Records for this subagent are no longer available.",
+      "trimmed": "Earlier records are not kept here.",
+      "gap": "Records {{from}}–{{through}} are no longer available.",
+      "tool": "{{name}}: {{status}}",
+      "toolStatus": {
+        "running": "running",
+        "ok": "done",
+        "error": "failed",
+        "noResult": "no result",
+        "other": "ended"
+      },
+      "state": "Status: {{state}}",
+      "stateEnded": "Status: {{state}} ({{end}})",
+      "ends": {
+        "completed": "completed",
+        "wrappedUp": "wrapped up",
+        "stopped": "stopped",
+        "cancelled": "cancelled",
+        "failed": "failed"
+      },
+      "wrapUpRequested": "Asked to wrap up",
+      "wrapUpCleared": "Wrap-up request cleared",
+      "approvalAsked": "Waiting for approval: {{name}}",
+      "approvalClosed": "Approval request closed: {{name}}",
+      "stuck": "Possibly stuck: {{value}}",
+      "loading": "Loading records…",
+      "retrying": "Couldn't load records. Trying again…",
+      "failed": "Some records couldn't be loaded.",
+      "retry": "Try again"
     }
   },
   "runningInput": {

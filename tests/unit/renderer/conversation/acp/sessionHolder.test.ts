@@ -21,10 +21,10 @@ const ensureError = (code: string, details?: unknown) =>
     body: { code, error: 'upstream failure', details },
   });
 
-const lockDetails = (lockedBy: unknown) => ({
+const lockDetails = (lockedBy: unknown, holder: unknown = null) => ({
   protocol_code: -33001,
   retryable: false,
-  data: { kind: 'session_locked', sessionId: 's1', lockedBy, holder: null, retryable: false },
+  data: { kind: 'session_locked', sessionId: 's1', lockedBy, holder, retryable: false },
 });
 
 const streamMessage = (type: string, data: unknown): IResponseMessage =>
@@ -36,22 +36,41 @@ describe('sessionHolderFromError', () => {
     // An ACP lease can belong to another Studio window or a separate adapter process.
     ['acp', 'other'],
     ['someone-else', 'other'],
-  ])('maps lockedBy=%s from the ensure 502 to %s', (lockedBy, kind) => {
-    expect(sessionHolderFromError(ensureError('USER_AGENT_SESSION_LOCKED', lockDetails(lockedBy)))).toEqual({
-      kind,
-      holder: null,
-    });
+  ])('maps lockedBy=%s without a holder from the ensure 502 to %s', (lockedBy, kind) => {
+    expect(sessionHolderFromError(ensureError('USER_AGENT_SESSION_LOCKED', lockDetails(lockedBy)))).toEqual({ kind });
   });
 
-  it('keeps a populated holder verbatim for a future holder contract', () => {
-    const details = { data: { lockedBy: 'native', holder: { client: 'cli' } } };
-    expect(sessionHolderFromError(ensureError('USER_AGENT_SESSION_LOCKED', details))?.holder).toEqual({
-      client: 'cli',
-    });
+  it.each([
+    ['cli', 'cli'],
+    ['studio', 'studio'],
+  ])('names the native holder %s reported by the ensure 502', (holder, kind) => {
+    const error = ensureError('USER_AGENT_SESSION_LOCKED', lockDetails('native', holder));
+    expect(sessionHolderFromError(error)).toEqual({ kind });
   });
 
-  it('treats a lock error without details as another holder', () => {
-    expect(sessionHolderFromError(ensureError('USER_AGENT_SESSION_LOCKED'))).toEqual({ kind: 'other', holder: null });
+  it.each([
+    ['a missing holder', { kind: 'session_locked', lockedBy: 'native' }],
+    ['an unknown holder', lockDetails('native', 'future-writer').data],
+    ['a differently cased holder', lockDetails('native', 'CLI').data],
+    ['an object holder', lockDetails('native', { client: 'cli' }).data],
+    ['a numeric holder', lockDetails('native', 1).data],
+  ])('keeps the generic native wording for %s', (_label, data) => {
+    expect(sessionHolderFromError(ensureError('USER_AGENT_SESSION_LOCKED', { data }))).toEqual({ kind: 'native' });
+  });
+
+  it('ignores a holder name on an ACP lease conflict', () => {
+    const error = ensureError('USER_AGENT_SESSION_LOCKED', lockDetails('acp', 'studio'));
+    expect(sessionHolderFromError(error)).toEqual({ kind: 'other' });
+  });
+
+  it.each([
+    ['no details', undefined],
+    ['details without data', { protocol_code: -33001 }],
+    ['an array as data', { data: ['native', 'cli'] }],
+    ['a string as data', { data: 'native' }],
+    ['array details', [{ data: { lockedBy: 'native', holder: 'cli' } }]],
+  ])('treats a lock error with %s as another holder', (_label, details) => {
+    expect(sessionHolderFromError(ensureError('USER_AGENT_SESSION_LOCKED', details))).toEqual({ kind: 'other' });
   });
 
   it.each([
@@ -64,37 +83,52 @@ describe('sessionHolderFromError', () => {
 });
 
 describe('sessionHolderFromStreamMessage', () => {
-  it('reads the lock payload from a streamed error tip', () => {
-    const tip = streamMessage('tips', {
+  const lockTip = (data: unknown) =>
+    streamMessage('tips', {
       type: 'error',
       content: 'locked',
       code: 'USER_AGENT_SESSION_LOCKED',
-      error: {
-        message: 'locked',
-        code: 'USER_AGENT_SESSION_LOCKED',
-        protocol_code: -33001,
-        data: lockDetails('acp').data,
-      },
+      error: { message: 'locked', code: 'USER_AGENT_SESSION_LOCKED', protocol_code: -33001, data },
     });
-    expect(sessionHolderFromStreamMessage(tip)).toEqual({ kind: 'other', holder: null });
+
+  it('reads the lock payload from a streamed error tip', () => {
+    expect(sessionHolderFromStreamMessage(lockTip(lockDetails('acp').data))).toEqual({ kind: 'other' });
   });
 
-  it('reads the lock payload from a raw error event', () => {
+  it.each([
+    ['cli', 'cli'],
+    ['studio', 'studio'],
+    [null, 'native'],
+    ['future-writer', 'native'],
+  ])('maps the streamed native holder %s to %s', (holder, kind) => {
+    expect(sessionHolderFromStreamMessage(lockTip(lockDetails('native', holder).data))).toEqual({ kind });
+  });
+
+  it.each([
+    ['cli', 'cli'],
+    ['studio', 'studio'],
+    [undefined, 'native'],
+    [{ kind: 'studio' }, 'native'],
+  ])('maps the native holder %s of a raw error event to %s', (holder, kind) => {
     const event = streamMessage('error', {
       message: 'locked',
       code: 'USER_AGENT_SESSION_LOCKED',
-      data: lockDetails('native').data,
+      data: { kind: 'session_locked', lockedBy: 'native', holder },
     });
-    expect(sessionHolderFromStreamMessage(event)).toEqual({ kind: 'native', holder: null });
+    expect(sessionHolderFromStreamMessage(event)).toEqual({ kind });
   });
 
   it('falls back to top-level fields of an error tip without a structured error', () => {
     const tip = streamMessage('tips', {
       type: 'error',
       code: 'USER_AGENT_SESSION_LOCKED',
-      data: { lockedBy: 'native' },
+      data: { lockedBy: 'native', holder: 'cli' },
     });
-    expect(sessionHolderFromStreamMessage(tip)).toEqual({ kind: 'native', holder: null });
+    expect(sessionHolderFromStreamMessage(tip)).toEqual({ kind: 'cli' });
+  });
+
+  it('treats a streamed lock with malformed data as another holder', () => {
+    expect(sessionHolderFromStreamMessage(lockTip(['native', 'studio']))).toEqual({ kind: 'other' });
   });
 
   it.each([
