@@ -87,8 +87,6 @@ type FakeCli = {
   viewPadding?: number;
   /** Children whose process group keeps a member after they ended (by argument text). */
   lingers?: (spec: SpawnSpec) => boolean;
-  /** What `git config --get-regexp ^credential.` answers (private Git). */
-  gitConfig?: string;
   spawn: Spawn;
 };
 
@@ -145,10 +143,6 @@ function fakeCli(environment: string, site: string): FakeCli {
       const rpc = args.includes('--mode');
       const entry = spec.args.some((arg) => arg.includes('import_module'));
       const run = async (): Promise<number> => {
-        if (spec.command === 'git') {
-          emit(fake.gitConfig ?? '');
-          return fake.gitConfig ? 0 : 1;
-        }
         if (isProbe(spec)) {
           emit(JSON.stringify({ prefix: fake.prefix ?? environment, purelib: site, platlib: site, venv: true }) + '\n');
           await fake.afterProbe?.();
@@ -838,7 +832,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       });
     });
 
-    it('masks private Git configuration values in what the installer prints', async () => {
+    it('runs nothing for a Git install while private Git is on: no installer gets that access (round 3, B4)', async () => {
       await mkdir(root, { recursive: true });
       await writeFile(
         path.join(root, 'settings.json'),
@@ -849,49 +843,37 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           privateGit: true,
         })
       );
-      cli.gitConfig = 'credential.helper\n/opt/helper --account sentinel-secret-1\0';
-      let gitOnly = '';
-      cli.output = 'git: helper said "sentinel-secret-1";\n';
-      cli.install = async () => {
-        const spec = callOf('install');
-        gitOnly = await readFile(path.join(String(spec?.env.PATH.split(':')[0]), 'git-environment.sh'), 'utf8');
-      };
-      cli.installExit = 1;
       const state = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
-      // A failure carries the installer's output: the value is masked there (the shared masks of #173).
-      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
-      expect(state.output).toContain('git: helper said');
-      const call = callOf('install');
-      // The installer and everything it runs keep the isolated Git: only the Git found first on
-      // its PATH gets the entries, from a file of its own, which goes with the installer.
-      expect(JSON.stringify(call?.args)).not.toContain('sentinel-secret-1');
-      expect(JSON.stringify(call?.env)).not.toContain('sentinel-secret-1');
-      expect(call?.env.PATH.split(':')[0]).toMatch(/studio-git$/);
-      expect(gitOnly).toContain('sentinel-secret-1');
-      expect(JSON.stringify(state)).not.toContain('sentinel-secret-1');
+      expect(state).toMatchObject({ phase: 'failed', code: 'UNSUPPORTED' });
+      expect(state.detail?.join(' ')).toContain('private Git');
+      // Not even Git is asked for the user's credential configuration, nor the interpreter for its prefix.
+      expect(cli.calls).toEqual([]);
+      // A name install does not use Git: private Git changes nothing for it.
+      expect(await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } })).toMatchObject({
+        phase: 'completed',
+      });
     });
 
-    it('starts the health check without private Git, and refuses an inline password before anything runs', async () => {
-      await mkdir(root, { recursive: true });
-      const settings = (privateGit: boolean) =>
-        writeFile(
-          path.join(root, 'settings.json'),
-          JSON.stringify({ schema: 'aelix.studio.extensions.settings/1', onlineInstall: true, proxy: null, privateGit })
-        );
-      await settings(true);
-      cli.gitConfig = 'credential.helper\n/opt/helper --account sentinel-secret-2\0';
-      const state = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
-      const health = cli.calls.filter((spec) => nativeArgs(spec).join(' ') === 'extension list').at(-1);
-      expect(state.terminal?.cliStarts === undefined ? 'no health' : 'health').toBe('health');
-      expect(JSON.stringify(health?.env)).not.toContain('sentinel-secret-2');
-      expect(health?.env.PATH).not.toMatch(/studio-git/);
-      expect(health?.env).not.toHaveProperty('SSH_AUTH_SOCK');
-      cli.calls.length = 0;
-      cli.gitConfig = 'credential.helper\n!f() { echo password=sentinel-secret-3; }; f\0';
-      const refused = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
-      expect(refused).toMatchObject({ phase: 'failed', code: 'PRIVATE_GIT_INLINE_SECRET' });
-      expect(callOf('install')).toBeUndefined();
-      expect(JSON.stringify(refused)).not.toContain('sentinel-secret-3');
+    it('gives the installer and the health check no Git helper, key, agent or prompt of the user (round 3, B4)', async () => {
+      await service.dispose();
+      service = new ExtensionService({
+        runtime: path.join(scratch, 'no-runtime'),
+        root,
+        spawn: cli.spawn,
+        env: { PATH: '/usr/bin:/bin', HOME: home, SSH_AUTH_SOCK: '/agent.sock', GIT_ASKPASS: '/opt/askpass' },
+        terminal: { env: terminalEnv, home, platform: 'darwin', username: 'tester' },
+      });
+      cli.install = () => provenance('https://git.example.com/tools/aelix-git-pack.git');
+      await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
+      const health = cli.calls.find((spec) => nativeArgs(spec).join(' ') === 'extension list');
+      for (const spec of [callOf('install'), health]) {
+        expect(spec?.env).toMatchObject({ GIT_ASKPASS: '/usr/bin/false', GIT_TERMINAL_PROMPT: '0' });
+        expect(spec?.env).not.toHaveProperty('SSH_AUTH_SOCK');
+        const entries = Object.entries(spec?.env ?? {});
+        const helper = entries.find(([, value]) => value === 'credential.helper')?.[0] ?? '';
+        expect(spec?.env[helper.replace('KEY', 'VALUE')]).toBe('');
+        expect(entries.filter(([, value]) => /^credential\./.test(value))).toHaveLength(1);
+      }
     });
 
     it('answers a Git subdirectory clearly as not offered yet', async () => {

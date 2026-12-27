@@ -39,8 +39,6 @@ export type FlowContext = {
   proxyVault?: ProxyCredentialVault;
   /** Texts masked in what installers print: the relay token of the running change, in its forms. */
   secrets?: readonly string[];
-  /** With `secrets`: the fixed text that replaces the output of runs that cannot be masked reliably. */
-  withheld?: string;
 };
 
 /** What Studio itself wrote into a generation. A scan fails when any of it changed. */

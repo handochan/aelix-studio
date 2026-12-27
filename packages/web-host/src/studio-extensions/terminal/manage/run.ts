@@ -17,8 +17,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import { checkImport } from '../../flow/importCheck.js';
-import { privateGitVariables, type OnlineAccess } from '../../flow/environment.js';
-import { privateGitAccess, WITHHELD_OUTPUT, writeGitShim } from '../../flow/online/credentials.js';
+import type { OnlineAccess } from '../../flow/environment.js';
 import { openSavedCredentials, type ProxyCredentialVault } from '../../flow/online/proxy/credentials.js';
 import { startProxyRelay, type ProxyRelay } from '../../flow/online/proxy/relay.js';
 import type { StoredSettings } from '../../flow/online/settings.js';
@@ -65,8 +64,6 @@ export type TerminalContext = {
   base: Record<string, string>;
   timeouts: { installerMs: number; verifyMs: number };
   signal?: AbortSignal;
-  /** The user's variables private Git may use (`privateGitEnvironment`). */
-  user?: Record<string, string>;
   layout: Layout;
   vault: ProxyCredentialVault;
   /** The extension settings, read once when the change starts and used to its end. */
@@ -537,29 +534,40 @@ type Prepared = {
   native: string[];
   environment: TerminalEnvironmentOptions;
   relay?: ProxyRelay;
-  /** Literal secrets the installer's output is masked for: the relay's, and private Git's (`credentialSecrets`). */
-  secrets?: string[];
   /** The distribution the install must leave providing an extension, when it is known before. */
   expected?: string;
   /** A Git source: the result must be the one distribution its provenance names. */
   git?: Extract<OnlineExtensionSource, { kind: 'git' }>;
   /** A kept wheel set this change made, released when nothing came to name it. */
   kept?: string;
-  /** The fixed text that replaces the installer's output when private Git's values cannot be masked. */
-  withheld?: string;
   /** The change's lease on the kept wheel set it installs from (`takeLease`). */
   lease?: string;
   /** The staging copy of the wheel set could not be removed. */
   cleanupFailed?: true;
 };
 
+/**
+ * What this path does not offer, refused before anything runs. The installer never gets the
+ * user's Git credentials (Studio #173): private Git, like a subdirectory, needs a checkout of
+ * Studio's own that is then installed from, which terminal installs do not have yet.
+ */
+function refuseUnsupported(context: TerminalContext, request: TerminalRequest): void {
+  if (request.action !== 'terminal_install' || request.source.kind !== 'git') return;
+  if (context.platform === 'win32') throw new ExtensionFailure('UNSUPPORTED_PLATFORM');
+  if (request.source.subdirectory !== undefined)
+    throw new ExtensionFailure('UNSUPPORTED', ['a Git subdirectory cannot be installed into the terminal CLI yet']);
+  if (context.settings.settings.privateGit)
+    throw new ExtensionFailure('UNSUPPORTED', [
+      'Git installs into the terminal CLI are not offered while private Git is on',
+    ]);
+}
+
 async function prepareInstall(
   context: TerminalContext,
   request: Extract<TerminalRequest, { action: 'terminal_install' }>,
   work: string,
   constraints: string,
-  before: SiteSnapshot,
-  target: TerminalTarget
+  before: SiteSnapshot
 ): Promise<Prepared> {
   const { source } = request;
   if (source.kind === 'file') {
@@ -581,9 +589,6 @@ async function prepareInstall(
       ...(cleanupFailed ? { cleanupFailed } : {}),
     };
   }
-  if (source.kind === 'git' && source.subdirectory !== undefined)
-    throw new ExtensionFailure('UNSUPPORTED', ['a Git subdirectory cannot be installed into the terminal CLI yet']);
-  if (source.kind === 'git' && context.platform === 'win32') throw new ExtensionFailure('UNSUPPORTED_PLATFORM');
   const requirement = source.kind === 'index' ? indexRequirement(source) : undefined;
   if (requirement && CLI_DISTRIBUTIONS.has(canonicalName(requirement.name)))
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not installed or changed through this path']);
@@ -597,27 +602,8 @@ async function prepareInstall(
   // The installers never get the credentials: they get the relay, which signs in for them.
   const relay = upstream?.credentials ? await startProxyRelay(upstream.proxy, upstream.credentials) : undefined;
   try {
-    const access: OnlineAccess = {};
     const proxy = relay?.url ?? upstream?.proxy;
-    if (proxy !== undefined) access.proxy = proxy;
-    const privateGit =
-      source.kind === 'git' && context.settings.settings.privateGit
-        ? await privateGitAccess(context, home, context.timeouts.verifyMs)
-        : undefined;
-    // Private Git reaches the Git that the installer runs, and nothing else of it (Studio #173):
-    // its variables go into a `git` of this change's own, first on the installer's PATH.
-    if (privateGit) {
-      const online = (given: OnlineAccess) =>
-        terminalEnvironment(context.base, context.platform, target, {
-          work,
-          online: { indexUrl, home, access: given },
-          constraints,
-        });
-      access.gitShim = await writeGitShim(
-        path.join(home, 'studio-git'),
-        privateGitVariables(online({ ...access, privateGit }), online(access))
-      );
-    }
+    const access: OnlineAccess = proxy === undefined ? {} : { proxy };
     const native =
       source.kind === 'index'
         ? ['extension', 'install', indexTarget(source), '--index-url', indexUrl, '--yes']
@@ -626,9 +612,6 @@ async function prepareInstall(
       native,
       environment: { work, online: { indexUrl, home, access }, constraints },
       relay,
-      // The shared masks of private Git's values (Studio #173): every piece, in its printed forms.
-      secrets: [...(relay?.secrets ?? []), ...(privateGit?.secrets ?? [])],
-      ...(privateGit?.withhold ? { withheld: WITHHELD_OUTPUT } : {}),
       ...(requirement ? { expected: canonicalName(requirement.name) } : {}),
       ...(source.kind === 'git' ? { git: source } : {}),
     };
@@ -679,8 +662,8 @@ async function cliStarts(
   installed: TerminalEnvironmentOptions
 ): Promise<boolean | undefined> {
   if (context.signal?.aborted) return undefined;
-  // `extension list` goes nowhere: it gets neither private Git's credential entries nor a
-  // proxy (the relay is closed by now). An import's check stays offline.
+  // `extension list` goes nowhere: it gets no proxy (the relay is closed by now). An import's
+  // check stays offline.
   const environment: TerminalEnvironmentOptions = installed.online
     ? { ...installed, online: { ...installed.online, access: {} } }
     : installed;
@@ -938,10 +921,9 @@ async function installOrRemove(
     await nativeView(context, target, work);
     removed = distribution;
     prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
-  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before, target);
+  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before);
   const [guardedBefore, startupBefore] = await Promise.all([fingerprints(guarded), startupPrints(target.site, before)]);
   context.progress('installing');
-  const unverifiedCleanup: string[] = [];
   let run: RunResult;
   try {
     await assertSameTarget(target);
@@ -958,17 +940,13 @@ async function installOrRemove(
         timeoutMs: context.timeouts.installerMs,
         signal: context.signal,
         redact: true,
-        secrets: prepared.secrets,
-        withheld: prepared.withheld,
+        secrets: prepared.relay?.secrets,
         mask: (text) => maskText(text, context.masks),
       }
     );
   } finally {
-    // Nothing after the installer goes online; the relay and its token end here, and so does
-    // the `git` that carried private Git (its file holds the credential entries).
+    // Nothing after the installer goes online; the relay and its token end here.
     await prepared.relay?.close();
-    const shim = prepared.environment.online?.access?.gitShim;
-    if (shim) await rm(shim, { recursive: true, force: true }).catch(() => unverifiedCleanup.push(shim));
   }
   if (run.code === ELSEWHERE_EXIT) throw elsewhere();
   let failure = failureOf(run, prepared.relay, request.action === 'terminal_remove');
@@ -1014,7 +992,7 @@ async function installOrRemove(
       : await cliStarts(context, target, prepared.environment);
   if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
   else result.cliStarts = starts;
-  if (prepared.cleanupFailed || unverifiedCleanup.length > 0) unverified.add('CLEANUP_FAILED');
+  if (prepared.cleanupFailed) unverified.add('CLEANUP_FAILED');
   // A kept wheel set nothing installed from is released, unless native's records name it or
   // another change uses it; never while what this change started may still read it.
   const stillLingering = lingering || context.lingering?.() === true;
@@ -1145,6 +1123,7 @@ export async function changeTerminal(context: TerminalContext, request: Terminal
     leases,
   };
   change.progress('checking');
+  refuseUnsupported(change, request);
   let target: TerminalTarget;
   try {
     target = await resolveTarget(request.environmentId, change.target);

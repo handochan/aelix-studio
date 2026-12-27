@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -65,7 +65,7 @@ import {
 } from '../launch/form.js';
 import { managedExtensionId, writeManagedCatalog } from '../launch/managedCatalog.js';
 import { createCandidate, scanGeneration, type Candidate, type FlowContext } from './candidate.js';
-import { managementEnvironment, privateGitVariables, type OnlineAccess } from './environment.js';
+import { managementEnvironment, type OnlineAccess } from './environment.js';
 import {
   compareRequest,
   nativeHandle,
@@ -78,7 +78,7 @@ import {
   type LoadExpectation,
 } from './gate.js';
 import { checkImport } from './importCheck.js';
-import { fetchGitSource, type GitCheckout } from './online/checkout.js';
+import { fetchGitSource, readBuildDeclarations, type GitCheckout } from './online/checkout.js';
 import {
   archiveRequirement,
   BOUNDED_INDEX_PIP,
@@ -89,7 +89,12 @@ import {
   RESOLUTION_REPORT_LIMIT,
   type ResolvedArchive,
 } from './online/indexPip.js';
-import { privateGitAccess, WITHHELD_OUTPUT, writeGitShim } from './online/credentials.js';
+import {
+  decidePrivateGitDependencies,
+  privateGitAccess,
+  publicGitCheck,
+  scanGitDependencies,
+} from './online/credentials.js';
 import {
   dropProxyCredentials,
   MEMORY_ONLY_VAULT,
@@ -137,7 +142,8 @@ export type MutationHooks = {
   now(): Date;
 };
 
-export type MutationOutcome = { generation: string; revision: number } | { alreadyLatest: true };
+/** `notes`: plain English for support about what a change that switched left to clean up. */
+export type MutationOutcome = { generation: string; revision: number; notes?: string[] } | { alreadyLatest: true };
 
 const EMPTY_SITE: SiteSnapshot = {
   distributions: new Map(),
@@ -174,6 +180,9 @@ function requireSuccess(
 /**
  * Run the native CLI in the management form (ADR 5.2): the generation's venv interpreter,
  * `site` enabled. Call it only for a generation that passed the static scan.
+ *
+ * The installer never gets private Git access (Studio #173), so its output is masked the way
+ * every installer output is, with private Git on or off.
  */
 function runManagement(
   context: FlowContext,
@@ -192,7 +201,7 @@ function runManagement(
       cwd,
     },
     // Git (in pip) prints remote and submodule addresses as written, which can carry a token.
-    { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets, withheld: context.withheld }
+    { timeoutMs, signal: context.signal, redact: true, secrets: context.secrets }
   );
 }
 
@@ -331,26 +340,6 @@ async function prepare(
 }
 
 /**
- * What the user's settings give an online install: their proxy, and for a git source with
- * private Git on, the user's SSH agent and Git credential helpers. A name install keeps the
- * isolated Git and SSH of PR #77 whatever private Git says: it has no repository to sign in to.
- * Windows has no git installs, so no private Git.
- */
-async function onlineAccess(
-  context: FlowContext,
-  settings: ExtensionSettings,
-  proxy: string | undefined,
-  source: OnlineExtensionSource,
-  home: string
-): Promise<OnlineAccess> {
-  const access: OnlineAccess = {};
-  if (proxy !== undefined) access.proxy = proxy;
-  if (source.kind === 'git' && settings.privateGit && context.platform !== 'win32')
-    access.privateGit = await privateGitAccess(context, home, context.timeouts.verifyMs);
-  return access;
-}
-
-/**
  * The proxy of an online install and the credentials it signs in with, if it asks for them:
  * those of the request, else the saved ones. Read under the lock, from the settings the
  * change uses.
@@ -399,21 +388,21 @@ function rejectedCredentials(
   return new ExtensionFailure('PROXY_CREDENTIALS_REJECTED', ['the proxy refused the credentials'], failed.output);
 }
 
-type InstallerEnvironment = Awaited<ReturnType<typeof onlineEnvironment>>;
+type InstallerEnvironment = { env: Record<string, string>; cwd: string };
 
 async function onlineEnvironment(
   context: FlowContext,
   agentDirectory: string,
   constraintsUrl: string,
   source: OnlineExtensionSource,
-  settings: ExtensionSettings,
   proxy: string | undefined,
-  directory: string
+  directory: string,
+  privateGit = false
 ) {
   const cwd = path.join(directory, 'install-work');
   const home = path.join(directory, 'install-home');
   await Promise.all([mkdir(cwd), mkdir(home, { mode: 0o700 })]);
-  const access = await onlineAccess(context, settings, proxy, source, home);
+  const access: OnlineAccess = { proxy };
   const environment = (online: OnlineAccess) =>
     managementEnvironment(context.base, context.platform, {
       agentDirectory,
@@ -421,36 +410,13 @@ async function onlineEnvironment(
       constraintsUrl,
       online: { indexUrl: onlineIndex(source), home, work: cwd, access: online },
     });
-  const { privateGit, ...shared } = access;
-  // Without private Git: what the installer gets after Studio's own checkout (it builds a local
-  // directory and needs no repository), and the base of everything else.
-  const plain = environment(shared);
-  if (!privateGit)
-    return { env: plain, gitEnv: plain, checkoutEnv: plain, cwd, secrets: [] as string[], shim: undefined };
-  // Private Git reaches Git only: Studio's own Git runs get it directly; the Git that pip runs
-  // gets it from a `git` of this change's own, first on the installer's PATH (`writeGitShim`).
-  const gitEnv = environment(access);
-  const shim = await writeGitShim(path.join(home, 'studio-git'), privateGitVariables(gitEnv, plain));
-  return {
-    env: environment({ ...shared, gitShim: shim }),
-    gitEnv,
-    checkoutEnv: plain,
-    cwd,
-    shim,
-    // What every run of this change that can reach Git masks: private Git's values.
-    secrets: privateGit.secrets ?? [],
-    ...(privateGit.withhold ? { withhold: true } : {}),
-  };
-}
-
-/** The context of the runs that get an installer environment: they mask its secrets too. */
-function maskingFor(context: FlowContext, installer: { secrets: readonly string[]; withhold?: boolean }): FlowContext {
-  if (installer.secrets.length === 0 && !installer.withhold) return context;
-  return {
-    ...context,
-    secrets: [...(context.secrets ?? []), ...installer.secrets],
-    ...(installer.withhold ? { withheld: WITHHELD_OUTPUT } : {}),
-  };
+  const env = environment(access);
+  // Only Git's disposable staging area ever opens user configuration. The installer's
+  // separate HOME and work directory are created after that area has been removed.
+  const privateGitEnv = privateGit
+    ? environment({ ...access, privateGit: await privateGitAccess(context, home, context.timeouts.verifyMs) })
+    : undefined;
+  return { env, cwd, privateGitEnv };
 }
 
 function runPip(
@@ -472,7 +438,6 @@ function runPip(
       signal: context.signal,
       redact: true,
       secrets: context.secrets,
-      withheld: context.withheld,
       input,
     }
   );
@@ -485,10 +450,18 @@ async function fetchForInstall(
   source: Extract<OnlineExtensionSource, { kind: 'git' }>,
   relay?: ProxyRelay,
   installedCommit?: string,
-  localEnv: Record<string, string> = env
+  privateGitEnv?: Record<string, string>
 ) {
   try {
-    return await fetchGitSource(context, lock, env, source, context.timeouts.installerMs, installedCommit, localEnv);
+    return await fetchGitSource(
+      context,
+      lock,
+      env,
+      source,
+      context.timeouts.installerMs,
+      installedCommit,
+      privateGitEnv
+    );
   } catch (error) {
     if (error instanceof ExtensionFailure && error.code === 'GIT_FETCH_FAILED')
       throw rejectedCredentials(context, relay, { output: error.output }) ?? error;
@@ -820,6 +793,7 @@ export async function mutate(
   let relay: ProxyRelay | undefined;
   let checkout: GitCheckout | undefined;
   let staging: string | undefined;
+  const notes: string[] = [];
   try {
     const { bundle, layout, platform } = guarded;
     const stale = base.record && !sameBinding(base.record.binding, bundle.binding);
@@ -863,8 +837,12 @@ export async function mutate(
     const revision = base.pointer?.revision ?? 0;
     let resolvedArchive: ResolvedArchive | undefined;
     let resolvedCommit: string | undefined;
-    if (upgrade && source) {
-      staging = path.join(layout.artifacts, '.staging-upgrade-' + randomBytes(6).toString('hex'));
+    const privateGit = source?.kind === 'git' && settings.privateGit && platform !== 'win32';
+    if (source && (upgrade || privateGit)) {
+      staging = path.join(
+        layout.artifacts,
+        '.staging-' + (upgrade ? 'upgrade-' : 'git-work-') + randomBytes(6).toString('hex')
+      );
       await mkdir(staging, { mode: 0o700 });
       if (source.kind === 'index') {
         const probe = await createCandidate(guarded, 'probe', null, false, staging);
@@ -874,17 +852,9 @@ export async function mutate(
             scan.problems[0].code,
             scan.problems.map(({ message }) => message)
           );
-        const installer = await onlineEnvironment(
-          guarded,
-          probe.paths.agent,
-          constraintsUrl,
-          source,
-          settings,
-          proxy,
-          staging
-        );
+        const installer = await onlineEnvironment(guarded, probe.paths.agent, constraintsUrl, source, proxy, staging);
         resolvedArchive = await resolveIndexUpgrade(online, probe, installer, source, relay);
-        const currentVersion = parseVersion(before.distributions.get(upgrade)?.version ?? '');
+        const currentVersion = parseVersion(before.distributions.get(upgrade ?? '')?.version ?? '');
         const latestVersion = parseVersion(resolvedArchive.version);
         if (!currentVersion || !latestVersion) throw new ExtensionFailure('REQUEST_MISMATCH');
         if (guarded.signal?.aborted) throw new ExtensionFailure('CANCELLED');
@@ -895,25 +865,33 @@ export async function mutate(
           path.join(staging, 'agent'),
           constraintsUrl,
           source,
-          settings,
           proxy,
-          staging
+          staging,
+          privateGit
         );
-        const origin = parent?.distributions[upgrade]?.origin;
+        const origin = upgrade ? parent?.distributions[upgrade]?.origin : undefined;
         const fetched = await fetchForInstall(
-          maskingFor(online, installer),
+          online,
           lock,
-          installer.gitEnv,
+          installer.env,
           source,
           relay,
           origin?.kind === 'git' ? origin.commit : undefined,
-          installer.checkoutEnv
+          installer.privateGitEnv
         );
         checkout = fetched.checkout;
         resolvedCommit = fetched.commit;
+        notes.push(...(fetched.notes ?? []));
+        // The installer gets no private Git access. What the project names as a Git dependency is
+        // decided before anything is built (Studio #173), with probes run as the installer would.
+        if (privateGit && checkout)
+          await decidePrivateGitDependencies(
+            scanGitDependencies(await readBuildDeclarations(guarded, checkout.directory), source.url),
+            publicGitCheck(online, installer)
+          );
       }
       if (guarded.signal?.aborted) throw new ExtensionFailure('CANCELLED');
-      const origin = parent?.distributions[upgrade]?.origin;
+      const origin = upgrade ? parent?.distributions[upgrade]?.origin : undefined;
       if (origin?.kind === 'git' && resolvedCommit === origin.commit) return { alreadyLatest: true };
       await removeFromState(layout, lock, staging);
       staging = undefined;
@@ -945,31 +923,15 @@ export async function mutate(
           candidate.paths.agent,
           constraintsUrl,
           source,
-          settings,
           proxy,
           candidate.paths.directory
         )
-      : {
-          env: isolated,
-          gitEnv: isolated,
-          checkoutEnv: isolated,
-          cwd: candidate.paths.directory,
-          secrets: [] as string[],
-          shim: undefined,
-        };
-    const installing = maskingFor(online, installerEnvironment);
-    if (!checkout && source?.kind === 'git' && source.subdirectory !== undefined)
-      checkout = (
-        await fetchForInstall(
-          installing,
-          lock,
-          installerEnvironment.gitEnv,
-          source,
-          relay,
-          undefined,
-          installerEnvironment.checkoutEnv
-        )
-      ).checkout;
+      : { env: isolated, cwd: candidate.paths.directory };
+    if (!checkout && source?.kind === 'git' && source.subdirectory !== undefined) {
+      const fetched = await fetchForInstall(online, lock, installerEnvironment.env, source, relay);
+      checkout = fetched.checkout;
+      notes.push(...(fetched.notes ?? []));
+    }
     if (upgrade && source?.kind === 'git') refuseSharedFiles(candidate.paths.site, initial.snapshot, upgrade, platform);
     let native = prepared.native;
     if (checkout) native = ['extension', 'install', checkout.directory, '--yes'];
@@ -987,7 +949,7 @@ export async function mutate(
     }
     const installer = resolvedArchive
       ? await runPip(
-          { ...installing, secrets: [...(installing.secrets ?? []), resolvedArchive.privateQuery] },
+          { ...online, secrets: [...(online.secrets ?? []), resolvedArchive.privateQuery] },
           candidate.paths.python,
           installerEnvironment,
           ['install', '--studio-archive-stdin'],
@@ -995,16 +957,15 @@ export async function mutate(
           resolvedArchive.requirement + '\n'
         )
       : await runManagement(
-          installing,
+          online,
           candidate,
-          // After Studio's own checkout the installer builds a local directory: no private Git.
-          checkout ? installerEnvironment.checkoutEnv : installerEnvironment.env,
+          // After Studio's own checkout the installer builds a local directory without private
+          // Git: its environment holds no credential, so its output is shown as for public Git.
+          installerEnvironment.env,
           native,
           guarded.timeouts.installerMs,
           installerEnvironment.cwd
         );
-    // The `git` that carried private Git for the installer goes with it.
-    if (installerEnvironment.shim) await rm(installerEnvironment.shim, { recursive: true, force: true });
     refuseSizeLimit(installer);
     // Nothing after the installer goes online; the relay and its token end here.
     await relay?.close();
@@ -1079,7 +1040,7 @@ export async function mutate(
     const installed = scan.snapshot.distributions.get(preparation.change.distribution);
     if (installed && onlineOrigin) {
       if (resolvedArchive) await removeInstalledDirectUrl(candidate.paths.site, installed);
-      await recordVerifiedSource(candidate.paths.site, installed, onlineOrigin);
+      await recordVerifiedSource(candidate.paths.site, installed, onlineOrigin, checkout !== undefined);
     }
     const finalSnapshot = onlineOrigin ? await readSite(candidate.paths.site) : scan.snapshot;
     const { bound, forms, launch } = await verifyCandidate(
@@ -1111,7 +1072,7 @@ export async function mutate(
     }
     await commitCandidate(guarded, lock, base, record, finalSnapshot);
     unfinished = undefined;
-    return { generation: candidate.id, revision: revision + 1 };
+    return { generation: candidate.id, revision: revision + 1, ...(notes.length > 0 ? { notes } : {}) };
   } catch (error) {
     // Without the lock nothing is removed; the next change under a lock removes what is left.
     // A switch can fail after its rename took effect (flushing the directory, say): then the

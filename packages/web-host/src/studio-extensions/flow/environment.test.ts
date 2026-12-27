@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWheel } from '../../../tests/fixtures/extensionWheels';
 import { redactUrlCredentials, runToExit, spawnChild } from '../process';
 import { baseEnvironment, loadEnvironment, managementEnvironment } from './environment';
-import { quietHelper } from './online/credentials';
+import { gitCredentialEntries } from './online/credentials';
 import { startProxyRelay } from './online/proxy/relay';
 
 /**
@@ -249,7 +249,7 @@ describe('the environment of helper children', () => {
       GIT_CONFIG_KEY_4: 'protocol.ssh.allow',
       GIT_CONFIG_VALUE_4: 'always',
       GIT_CONFIG_KEY_7: 'credential.helper',
-      GIT_CONFIG_VALUE_7: quietHelper('osxkeychain'),
+      GIT_CONFIG_VALUE_7: gitCredentialEntries([['credential.helper', 'osxkeychain']])[0][1],
       GIT_CONFIG_KEY_8: 'credential.https://git.example.com.username',
       GIT_CONFIG_VALUE_8: 'someone',
       HOME: online.home,
