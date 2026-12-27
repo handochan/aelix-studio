@@ -10,14 +10,18 @@
  * `E2E_TERMINAL_CLI_HOME` to a scratch HOME that holds a uv tool aelix, run the app with that
  * same HOME (and `CFFIXED_USER_HOME`, which is what macOS goes by), and `E2E_TERMINAL_CLI_WHEEL`
  * to an extension wheel named `aelix-proof-hello`. Without them it is skipped; with them, a
- * screen that does not list that CLI is a failure.
+ * screen that does not list that CLI is a failure. With `AELIX_STUDIO_RUNTIME` too, a prepared
+ * runtime bundle, it then installs the same extension from a subdirectory of a Git repository, which
+ * it makes on this machine: Studio checks that out and builds it.
  * The confirmation texts and the screen opening without running anything are covered by the DOM
  * tests.
  */
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test, expect } from '../../../fixtures';
 import { goToSettings, waitForSettle } from '../../../helpers/navigation';
 import { takeScreenshot } from '../../../helpers/screenshots';
@@ -41,6 +45,40 @@ const cliSettings = (): string => {
   } catch {
     return '';
   }
+};
+
+/** A repository whose `packages/hello` builds into that wheel and needs nothing from anywhere: its address and commit. */
+const wheelRepository = (file: string): { url: string; commit: string } => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'aionui-e2e-repository-'));
+  const project = path.join(root, 'packages', 'hello');
+  mkdirSync(project, { recursive: true });
+  copyFileSync(file, path.join(project, path.basename(file)));
+  writeFileSync(
+    path.join(project, 'pyproject.toml'),
+    '[project]\nname = "aelix-proof-hello"\nversion = "1.0.0"\n\n' +
+      '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n'
+  );
+  writeFileSync(
+    path.join(project, 'backend.py'),
+    'import pathlib, shutil\n' +
+      'def build_wheel(directory, config_settings=None, metadata_directory=None):\n' +
+      "    wheel = next(pathlib.Path(__file__).parent.glob('*.whl'))\n" +
+      '    shutil.copy(wheel, directory)\n' +
+      '    return wheel.name\n'
+  );
+  const git = (...args: string[]): string => {
+    const own = ['-c', 'user.name=Studio e2e', '-c', 'user.email=e2e@studio.invalid', '-C', root];
+    const run = spawnSync('git', [...own, ...args], {
+      env: { PATH: '/usr/bin:/bin', HOME: scratchHome },
+      encoding: 'utf8',
+    });
+    if (run.status !== 0) throw new Error(`git ${args[0]} failed: ${run.stderr}`);
+    return run.stdout.trim();
+  };
+  git('init', '--quiet', '--initial-branch=main');
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'an extension in a subdirectory');
+  return { url: `git+${pathToFileURL(root).href}@main`, commit: git('rev-parse', 'HEAD') };
 };
 
 test.describe('Agent Extensions: terminal CLI', () => {
@@ -131,5 +169,22 @@ test.describe('Agent Extensions: terminal CLI', () => {
     await takeScreenshot(page, 'agent-extensions/tc-aext-04/05-removed.png');
     await close.click();
     expect(cliList()).not.toContain('aelix-proof-hello');
+
+    // From a subdirectory of a repository, which Studio checks out and builds first.
+    if (!process.env.AELIX_STUDIO_RUNTIME) return;
+    const { url, commit } = wheelRepository(wheel ?? '');
+    await environment.getByTestId('terminal-install').click();
+    await page.getByTestId('install-git-tab').click();
+    await page.getByTestId('install-git-url').fill(url);
+    await page.getByTestId('install-subdirectory').fill('packages/hello');
+    await page.getByTestId('install-submit').click();
+    await expect(confirm).toContainText(`${url} (packages/hello)`);
+    await page.waitForTimeout(500); // The dialog before this one is still leaving.
+    await takeScreenshot(page, 'agent-extensions/tc-aext-04/06-confirm-git.png');
+    await accept();
+    await expect(page.getByTestId('terminal-result-commit')).toContainText(commit, { timeout: 300_000 });
+    await takeScreenshot(page, 'agent-extensions/tc-aext-04/07-installed-from-git.png');
+    await close.click();
+    expect(cliList()).toContain('aelix-proof-hello');
   });
 });
