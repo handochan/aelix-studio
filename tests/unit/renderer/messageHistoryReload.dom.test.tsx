@@ -688,6 +688,22 @@ describe('messages that the agent keeps', () => {
       expect(shown(chat).slice(-3)).toEqual(['400', 'Do it', 'Out of credit']);
     });
 
+    it('shows a notice once when a search jump brings it again later', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
+      store(notice('Out of credit'));
+      await endTurn();
+      const turn = [...replayedRange(1, 400), replayed('e', 'Do it', 'right')];
+      load(turn);
+      await refresh();
+      load([...turn, ...replayedRange(401, 460).map((row) => ({ ...row, created_at: (clock += 1_000) }))]);
+      await refresh();
+      await openSearchHit(chat, 'row-Out of credit');
+      await refresh();
+      expect(shown(chat).slice(-62)).toEqual(['Do it', 'Out of credit', ...range(401, 460)]);
+    });
+
     it('keeps a long list that this app run produced', async () => {
       const chat = await openChat();
       await send('question-2', 'Do it');

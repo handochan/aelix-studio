@@ -90,9 +90,10 @@ const wordsOf = (message: TMessage): string | undefined =>
 
 /**
  * The stored row under the ID that the list knows it by, so that an opened card
- * stays open. Its content stays, too, if the stored one says the same: the list
- * can have the whole output of a tool. The child of a tool can also have
- * reported more since the messages were read.
+ * stays open. A notice has no `msg_id`, so an older page finds it by its stored
+ * ID only. The content stays, too, if the stored one says the same: the list can
+ * have the whole output of a tool. The child of a tool can also have reported
+ * more since the messages were read.
  */
 const takeOver = (stored: TMessage, shown: TMessage | undefined): TMessage => {
   if (!shown) return stored;
@@ -101,7 +102,8 @@ const takeOver = (stored: TMessage, shown: TMessage | undefined): TMessage => {
       ? !hasEnded(stored) || hasEnded(shown)
       : stored.type === 'tips' ||
         (wordsOf(stored) !== undefined && wordsOf(stored) === wordsOf(shown) && !isOpen(shown));
-  const row = { ...stored, id: shown.id, content: keepsContent ? shown.content : stored.content } as TMessage;
+  const id = stored.msg_id ? shown.id : stored.id;
+  const row = { ...stored, id, content: keepsContent ? shown.content : stored.content } as TMessage;
   const fields = Object.keys(row) as Array<keyof TMessage>;
   return fields.every((field) => row[field] === shown[field]) ? shown : row;
 };
