@@ -928,7 +928,8 @@ describe.skipIf(process.platform === 'win32')('online installs with the extensio
           await service.request(OWNER, {
             action: 'install',
             source: { kind: 'git', url: 'git+https://git.invalid/owner/demo.git@main' },
-          })
+          }),
+          6000
         );
         // The entry did not stop the install at once: the root was fetched before the submodule asked for it.
         expect(steps).toEqual(expect.arrayContaining(['clone', 'checkout', 'submodule']));

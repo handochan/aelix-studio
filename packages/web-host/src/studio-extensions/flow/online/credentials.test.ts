@@ -14,6 +14,7 @@ import {
   decidePrivateGitDependencies,
   dependencyNeedingGitAccess,
   gitCredentialEntries,
+  HELPER_TIMEOUT_MS,
   parseCredentialEntries,
   privateGitAccess,
   privateGitEnvironment,
@@ -969,31 +970,61 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     expect([...(await readdir(home)), ...(await readdir(cwd))]).toEqual([]);
   });
 
-  it.each(['get', 'store'])('stops a helper that hangs on %s, and says so', async (operation) => {
-    const { scratch, home, cwd, user } = await directories(`hanging-${operation}`);
-    const pid = path.join(scratch, 'pid');
-    const hanging = await helper(
-      `hanging-helper-${operation}`,
-      `cat > /dev/null\ntest "$1" = ${operation} || exit 0\necho $$ > '${pid}'\nexec sleep 300`
-    );
-    const env = usersEnvironment(scratch, user, [hanging]);
-    const result = await runPrivateGit(
-      spawnChild,
-      { command: 'git', args: ['credential', operation === 'get' ? 'fill' : 'approve'], env, cwd },
-      {
-        timeoutMs: 60_000,
-        input: REQUEST.replace('\n\n', '\nusername=u\npassword=p\n\n').replace(
-          operation === 'get' ? /username=u\npassword=p\n/ : '',
-          ''
-        ),
-      },
-      { home, timeoutMs: 1500 }
-    );
-    expect(result).toMatchObject({ gitDiagnostic: 'helperTimeout', cancelled: false, timedOut: false, output: '' });
-    // The helper went with the Git that waited for it.
-    const process_ = Number(await readFile(pid, 'utf8'));
-    await vi.waitFor(() => expect(() => process.kill(process_, 0)).toThrow(), { timeout: 10_000 });
-  });
+  it.each(['get', 'store'])(
+    'stops a helper that hangs on %s after a minute, and says so',
+    async (operation) => {
+      const { scratch, home, cwd, user } = await directories(`hanging-${operation}`);
+      const pid = path.join(scratch, 'pid');
+      const hanging = await helper(
+        `hanging-helper-${operation}`,
+        `test "$1" = ${operation} || exec cat > /dev/null\necho $$ > '${pid}'\nexec sleep 300`
+      );
+      const env = usersEnvironment(scratch, user, [hanging]);
+      const [args, input] =
+        operation === 'get' ? [['fill'], REQUEST] : [['approve'], REQUEST.trimEnd() + '\nusername=u\npassword=p\n\n'];
+      // Only the clock that measures the helper moves, and only once the helper runs, so the test
+      // depends on no machine's speed.
+      const now = performance.now.bind(performance);
+      let ahead = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + ahead);
+      try {
+        let result: Awaited<ReturnType<typeof runPrivateGit>> | undefined;
+        const run = runPrivateGit(
+          spawnChild,
+          { command: 'git', args: ['credential', ...args], env, cwd },
+          { timeoutMs: 80_000, input },
+          { home }
+        ).then((answer) => (result = answer));
+        const running = await vi.waitFor(
+          async () => {
+            const id = Number(await readFile(pid, 'utf8'));
+            expect(id).toBeGreaterThan(0);
+            return id;
+          },
+          { timeout: 40_000 }
+        );
+        // Another minute at every look: Studio sees the helper at one and the time it took at a later one.
+        await vi.waitFor(
+          () => {
+            ahead += HELPER_TIMEOUT_MS;
+            expect(result).toBeDefined();
+          },
+          { timeout: 30_000, interval: 200 }
+        );
+        expect(await run).toMatchObject({
+          gitDiagnostic: 'helperTimeout',
+          cancelled: false,
+          timedOut: false,
+          output: '',
+        });
+        // The helper went with the Git that waited for it.
+        await vi.waitFor(() => expect(() => process.kill(running, 0)).toThrow(), { timeout: 10_000 });
+      } finally {
+        clock.mockRestore();
+      }
+    },
+    90_000
+  );
 
   it('gives a slow helper its time, and does not count one that is gone', async () => {
     const { scratch, home, cwd, user } = await directories('slow');
