@@ -26,6 +26,11 @@
    "sourceUri":"file:///fixture/agent/agents/writer.md",
    "rawUtf8":"---\nname: writer\ndescription: Write notes\ntools: [write]\n---\nWrite notes.\n",
    "ref":{"name":"writer","scope":"user","revision":"sha256:87ea6ee724da21b23c6523cee102159d26bcb75958919731d5596d32bfe669f7"}
+  },
+  {
+   "sourceUri":"bundled:agents/quiet.md",
+   "rawUtf8":"---\nname: quiet\ndescription: Review only\ntools: []\n---\nReview only.\n",
+   "ref":{"name":"quiet","scope":"bundled","revision":"sha256:b75ff60e9e883ea89fd2772056a660a281d981a60db7dd7fe8c987a58c88bb52"}
   }
  ]
 },
