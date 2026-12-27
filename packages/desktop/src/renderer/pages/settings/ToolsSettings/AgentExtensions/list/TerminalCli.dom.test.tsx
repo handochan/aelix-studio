@@ -1143,9 +1143,12 @@ describe('how a terminal change is told', () => {
   });
 
   it('says what stopping leaves, which is not "nothing changed"', () => {
-    show({ phase: 'cancelled', code: 'CANCELLED', terminal: { environmentId: ID, changes: [] } });
+    const detail = ['the change installed startup code: brought.pth'];
+    show({ phase: 'cancelled', code: 'CANCELLED', detail, terminal: { environmentId: ID, changes: [] } });
     expect(screen.getByText(`${T}.result.cancelled`)).toBeInTheDocument();
     expect(screen.queryByText('settings.agentExtensions.progress.cancelled')).toBeNull();
+    // Also what no list of packages shows.
+    expect(screen.getByText('settings.agentExtensions.runtime.details')).toBeInTheDocument();
   });
 
   it.each<[string, Partial<ExtensionOperation>]>([
@@ -1185,9 +1188,11 @@ describe('how a terminal change is told', () => {
       `${T}.errors.EXTENSION_GONE`
     );
     expect(operationFailureKey(operation(gone))).toBe(failureKey('NOT_FOUND'));
-    // Refused before the install, startup code is told as for Studio; found after it, it is there.
+    // A package refused for its startup code is told as for Studio, also after a build that ran there.
     expect(operationFailureKey(operation({ code: 'STARTUP_CODE' }))).toBe(failureKey('STARTUP_CODE'));
-    expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...result }))).toBe(`${T}.errors.STARTUP_CODE`);
+    expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...result }))).toBe(failureKey('STARTUP_CODE'));
+    const brought = { terminal: { ...terminal, startup: ['brought.pth'] } };
+    expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...brought }))).toBe(`${T}.errors.STARTUP_CODE`);
     // Nothing is saved by reading the state.
     const unconfirmed = { code: 'SELECTION_NOT_CONFIRMED' as const, ...result };
     expect(operationFailureKey(operation({ action: 'terminal_state', ...unconfirmed }))).toBe(

@@ -500,6 +500,12 @@ export type TerminalChangeResult = {
   /** Distributions whose version changed, appeared or went, sorted by name. */
   changes: TerminalDistributionChange[];
   /**
+   * Startup files (`.pth`, `sitecustomize`, …) the change brought or rewrote there. They run
+   * whenever that Python starts, so Studio did not start the CLI after it. `STARTUP_CODE` without
+   * them says that a package was refused for bringing some.
+   */
+  startup?: string[];
+  /**
    * After an install or removal: the CLI still starts (`aelix extension list` exits 0). False
    * says the change may have broken it; the screen shows how to repair it by hand. Absent
    * when it was not checked (see `unverified`).

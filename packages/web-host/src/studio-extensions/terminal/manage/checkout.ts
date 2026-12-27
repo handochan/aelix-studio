@@ -81,6 +81,7 @@ async function buildWheel(
   await mkdir(out);
   await assertSameTarget(target);
   const env = terminalEnvironment(context.base, context.platform, target, { work, online });
+  context.building?.();
   const build = (command: string, args: string[]): Promise<RunResult> =>
     runToExit(
       context.spawnInstaller ?? context.spawn,

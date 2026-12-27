@@ -31,6 +31,9 @@ import { terminalScanEnded } from '../list';
 const run = promisify(execFile);
 const OWNER = 'window:1';
 const ROOT = 'git+https://git.invalid/owner/demo.git';
+/** A helper that does not exist. The empty one first: Apple's Git comes with the login keychain's. */
+const HELPER = 'studio-test-helper';
+const HELPERS = `[credential]\n\thelper =\n\thelper = ${HELPER}\n`;
 
 describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for the terminal CLI', () => {
   let scratch = '';
@@ -148,7 +151,7 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     const spawn: Spawn = (spec) => onChild(spec, begun(spec));
     const begun: Spawn = (spec) => {
       calls.push(spec);
-      gitAccess ||= 'SSH_AUTH_SOCK' in spec.env || Object.values(spec.env).join('\n').includes('osxkeychain');
+      gitAccess ||= 'SSH_AUTH_SOCK' in spec.env || Object.values(spec.env).join('\n').includes(HELPER);
       if (spec.command === 'git') {
         // The address the user gives is served from the local repository.
         const rewrite = `url.${pathToFileURL(repository).href}.insteadOf=https://git.invalid/owner/demo.git`;
@@ -203,7 +206,7 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     await write(path.join(repository, 'README.md'), 'the root\n');
     await git(scratch, 'init', '--quiet', '--initial-branch=main', repository);
     commit = await commitAll('first');
-    await write(path.join(home, '.gitconfig'), '[credential]\n\thelper = osxkeychain\n');
+    await write(path.join(home, '.gitconfig'), HELPERS);
     runtime = { bundle: await createFakeBundle(path.join(scratch, 'bundle')) };
     calls = [];
     built = { name: 'demo-sub' };
@@ -294,13 +297,13 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     expect(await install()).toMatchObject({ phase: 'completed', terminal: { commit } });
     const clone = calls.find((call) => call.command === 'git' && call.args[0] === 'clone');
     expect(clone?.env.SSH_AUTH_SOCK).toBe('/private/tmp/agent.sock');
-    expect(Object.values(clone?.env ?? {}).join('\n')).toContain('osxkeychain');
+    expect(Object.values(clone?.env ?? {}).join('\n')).toContain(HELPER);
     // The build, the install, the health check, the CLI's own runs: none of them has any of it.
     const others = calls.filter((call) => call.command.startsWith(environment));
     expect(others.length).toBeGreaterThan(3);
     for (const { env } of others) {
       expect(env).not.toHaveProperty('SSH_AUTH_SOCK');
-      expect(Object.values(env).join('\n')).not.toContain('osxkeychain');
+      expect(Object.values(env).join('\n')).not.toContain(HELPER);
     }
     // Nor do the two that run code of the repository see the user's home, where Git finds more, or
     // the private one of that Git: it is gone by then, with all a credential helper left there.
@@ -343,7 +346,8 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
 
   it('leaves out a setting of another host that holds a password, and refuses one of this host', async () => {
     await save({ privateGit: true });
-    const setting = (host: string): string => `[credential "https://${host}"]\n\thelper = "!echo password=hunter2"\n`;
+    const setting = (host: string): string =>
+      `${HELPERS}[credential "https://${host}"]\n\thelper = "!echo password=hunter2"\n`;
     await write(path.join(home, '.gitconfig'), setting('other.invalid'));
     expect(await install()).toMatchObject({ phase: 'completed' });
     expect(calls.some((call) => JSON.stringify(call).includes('hunter2'))).toBe(false);
@@ -460,7 +464,9 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     const state = await install({ subdirectory: 'packages/demo' });
     expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
     expect(state.output).toContain('no backend in ~/x');
-    expect(state.terminal).toBeUndefined();
+    // It ran code of the repository there: Studio looked, and nothing had changed.
+    expect(state.terminal).toMatchObject({ changes: [], cliStarts: true });
+    expect(state.terminal?.unverified).toBeUndefined();
     expect(installs()).toEqual([]);
     expect(await staged()).toEqual([]);
     expect(await kept()).toEqual([]);
@@ -471,6 +477,81 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     expect(await install({ subdirectory: 'packages/demo' })).toMatchObject({ phase: 'failed', code: 'BUNDLE_OVERLAP' });
     expect(installs()).toEqual([]);
     expect(await kept()).toEqual([]);
+  });
+
+  it.each([
+    ['the launcher of the CLI', 'REQUEST_MISMATCH', 'bin/aelix'],
+    ['a file of the CLI', 'REQUEST_MISMATCH', 'lib/python3.12/site-packages/aelix_coding_agent/entry.py'],
+    ['a startup file that was there', 'STARTUP_CODE', 'lib/python3.12/site-packages/there.pth'],
+    ['a startup file of its own', 'STARTUP_CODE', 'lib/python3.12/site-packages/brought.pth'],
+  ])('ends before the install, with the CLI not started, when the build changed %s', async (_what, code, file) => {
+    await write(path.join(site, 'aelix_coding_agent', 'entry.py'), 'def main_sync(): ...\n');
+    await writeFile(path.join(site, 'aelix-0.1.0b2.dist-info', 'RECORD'), 'aelix_coding_agent/entry.py,,\n');
+    await write(path.join(site, 'there.pth'), '# harmless\n');
+    onBuild = () => writeFile(path.join(environment, file), 'changed\n');
+    const state = await install({ subdirectory: 'packages/demo' });
+    const startup = code === 'STARTUP_CODE' ? [path.basename(file)] : undefined;
+    expect(state).toMatchObject({
+      phase: 'failed',
+      code,
+      detail: [expect.stringContaining(startup?.[0] ?? file)],
+      terminal: { commit, changes: [], unverified: ['HEALTH_NOT_CHECKED'] },
+    });
+    expect(state.terminal?.startup).toEqual(startup);
+    expect(state.terminal).not.toHaveProperty('cliStarts');
+    const since = calls.slice(calls.findIndex(isBuild) + 1);
+    expect(since.filter((spec) => nativeOf(spec).length > 0)).toEqual([]);
+    expect([...(await kept()), ...(await staged())]).toEqual([]);
+  });
+
+  it.each<{ end: string; code: string; how?: () => void; stop?: boolean; terminal: Record<string, unknown> }>([
+    {
+      end: 'fails',
+      code: 'INSTALLER_FAILED',
+      how: () => (build = { exit: 1, output: '' }),
+      terminal: { cliStarts: true },
+    },
+    {
+      end: 'makes a wheel Studio refuses',
+      code: 'STARTUP_CODE',
+      how: () => (built = { name: 'demo-sub', files: { 'demo.pth': 'import os\n' } }),
+      terminal: { cliStarts: true },
+    },
+    { end: 'is stopped', code: 'CANCELLED', stop: true, terminal: { unverified: ['HEALTH_NOT_CHECKED'] } },
+    {
+      end: 'fails and leaves something running',
+      code: 'INSTALLER_FAILED',
+      how: () => {
+        build = { exit: 1, output: '' };
+        onChild = (spec, child) =>
+          isBuild(spec)
+            ? Object.assign(child, { leftovers: async () => ({ processes: [{ pid: 4242, name: 'python' }] }) })
+            : child;
+      },
+      terminal: { held: true, unverified: ['PROCESSES_REMAINING', 'HEALTH_NOT_CHECKED'] },
+    },
+  ])('tells what the build brought there when it $end', async ({ code, how, stop, terminal }) => {
+    how?.();
+    let reached = false;
+    onBuild = async () => {
+      const info = path.join(site, 'brought-1.0.dist-info');
+      await write(path.join(info, 'METADATA'), 'Metadata-Version: 2.1\nName: brought\nVersion: 1.0\n');
+      await write(path.join(info, 'RECORD'), 'brought-1.0.dist-info/METADATA,,\n');
+      reached = true;
+      if (stop) await new Promise(() => {}); // Until it is stopped.
+    };
+    const reply = await begin({ subdirectory: 'packages/demo' });
+    while (stop && !reached) await new Promise((resolve) => setTimeout(resolve, 5));
+    if (stop) await service.request(OWNER, { action: 'cancel', operationId: data(reply).operationId });
+    const state = await settle(reply);
+    expect(state).toMatchObject({
+      phase: stop ? 'cancelled' : 'failed',
+      code,
+      terminal: { changes: [{ name: 'brought', before: null, after: '1.0' }], ...terminal },
+    });
+    // The refused wheel's own startup code never got there.
+    expect(state.terminal).not.toHaveProperty('startup');
+    expect(installs()).toEqual([]);
   });
 
   it('leaves a dependency by direct address to the installer, which may go online here', async () => {
@@ -485,7 +566,7 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
       await new Promise((resolve) => setTimeout(resolve, 5));
     const { operationId } = data(reply);
     await service.request(OWNER, { action: 'cancel', operationId });
-    expect(await settle(reply)).toMatchObject({ phase: 'cancelled', code: 'CANCELLED' });
+    expect(await settle(reply)).toMatchObject({ phase: 'cancelled', code: 'CANCELLED', terminal: { changes: [] } });
     expect(installs()).toEqual([]);
     expect(await staged()).toEqual([]);
   });

@@ -407,8 +407,10 @@ export class ExtensionService {
 
   /**
    * A change to the user's terminal CLI (D04 stage 2): checked here, then run as an operation
-   * like an install. It needs neither the runtime nor the change lock: it changes no Studio
-   * state. It shares the one-change-at-a-time rule of this process with Studio changes.
+   * like an install. It changes no Studio state, so it needs neither the runtime nor the change
+   * lock, except to install from a repository Studio checks out: the copy lies in the state
+   * directory (`buildFromCheckout`). It shares the one-change-at-a-time rule of this process with
+   * Studio changes.
    */
   private async terminal(owner: string, command: TerminalCommand): Promise<ExtensionReply> {
     const change = parseTerminal(command);

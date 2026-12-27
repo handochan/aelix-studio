@@ -126,8 +126,8 @@ const TERMINAL_CODES = new Set([
 function terminalText({ action, code, detail, terminal }: ExtensionOperation): string | undefined {
   if (!code) return undefined;
   if (TERMINAL_CODES.has(code)) return code;
-  // Refused before the install, startup code is told as for Studio; found after it, it is there.
-  if (code === 'STARTUP_CODE') return terminal ? code : undefined;
+  // Refused before the install, startup code is told as for Studio; brought there, it still is.
+  if (code === 'STARTUP_CODE') return terminal?.startup ? code : undefined;
   // Reading the state saves nothing: only that the answer cannot be relied on.
   if (code === 'SELECTION_NOT_CONFIRMED') return action === 'terminal_state' ? 'STATE_NOT_CONFIRMED' : undefined;
   // The helper says so with a reason; without one it no longer knows the change (`useOperation`).

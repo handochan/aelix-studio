@@ -42,8 +42,8 @@
  * failed: a list or an RPC run that did not end with exit code 0, or an answer that was not a
  * success. What is changed and what is looked at is one environment: the only one listed, checked
  * to be the scratch one before anything changes. It also checks that a refused import, and a
- * removal of what the user was not shown, change nothing, and that the screen-facing reply never
- * names the scratch home.
+ * removal of what the user was not shown, change nothing, that a build that changes the CLI is told
+ * and installs nothing, and that the screen-facing reply never names the scratch home.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
@@ -512,7 +512,7 @@ async function gitSteps(): Promise<void> {
   );
 
   // A helper that would give itself away, for a Git that is not Studio's own.
-  await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper = qualification-helper\n');
+  await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper =\n\thelper = qualification-helper\n');
   const settingsNow: ExtensionSettings = {
     onlineInstall: true,
     proxy: null,
@@ -541,6 +541,33 @@ async function gitSteps(): Promise<void> {
       !values.includes('qualification-helper') &&
       given.HOME !== home &&
       !existsSync(given.HOME) &&
+      leftBehind().length === 0
+  );
+  // A build that changes the CLI itself: told before anything is installed, and that CLI is not started. The
+  // launcher is put back after it.
+  const launcher = path.join(venv, 'bin', 'aelix');
+  const own = await readFile(launcher);
+  const harm = path.join(repository, 'packages', 'harm');
+  await project(harm, 'aelix-qualification-harm', 'harm');
+  const backend = await readFile(path.join(harm, 'backend.py'), 'utf8');
+  await writeFile(
+    path.join(harm, 'backend.py'),
+    `${backend}open(${JSON.stringify(launcher)}, 'a').write('# changed\\n')\n`
+  );
+  commit('third');
+  done = await install({ subdirectory: 'packages/harm' });
+  const changed = !(await readFile(launcher)).equals(own);
+  await writeFile(launcher, own);
+  report(
+    'a build that changes the launcher of the CLI ends before the install',
+    { changed, phase: done.phase, code: done.code, detail: done.detail, terminal: done.terminal },
+    changed &&
+      done.code === 'REQUEST_MISMATCH' &&
+      done.detail?.some((line) => line.endsWith('bin/aelix')) === true &&
+      done.terminal?.changes.length === 0 &&
+      done.terminal.exitCode === undefined &&
+      done.terminal.cliStarts === undefined &&
+      !observe().loaded.includes('aelix-qualification-harm') &&
       leftBehind().length === 0
   );
   const gone = [await removal(await shown(sub)), await removal(await shown(root))];

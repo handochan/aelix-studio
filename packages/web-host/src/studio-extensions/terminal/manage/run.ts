@@ -102,6 +102,8 @@ export type TerminalContext = {
    * daemon, is theirs: it is not told, as for Studio installs.
    */
   spawnOwn?: Spawn;
+  /** Set by `installOrRemove`: called as the build of a checkout starts, which runs code of the repository there. */
+  building?: () => void;
   /** Set by `changeTerminal`: what the installers of this change left running, if anything. */
   leftovers?: () => Promise<Leftovers | undefined>;
   /**
@@ -1123,6 +1125,42 @@ async function startupPrints(site: string, snapshot: SiteSnapshot): Promise<Map<
   );
 }
 
+/**
+ * What a removal runs: native's own, by a name it resolves to that one package, once it is sure that
+ * nothing else goes with it.
+ *
+ * @throws ExtensionFailure what `shownPackage`, `removalHandle` and `nativeView` throw, `AMBIGUOUS_NAME`
+ * where the extensions there cannot all be read, `SHARED_DISTRIBUTION_FILES`
+ */
+async function prepareRemoval(
+  context: TerminalContext,
+  request: Extract<TerminalRequest, { action: 'terminal_remove' }>,
+  work: string,
+  before: SiteSnapshot,
+  target: TerminalTarget
+): Promise<{ prepared: Prepared; removed: string }> {
+  // Which one native would remove cannot be told from a list that is not whole, nor where
+  // native also sees the system site packages.
+  if (!target.complete || before.problems.length > 0 || (await includesSystemSite(target)))
+    throw new ExtensionFailure('AMBIGUOUS_NAME', ['the extensions there could not all be read unambiguously']);
+  const distribution = shownPackage(target, request, context.masks);
+  const handle = removalHandle(target, before, distribution);
+  // A distribution that lists a file of the CLI would take it away with it.
+  const guarded = new Set(protectedFiles(target, before));
+  const shared = (before.distributions.get(distribution)?.files ?? []).filter((file) =>
+    guarded.has(path.resolve(target.site, file))
+  );
+  if (shared.length > 0)
+    throw new ExtensionFailure('SHARED_DISTRIBUTION_FILES', [
+      `${distribution} lists files of the CLI itself: ${shared.slice(0, 5).join(', ')}`,
+    ]);
+  await nativeView(context, target, work);
+  return {
+    prepared: { native: ['extension', 'remove', handle, '--yes'], environment: { work } },
+    removed: distribution,
+  };
+}
+
 async function installOrRemove(
   context: TerminalContext,
   request: Extract<TerminalRequest, { action: 'terminal_install' | 'terminal_remove' }>,
@@ -1130,46 +1168,48 @@ async function installOrRemove(
   work: string
 ): Promise<TerminalOutcome> {
   const before = await readSite(target.site);
-  const unverified = new Set<TerminalUnverified>();
-  if (before.problems.length > 0) unverified.add('METADATA_PROBLEMS');
-  const guarded = protectedFiles(target, before);
-  let prepared: Prepared;
-  let removed: string | undefined;
-  if (request.action === 'terminal_remove') {
-    // Which one native would remove cannot be told from a list that is not whole, nor where
-    // native also sees the system site packages.
-    if (!target.complete || before.problems.length > 0 || (await includesSystemSite(target)))
-      throw new ExtensionFailure('AMBIGUOUS_NAME', ['the extensions there could not all be read unambiguously']);
-    const distribution = shownPackage(target, request, context.masks);
-    const handle = removalHandle(target, before, distribution);
-    // A distribution that lists a file of the CLI would take it away with it.
-    const shared = (before.distributions.get(distribution)?.files ?? []).filter((file) =>
-      guarded.includes(path.resolve(target.site, file))
-    );
-    if (shared.length > 0)
-      throw new ExtensionFailure('SHARED_DISTRIBUTION_FILES', [
-        `${distribution} lists files of the CLI itself: ${shared.slice(0, 5).join(', ')}`,
-      ]);
-    await nativeView(context, target, work);
-    removed = distribution;
-    prepared = { native: ['extension', 'remove', handle, '--yes'], environment: { work } };
-  } else prepared = await prepareInstall(context, request, work, await cliConstraints(before, work), before, target);
-  const recorded = await recordedSets(target);
-  // A kept wheel set that nothing installed from goes when the change ends, however it ends,
-  // unless native's records name it or another change uses it.
-  let installed = false;
-  const { kept, lease } = prepared;
-  if (kept && lease)
-    context.cleanups?.push(async () => installed || releaseKept(target, kept, lease).catch(() => false));
-  const [guardedBefore, startupBefore] = await Promise.all([fingerprints(guarded), startupPrints(target.site, before)]);
-  const install = async (options: TerminalEnvironmentOptions): Promise<RunResult> => {
+  // Before any code of the change runs there: preparing an install can build a checkout.
+  const [guardedBefore, startupBefore, recorded] = await Promise.all([
+    fingerprints(protectedFiles(target, before)),
+    startupPrints(target.site, before),
+    recordedSets(target),
+  ]);
+  const known: Before = { before, guardedBefore, startupBefore };
+  const result: TerminalChangeResult = { environmentId: target.id, changes: [] };
+  const unverified = new Set<TerminalUnverified>(before.problems.length > 0 ? ['METADATA_PROBLEMS'] : []);
+  /**
+   * The end of a change of which an installer or a build ran: what it did there is told, however it
+   * ended and whatever goes wrong here, with whether the CLI still starts.
+   */
+  const end = async (
+    judged: () => Promise<Verdict>,
+    environment: TerminalEnvironmentOptions
+  ): Promise<TerminalOutcome> => {
+    let outcome: TerminalOutcome;
+    try {
+      const { failure, startable } = await judged();
+      const starts = startable ? await cliStarts(context, target, environment) : undefined;
+      if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
+      else result.cliStarts = starts;
+      outcome = { result, ...(failure ? { failure } : {}) };
+    } catch (error) {
+      unverified.add('HEALTH_NOT_CHECKED');
+      outcome =
+        error instanceof ExtensionFailure
+          ? { result, failure: error }
+          : { result, failure: new ExtensionFailure('INTERNAL'), error };
+    }
+    if (unverified.size > 0) result.unverified = [...unverified];
+    return outcome;
+  };
+  const install = async ({ native, relay }: Prepared, options: TerminalEnvironmentOptions): Promise<RunResult> => {
     context.progress('installing');
     await assertSameTarget(target);
     const run = await runChild(
       { ...context, spawn: context.spawnInstaller ?? context.spawn },
       {
         command: target.interpreter,
-        args: cliArguments(target, prepared.native),
+        args: cliArguments(target, native),
         env: terminalEnvironment(context.base, context.platform, target, options),
         cwd: work,
       },
@@ -1177,7 +1217,7 @@ async function installOrRemove(
       {
         timeoutMs: context.timeouts.installerMs,
         redact: true,
-        secrets: prepared.relay?.secrets,
+        secrets: relay?.secrets,
         mask: (text) => maskText(text, context.masks),
       }
     );
@@ -1185,48 +1225,67 @@ async function installOrRemove(
     context.progress('verifying');
     return run;
   };
+  let installed = false;
+  let built = false as boolean;
+  const building = (): void => {
+    built = true;
+  };
+  let ready: { prepared: Prepared; removed?: string };
   let run: RunResult;
   try {
-    run = await install(prepared.environment);
-  } finally {
-    // Nothing after the installer goes online; the relay and its token end here.
-    await prepared.relay?.close();
+    ready =
+      request.action === 'terminal_remove'
+        ? await prepareRemoval(context, request, work, before, target)
+        : {
+            prepared: await prepareInstall(
+              { ...context, building },
+              request,
+              work,
+              await cliConstraints(before, work),
+              before,
+              target
+            ),
+          };
+    const { kept, lease, commit, relay, environment } = ready.prepared;
+    if (commit !== undefined) result.commit = commit;
+    // A kept wheel set that nothing installed from goes when the change ends, however it ends,
+    // unless native's records name it or another change uses it.
+    if (kept && lease)
+      context.cleanups?.push(async () => installed || releaseKept(target, kept, lease).catch(() => false));
+    try {
+      // The CLI installs next: not once the build changed it, or left code that would run in it.
+      if (built) await assertUntouched(target, known);
+      run = await install(ready.prepared, environment);
+    } finally {
+      // Nothing after the installer goes online; the relay and its token end here.
+      await relay?.close();
+    }
+  } catch (error) {
+    if (!built) throw error;
+    // The build ran there like an installer: what it did is told like what an installer did.
+    context.progress('verifying');
+    const failure = error instanceof ExtensionFailure ? error : new ExtensionFailure('INTERNAL');
+    const told = await end(() => judge(context, request, target, known, {}, result, unverified, failure), { work });
+    return error === failure ? told : { ...told, error };
   }
-  const result: TerminalChangeResult = {
-    environmentId: target.id,
-    ...(prepared.commit === undefined ? {} : { commit: prepared.commit }),
-    changes: [],
-  };
-  const known: Before = { prepared, removed, before, guardedBefore, startupBefore };
+  const { prepared } = ready;
   const judged = (ended: RunResult): Promise<Verdict> => {
     if (ended.code === null) delete result.exitCode;
     else result.exitCode = ended.code;
     const failure = failureOf(ended, prepared.relay, request.action === 'terminal_remove');
-    return judge(context, request, target, known, result, unverified, failure);
+    return judge(context, request, target, known, ready, result, unverified, failure);
   };
-  let failure: ExtensionFailure | undefined;
-  try {
-    let verdict = await judged(run);
+  const outcome = await end(async () => {
+    const verdict = await judged(run);
+    const { wheel, installer, environment } = prepared;
     // pip keeps an installed distribution when the wheel it is given has the same version, and
     // answers 0. What that wheel needs is there now, so pip is asked once more to replace that one
     // alone, offline. It starts the CLI again: only where a health check would.
-    if (verdict.kept && verdict.startable && prepared.installer === 'pip' && prepared.wheel !== undefined) {
-      const { constraints } = prepared.environment;
-      const offlineLinks = path.dirname(prepared.wheel);
-      verdict = await judged(await install({ work, offlineLinks, constraints, replace: true }));
-    }
-    ({ failure } = verdict);
-    const starts = verdict.startable ? await cliStarts(context, target, prepared.environment) : undefined;
-    if (starts === undefined) unverified.add('HEALTH_NOT_CHECKED');
-    else result.cliStarts = starts;
-  } catch (error) {
-    // The installer ran: what it changed is told, whatever went wrong here.
-    unverified.add('HEALTH_NOT_CHECKED');
-    result.unverified = [...unverified];
-    if (error instanceof ExtensionFailure) return { result, failure: error };
-    return { result, failure: new ExtensionFailure('INTERNAL'), error };
-  }
-  installed = !failure && !unverified.has('AFTER_UNREADABLE');
+    if (!(verdict.kept && verdict.startable && installer === 'pip' && wheel !== undefined)) return verdict;
+    const { constraints } = environment;
+    return judged(await install(prepared, { work, offlineLinks: path.dirname(wheel), constraints, replace: true }));
+  }, prepared.environment);
+  installed = !outcome.failure && !unverified.has('AFTER_UNREADABLE');
   // The sets this change left without a record, of what it removed or replaced: native restores
   // nothing from them any more.
   if (installed) {
@@ -1236,14 +1295,11 @@ async function installOrRemove(
       if (!now.has(digest))
         context.cleanups?.push(() => releaseKept(target, path.join(imports, digest)).catch(() => false));
   }
-  if (unverified.size > 0) result.unverified = [...unverified];
-  return failure ? { result, failure } : { result };
+  return outcome;
 }
 
-/** What an install or a removal is judged against: what it was given, and what was there before. */
+/** What was there before any code of a change ran: what the change is judged against. */
 type Before = {
-  prepared: Prepared;
-  removed: string | undefined;
   before: SiteSnapshot;
   guardedBefore: Map<string, string>;
   startupBefore: Map<string, string>;
@@ -1284,18 +1340,53 @@ async function isInstalled(
 }
 
 /**
+ * What a run did to the CLI itself: what it replaced of the CLI's files and of what runs it (its
+ * interpreter, `pyvenv.cfg`, its directories), and the startup files it brought or rewrote (a
+ * dependency's `.pth`, `sitecustomize`), which run with the next start of the CLI. `unknown`:
+ * startup files cannot be compared, which is no reason to trust that start either.
+ */
+async function harmTo(
+  target: TerminalTarget,
+  { guardedBefore, startupBefore }: Before,
+  after: SiteSnapshot | undefined
+): Promise<{ replaced: string[]; startup: string[]; unknown: boolean }> {
+  const files = await changedFiles(target, guardedBefore);
+  const replaced = [
+    ...(files.length > 0 ? [`the change replaced files of the CLI itself: ${files.slice(0, 5).join(', ')}`] : []),
+    ...((await isSameTarget(target))
+      ? []
+      : ["the change replaced the environment's interpreter, its pyvenv.cfg or one of its directories"]),
+  ];
+  const startupAfter = after ? await startupPrints(target.site, after) : undefined;
+  const startup = startupAfter
+    ? [...startupAfter].filter(([name, print]) => startupBefore.get(name) !== print).map(([name]) => name)
+    : [];
+  const unknown = !startupAfter || [...startupAfter.values(), ...startupBefore.values()].includes('unreadable');
+  return { replaced, startup, unknown };
+}
+
+/** @throws ExtensionFailure when what ran there since `known` harmed the CLI (`harmTo`); `judge` says how */
+async function assertUntouched(target: TerminalTarget, known: Before): Promise<void> {
+  const { replaced, startup } = await harmTo(target, known, await readSite(target.site));
+  if (replaced.length > 0 || startup.length > 0) throw new ExtensionFailure('REQUEST_MISMATCH');
+}
+
+/**
  * Judge an installer that ended: what it changed, whether it did what was asked, and whether
- * the CLI is still what it was. Fills `result` and `unverified` as it goes.
+ * the CLI is still what it was. Fills `result` and `unverified` as it goes. A build that ended the
+ * change is judged like that too, without `prepared`: nothing was given to the installer yet.
  */
 async function judge(
   context: TerminalContext,
   request: Extract<TerminalRequest, { action: 'terminal_install' | 'terminal_remove' }>,
   target: TerminalTarget,
-  { prepared, removed, before, guardedBefore, startupBefore }: Before,
+  known: Before,
+  { prepared, removed }: { prepared?: Prepared; removed?: string },
   result: TerminalChangeResult,
   unverified: Set<TerminalUnverified>,
   ended: ExtensionFailure | undefined
 ): Promise<Verdict> {
+  const { before } = known;
   let failure = ended;
   // What the installer started may still run: what is read now may still change, and nothing
   // more is started there.
@@ -1309,44 +1400,34 @@ async function judge(
   } catch {
     unverified.add('AFTER_UNREADABLE');
   }
-  // The CLI's own files, and what runs it: its interpreter, `pyvenv.cfg`, its directories.
-  const files = await changedFiles(target, guardedBefore);
-  const replaced = [
-    ...(files.length > 0 ? [`the change replaced files of the CLI itself: ${files.slice(0, 5).join(', ')}`] : []),
-    ...((await isSameTarget(target))
-      ? []
-      : ["the change replaced the environment's interpreter, its pyvenv.cfg or one of its directories"]),
-  ];
+  const { replaced, startup, unknown } = await harmTo(target, known, after);
   if (replaced.length > 0)
     failure = new ExtensionFailure(
       failure?.code === 'CANCELLED' ? 'CANCELLED' : 'REQUEST_MISMATCH',
       [...replaced, ...(failure?.detail ?? [])],
       failure?.output
     );
-  if (!failure && after)
+  let kept = false;
+  if (!failure && after && prepared) {
     failure = await requestProblem(request, prepared, target, before, after, result.changes, removed);
-  const kept = !failure && after !== undefined && !(await isInstalled(prepared, target, before, after));
-  if (kept)
-    failure = new ExtensionFailure('REQUEST_MISMATCH', [
-      `the installer kept the ${String(prepared.expected)} that was there instead of the wheel given`,
-    ]);
-  // A startup file the change brought or rewrote (a dependency's `.pth`, `sitecustomize`) runs
-  // with the next start of the CLI. Startup files that cannot be compared are no reason to
-  // trust that start either.
-  const startupAfter = after ? await startupPrints(target.site, after) : undefined;
-  const startup = startupAfter
-    ? [...startupAfter].filter(([name, print]) => startupBefore.get(name) !== print).map(([name]) => name)
-    : [];
-  const startupUnknown = !startupAfter || [...startupAfter.values(), ...startupBefore.values()].includes('unreadable');
-  if (startup.length > 0 && (!failure || failure.code === 'REQUEST_MISMATCH'))
+    kept = !failure && !(await isInstalled(prepared, target, before, after));
+    if (kept)
+      failure = new ExtensionFailure('REQUEST_MISMATCH', [
+        `the installer kept the ${String(prepared.expected)} that was there instead of the wheel given`,
+      ]);
+  }
+  if (startup.length > 0) {
+    result.startup = startup;
+    // What else went wrong is told first; that this code is there now is told with it.
     failure = new ExtensionFailure(
-      'STARTUP_CODE',
+      !failure || failure.code === 'REQUEST_MISMATCH' ? 'STARTUP_CODE' : failure.code,
       [`the change installed startup code: ${startup.join(', ')}`, ...(failure?.detail ?? [])],
       failure?.output
     );
-  if (prepared.cleanupFailed) unverified.add('CLEANUP_FAILED');
+  }
+  if (prepared?.cleanupFailed) unverified.add('CLEANUP_FAILED');
   const stopped = failure?.code === 'CANCELLED' || failure?.code === 'TIMEOUT';
-  const startable = !(stopped || leftovers || replaced.length > 0 || startup.length > 0 || startupUnknown);
+  const startable = !(stopped || leftovers || replaced.length > 0 || startup.length > 0 || unknown);
   return { ...(failure ? { failure } : {}), kept, startable };
 }
 
@@ -1364,6 +1445,7 @@ function scrubResult(result: TerminalChangeResult, masks: Masks): TerminalChange
   });
   return {
     ...result,
+    ...(result.startup ? { startup: result.startup.map(text) } : {}),
     changes: result.changes.map((change) => ({
       name: text(change.name),
       before: change.before === null ? null : text(change.before),
