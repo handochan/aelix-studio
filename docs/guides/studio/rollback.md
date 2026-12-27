@@ -3,8 +3,8 @@
 [한국어](rollback.ko-KR.md)
 
 Version 0.1.0-beta.1 is the first public version, so there is no earlier public version to go back to.
-If it does not work for you, [uninstall it](install.md#uninstall). Your terminal `aelix` keeps working,
-because Studio does not change it.
+If it does not work for you, [uninstall it](install.md#uninstall). Your terminal `aelix` keeps working.
+If you installed, removed or switched off extensions of it in Studio's settings, those changes stay.
 
 This page matters in two cases:
 

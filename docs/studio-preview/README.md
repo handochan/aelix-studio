@@ -47,8 +47,9 @@ metadata in the host database.
 The pinned host forwards the displayed native HEAD to ACP `session/fork`.
 If the parent advances, ACP refuses before writing the native child and Studio
 stays in the parent. The conversation list omits a rejected display copy.
-Legacy messages and a child with only inherited history need a completed turn
-before they can be forked. The installed Provider smoke checks the Fork button,
+Legacy messages and a child with only inherited history can be forked once the
+agent has returned their history, when the conversation is opened again, or
+after a completed turn. The installed Provider smoke checks the Fork button,
 the same stored ACP and native child identity, and model context after a full
 app and host restart.
 [Host #43](https://github.com/handochan/aelix-studio-host/issues/43) · [Studio #6](https://github.com/handochan/aelix-studio/issues/6)
@@ -371,6 +372,7 @@ rules in three places:
 
 - the prompt that woke a team member before this change;
 - a fork that an earlier build made after a replay;
-- search results, until the session has been opened once.
+- search results, until the session has been opened once. In a session longer than about 1,000 messages they stay
+  for the older part until that part is loaded.
 
 [Host behavior and evidence rule](https://github.com/handochan/aelix-studio-host/blob/main/docs/acp-transcript.md) · [ACP #87](https://github.com/handochan/aelix-acp/pull/87)

@@ -36,21 +36,23 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **A very long session opens with its newest part only**, about 1,000 messages. Scroll up to load older
   ones. The agent has to run for that, so it does not work while the terminal has the session.
 - An image that you sent while the agent was working is shown only while the agent of that conversation
-  runs. Otherwise you see its type and size.
+  runs. Otherwise you see its dimensions and file size.
+- **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
+  without that tool. If the conversation is not open, Studio marks it in the list and notifies you
+  within about ten seconds.
 - **Delegated agents keep working when you open another conversation.** They end when you quit Studio or
   reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
-- If a delegated agent asks for approval in a conversation that is not open, Studio does not tell you.
-  Open the conversation to see the request (#193).
 - **In a Team, a delegated agent cannot ask you for approval.** In Ask mode it can only read and search
   files. If the member lets it work in the background instead of waiting for it, the member sees the
   result only with the next message that it gets.
 - Aelix can delegate in every new conversation. That includes a terminal session that you open in Studio
-  for the first time, even if delegation is off in the terminal. Delegated agents use your model provider
-  too. To switch delegation off for a conversation, clear `agent` under **Tools** in the message box and
-  save.
+  for the first time, even if delegation is off in the terminal. What delegated agents do adds
+  to your model costs. To switch delegation off for a conversation, clear `agent` under **Tools** in the
+  message box and save.
 - An assistant made from an Aelix profile with a `tools:` list has only those tools. In a Team it can do
   its own work, but it cannot message members, create them or use the task list. If you want that, make
   a separate profile for Teams and add the Team tools to its list: `aionui-team__team_send_message`,
+  `aionui-team__team_read_messages`, `aionui-team__team_list_assistants`,
   `aionui-team__team_spawn_agent`, `aionui-team__team_members`, `aionui-team__team_task_list`,
   `aionui-team__team_task_create` and `aionui-team__team_task_update`. A profile that names Team tools
   does not work outside a Team. A profile without a `tools:` list keeps all Team tools.
