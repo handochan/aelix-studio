@@ -174,7 +174,8 @@ export function showStoredMessages(
     // A notice can have the same time as the message behind it.
     return (index < gapEnd || continuesList) && !isAfter(message, stored[0]);
   };
-  const older = list.filter(isOlder);
+  // After search jumps they can be in another order. The chat groups tool cards that are neighbours in the list.
+  const older = list.filter(isOlder).toSorted((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
   // The stored messages in front of the list's first one are older, if the list has not been opened that far.
   const top = storedAt.get(0);
   const first = hasMoreBefore && top !== undefined && isUnchanged(stored[top], list[0]) ? top : 0;

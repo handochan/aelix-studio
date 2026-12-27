@@ -665,6 +665,18 @@ describe('messages that the agent keeps', () => {
       expect(chat.current.messages).toBe(messages);
     });
 
+    it('puts older messages in order after search jumps', async () => {
+      const chat = await openChat();
+      await openSearchHit(chat, replayed(200).id);
+      await openSearchHit(chat, replayed(100).id);
+      await openSearchHit(chat, replayed(240).id);
+      const loaded = [...range(75, 124), ...range(175, 264), ...range(351, 400)];
+      expect(shown(chat)).toEqual(loaded);
+      expect(chat.current.messages.map(label)).not.toEqual(loaded);
+      await refresh();
+      expect(chat.current.messages.map(label)).toEqual(loaded);
+    });
+
     it('shows a notice once after a search jump to it', async () => {
       const chat = await openChat();
       await send('question-2', 'Do it');
@@ -910,6 +922,22 @@ describe('messages that the agent keeps', () => {
     await refresh();
     expect(chat.current.messages).toBe(messages);
     expect(shown(chat)).toEqual(['Go on', 'Out of credit']);
+  });
+
+  it('adds no history to a chat that already shows an older turn', async () => {
+    stored = [];
+    const chat = await openChat();
+    await send('question', 'Go on');
+    await stream(chat, 'content', 'reply', 'Done.');
+    store(text('reply', 'Done.'));
+    await endTurn();
+    // The agent loads its session for the next turn, so the first one has new IDs in the store.
+    await send('question-2', 'And this');
+    load([replayed('e', 'Go on', 'right'), replayed('f', 'Done.')], 1);
+    await refresh();
+    expect(shown(chat)).toEqual(['Go on', 'Done.', 'And this']);
+    await endTurn();
+    expect(shown(chat)).toEqual(['Go on', 'Done.', 'And this']);
   });
 
   it('ends the loading state when the agent does not start', async () => {

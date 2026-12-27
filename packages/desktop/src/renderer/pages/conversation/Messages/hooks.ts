@@ -1043,8 +1043,8 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   }, [key]);
 
   /**
-   * Put the history in front of a running turn when the chat has none yet: the agent of an imported session delivers it
-   * together with the first turn. The turn itself stays as it is.
+   * Put the history in front of a running turn when the chat shows nothing else: the agent of an imported session
+   * delivers it together with the first turn. The turn itself stays as it is.
    */
   const addHistory = useCallback(async (): Promise<void> => {
     if (paginationRef.current.newestCursor) return;
@@ -1055,10 +1055,10 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     });
     if (refresh !== refreshRef.current) return;
     const messages = page.items.map(normalizeDbMessage);
-    update((current) => {
-      const known = findInList(messages, current).findIndex((position) => position >= 0);
-      return prependHistoryMessages(current, known < 0 ? messages : messages.slice(0, known));
-    });
+    const history = listRef.current.length ? findInList(messages, listRef.current).indexOf(0) : messages.length;
+    // The list starts with a message that is not stored like this any more, so it shows older turns, too.
+    if (history < 0) return;
+    update((current) => prependHistoryMessages(current, messages.slice(0, history)));
     setPagination((current) => ({
       ...current,
       oldestCursor: page.oldest_cursor ?? undefined,
