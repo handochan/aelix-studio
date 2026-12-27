@@ -364,5 +364,12 @@ prompt as the title.
 
 Sessions from before this change have the rules in front of their stored first prompt. Studio shows
 only the user’s part of that prompt. The stored text does not change, so the CLI still shows the
-rules as the title of such a session and still reads them as part of its history.
+rules as the title of such a session and still reads them as part of its history. In Studio the model
+gets the rules twice there: in the old prompt and in the system prompt. Studio still shows the old
+rules in three places:
+
+- the prompt that woke a team member before this change;
+- a fork that an earlier build made after a replay;
+- search results, until the session has been opened once.
+
 [Host behavior and evidence rule](https://github.com/handochan/aelix-studio-host/blob/main/docs/acp-transcript.md) · [ACP #87](https://github.com/handochan/aelix-acp/pull/87)
