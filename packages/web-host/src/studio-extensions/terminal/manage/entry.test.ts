@@ -1,7 +1,9 @@
 /**
  * The start of the user's CLI with a real Python (Studio #165, round 3 of #171): what runs is
  * bound to the selected environment before any of its code runs, in a venv with linked and
- * with copied interpreters. The fake CLI of `run.test.ts` cannot show this: Python decides it.
+ * with copied interpreters (on Windows the one kind `venv` makes there). A `.pth` file adds a
+ * directory outside the environment, as pipx's shared libraries do. The fake CLI of
+ * `run.test.ts` cannot show any of this: Python decides it.
  */
 import { spawnSync } from 'node:child_process';
 import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -17,7 +19,18 @@ const PYTHON = ['python3', 'python'].find(
   (name) => spawnSync(name, ['-c', 'import sys; assert sys.version_info >= (3, 9)']).status === 0
 );
 
-describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with a real Python', () => {
+const WINDOWS = process.platform === 'win32';
+/** What a process needs to start at all: nothing on POSIX, the system's place on Windows. */
+const SYSTEM: Record<string, string> = WINDOWS
+  ? Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] =>
+          /^(SystemRoot|SystemDrive|windir)$/i.test(entry[0]) && entry[1] !== undefined
+      )
+    )
+  : { PATH: '/usr/bin:/bin' };
+
+describe.skipIf(!PYTHON)('starting the CLI with a real Python', () => {
   let scratch = '';
   beforeAll(async () => {
     scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'studio-terminal-entry-')));
@@ -32,7 +45,8 @@ describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with 
     const made = spawnSync(PYTHON ?? '', ['-m', 'venv', '--without-pip', mode, root]);
     // Some Python builds (macOS framework builds) cannot copy their interpreter: nothing to test there.
     if (made.status !== 0) return undefined;
-    const interpreter = path.join(root, 'bin', 'python');
+    const bin = path.join(root, WINDOWS ? 'Scripts' : 'bin');
+    const interpreter = path.join(bin, WINDOWS ? 'python.exe' : 'python');
     const site = await realpath(
       spawnSync(interpreter, ['-I', '-c', 'import sysconfig; print(sysconfig.get_paths()["purelib"])'])
         .stdout.toString()
@@ -56,8 +70,8 @@ describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with 
     const target = (overrides: Partial<TerminalTarget> = {}): TerminalTarget => ({
       id: '0'.repeat(32),
       root: realRoot,
-      bin: path.join(root, 'bin'),
-      cli: path.join(root, 'bin', 'aelix'),
+      bin,
+      cli: path.join(bin, WINDOWS ? 'aelix.exe' : 'aelix'),
       interpreter,
       entry: { module: 'aelix_fake.cli', attribute: 'main' },
       extensions: [],
@@ -78,7 +92,7 @@ describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with 
       {
         command: target.interpreter,
         args: cliArguments(target, ['extension', 'list']),
-        env: { PATH: '/usr/bin:/bin' },
+        env: SYSTEM,
         cwd: scratch,
       },
       { timeoutMs: 30_000 }
@@ -87,11 +101,12 @@ describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with 
     ({
       spawn: spawnChild,
       platform: process.platform,
-      base: { PATH: '/usr/bin:/bin' },
+      base: SYSTEM,
       timeouts: { installerMs: 30_000, verifyMs: 30_000 },
     }) as unknown as TerminalContext;
 
-  for (const mode of ['--symlinks', '--copies'] as const) {
+  // Links need a privilege on Windows; its interpreter there is a copy that starts the base one.
+  for (const mode of WINDOWS ? (['--copies'] as const) : (['--symlinks', '--copies'] as const)) {
     describe(`a venv made with ${mode}`, () => {
       let created: Awaited<ReturnType<typeof venv>>;
       beforeAll(async () => {
