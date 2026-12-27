@@ -125,7 +125,9 @@ export function useAutoScroll({ messages, itemCount }: UseAutoScrollOptions): Us
     (element: HTMLElement | null, options?: ScrollElementIntoViewOptions) => {
       if (!element) return;
 
-      userScrolledRef.current = false;
+      // Where the reader wants to be is here, not at the end. A jump can load messages, and the list must not
+      // follow their height back down. It follows again as soon as it is back at the end.
+      userScrolledRef.current = true;
       setShowScrollButton(false);
       markProgrammaticScroll();
       element.scrollIntoView({
