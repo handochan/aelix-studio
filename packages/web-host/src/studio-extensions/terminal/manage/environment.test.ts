@@ -6,6 +6,7 @@ import type { TerminalTarget } from './target';
 const target = (extra: Partial<TerminalTarget> = {}): TerminalTarget => ({
   id: 'a'.repeat(32),
   root: '/envs/aelix',
+  bin: '/envs/aelix/bin',
   cli: '/envs/aelix/bin/aelix',
   interpreter: '/envs/aelix/bin/python',
   entry: { module: 'aelix_coding_agent.cli.entry', attribute: 'main_sync' },
@@ -16,6 +17,7 @@ const target = (extra: Partial<TerminalTarget> = {}): TerminalTarget => ({
   extensions: [],
   complete: true,
   identity: '1:2',
+  fingerprint: '',
   ...extra,
 });
 

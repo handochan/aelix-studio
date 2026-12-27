@@ -2,7 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptedSpawn } from '../../tests/fixtures/extensionRuntime';
-import { masker, OutputTail, redactUrlCredentials, runToExit, spawnChild } from './process';
+import { masker, OutputTail, redactUrlCredentials, runToExit, spawnChild, type Child, type Spawn } from './process';
 
 const SPEC = { command: 'python', args: ['-I'], env: {} };
 
@@ -481,6 +481,22 @@ describe('starting a real process', () => {
     env: SYSTEM,
   });
 
+  /** `spawnChild`, keeping the child so a test can ask it what remains. */
+  const keeping = (): { spawn: Spawn; child: () => Child } => {
+    let kept: Child | undefined;
+    return {
+      spawn: (spec) => (kept = spawnChild(spec)),
+      child: () => {
+        if (!kept) throw new Error('nothing was started');
+        return kept;
+      },
+    };
+  };
+  const until = async (done: () => boolean, ms = 10_000): Promise<void> => {
+    for (const end = Date.now() + ms; !done() && Date.now() < end; )
+      await new Promise((resolve) => setTimeout(resolve, 25));
+  };
+
   it.runIf(process.platform !== 'win32')(
     'tells, without signalling it, that what a stopped child started still runs',
     async () => {
@@ -490,7 +506,8 @@ describe('starting a real process', () => {
         "const g = spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], {stdio: 'ignore'});" +
         "console.log('grandchild ' + g.pid); setInterval(() => {}, 1000);";
       const controller = new AbortController();
-      const run = runToExit(spawnChild, node(script), {
+      const { spawn, child } = keeping();
+      const run = runToExit(spawn, node(script), {
         timeoutMs: 20_000,
         signal: controller.signal,
         graceMs: 60_000,
@@ -500,31 +517,71 @@ describe('starting a real process', () => {
       const result = await run;
       const grandchild = Number(/grandchild (\d+)/.exec(result.output)?.[1]);
       try {
-        expect(result).toMatchObject({ cancelled: true, groupRemained: true });
+        expect(result.cancelled).toBe(true);
+        expect(child().remains?.()).toBe(true);
         // Still alive: nothing was sent to it after the leader ended.
         expect(() => process.kill(grandchild, 0)).not.toThrow();
       } finally {
         if (grandchild) process.kill(grandchild, 'SIGKILL');
       }
+      await until(() => child().remains?.() === false);
+      expect(child().remains?.()).toBe(false);
     },
     30_000
   );
 
   it.runIf(process.platform !== 'win32')(
-    'reports no group left once a stopped child and its own are gone',
+    'ends a stopped run whose output something outside its group holds open, and says that it remains',
     async () => {
+      // The process it starts leads a session of its own and inherits its output.
+      const script =
+        "const {spawn} = require('child_process');" +
+        "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'inherit', detached: true});" +
+        "console.log('daemon ' + g.pid); setInterval(() => {}, 1000);";
       const controller = new AbortController();
-      const run = runToExit(spawnChild, node('setInterval(() => {}, 1000)'), {
+      const { spawn, child } = keeping();
+      let ready: () => void = () => {};
+      const started = new Promise<void>((resolve) => (ready = resolve));
+      const run = runToExit(spawn, node(script), {
         timeoutMs: 20_000,
         signal: controller.signal,
+        graceMs: 200,
+        closeMs: 200,
+        closeInput: () => {
+          ready();
+          return true;
+        },
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await started;
       controller.abort();
       const result = await run;
-      expect(result.cancelled).toBe(true);
-      expect(result.groupRemained).toBeUndefined();
-    }
+      const daemon = Number(/daemon (\d+)/.exec(result.output)?.[1]);
+      try {
+        expect(result.cancelled).toBe(true);
+        expect(child().remains?.()).toBe(true);
+        expect(() => process.kill(daemon, 0)).not.toThrow();
+      } finally {
+        if (daemon) process.kill(daemon, 'SIGKILL');
+      }
+      await until(() => child().remains?.() === false);
+      expect(child().remains?.()).toBe(false);
+    },
+    30_000
   );
+
+  it.runIf(process.platform !== 'win32')('reports nothing left once a stopped child and its own are gone', async () => {
+    const controller = new AbortController();
+    const { spawn, child } = keeping();
+    const run = runToExit(spawn, node('setInterval(() => {}, 1000)'), {
+      timeoutMs: 20_000,
+      signal: controller.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    controller.abort();
+    const result = await run;
+    expect(result.cancelled).toBe(true);
+    expect(child().remains?.()).toBe(false);
+  });
 
   it('passes arguments without a shell and returns output and exit code', async () => {
     const result = await runToExit(spawnChild, node('console.log(process.argv[1]); process.exit(4)', '$HOME; echo x'), {

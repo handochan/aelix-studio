@@ -331,6 +331,11 @@ export type ExtensionFailureCode =
    * or it lies inside Studio's own runtime or extension state, which this path never touches.
    */
   | 'TERMINAL_ENVIRONMENT_UNAVAILABLE'
+  /**
+   * Something an earlier change started in that environment still runs (`PROCESSES_REMAINING`):
+   * the environment takes no other change from this Studio process until it ends.
+   */
+  | 'TERMINAL_STILL_RUNNING'
   /** That CLI has no extension selection (an `aelix` before control-v1 `selections`, aelix-ai #624). */
   | 'SELECTIONS_UNSUPPORTED'
   /** Native refused to change the selection; its reason is in `detail`. */
@@ -412,10 +417,12 @@ export type TerminalSelectionSave = {
  * `AFTER_UNREADABLE`: the environment could not be read after the installer; `changes` is
  * empty for that reason, not because nothing changed. `HEALTH_NOT_CHECKED`: whether the CLI
  * still starts was not checked (the change or the check was stopped or timed out, or the change
- * brought startup code). `CLEANUP_FAILED`: a temporary directory of the change, or a kept wheel
- * set nothing installed from, was left behind. `PROCESSES_REMAINING`: a stopped installer's
- * processes were still running when it ended; Studio sends them nothing more (POSIX).
- * `ABNORMAL_EXIT`: the CLI answered, then ended with an error.
+ * brought startup code or replaced files of the CLI). `CLEANUP_FAILED`: a temporary directory of
+ * the change, or a kept wheel set nothing installed from, was left behind.
+ * `PROCESSES_REMAINING`: something the change started still ran when it ended, so what it left
+ * may still change; Studio sends it nothing more, and the environment takes no other change until
+ * it ends (`TERMINAL_STILL_RUNNING`). `ABNORMAL_EXIT`: the CLI answered, then ended with an error
+ * or a signal.
  */
 export type TerminalUnverified =
   | 'METADATA_PROBLEMS'

@@ -82,6 +82,8 @@ export type SelectionRun = {
   cwd: string;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** See `RunOptions.closeMs`. */
+  closeMs?: number;
   /** Masks for the output tail: see `RunOptions.mask`. */
   mask?: (text: string) => string;
 };
@@ -137,6 +139,7 @@ export async function converseSelections(
     {
       timeoutMs: run.timeoutMs,
       signal: run.signal,
+      closeMs: run.closeMs,
       redact: true,
       mask: run.mask,
       input: request(LIST, 'selections/list', { kind: 'extension' }),

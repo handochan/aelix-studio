@@ -89,7 +89,7 @@ describe.skipIf(!PYTHON || process.platform === 'win32')('starting the CLI with 
       platform: process.platform,
       base: { PATH: '/usr/bin:/bin' },
       timeouts: { installerMs: 30_000, verifyMs: 30_000 },
-    }) as TerminalContext;
+    }) as unknown as TerminalContext;
 
   for (const mode of ['--symlinks', '--copies'] as const) {
     describe(`a venv made with ${mode}`, () => {

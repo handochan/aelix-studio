@@ -15,20 +15,30 @@
  *     <absolute uv> tool install --python <absolute python3.12> --find-links <work>/wheels 'aelix==0.1.1'
  *   touch <work>/home/.aelix-qualification-scratch
  *
+ * That environment has no pip, so native installs with uv. One made by pipx in a second scratch
+ * home, whose native installs with pip, is qualified the same way, with its place in that home as
+ * last argument (on macOS `Library/Application Support/pipx/venvs/aelix`):
+ *
+ *   env -i PATH=/usr/bin:/bin HOME=<work>/home UV_CACHE_DIR=<work>/uv-cache \
+ *     UV_TOOL_DIR=<work>/pipx-itself <absolute uv> tool run pipx install \
+ *     --python <absolute python3.12> --pip-args '--find-links <work>/wheels' 'aelix==0.1.1'
+ *
  * Then, from the repository root:
  *
- *   HOME=<work>/home bun packages/web-host/tests/terminalCliQualification.ts <work>
+ *   HOME=<work>/home bun packages/web-host/tests/terminalCliQualification.ts <work> [<place>]
  *
  * The service gets only `PATH=/usr/bin:/bin`, `HOME` and `TMPDIR`: nothing else of the shell
  * running it (`UV_*`, `PIP_*`, `AELIX_*`) reaches the listing or the changes.
  *
  * It prints one JSON line per step, with only what the step is judged by, and exits 1 when what
  * the CLI shows differs from what the step should have done, or when a look at the CLI itself
- * failed (a list that did not exit 0, an RPC answer that was not a success). It also checks that a failed import changes nothing and that the
- * screen-facing reply never names the scratch home.
+ * failed: a list or an RPC run that did not end with exit code 0, or an answer that was not a
+ * success. What is changed and what is looked at is one environment: the only one listed, checked
+ * to be the scratch one before anything changes. It also checks that a failed import changes
+ * nothing and that the screen-facing reply never names the scratch home.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,9 +48,11 @@ import { writeWheel } from './fixtures/extensionWheels';
 
 const work = path.resolve(process.argv[2] ?? '');
 const home = path.join(work, 'home');
+/** Where the installer put the environment of `aelix`, from the home directory. */
+const place = process.argv[3] ?? '.local/share/uv/tools/aelix';
 // The marker says this home was made for the run: nothing else is ever changed.
 if (!process.argv[2] || process.env.HOME !== home || !existsSync(path.join(home, '.aelix-qualification-scratch'))) {
-  console.error('usage: HOME=<work>/home bun terminalCliQualification.ts <work>, a scratch home with its marker');
+  console.error('usage: HOME=<work>/home bun terminalCliQualification.ts <work> [<place>], with a marked scratch home');
   process.exit(2);
 }
 const env = { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: os.tmpdir() };
@@ -51,7 +63,9 @@ const service = new ExtensionService({
   timeouts: { installerMs: 1_500_000, verifyMs: 1_500_000 },
   terminal: { env, home, deadlineMs: 60_000 },
 });
-const cli = path.join(home, '.local/share/uv/tools/aelix/bin/aelix');
+/** The scratch environment: what the steps change, and what `observe` looks at. */
+const venv = path.join(home, place);
+const cli = path.join(venv, 'bin', 'aelix');
 let failed = false;
 
 const report = (step: string, value: Record<string, unknown>, pass: boolean): void => {
@@ -60,12 +74,12 @@ const report = (step: string, value: Record<string, unknown>, pass: boolean): vo
 };
 
 async function settle(reply: ExtensionReply): Promise<ExtensionOperation | ExtensionReply> {
-  if (!reply.ok) return reply;
+  if (reply.ok === false) return reply;
   let state = reply.data as ExtensionOperation;
   while (!['completed', 'failed', 'cancelled'].includes(state.phase)) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const next = await service.request('qualification', { action: 'poll', operationId: state.operationId });
-    if (!next.ok) return next;
+    if (next.ok === false) return next;
     state = next.data as ExtensionOperation;
   }
   return state;
@@ -86,8 +100,10 @@ function observe(): { listed: string; loaded: string[] } {
     input: request,
     encoding: 'utf8',
     timeout: 1_500_000,
-  }).stdout;
-  const reply = rpc
+  });
+  // An answer counts only from a run that also ended well.
+  if (rpc.status !== 0 || rpc.signal) throw new Error(`aelix --mode rpc failed (${String(rpc.status)})`);
+  const reply = rpc.stdout
     .split('\n')
     .map((line) => {
       try {
@@ -115,11 +131,25 @@ async function settings(): Promise<{ extensions: unknown; sources: number; keptS
 }
 
 const listing = await service.request('qualification', { action: 'list_terminal' });
-const environment = listing.ok
-  ? (listing.data as TerminalCliListing).environments.find((entry) => entry.status === 'listed')
-  : undefined;
-if (!environment?.id) {
-  report('list_terminal', { listing }, false);
+const candidates =
+  listing.ok === false
+    ? []
+    : (listing.data as TerminalCliListing).environments.filter((entry) => entry.status === 'listed');
+// What that environment's own interpreter calls its prefix: the environment `observe` asks.
+const prefix = spawnSync(path.join(venv, 'bin', 'python'), ['-I', '-c', 'import sys; print(sys.prefix)'], {
+  env,
+  encoding: 'utf8',
+});
+const [environment] = candidates;
+if (
+  candidates.length !== 1 ||
+  !environment.id ||
+  // Replies hide the home directory, so the scratch environment reads as its place under `~`.
+  environment.location !== `~/${place}` ||
+  prefix.status !== 0 ||
+  realpathSync(prefix.stdout.trim()) !== realpathSync(venv)
+) {
+  report('list_terminal', { listing, prefix: prefix.stdout }, false);
   process.exit(1);
 }
 const environmentId = environment.id;
@@ -135,7 +165,7 @@ const unconfirmed = await service.request('qualification', {
 report(
   'install without confirmation',
   { reply: unconfirmed },
-  !unconfirmed.ok && unconfirmed.code === 'CONFIRMATION_REQUIRED'
+  unconfirmed.ok === false && unconfirmed.code === 'CONFIRMATION_REQUIRED'
 );
 
 // An import whose dependency is not in the set: offline, it must fail and change nothing.

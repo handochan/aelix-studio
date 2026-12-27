@@ -42,6 +42,19 @@ vi.mock('../../store/layout.js', async (importOriginal) => {
   };
 });
 
+/** `rm` of a path that holds this text fails (a staging copy that cannot be removed, say). */
+const failing = vi.hoisted(() => ({ rm: undefined as string | undefined }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    rm: async (...args: Parameters<typeof actual.rm>) => {
+      if (failing.rm && String(args[0]).includes(failing.rm)) throw new Error('EPERM: rm');
+      return actual.rm(...args);
+    },
+  };
+});
+
 type Row = { key: string; label: string; role: string; saved: boolean; inForce: boolean; refusal: string | null };
 
 /** A fake terminal `aelix`: installs and removes distributions in its site, answers control-v1. */
@@ -77,15 +90,21 @@ type FakeCli = {
   exitOnSet?: boolean;
   /** `selections/set` is answered but changes nothing. */
   setIgnored?: boolean;
-  /** The RPC CLI ends with this code once its input closes. */
-  rpcExit?: number;
+  /** The RPC CLI ends with this code (null: a signal) once its input closes. */
+  rpcExit?: number | null;
+  /** Writing the list request after `selections/set` fails, as to a pipe that broke. */
+  writeFailsAfterSet?: boolean;
+  /** What a run that is stopped ends with (-1 by default). */
+  stopExit?: number;
+  /** Starting this run fails with an error that is no failure of the change (by its spec). */
+  spawnFails?: (spec: SpawnSpec) => boolean;
   /** Error text for `selections/list`. */
   listError?: string;
   /** The `command` native's answers carry; `aelix_control` by default. */
   command?: string;
   /** Spaces inside the view's JSON array: a long answer of normal content. */
   viewPadding?: number;
-  /** Children whose process group keeps a member after they ended (by argument text). */
+  /** Children of which something still runs after they ended, by their spec. */
   lingers?: (spec: SpawnSpec) => boolean;
   spawn: Spawn;
 };
@@ -129,11 +148,12 @@ function fakeCli(environment: string, site: string): FakeCli {
     installExit: 0,
     rows: [{ key: 'ext:hello', label: 'hello', role: 'item', saved: true, inForce: true, refusal: null }],
     spawn: (spec) => {
+      if (fake.spawnFails?.(spec)) throw new Error(`EAGAIN at ${environment}`);
       fake.calls.push(spec);
       const out: ((chunk: string) => void)[] = [];
       const err: ((chunk: string) => void)[] = [];
-      let resolveExit: (code: number) => void = () => {};
-      const exited = new Promise<number>((resolve) => {
+      let resolveExit: (code: number | null) => void = () => {};
+      const exited = new Promise<number | null>((resolve) => {
         resolveExit = resolve;
       });
       const emit = (chunk: string): void => {
@@ -203,6 +223,7 @@ function fakeCli(environment: string, site: string): FakeCli {
           for (const line of input.split('\n').filter(Boolean)) {
             const message = JSON.parse(line) as { id: string; method: string; params: Record<string, unknown> };
             if (message.method === 'selections/list') {
+              if (setDone && fake.writeFailsAfterSet) throw new Error('EPIPE');
               if (setDone && fake.exitAfterSet) continue;
               answer(
                 fake.noSelections
@@ -227,11 +248,11 @@ function fakeCli(environment: string, site: string): FakeCli {
           }
         },
         end: () => {
-          if (rpc) resolveExit(fake.rpcExit ?? 0);
+          if (rpc) resolveExit(fake.rpcExit === undefined ? 0 : fake.rpcExit);
         },
-        kill: () => resolveExit(-1),
-        exited: exited.then((code) => ({ code, signal: null, failedToStart: false })),
-        groupRemains: () => fake.lingers?.(spec) === true,
+        kill: () => resolveExit(fake.stopExit ?? -1),
+        exited: exited.then((code) => ({ code, signal: code === null ? 'SIGSEGV' : null, failedToStart: false })),
+        remains: () => fake.lingers?.(spec) === true,
       };
       // After the caller has attached its listeners, as a real child's output comes later.
       if (!rpc || fake.elsewhere) void Promise.resolve().then(run).then(resolveExit);
@@ -325,11 +346,13 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     policyOnline = true;
     layoutCalls.count = 0;
     layoutCalls.failAt = 0;
+    failing.rm = undefined;
     terminalEnv = { UV_TOOL_DIR: path.join(home, 'tools'), PATH: '/usr/bin:/bin' };
     cli = fakeCli(environment, site);
     service = make();
   });
   afterEach(async () => {
+    failing.rm = undefined;
     await service.dispose();
     await terminalScanEnded();
     await chmod(site, 0o755).catch(() => {});
@@ -360,16 +383,14 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
     service.request('window:1', { confirmed: true, environmentId: id ?? (await environmentId()), ...command });
   const run = async (command: Record<string, unknown>, id?: string): Promise<ExtensionOperation> =>
     settle(await start(command, id));
-  /** Runs of the CLI itself (not the probe, the view or Git), by their native arguments. */
-  const nativeCalls = (): string[][] =>
-    cli.calls
-      .filter((call) => call.command !== 'git')
-      .map(nativeArgs)
-      .filter((args) => args.length > 0);
+  /** Runs of the CLI itself (not the probe or the view), by their native arguments. */
+  const nativeCalls = (): string[][] => cli.calls.map(nativeArgs).filter((args) => args.length > 0);
   const callOf = (verb: string): SpawnSpec | undefined =>
-    cli.calls.find(
-      (call) => call.command !== 'git' && nativeArgs(call).includes(verb) && !nativeArgs(call).includes('list')
-    );
+    cli.calls.find((call) => nativeArgs(call).includes(verb) && !nativeArgs(call).includes('list'));
+  const healthChecks = (): number => nativeCalls().filter((args) => args.join(' ') === 'extension list').length;
+  /** What Studio keeps of terminal imports now: wheel sets, and the leases on them. */
+  const imports = async (): Promise<string[]> =>
+    (await readdir(path.join(root, 'terminal-imports')).catch(() => [] as string[])).toSorted();
 
   it('gives listed environments an id that tells nothing of their path, and none to others', async () => {
     const id = await environmentId();
@@ -454,6 +475,49 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       });
       expect(nativeCalls()).toEqual([]);
     });
+
+    /** Make `at` a link to `to`, moving away what was there. */
+    const repoint = async (at: string, to: string): Promise<void> => {
+      await rename(at, path.join(scratch, `was-${path.basename(at)}`));
+      await symlink(to, at);
+    };
+    const replacements: Record<string, () => Promise<void>> = {
+      'pyvenv.cfg edited in place': () => writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /elsewhere/bin\n'),
+      'an interpreter that now leads elsewhere': async () => {
+        await write(path.join(scratch, 'other-python'), 'other');
+        await repoint(path.join(environment, 'bin', 'python'), path.join(scratch, 'other-python'));
+      },
+      'a site directory that now leads elsewhere': async () => {
+        const other = path.join(environment, 'lib', 'python3.12', 'other-site');
+        await mkdir(other);
+        await repoint(site, other);
+      },
+      'an agent directory that now leads into Studio state': async () => {
+        const generation = path.join(root, 'generations', 'g00000001-abcd', 'agent');
+        await mkdir(generation, { recursive: true });
+        await rm(path.join(scratch, 'agent-link'));
+        await symlink(generation, path.join(scratch, 'agent-link'));
+      },
+    };
+    for (const [what, replace] of Object.entries(replacements))
+      it(`runs nothing more after ${what} since the environment was bound (round 3, B1)`, async () => {
+        await mkdir(path.join(scratch, 'agent'));
+        await symlink(path.join(scratch, 'agent'), path.join(scratch, 'agent-link'));
+        terminalEnv = { ...terminalEnv, AELIX_CODING_AGENT_DIR: path.join(scratch, 'agent-link') };
+        await service.dispose();
+        service = make();
+        // pyvenv.cfg itself stays the same file: its device and inode tell nothing here.
+        const cfg = await stat(path.join(environment, 'pyvenv.cfg'));
+        cli.afterProbe = replace;
+        const id = await environmentId();
+        // The removal first asks the interpreter for native's own view: that does not run either.
+        expect(await run({ action: 'terminal_remove', name: 'hello' }, id)).toMatchObject({
+          phase: 'failed',
+          code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
+        });
+        expect(cli.calls.map(isProbe)).toEqual([true]);
+        expect((await stat(path.join(environment, 'pyvenv.cfg'))).ino).toBe(cfg.ino);
+      });
 
     it('refuses an agent directory that leads into Studio extension state', async () => {
       const generation = path.join(root, 'generations', 'g00000001-abcd', 'agent');
@@ -712,6 +776,73 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       expect((await readdir(path.join(root, 'terminal-imports'))).toSorted()).toEqual([digest, path.basename(lease)]);
     });
 
+    it('says when a staging copy of a wheel set stays behind (round 3, B5)', async () => {
+      const wheel = await greet();
+      await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
+      // The same set again: it is kept already, so the staging copy has to be removed, and cannot be.
+      failing.rm = '.staging-';
+      const state = await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
+      expect(state).toMatchObject({ phase: 'completed', terminal: { unverified: ['CLEANUP_FAILED'] } });
+      expect((await imports()).filter((name) => name.startsWith('.staging-'))).toHaveLength(1);
+    });
+
+    it('releases a set of a change that ended before its installer ran', async () => {
+      cli.afterProbe = async () => {
+        await writeFile(path.join(environment, 'pyvenv.cfg'), 'home = /elsewhere/bin\n');
+      };
+      expect(await run({ action: 'terminal_install', source: { kind: 'file', path: await greet() } })).toMatchObject({
+        phase: 'failed',
+        code: 'TERMINAL_ENVIRONMENT_UNAVAILABLE',
+      });
+      expect(await imports()).toEqual([]);
+    });
+
+    it('keeps all an installer still uses until nothing of it runs, then releases it (round 3, B2 and B5)', async () => {
+      const wheel = await greet();
+      cli.installExit = 1;
+      let lingering = true;
+      cli.lingers = (spec) => lingering && nativeArgs(spec).includes('install');
+      const state = await run({ action: 'terminal_install', source: { kind: 'file', path: wheel } });
+      expect(state).toMatchObject({ phase: 'failed', code: 'INSTALLER_FAILED' });
+      expect(state.terminal?.unverified).toEqual(expect.arrayContaining(['PROCESSES_REMAINING', 'HEALTH_NOT_CHECKED']));
+      expect(healthChecks()).toBe(0);
+      const work = callOf('install')?.cwd ?? '';
+      expect((await stat(work)).isDirectory()).toBe(true);
+      const [set, lease] = await imports();
+      expect(lease).toMatch(new RegExp(`^${set}\\.lease-`));
+      expect(await start({ action: 'terminal_state' })).toEqual({ ok: false, code: 'TERMINAL_STILL_RUNNING' });
+      lingering = false;
+      expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
+      await expect(stat(work)).rejects.toThrow();
+      expect(await imports()).toEqual([]);
+    });
+
+    it('holds the environment when a change with something still running fails unexpectedly (round 3, B2)', async () => {
+      const logged: unknown[] = [];
+      await service.dispose();
+      service = new ExtensionService({
+        runtime: path.join(scratch, 'no-runtime'),
+        root,
+        spawn: cli.spawn,
+        env: { PATH: '/usr/bin:/bin', HOME: home },
+        log: (_message, error) => logged.push(error),
+        terminal: { env: terminalEnv, home, platform: 'darwin', username: 'tester' },
+      });
+      let lingering = true;
+      cli.lingers = (spec) => lingering && isProbe(spec);
+      cli.spawnFails = (spec) => nativeArgs(spec).includes('--mode');
+      expect(await run({ action: 'terminal_state' })).toMatchObject({
+        phase: 'failed',
+        code: 'INTERNAL',
+        terminal: { unverified: ['PROCESSES_REMAINING'] },
+      });
+      expect(String(logged[0])).toContain('EAGAIN');
+      cli.spawnFails = undefined;
+      expect(await start({ action: 'terminal_state' })).toEqual({ ok: false, code: 'TERMINAL_STILL_RUNNING' });
+      lingering = false;
+      expect((await run({ action: 'terminal_state' })).phase).toBe('completed');
+    });
+
     /** The CLI's own files as its RECORD lists them: a module and the launcher. */
     const cliRecord = async (): Promise<void> => {
       await write(path.join(site, 'aelix_coding_agent', '__init__.py'), 'VERSION = 1\n');
@@ -760,7 +891,19 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-other' } });
         expect(state).toMatchObject({ phase: 'failed', code: 'REQUEST_MISMATCH' });
         expect(state.detail?.join(' ')).toContain('files of the CLI itself');
+        expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
       }
+      expect(healthChecks()).toBe(0);
+    });
+
+    it('keeps what a failed installer said when it also replaced files of the CLI (round 3, B3)', async () => {
+      await cliRecord();
+      cli.installExit = 1;
+      cli.output = 'ERROR: the installer said why\n';
+      cli.install = () => writeFile(path.join(environment, 'bin', 'aelix'), 'replaced\n');
+      const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-other' } });
+      expect(state).toMatchObject({ phase: 'failed', code: 'REQUEST_MISMATCH', terminal: { exitCode: 1 } });
+      expect(state.output).toContain('the installer said why');
     });
 
     it('refuses to remove a distribution that lists a file of the CLI (round 3, B3)', async () => {
@@ -801,9 +944,25 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         await chmod(site, 0o000);
       };
       const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
-      expect(state.terminal?.unverified).toContain('AFTER_UNREADABLE');
+      expect(state.terminal?.unverified).toEqual(expect.arrayContaining(['AFTER_UNREADABLE', 'HEALTH_NOT_CHECKED']));
       expect(state.terminal?.changes).toEqual([]);
+      // What came with the change is unknown: the CLI is not started on it (round 3, S2).
+      expect(healthChecks()).toBe(0);
     });
+
+    it.runIf(process.getuid?.() !== 0)(
+      'does not start the CLI when a startup file cannot be compared (round 3, S2)',
+      async () => {
+        await write(path.join(site, 'paths.pth'), '/somewhere\n');
+        cli.install = async () => {
+          await distribution(site, 'aelix-web', '1.0.0', '[aelix.extensions]\nweb = aelix_web:setup\n');
+          await chmod(path.join(site, 'paths.pth'), 0o000);
+        };
+        const state = await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } });
+        expect(state.terminal?.unverified).toContain('HEALTH_NOT_CHECKED');
+        expect(healthChecks()).toBe(0);
+      }
+    );
 
     const repository = 'git+https://git.example.com/tools/aelix-git-pack.git@main';
     const provenance = async (url: string): Promise<void> => {
@@ -872,7 +1031,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         const entries = Object.entries(spec?.env ?? {});
         const helper = entries.find(([, value]) => value === 'credential.helper')?.[0] ?? '';
         expect(spec?.env[helper.replace('KEY', 'VALUE')]).toBe('');
-        expect(entries.filter(([, value]) => /^credential\./.test(value))).toHaveLength(1);
+        expect(entries.filter(([, value]) => value.startsWith('credential.'))).toHaveLength(1);
       }
     });
 
@@ -1029,6 +1188,28 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       });
     });
 
+    it('fails a conversation whose CLI a signal ended after answering (round 3, S1)', async () => {
+      cli.rpcExit = null;
+      const state = await run({ action: 'terminal_state' });
+      expect(state).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTION_NOT_CONFIRMED',
+        terminal: { unverified: ['ABNORMAL_EXIT'] },
+      });
+      expect(state.terminal).not.toHaveProperty('exitCode');
+    });
+
+    it('says when reading the answers broke, even if the CLI then ended well (round 3, S1)', async () => {
+      const key = await keyOf('hello');
+      cli.writeFailsAfterSet = true;
+      cli.stopExit = 0;
+      expect(await run({ action: 'terminal_set_enabled', key, enabled: false })).toMatchObject({
+        phase: 'failed',
+        code: 'SELECTION_NOT_CONFIRMED',
+        terminal: { exitCode: 0, selectionSave: { answered: true, confirmed: false }, unverified: ['ABNORMAL_EXIT'] },
+      });
+    });
+
     it('takes only answers to this conversation as native control answers', async () => {
       // The right id shape and envelope, but not native's control command: an extension's line.
       cli.command = 'prompt';
@@ -1056,10 +1237,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         code: 'SELECTIONS_UNSUPPORTED',
         terminal: { unverified: ['PROCESSES_REMAINING'] },
       });
-      expect(await start({ action: 'terminal_state' })).toMatchObject({
-        ok: false,
-        code: 'BUSY',
-      });
+      expect(await start({ action: 'terminal_state' })).toEqual({ ok: false, code: 'TERMINAL_STILL_RUNNING' });
       lingering = false;
       cli.noSelections = false;
       expect(await run({ action: 'terminal_state' })).toMatchObject({ phase: 'completed' });
@@ -1147,9 +1325,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       const env = callOf('install')?.env ?? {};
       // uv splits its constraint list on spaces: a file URL keeps it whole.
       expect(env.UV_CONSTRAINT).toMatch(/^file:\/\/\/.*Temp%20Folder%2C%20user/);
-      expect(
-        (await stat(decodeURIComponent(new URL(env.UV_CONSTRAINT ?? '').pathname)).catch(() => null)) === null
-      ).toBe(true);
+      await expect(stat(decodeURIComponent(new URL(env.UV_CONSTRAINT ?? '').pathname))).rejects.toThrow();
     } finally {
       process.env.TMPDIR = before;
     }

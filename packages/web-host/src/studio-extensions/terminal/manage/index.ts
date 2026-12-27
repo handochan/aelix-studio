@@ -4,7 +4,6 @@
  */
 export {
   changeTerminal,
-  releaseHeld,
   stillRunning,
   type TerminalContext,
   type TerminalHeld,

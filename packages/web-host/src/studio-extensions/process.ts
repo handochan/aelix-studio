@@ -11,12 +11,17 @@ export type Child = {
   write(text: string): void;
   end(): void;
   kill(signal: NodeJS.Signals): void;
+  /** The child ended and nothing holds its output open any more. */
   exited: Promise<ChildExit>;
+  /** The end of the child itself, whatever still holds its output open. */
+  ownExit?: Promise<ChildExit>;
   /**
-   * After the child ended: whether processes of the group it led still run. It sends no
-   * signal (signal 0 only). While any member lives, the group's ID cannot be reused.
+   * Whether the child or something it started still runs, as far as that shows without a
+   * signal that does anything: its output is still open, or (POSIX) the process group it led
+   * has a member (signal 0). While a member lives, the group's ID cannot be reused. A process
+   * that left the group and closed that output does not show.
    */
-  groupRemains?(): boolean;
+  remains?(): boolean;
 };
 
 export type Spawn = (spec: SpawnSpec) => Child;
@@ -41,12 +46,19 @@ export const spawnChild: Spawn = (spec) => {
   child.stderr.setEncoding('utf8');
   child.stdin.on('error', () => {});
   let failedToStart = false;
+  let closed = false;
   const exited = new Promise<ChildExit>((resolve) => {
     child.once('error', () => {
       failedToStart = true;
       if (child.pid === undefined) resolve({ code: null, signal: null, failedToStart });
     });
-    child.once('close', (code, signal) => resolve({ code, signal, failedToStart }));
+    child.once('close', (code, signal) => {
+      closed = true;
+      resolve({ code, signal, failedToStart });
+    });
+  });
+  const ownExit = new Promise<ChildExit>((resolve) => {
+    child.once('exit', (code, signal) => resolve({ code, signal, failedToStart }));
   });
   return {
     onStdout: (listener) => child.stdout.on('data', listener),
@@ -55,14 +67,16 @@ export const spawnChild: Spawn = (spec) => {
       if (child.stdin.writable) child.stdin.write(text);
     },
     end: () => child.stdin.end(),
-    groupRemains: () => {
-      if (!grouped || child.pid === undefined) return false;
+    ownExit,
+    remains: () => {
+      if (child.pid === undefined) return false;
+      if (!closed) return true;
+      if (!grouped) return false;
       try {
         process.kill(-child.pid, 0);
         return true;
-      } catch (error) {
+      } catch {
         // ESRCH: no member left. EPERM: the ID names a group of another user, not ours.
-        void error;
         return false;
       }
     },
@@ -332,6 +346,13 @@ export type RunOptions = {
   closeInput?: (line: string, write: (text: string) => void) => boolean;
   /** How long a stopped child gets before it is killed. */
   graceMs?: number;
+  /**
+   * How long a stopped child's output may stay open once the child itself ended and `graceMs`
+   * passed. A process it started outside its group can hold that output for as long as it
+   * likes; without this the run waits for it. With it the run ends, and `Child.remains` says
+   * that something still runs.
+   */
+  closeMs?: number;
   /** Longest stdout line `closeInput` waits for; a child that exceeds it is stopped. */
   lineLimit?: number;
 };
@@ -351,11 +372,6 @@ export type RunResult = {
   failedToStart: boolean;
   /** `closeInput` threw: the conversation was ended there and the child stopped. */
   listenerFailed?: boolean;
-  /**
-   * The child was stopped (cancel, timeout, a listener) and, once it ended, processes of its
-   * group were still running (POSIX; see `Child.groupRemains`). Nothing more is sent to them.
-   */
-  groupRemained?: boolean;
 };
 
 /**
@@ -374,14 +390,24 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   const child = spawn(spec);
   let timedOut = false;
   let cancelled = false;
-  let stopped = false;
   let listenerFailed = false;
   let killer: ReturnType<typeof setTimeout> | undefined;
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  let abandon: (exit: ChildExit) => void = () => {};
+  const abandoned = new Promise<ChildExit>((resolve) => {
+    abandon = resolve;
+  });
   const stop = (): void => {
-    stopped = true;
     child.end();
     child.kill('SIGTERM');
-    killer ??= setTimeout(() => child.kill('SIGKILL'), options.graceMs ?? 2000);
+    if (killer) return;
+    const graceMs = options.graceMs ?? 2000;
+    killer = setTimeout(() => child.kill('SIGKILL'), graceMs);
+    const { closeMs } = options;
+    if (closeMs === undefined) return;
+    void child.ownExit?.then((exit) => {
+      closing = setTimeout(() => abandon(exit), graceMs + closeMs);
+    });
   };
   const deadline = setTimeout(() => {
     timedOut = true;
@@ -429,11 +455,9 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   if (options.input !== undefined) child.write(options.input);
   if (!options.closeInput) child.end();
   try {
-    const exit = await child.exited;
+    const exit = await Promise.race([child.exited, abandoned]);
     return {
       ...(listenerFailed ? { listenerFailed } : {}),
-      // Only asked, never signalled: whether what a stopped child started is still running.
-      ...(stopped && child.groupRemains?.() ? { groupRemained: true } : {}),
       code: exit.code,
       output: tail.toString(),
       stdout: answer.toString(),
@@ -444,6 +468,7 @@ export async function runToExit(spawn: Spawn, spec: SpawnSpec, options: RunOptio
   } finally {
     clearTimeout(deadline);
     if (killer) clearTimeout(killer);
+    if (closing) clearTimeout(closing);
     options.signal?.removeEventListener('abort', abort);
   }
 }
