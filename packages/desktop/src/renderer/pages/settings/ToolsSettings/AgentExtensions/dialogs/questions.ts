@@ -9,13 +9,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import type { CredentialsReason } from './CredentialsPrompt';
 
 /**
- * Given to every dialog that opens under the pointer of whoever pressed what led to it (spread on
- * its `Modal`): the second click of a double click there answers nothing, on a button or on the
- * mask around it. The dialog stays, and its next click counts. `detail` is the browser's count.
+ * Given to every dialog of the screen (spread on its `Modal`), since each opens under the pointer
+ * of whoever pressed what led to it: the second click of a double click there answers and closes
+ * nothing, on a button or on the mask around the dialog. The dialog stays, and its next click
+ * counts. What the dialog holds (a field, a checkbox) gets every click. `detail` is the browser's
+ * count.
  */
 export const firstClicksOnly = {
   onClickCapture: (event: MouseEvent): void => {
-    if (event.detail > 1) event.stopPropagation();
+    if (event.detail > 1 && !(event.target as Element).closest('.arco-modal-content')) event.stopPropagation();
   },
 };
 
@@ -44,6 +46,11 @@ export type TerminalAsk = {
   subject?: string;
   /** Installing: the package index the user named, without a user part. */
   index?: string;
+  /**
+   * Installing: the user's other uv tool environments. aelix records an install once for all of
+   * them, and such an aelix installs what is recorded and missing when it starts in a terminal.
+   */
+  others?: string[];
   /** Removing: the package aelix removes, and the other extensions in it, which go too. */
   removes?: { package: string; others: string[] };
   /** Unlocking: what still runs there. */

@@ -35,7 +35,8 @@ export const shownAddress = (url: string): string => {
     .trim()
     .replace(USER_PART, '$1')
     .replace(/[?#][\s\S]*$/, '');
-  return /^[^:/?#@]*:\/\/[^/?#@]+\/[^@]*(?:@[^@]*)?$/.test(stripped)
+  // A `file://` address has no host.
+  return /^[^:/?#@]*:\/\/[^/?#@]*\/[^@]*(?:@[^@]*)?$/.test(stripped)
     ? stripped
     : (stripped.split(/[/:@]/).findLast((part) => part !== '') ?? '');
 };

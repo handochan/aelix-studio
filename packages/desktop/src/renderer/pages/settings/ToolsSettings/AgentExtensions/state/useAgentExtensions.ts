@@ -133,6 +133,9 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   /** The terminal environment of each change this screen started, by operation. */
   const environmentOf = useRef(new Map<string, string>());
   const settingsRef = useRef<ExtensionSettingsState | undefined>(undefined);
+  /** The terminal list as shown now, for what a question says of the user's other environments. */
+  const terminalRef = useRef(terminal.data);
+  terminalRef.current = terminal.data;
   /** The screen was left: its flows go no further. */
   const left = useRef(false);
 
@@ -397,6 +400,9 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       location,
       subject: subjectOf(source),
       ...(source.kind !== 'file' && source.indexUrl ? { index: shownAddress(source.indexUrl) } : {}),
+      others: (terminalRef.current?.environments ?? [])
+        .filter((other) => other.id && other.location !== location && other.foundBy.includes('uv_tool'))
+        .map((other) => other.location),
     });
 
   const actions = {
@@ -409,22 +415,31 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         if (!id || !(await confirmTerminalInstall(flow, location, source))) return;
         await sendOnline(flow, { action: 'terminal_install', environment: { id, location }, source });
       }),
-    /** Remove an extension from a terminal CLI environment, after the user confirmed it: aelix removes its package. */
-    terminalRemove: (environment: TerminalCliEnvironment, extension: TerminalCliExtension) =>
+    /**
+     * Remove an extension from a terminal CLI environment, after the user confirmed it: aelix
+     * removes its package, with every extension in it. The list is read again first, so that the
+     * question names what is there now, and the request names what the question did: the helper
+     * removes nothing else.
+     */
+    terminalRemove: ({ location }: TerminalCliEnvironment, { name, distribution }: TerminalCliExtension) =>
       runFlow(async () => {
         const flow = startFlow(true);
-        const { id, location } = environment;
-        const { name, distribution } = extension;
-        const others = environment.extensions
-          .filter((other) => other.distribution === distribution && other.name !== name)
-          .map((other) => other.name);
-        const removes = { package: distribution, others };
-        if (!id || !(await confirmTerminal(flow, { kind: 'remove', location, subject: name, removes }))) return;
+        const now = (await refreshTerminal(flow))?.environments.find(
+          (environment) => environment.location === location
+        );
+        // A list that could not be read, or a lock, is shown.
+        if (!now?.id || now.heldBy) return;
+        const extensions = now.extensions
+          .filter((extension) => extension.distribution === distribution)
+          .map((extension) => extension.name);
+        if (!extensions.includes(name)) return asksRef.current.failure('NOT_INSTALLED');
+        const removes = { package: distribution, others: extensions.filter((other) => other !== name) };
+        if (!(await confirmTerminal(flow, { kind: 'remove', location, subject: name, removes }))) return;
         await sendChange(flow, {
           action: 'terminal_remove',
-          environmentId: id,
+          environmentId: now.id,
           distribution,
-          extensions: [name, ...others],
+          extensions,
           confirmed: true,
         });
       }),
@@ -468,8 +483,12 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         if (!(await confirmTerminal(flow, { kind: 'release', location, processes: held.processes }))) return;
         const reply = await flow.answer(send({ action: 'terminal_release', lock: held.lock, confirmed: true }, flow));
         if (reply === 'declined') return;
-        if (reply.ok) setTerminal({ data: reply.data as TerminalCliListing, loading: false });
-        else asksRef.current.failure(failureCode(reply) ?? 'UNKNOWN');
+        if (!reply.ok) return asksRef.current.failure(failureCode(reply) ?? 'UNKNOWN');
+        const after = reply.data as TerminalCliListing;
+        setTerminal({ data: after, loading: false });
+        // Another lock took its place while the question was open: that one stays.
+        if (after.environments.some((environment) => environment.location === location && environment.heldBy))
+          asksRef.current.failure('TERMINAL_LOCK_CHANGED');
       }),
     /** What sends operation `operationId` again, if anything (see `retryOf`). */
     retryOf,

@@ -694,6 +694,7 @@
           "release": "Puede que todavía esté cambiando archivos aquí. Si desbloqueas y haces otro cambio ahora, ambos pueden mezclarse y este aelix puede dejar de funcionar. Studio no detiene el proceso."
         },
         "shared": "El ajuste es compartido: desde el próximo inicio se aplica a todos los aelix del terminal que usan la misma configuración, no solo a este.",
+        "alsoInstalls": "Todos los aelix del terminal comparten un registro de las extensiones instaladas. Estos, instalados con uv tool, también pueden instalar la extensión la próxima vez que se inicien: {{locations}}",
         "package": "aelix quita el paquete {{package}} completo.",
         "alsoRemoved": "Estas extensiones están en el mismo paquete y se quitan con él: {{extensions}}",
         "noUndo": "Este entorno no pertenece a Studio: no puede comprobar ni deshacer el cambio allí."
@@ -738,6 +739,7 @@
         "BUNDLE_OVERLAP": "Este paquete reemplazaría archivos del propio aelix, así que no se instaló.",
         "BUNDLE_VERSION_CONFLICT": "Esta extensión necesita una versión de aelix distinta de la de este entorno, así que no se instaló. Si necesita una más reciente, actualiza aelix en el terminal, por ejemplo con `uv tool upgrade aelix` o `pipx upgrade aelix`.",
         "INVALID_INPUT": "Algunos valores no son válidos, o este es un paquete del propio aelix. Actualiza el propio aelix en el terminal.",
+        "INSTALLER_NOT_RUN": "No se pudo usar el instalador de este entorno (pip o uv). El motivo está en «Detalles».",
         "REQUEST_MISMATCH": "El resultado no es lo que se pidió. Lo que ya cambió se queda en este entorno.",
         "SHARED_DISTRIBUTION_FILES": "Esta extensión registra como suyos archivos del propio aelix. Al quitarla también se borrarían, así que no se quitó.",
         "STARTUP_CODE": "El cambio trajo a este entorno código que se ejecuta cada vez que se inicia su Python, así que Studio no volvió a iniciar este aelix. El código sigue ahí.",
@@ -825,6 +827,8 @@
       "SELECTION_REFUSED": "aelix rechazó cambiar esta extensión.",
       "SELECTION_NOT_CONFIRMED": "El cambio se envió, pero no se pudo confirmar. Puede estar guardado: vuelve a ver el estado.",
       "TERMINAL_STILL_RUNNING": "Algo que inició una instalación o eliminación anterior en este entorno sigue en ejecución. Espera a que termine o desbloquea el entorno en la lista.",
+      "TERMINAL_LOCK_CHANGED": "Mientras se te preguntaba, se inició otra cosa en este entorno, así que sigue bloqueado. La lista muestra lo que está en ejecución ahora.",
+      "TERMINAL_PACKAGE_CHANGED": "Este paquete ha cambiado desde que se leyó la lista: ahora tiene otras extensiones que las que se te mostraron. No se quitó nada. Revisa la lista e inténtalo de nuevo.",
       "TERMINAL_GIT_SUBDIRECTORY": "Aún no se puede instalar un subdirectorio de Git en el aelix del terminal. Instala el repositorio sin subdirectorio o un wheel.",
       "TERMINAL_PRIVATE_GIT": "Mientras el Git privado esté activado, aún no se puede instalar nada desde Git en el aelix del terminal. Desactívalo en los ajustes de instalación para instalar un repositorio público, o instala un wheel."
     }

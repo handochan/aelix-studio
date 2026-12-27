@@ -706,6 +706,7 @@
           "release": "Il modifie peut-être encore des fichiers ici. Si vous déverrouillez et modifiez autre chose maintenant, les deux peuvent se mélanger et cet aelix peut cesser de fonctionner. Studio n'arrête pas le processus."
         },
         "shared": "Ce réglage est partagé : dès le prochain démarrage, il s'applique à tous les aelix du terminal qui utilisent les mêmes paramètres, pas seulement à celui-ci.",
+        "alsoInstalls": "Tous les aelix du terminal partagent un registre des extensions installées. Ceux-ci, installés avec uv tool, peuvent aussi installer cette extension à leur prochain démarrage : {{locations}}",
         "package": "aelix supprime le paquet {{package}} en entier.",
         "alsoRemoved": "Ces extensions font partie du même paquet et disparaissent avec lui : {{extensions}}",
         "noUndo": "Cet environnement n'appartient pas à Studio : il ne peut ni vérifier ni annuler la modification."
@@ -750,6 +751,7 @@
         "BUNDLE_OVERLAP": "Ce paquet remplacerait des fichiers d'aelix lui-même : il n'a pas été installé.",
         "BUNDLE_VERSION_CONFLICT": "Cette extension a besoin d'une autre version d'aelix que celle de cet environnement : elle n'a pas été installée. S'il en faut une plus récente, mettez à jour aelix dans le terminal, par exemple avec `uv tool upgrade aelix` ou `pipx upgrade aelix`.",
         "INVALID_INPUT": "Certaines valeurs ne sont pas valides, ou il s'agit d'un paquet d'aelix lui-même. Mettez à jour aelix lui-même dans le terminal.",
+        "INSTALLER_NOT_RUN": "L'installateur de cet environnement (pip ou uv) n'a pas pu être utilisé. La raison se trouve sous « Détails ».",
         "REQUEST_MISMATCH": "Le résultat n'est pas celui demandé. Ce qui a déjà changé reste dans cet environnement.",
         "SHARED_DISTRIBUTION_FILES": "Cette extension déclare comme siens des fichiers d'aelix lui-même. La supprimer les effacerait aussi : elle n'a pas été supprimée.",
         "STARTUP_CODE": "La modification a apporté dans cet environnement du code exécuté à chaque démarrage de son Python : Studio n'a donc pas redémarré cet aelix. Ce code est toujours là.",
@@ -837,6 +839,8 @@
       "SELECTION_REFUSED": "aelix a refusé de modifier cette extension.",
       "SELECTION_NOT_CONFIRMED": "La modification a été envoyée, mais n'a pas pu être confirmée. Elle est peut-être enregistrée : vérifiez à nouveau l'état.",
       "TERMINAL_STILL_RUNNING": "Quelque chose qu'une installation ou une suppression précédente a lancé dans cet environnement s'exécute encore. Attendez la fin, ou déverrouillez l'environnement dans la liste.",
+      "TERMINAL_LOCK_CHANGED": "Pendant la question, autre chose a démarré dans cet environnement : il reste verrouillé. La liste montre ce qui s'exécute maintenant.",
+      "TERMINAL_PACKAGE_CHANGED": "Ce paquet a changé depuis la lecture de la liste : il contient maintenant d'autres extensions que celles affichées. Rien n'a été supprimé. Vérifiez la liste et réessayez.",
       "TERMINAL_GIT_SUBDIRECTORY": "Un sous-répertoire Git ne peut pas encore être installé dans l'aelix du terminal. Installez le dépôt sans sous-répertoire, ou un wheel.",
       "TERMINAL_PRIVATE_GIT": "Tant que le Git privé est activé, rien ne peut encore être installé depuis Git dans l'aelix du terminal. Désactivez-le dans les paramètres d'installation pour installer un dépôt public, ou installez un wheel."
     }

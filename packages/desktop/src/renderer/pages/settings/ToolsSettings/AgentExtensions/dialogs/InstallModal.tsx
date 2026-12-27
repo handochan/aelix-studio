@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { failureKey } from '../messages';
 import { gateWhile, runFlow } from '../state/flow';
 import { withoutUserPart } from '../state/secrets';
+import { firstClicksOnly } from './questions';
 
 export type InstallTab = 'index' | 'git' | 'file';
 
@@ -155,6 +156,7 @@ const InstallModal: React.FC<Props> = ({
 
   return (
     <Modal
+      {...firstClicksOnly}
       visible={visible}
       style={{ maxWidth: '92vw' }}
       title={t(terminal ? 'settings.agentExtensions.terminal.installTitle' : 'settings.agentExtensions.install.title')}

@@ -696,6 +696,7 @@
           "release": "Der Prozess ändert hier womöglich noch Dateien. Wenn Sie jetzt entsperren und etwas anderes ändern, können sich beide Änderungen vermischen, und dieses aelix funktioniert womöglich nicht mehr. Studio beendet den Prozess nicht."
         },
         "shared": "Die Einstellung ist gemeinsam: Nicht nur dieses, sondern jedes Terminal-aelix mit denselben Einstellungen richtet sich ab dem nächsten Start danach.",
+        "alsoInstalls": "Alle Terminal-aelix führen eine gemeinsame Liste der installierten Erweiterungen. Auch diese, mit uv tool installiert, können die Erweiterung beim nächsten Start installieren: {{locations}}",
         "package": "aelix entfernt das ganze Paket {{package}}.",
         "alsoRemoved": "Diese Erweiterungen gehören zum selben Paket und werden mit entfernt: {{extensions}}",
         "noUndo": "Diese Umgebung gehört nicht Studio: Studio kann die Änderung dort weder prüfen noch rückgängig machen."
@@ -740,6 +741,7 @@
         "BUNDLE_OVERLAP": "Dieses Paket würde Dateien von aelix selbst ersetzen und wurde deshalb nicht installiert.",
         "BUNDLE_VERSION_CONFLICT": "Diese Erweiterung braucht eine andere Version von aelix als die in dieser Umgebung und wurde deshalb nicht installiert. Braucht sie eine neuere, aktualisieren Sie aelix im Terminal, zum Beispiel mit `uv tool upgrade aelix` oder `pipx upgrade aelix`.",
         "INVALID_INPUT": "Einige Werte sind ungültig, oder dies ist ein Paket von aelix selbst. Aktualisieren Sie aelix selbst im Terminal.",
+        "INSTALLER_NOT_RUN": "Das Installationsprogramm dieser Umgebung (pip oder uv) konnte nicht verwendet werden. Der Grund steht unter „Details“.",
         "REQUEST_MISMATCH": "Das Ergebnis entspricht nicht der Anforderung. Was bereits geändert wurde, bleibt in dieser Umgebung.",
         "SHARED_DISTRIBUTION_FILES": "Diese Erweiterung führt Dateien von aelix selbst als ihre eigenen auf. Beim Entfernen gingen auch diese verloren, daher wurde sie nicht entfernt.",
         "STARTUP_CODE": "Mit der Änderung kam Code in diese Umgebung, der bei jedem Start ihres Python läuft. Studio hat dieses aelix deshalb nicht erneut gestartet. Der Code ist noch vorhanden.",
@@ -827,6 +829,8 @@
       "SELECTION_REFUSED": "aelix hat die Änderung dieser Erweiterung abgelehnt.",
       "SELECTION_NOT_CONFIRMED": "Die Änderung wurde gesendet, konnte aber nicht bestätigt werden. Sie ist womöglich gespeichert: Prüfen Sie den Status erneut.",
       "TERMINAL_STILL_RUNNING": "Etwas, das eine frühere Installation oder Entfernung in dieser Umgebung gestartet hat, läuft noch. Warten Sie, bis es beendet ist, oder entsperren Sie die Umgebung in der Liste.",
+      "TERMINAL_LOCK_CHANGED": "Während der Rückfrage ist in dieser Umgebung etwas anderes gestartet, deshalb bleibt sie gesperrt. Die Liste zeigt, was jetzt läuft.",
+      "TERMINAL_PACKAGE_CHANGED": "Dieses Paket hat sich geändert, seit die Liste gelesen wurde: Es enthält jetzt andere Erweiterungen als angezeigt. Nichts wurde entfernt. Prüfen Sie die Liste und versuchen Sie es erneut.",
       "TERMINAL_GIT_SUBDIRECTORY": "Ein Git-Unterverzeichnis lässt sich noch nicht in das Terminal-aelix installieren. Installieren Sie das Repository ohne Unterverzeichnis oder ein Wheel.",
       "TERMINAL_PRIVATE_GIT": "Solange privates Git eingeschaltet ist, lässt sich aus Git noch nichts in das Terminal-aelix installieren. Schalten Sie es in den Installationseinstellungen aus, um ein öffentliches Repository zu installieren, oder installieren Sie ein Wheel."
     }

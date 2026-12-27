@@ -189,7 +189,11 @@ const TerminalEnvironment: React.FC<Props> = ({
                 // What a run does now, for a row that cannot be switched: its saved value need not apply.
                 const on = row.refusal === null ? row.on : row.inForce;
                 // The list above names an extension by its entry point, native mostly by its plugin id.
-                const names = row.identities.filter((name) => name !== row.label);
+                const names = row.identities.filter(
+                  (name) =>
+                    name !== row.label &&
+                    environment.extensions.some((extension) => [extension.name, extension.distribution].includes(name))
+                );
                 return (
                   <li
                     key={row.key}

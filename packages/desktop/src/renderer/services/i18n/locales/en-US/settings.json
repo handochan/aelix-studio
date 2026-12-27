@@ -706,6 +706,7 @@
           "release": "It may still be changing files here. If you unlock and change something else now, the two can mix, and this aelix may stop working. Studio does not stop the process."
         },
         "shared": "The setting is shared: every terminal aelix that uses the same settings follows it from its next start, not only this one.",
+        "alsoInstalls": "All terminal aelix share one record of installed extensions. The next time they start, these, installed with uv tool, may install this extension too: {{locations}}",
         "package": "aelix removes the whole package {{package}}.",
         "alsoRemoved": "These extensions are in the same package and go with it: {{extensions}}",
         "noUndo": "Studio does not own this environment: it cannot check or undo the change there."
@@ -750,6 +751,7 @@
         "BUNDLE_OVERLAP": "This package would replace files of aelix itself, so it was not installed.",
         "BUNDLE_VERSION_CONFLICT": "This extension needs another version of aelix than the one in this environment, so it was not installed. If it needs a newer one, update aelix in the terminal, for example with `uv tool upgrade aelix` or `pipx upgrade aelix`.",
         "INVALID_INPUT": "Some values are not valid, or this is a package of aelix itself. Update aelix itself in the terminal.",
+        "INSTALLER_NOT_RUN": "The installer of this environment (pip or uv) could not be used. \"Details\" says why.",
         "REQUEST_MISMATCH": "The result is not what was asked for. What was already changed stays in this environment.",
         "SHARED_DISTRIBUTION_FILES": "This extension lists files of aelix itself. Removing it would remove those too, so it was not removed.",
         "STARTUP_CODE": "The change put code into this environment that runs whenever its Python starts, so Studio did not start this aelix again. The code is still there.",
@@ -837,6 +839,8 @@
       "SELECTION_REFUSED": "aelix refused to change this extension.",
       "SELECTION_NOT_CONFIRMED": "The change was sent but could not be confirmed. It may be saved: check the state again.",
       "TERMINAL_STILL_RUNNING": "Something an earlier install or removal started in this environment is still running. Wait until it has ended, or unlock the environment in the list.",
+      "TERMINAL_LOCK_CHANGED": "Something else has started in this environment since you were asked, so it stays locked. The list shows what is running now.",
+      "TERMINAL_PACKAGE_CHANGED": "This package has changed since the list was read: it now has other extensions than you were shown. Nothing was removed. Check the list and try again.",
       "TERMINAL_GIT_SUBDIRECTORY": "A Git subdirectory cannot be installed into the terminal aelix yet. Install the repository without a subdirectory, or a wheel.",
       "TERMINAL_PRIVATE_GIT": "While private Git is on, nothing can be installed from Git into the terminal aelix yet. Turn it off in the install settings to install a public repository, or install a wheel."
     }

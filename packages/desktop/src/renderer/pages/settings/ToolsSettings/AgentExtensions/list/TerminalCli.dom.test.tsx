@@ -285,7 +285,7 @@ describe('the state, and turning extensions off and on', () => {
 
       await readState([
         row('k1', 'memory', { identities: ['memory', 'aelix-memory'], problem: 'manifest: no such hook' }),
-        row('k2', 'guardrail', { refusal: 'built-in: stays on' }),
+        row('k2', 'guardrail', { identities: ['guardrail', 'builtin:guardrail'], refusal: 'built-in: stays on' }),
         // Off by default, although nothing saved says so: what a run does counts, not the saved value.
         row('k3', 'agents', { refusal: 'built-in: off', on: true, inForce: false }),
       ]);
@@ -298,6 +298,8 @@ describe('the state, and turning extensions off and on', () => {
       expect(within(builtIn).getByRole('switch')).toBeDisabled();
       expect(within(builtIn).getByRole('switch')).toBeChecked();
       expect(builtIn).toHaveTextContent('built-in: stays on');
+      // A name of aelix's own that nothing else here shows is no help.
+      expect(builtIn).not.toHaveTextContent('builtin:guardrail');
       expect(within(agents).getByRole('switch')).toBeDisabled();
       expect(within(agents).getByRole('switch')).not.toBeChecked();
     },
@@ -478,6 +480,23 @@ describe('an environment something still runs in', () => {
   );
 
   it(
+    'releases nothing, and says why, when another lock took its place while the question was open',
+    async () => {
+      host.listing.environments = [environment(held)];
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-release'));
+      await asking();
+      const later = { lock: 'lock-2', processes: [{ pid: 5151, name: 'uv' }] };
+      host.listing = { ...host.listing, environments: [environment({ heldBy: later })] };
+      await answer(true);
+      await waitFor(() => expect(Message.error).toHaveBeenCalledWith(failureKey('TERMINAL_LOCK_CHANGED')));
+      expect(screen.getByTestId('terminal-held')).toHaveTextContent('uv (5151)');
+      expect(sent()).toEqual([{ action: 'terminal_release', lock: LOCK, confirmed: true }]);
+    },
+    LONG
+  );
+
+  it(
     'asks nothing when all of it has ended meanwhile, and shows the environment unlocked',
     async () => {
       host.listing.environments = [environment(held)];
@@ -516,7 +535,7 @@ describe('an environment something still runs in', () => {
       await open();
       host.ends.push({ phase: 'failed:TERMINAL_STILL_RUNNING' });
       host.listing = { ...host.listing, environments: [environment(held)] };
-      fireEvent.click(screen.getByTestId('terminal-remove'));
+      fireEvent.click(screen.getByTestId('terminal-check-state'));
       await answer(true);
       expect(within(await ended()).getByTestId('operation-failure')).toHaveTextContent(
         failureKey('TERMINAL_STILL_RUNNING')
@@ -585,7 +604,7 @@ describe('installing and removing', () => {
       press: (there) => void fireEvent.click(within(there).getByTestId('terminal-remove')),
       body: 'remove',
       subject: 'calendar',
-      sends: { action: 'terminal_remove', name: 'calendar' },
+      sends: { action: 'terminal_remove', distribution: 'aelix-calendar', extensions: ['calendar'] },
     },
     {
       what: 'an install of a wheel',
@@ -626,6 +645,16 @@ describe('installing and removing', () => {
     async () => {
       await open();
       fireEvent.click(screen.getByTestId('terminal-install'));
+      // The install dialog opens under the pointer as well: it stays, and its fields get every click.
+      const beside = (await screen.findByTestId('install-submit')).closest('.arco-modal-wrapper')!;
+      fireEvent.mouseDown(beside, { detail: 2 });
+      fireEvent.click(beside, { detail: 2 });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+      fireEvent.click(await screen.findByText('settings.agentExtensions.install.tabs.file'));
+      const folder = await screen.findByRole('checkbox');
+      fireEvent.click(folder, { detail: 1 });
+      fireEvent.click(folder, { detail: 2 });
+      expect(folder).not.toBeChecked();
       await chooseWheel();
       const dialog = await asking();
       const go = within(dialog).getByText(`${T}.confirm.ok.install`, { selector: 'button span' });
@@ -666,6 +695,92 @@ describe('installing and removing', () => {
       fireEvent.click(screen.getAllByTestId('terminal-remove')[2]);
       await waitFor(() => expect(screen.getByTestId('terminal-confirm-removes')).toHaveTextContent('aelix-web'));
       expect(screen.getByTestId('terminal-confirm-removes')).not.toHaveTextContent('alsoRemoved');
+    },
+    LONG
+  );
+
+  it(
+    'asks about a package as it is there now, and sends all the question named',
+    async () => {
+      await open();
+      const [memory] = environment().extensions;
+      // Updated in the terminal since the list was read: it brings another extension now.
+      host.listing = {
+        ...host.listing,
+        environments: [
+          environment({
+            extensions: [
+              { ...memory, version: '2.0' },
+              { ...memory, name: 'notes' },
+            ],
+          }),
+        ],
+      };
+      fireEvent.click(screen.getByTestId('terminal-remove'));
+      const removes = within(await asking()).getByTestId('terminal-confirm-removes');
+      expect(removes).toHaveTextContent(`${T}.confirm.alsoRemoved {"extensions":"notes"}`);
+      host.ends.push({ phase: 'failed:TERMINAL_PACKAGE_CHANGED', detail: ['shown: memory, notes; now: memory'] });
+      await answer(true);
+      expect(within(await ended()).getByTestId('operation-failure')).toHaveTextContent(
+        failureKey('TERMINAL_PACKAGE_CHANGED')
+      );
+      expect(sent()).toEqual([
+        {
+          action: 'terminal_remove',
+          environmentId: ID,
+          distribution: 'aelix-memory',
+          extensions: ['memory', 'notes'],
+          confirmed: true,
+        },
+      ]);
+    },
+    LONG
+  );
+
+  it.each([
+    ['another package has taken over the name', [{ name: 'memory', distribution: 'acme-suite' }]],
+    ['it is gone', []],
+  ])(
+    'asks nothing about a removal once %s',
+    async (_what, extensions) => {
+      await open();
+      const [memory] = environment().extensions;
+      host.listing = {
+        ...host.listing,
+        environments: [environment({ extensions: extensions.map((extension) => ({ ...memory, ...extension })) })],
+      };
+      fireEvent.click(screen.getByTestId('terminal-remove'));
+      await waitFor(() => expect(Message.error).toHaveBeenCalledWith(failureKey('NOT_INSTALLED')));
+      await settle();
+      expect(document.querySelector('[data-testid="terminal-confirm"][data-open="true"]')).toBeNull();
+      expect(sent()).toEqual([]);
+    },
+    LONG
+  );
+
+  it(
+    'names the other uv tool environments an install may reach, which share its record',
+    async () => {
+      host.listing.environments.push(
+        other(),
+        other({ id: 'a'.repeat(32), location: '~/tools/aelix', foundBy: ['uv_tool'] })
+      );
+      await open();
+      // Pressed in the pipx one: both uv tools may install it at their next start.
+      fireEvent.click(within(listed(1)).getByTestId('terminal-install'));
+      await typeName('aelix-notes');
+      expect(within(await asking()).getByTestId('terminal-confirm-others')).toHaveTextContent(
+        `${T}.confirm.alsoInstalls {"locations":"${LOCATION}, ~/tools/aelix"}`
+      );
+      await answer(false);
+      await settle();
+      // Nothing of the kind where there is no other.
+      host.listing = { ...host.listing, environments: [environment(), other()] };
+      fireEvent.click(screen.getByTestId('terminal-refresh'));
+      await waitFor(() => expect(screen.getAllByTestId('terminal-environment')).toHaveLength(2));
+      fireEvent.click(within(listed(0)).getByTestId('terminal-install'));
+      await typeName('aelix-notes');
+      expect(within(await asking()).queryByTestId('terminal-confirm-others')).toBeNull();
     },
     LONG
   );
@@ -822,7 +937,15 @@ describe('installing and removing', () => {
       expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.remove`);
       await answer(true);
       const view = await ended();
-      expect(sent()).toEqual([{ action: 'terminal_remove', environmentId: ID, name: 'memory', confirmed: true }]);
+      expect(sent()).toEqual([
+        {
+          action: 'terminal_remove',
+          environmentId: ID,
+          distribution: 'aelix-memory',
+          extensions: ['memory'],
+          confirmed: true,
+        },
+      ]);
       expect(within(view).getByTestId('operation-failure')).toHaveTextContent(
         'settings.agentExtensions.errors.INSTALLER_FAILED'
       );
@@ -957,6 +1080,10 @@ describe('how a terminal change is told', () => {
     expect(operationFailureKey(operation({ code: 'BUNDLE_VERSION_CONFLICT' }))).toBe(
       `${T}.errors.BUNDLE_VERSION_CONFLICT`
     );
+    // An installer there that Studio cannot use has a reason of its own, shown with the text.
+    show({ code: 'INSTALLER_NOT_RUN', detail: ['pip 21.3 there cannot say what it would install'] });
+    expect(screen.getByTestId('operation-failure')).toHaveTextContent(`${T}.errors.INSTALLER_NOT_RUN`);
+    expect(screen.getByText('settings.agentExtensions.runtime.details')).toBeInTheDocument();
     // Gone, as the helper says with a reason; or a change Studio no longer knows.
     const gone = { action: 'terminal_set_enabled' as const, code: 'NOT_FOUND' as const };
     expect(operationFailureKey(operation({ ...gone, detail: ['the extension is no longer in that CLI'] }))).toBe(
@@ -1006,6 +1133,7 @@ describe('naming a repository or an index in a confirmation', () => {
     ['https://ops@s3cret@git.example/pack.git', 'https://git.example/pack.git'],
     ['https://git.example/x@s3cret@v1', 'v1'],
     ['https://pkgs.example/simple/?token=s3cret', 'https://pkgs.example/simple/'],
+    ['git+file:///srv/repositories/pack@main', 'git+file:///srv/repositories/pack@main'],
   ])('shows %s as %s', (url, shown) => {
     expect(shownAddress(url)).toBe(shown);
     expect(shownAddress(url)).not.toContain('s3cret');

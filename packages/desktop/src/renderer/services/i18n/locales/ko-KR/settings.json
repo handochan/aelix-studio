@@ -706,6 +706,7 @@
           "release": "이 프로세스가 아직 파일을 바꾸고 있을 수 있습니다. 지금 풀고 다른 변경을 하면 두 변경이 섞여 이 aelix가 동작하지 않게 될 수 있습니다. Studio는 이 프로세스를 끝내지 않습니다."
         },
         "shared": "이 설정은 함께 씁니다. 이 aelix뿐 아니라 같은 설정을 쓰는 모든 터미널 aelix에 다음 시작부터 적용됩니다.",
+        "alsoInstalls": "설치 기록은 모든 터미널 aelix가 함께 씁니다. uv tool로 설치한 다음 aelix도 다음에 시작할 때 이 확장을 설치할 수 있습니다: {{locations}}",
         "package": "aelix는 패키지 {{package}}을(를) 통째로 제거합니다.",
         "alsoRemoved": "같은 패키지에 있는 다음 확장도 함께 사라집니다: {{extensions}}",
         "noUndo": "이 환경은 Studio의 것이 아니므로 Studio가 변경을 검증하거나 되돌릴 수 없습니다."
@@ -750,6 +751,7 @@
         "BUNDLE_OVERLAP": "aelix 자신의 파일을 덮어쓰는 패키지라 설치하지 않았습니다.",
         "BUNDLE_VERSION_CONFLICT": "이 환경에 있는 aelix와 다른 버전이 필요한 확장이라 설치하지 않았습니다. 더 새로운 버전이 필요하면 터미널에서 aelix를 업데이트하세요(예: `uv tool upgrade aelix` 또는 `pipx upgrade aelix`).",
         "INVALID_INPUT": "올바르지 않은 값이 있거나 aelix 자신의 패키지입니다. aelix 자신은 터미널에서 업데이트하세요.",
+        "INSTALLER_NOT_RUN": "이 환경의 설치 도구(pip 또는 uv)를 쓸 수 없습니다. 이유는 \"자세히\"에 있습니다.",
         "REQUEST_MISMATCH": "결과가 요청과 다릅니다. 이미 바뀐 것은 이 환경에 남아 있습니다.",
         "SHARED_DISTRIBUTION_FILES": "aelix 자신의 파일을 자기 것으로 적은 확장입니다. 제거하면 그 파일도 지워지므로 제거하지 않았습니다.",
         "STARTUP_CODE": "이 환경의 Python이 시작할 때마다 실행되는 코드가 변경과 함께 들어왔습니다. 그래서 Studio는 이 aelix를 다시 시작하지 않았습니다. 그 코드는 남아 있습니다.",
@@ -837,6 +839,8 @@
       "SELECTION_REFUSED": "aelix가 이 확장의 변경을 거부했습니다.",
       "SELECTION_NOT_CONFIRMED": "변경을 보냈지만 확인하지 못했습니다. 저장됐을 수 있으니 상태를 다시 확인하세요.",
       "TERMINAL_STILL_RUNNING": "이전 설치나 제거가 이 환경에서 시작한 프로세스가 아직 실행 중입니다. 끝날 때까지 기다리거나 목록에서 잠금을 푸세요.",
+      "TERMINAL_LOCK_CHANGED": "묻는 동안 이 환경에서 다른 프로세스가 시작되어 잠금을 풀지 않았습니다. 지금 실행 중인 것은 목록에 있습니다.",
+      "TERMINAL_PACKAGE_CHANGED": "목록을 읽은 뒤 이 패키지가 바뀌었습니다. 지금은 보여 드린 것과 다른 확장이 들어 있습니다. 아무것도 제거하지 않았습니다. 목록을 확인하고 다시 시도하세요.",
       "TERMINAL_GIT_SUBDIRECTORY": "Git 하위 경로는 아직 터미널 aelix에 설치할 수 없습니다. 하위 경로 없이 저장소를 설치하거나 wheel로 설치하세요.",
       "TERMINAL_PRIVATE_GIT": "비공개 Git이 켜져 있는 동안에는 아직 터미널 aelix에 Git으로 설치할 수 없습니다. 설치 설정에서 비공개 Git을 끄고 공개 저장소를 설치하거나, wheel로 설치하세요."
     }

@@ -17,9 +17,10 @@ type Props = { question?: TerminalQuestion };
  * (Studio #165; ADR A8: consent at every press). It says what is done where and what runs for
  * it. Turning an extension off or on, and reading the state, run that CLI with the extensions
  * installed in it (2026-12-27 user decision): the text says so plainly, and that the setting is
- * one for every terminal `aelix`. A removal names the package and what else goes with it. Studio
- * can neither check nor undo a change there; reading the state changes nothing. Unlocking an
- * environment names what still runs there and what can go wrong.
+ * one for every terminal `aelix`; an install names the other environments it may reach. A removal
+ * names the package and what else goes with it. Studio can neither check nor undo a change there;
+ * reading the state changes nothing. Unlocking an environment names what still runs there and what
+ * can go wrong.
  */
 const TerminalConfirm: React.FC<Props> = ({ question }) => {
   const { t } = useTranslation();
@@ -61,6 +62,11 @@ const TerminalConfirm: React.FC<Props> = ({ question }) => {
         {change?.index && (
           <span className='text-12px text-t-secondary break-all' data-testid='terminal-confirm-index'>
             {t('settings.agentExtensions.install.indexUrl')}: <bdi>{change.index}</bdi>
+          </span>
+        )}
+        {change?.others && change.others.length > 0 && (
+          <span className='text-13px text-t-primary break-words' data-testid='terminal-confirm-others'>
+            {t('settings.agentExtensions.terminal.confirm.alsoInstalls', { locations: change.others.join(', ') })}
           </span>
         )}
         {change?.removes && (

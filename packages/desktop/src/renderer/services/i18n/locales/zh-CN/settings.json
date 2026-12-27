@@ -706,6 +706,7 @@
           "release": "该进程可能仍在更改此处的文件。如果现在解锁并进行其他更改，两次更改可能混在一起，导致此 aelix 无法工作。Studio 不会结束该进程。"
         },
         "shared": "此设置是共用的：不仅是此 aelix，使用相同设置的所有终端 aelix 都会从下次启动起生效。",
+        "alsoInstalls": "所有终端 aelix 共用一份安装记录。以下由 uv tool 安装的 aelix 下次启动时也可能安装此扩展：{{locations}}",
         "package": "aelix 会移除整个软件包 {{package}}。",
         "alsoRemoved": "同一软件包中的以下扩展也会一并移除：{{extensions}}",
         "noUndo": "此环境不属于 Studio：Studio 无法检查或撤销其中的更改。"
@@ -750,6 +751,7 @@
         "BUNDLE_OVERLAP": "此软件包会覆盖 aelix 自身的文件，因此没有安装。",
         "BUNDLE_VERSION_CONFLICT": "此扩展需要的 aelix 版本与此环境中的不同，因此没有安装。如果需要更新的版本，请在终端中更新 aelix，例如使用 `uv tool upgrade aelix` 或 `pipx upgrade aelix`。",
         "INVALID_INPUT": "某些值无效，或者这是 aelix 自身的软件包。请在终端中更新 aelix 自身。",
+        "INSTALLER_NOT_RUN": "无法使用此环境的安装工具（pip 或 uv）。原因请看“详情”。",
         "REQUEST_MISMATCH": "结果与请求不符。已经发生的更改会保留在此环境中。",
         "SHARED_DISTRIBUTION_FILES": "此扩展把 aelix 自身的文件记为自己的文件。移除它会一并删除这些文件，因此没有移除。",
         "STARTUP_CODE": "此更改带来了每次启动此环境的 Python 时都会运行的代码，因此 Studio 没有再次启动此 aelix。这些代码仍然保留。",
@@ -837,6 +839,8 @@
       "SELECTION_REFUSED": "aelix 拒绝更改此扩展。",
       "SELECTION_NOT_CONFIRMED": "更改已发送，但无法确认。它可能已保存：请再次查看状态。",
       "TERMINAL_STILL_RUNNING": "之前的安装或移除在此环境中启动的进程仍在运行。请等待其结束，或在列表中解锁此环境。",
+      "TERMINAL_LOCK_CHANGED": "在询问期间，此环境中启动了其他进程，因此仍保持锁定。列表显示了当前正在运行的内容。",
+      "TERMINAL_PACKAGE_CHANGED": "读取列表后，此软件包发生了变化：它现在包含的扩展与向你显示的不同。没有移除任何内容。请查看列表后重试。",
       "TERMINAL_GIT_SUBDIRECTORY": "暂时无法将 Git 子目录安装到终端 aelix。请不带子目录安装仓库，或使用 wheel。",
       "TERMINAL_PRIVATE_GIT": "私有 Git 开启时，暂时无法从 Git 安装到终端 aelix。请在安装设置中关闭私有 Git 后安装公开仓库，或使用 wheel。"
     }

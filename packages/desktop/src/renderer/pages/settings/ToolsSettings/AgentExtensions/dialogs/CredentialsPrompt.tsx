@@ -8,6 +8,7 @@ import type { ProxyCredentialMode, ProxyCredentials } from '@aionui/web-host';
 import { Alert, Button, Checkbox, Input, Modal } from '@arco-design/web-react';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { firstClicksOnly } from './questions';
 
 /** Why the prompt is shown: asked before an install, refused by the proxy, or the proxy changed. */
 export type CredentialsReason = 'required' | 'rejected' | 'changed' | 'save';
@@ -74,6 +75,7 @@ const CredentialsPrompt: React.FC<Props> = ({ question, visible, reason, proxy, 
 
   return (
     <Modal
+      {...firstClicksOnly}
       visible={visible}
       title={t('settings.agentExtensions.credentials.title')}
       onCancel={() => close()}
