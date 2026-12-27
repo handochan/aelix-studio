@@ -62,12 +62,15 @@ exact [numeric fallback](https://github.com/strace/strace/blob/v7.3/src/syscall.
 for an unnamed errno. Any child still needs a recorded fork edge and lifecycle.
 An exact `???( <unfinished ...>` register-decoding stub, optionally followed by
 `<... ??? resumed>)`, spaces and `= ?`, then that task's termination record is
-retained as a register hole. strace 7.3 [prints that resume](https://github.com/strace/strace/blob/v7.3/src/strace.c#L3683-L3719)
+retained as a register hole. When nothing was printed between the two, strace
+keeps them on one line, `???()`, spaces and `= ?`; that line is the same hole.
+strace 7.3 [prints that resume](https://github.com/strace/strace/blob/v7.3/src/strace.c#L3683-L3719)
 with [`tabto()`](https://github.com/strace/strace/blob/v7.3/src/strace.c#L969-L974)
 padding to the [default column 40](https://github.com/strace/strace/blob/v7.3/src/defs.h#L73-L74),
 counted from the start of the [`<pid><comm> ` leader](https://github.com/strace/strace/blob/v7.3/src/strace.c#L899-L917).
 The audit passes no `-a`, so the gap is exactly `1 + max(0, 40 - (leader + 19))`
-spaces: one for a 21-character leader, four for `15423<Compositor> `. The leader
+spaces: one for a 21-character leader, four for `15423<Compositor> `. In the
+one-line form it is exactly `1 + max(0, 40 - (leader + 6))`. The leader
 must be one strace can print: a decimal PID without leading zeros and a 1–15
 byte comm [quoted](https://github.com/strace/strace/blob/v7.3/src/util.c#L1191-L1248)
 with `<`/`>` escaped and octal escapes in their canonical form (for example

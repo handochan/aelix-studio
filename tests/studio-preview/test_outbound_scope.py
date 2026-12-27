@@ -39,6 +39,11 @@ def register_resume(leader):
     return leader + '<... ??? resumed>)' + ' ' * (1 + max(0, 40 - (len(leader) + 19))) + '= ?'
 
 
+def register_line(leader):
+    """The same record when strace kept the entry and its exit on one line."""
+    return leader + '???()' + ' ' * (1 + max(0, 40 - (len(leader) + 6))) + '= ?'
+
+
 def task_capture_fixture():
     return dict(status='captured',complete=True,drained=True,lostEvents=0,pidNamespaceVerified=True,
         namespaceInode=7,eventCount=0,events=[],recordErrors=[],root={'kernelPid':100},
@@ -2396,6 +2401,70 @@ class RegisterResumePaddingTests(unittest.TestCase):
             self.assertEqual(is_register_resume(prefix[3], prefix), valid)
         self.assertFalse(is_register_resume('<... ??? resumed>) = ?', None))
 
+    # Verbatim strace 7.3 output of the one-line form (Issue #120), after
+    # leaders of 7, 8, 16, 20, 21 and 22 characters.
+    VERBATIM_ONE_LINE = ('399<X> ???()                            = ?',
+                         '828<AB> ???()                           = ?',
+                         '379<Compositor> ???()                   = ?',
+                         '1015<PerfettoTrace> ???()               = ?',
+                         '994<notify-rs inoti> ???()              = ?',
+                         '1409<Chrome_ChildIOT> ???()             = ?')
+
+    def test_verbatim_one_line_records_are_the_same_register_stub(self):
+        for line in self.VERBATIM_ONE_LINE + (register_line('14021<Chrome_ChildIOT> '),):
+            leader = line[:line.index('???')]
+            pid = int(leader.split('<')[0])
+            with self.subTest(leader=leader):
+                self.assertEqual(register_line(leader), line)
+                ended = [line, leader + '+++ exited with 0 +++']
+                report = self.analyze(ended, self.stub_capture(pid))
+                self.assertEqual((report['unparsedRecords'], report['kernelResolvedRecords']), (0, 1))
+                self.assertEqual(report['classificationIssues'], [])
+                # Parsing never discharges the hole without kernel corroboration.
+                strict = self.analyze([line, leader + '+++ killed by SIGKILL +++'], None)
+                self.assertEqual(strict['classificationIssues'], [])
+                self.assertEqual(strict['processes'][0]['unparsedRecordKinds'], {'register_stub': 1})
+        # The unknown record of PR #58's app audit had this name and length.
+        self.assertEqual(len(register_line('14021<Chrome_ChildIOT> ')) - 23, 20)
+
+    def test_any_other_one_line_form_remains_an_unknown_record(self):
+        leader = self.COMPOSITOR
+        exact = register_line(leader)
+        lines = {'one space': leader + '???() = ?', 'one space less': exact.replace('()  ', '() '),
+                 'one space more': exact.replace('() ', '()  '), 'tab': leader + '???()\t= ?',
+                 'trailing space': exact + ' ', 'unavailable suffix': exact + ' <unavailable>',
+                 'argument': exact.replace('()', '(3)'), 'result': exact.replace('= ?', '= 0'),
+                 'unprintable leader': register_line('015423<Compositor> ')}
+        for name, line in lines.items():
+            with self.subTest(name=name):
+                report = self.analyze([line, leader + '+++ exited with 0 +++'], self.stub_capture(15423))
+                self.assertIn('unknown_record', {issue['reason'] for issue in report['classificationIssues']})
+                self.assertEqual(report['kernelResolvedRecords'], 0)
+
+    def test_an_unresolved_one_line_record_is_shown_as_it_was_printed(self):
+        line, end = register_line(self.COMPOSITOR), self.COMPOSITOR + '+++ killed by SIGKILL +++'
+        report = self.analyze([line, end], None)
+        self.assertEqual([shape['record'] for shape in report['unparsedRecordShapes']], [line[len(self.COMPOSITOR):]])
+
+    def test_one_line_record_ends_its_task(self):
+        leader = self.COMPOSITOR
+        line, end = register_line(leader), leader + '+++ exited with 0 +++'
+        interrupted = leader + 'clone(child_stack=NULL, flags=SIGCHLD) = ? ERESTARTNOINTR (To be restarted)'
+        for name, lines, reason in (
+                ('second record', [line, line, end], 'unknown_unfinished_syscall'),
+                ('separate resume', [line, register_resume(leader), end], 'unknown_resumed_syscall'),
+                ('later syscall', [line, leader + self.WRITE, end], 'unknown_unfinished_syscall'),
+                ('no termination', [line], 'unknown_unfinished_syscall'),
+                ('open entry', [leader + '???( <unfinished ...>', line, end], 'unknown_unfinished_syscall'),
+                ('interrupted clone', [interrupted, line, end], 'unknown_fork_result'),
+                # A fatal signal right after the clone would settle it. After this record it does not.
+                ('interrupted clone, then killed', [interrupted, line, leader + '+++ killed by SIGKILL +++'], 'unknown_fork_result')):
+            with self.subTest(name=name):
+                report = self.analyze(lines, self.stub_capture(15423))
+                self.assertIn(reason, {issue['reason'] for issue in report['classificationIssues']})
+                self.assertGreater(report['unparsedRecords'], 0)
+                self.assertEqual(report['kernelResolvedRecords'], 0)
+
     def ci_replica(self, variant=None):
         """Shapes preserved by run 44562904164's installed-app report."""
         from uring.network import SOCKET_HOOKS
@@ -2415,6 +2484,10 @@ class RegisterResumePaddingTests(unittest.TestCase):
                  '15344<Chrome_ChildIOT> +++ exited with 0 +++', '14479<Chrome_ChildIOT> ' + self.WRITE,
                  self.COMPOSITOR + self.WRITE, self.COMPOSITOR + '???( <unfinished ...>',
                  '14798<PerfettoTrace> ???( <unfinished ...>', resume]
+        if variant in ('one-line', 'one-line-single-space'):
+            lines[-1:] = []
+            lines[lines.index(self.COMPOSITOR + '???( <unfinished ...>')] = (
+                register_line(self.COMPOSITOR) if variant == 'one-line' else self.COMPOSITOR + '???() = ?')
         if variant == 'resume-then-syscall':
             lines.append(self.COMPOSITOR + self.WRITE)
         if variant != 'resume-without-terminal':
@@ -2473,8 +2546,14 @@ class RegisterResumePaddingTests(unittest.TestCase):
         self.assertEqual((report['kernelResolvedRecords'], report['kernelNotExecutedInvocations']), (3, 1))
         self.assertEqual(report['kernelNotExecuted'][0]['reason'], 'final_pre_entry_without_kernel_execution')
 
+    def test_same_app_shapes_pass_with_the_one_line_form(self):
+        report = self.ci_replica('one-line')
+        self.assertEqual(report['classificationIssues'], [])
+        self.assertEqual((report['unparsedRecords'], report['externalAttempts'], report['udpConnectOnly']), (0, 0, 1))
+        self.assertEqual((report['kernelResolvedRecords'], report['kernelNotExecutedInvocations']), (2, 1))
+
     def test_run_44562904164_negative_controls_still_fail(self):
-        expected = {'single-space': 'unknown_record', 'five-spaces': 'unknown_record', 'tab': 'unknown_record',
+        expected = {'one-line-single-space': 'unknown_record', 'single-space': 'unknown_record', 'five-spaces': 'unknown_record', 'tab': 'unknown_record',
                     'unavailable-suffix': 'unknown_record', 'resume-then-syscall': 'unknown_unfinished_syscall',
                     'resume-without-terminal': 'missing_terminal_record',
                     'final-write-executed': 'kernel_network_strace_entry_missing',
