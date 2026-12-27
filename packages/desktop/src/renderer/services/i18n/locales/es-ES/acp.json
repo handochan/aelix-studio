@@ -109,7 +109,89 @@
       "loading": "Cargando registros…",
       "retrying": "No se pudieron cargar los registros. Reintentando…",
       "failed": "No se pudieron cargar algunos registros.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "approvalAllowed": "Aprobado: {{name}}",
+      "approvalDenied": "No aprobado: {{name}}",
+      "approvalWithdrawn": "Solicitud de aprobación retirada: {{name}}"
+    },
+    "controls": {
+      "reconnecting": "Reconectando. Los controles vuelven cuando se confirme la sesión.",
+      "starting": "El agente puede recibir mensajes cuando haya iniciado.",
+      "gone": "Este agente ya no puede recibir mensajes.",
+      "invalid": "No se puede enviar este mensaje. Comprueba si hay texto vacío o dañado.",
+      "tooLarge": "El mensaje supera los 64 KiB. Acórtalo para enviarlo.",
+      "dismiss": "Descartar",
+      "steer": {
+        "open": "Mensaje",
+        "label": "Enviar mensaje a {{name}}",
+        "placeholder": "Dile a este agente qué hacer de otra manera",
+        "sending": "Enviando el mensaje…",
+        "accepted": "Mensaje en cola. El agente lo lee en su siguiente paso.",
+        "refused": "Mensaje no enviado: {{reason}}.",
+        "unknown": "No hay confirmación de que el mensaje llegara. No se volvió a enviar."
+      },
+      "stop": {
+        "open": "Detener",
+        "label": "Detener {{name}}",
+        "sending": "Solicitando la detención…",
+        "accepted": "Detención solicitada. El estado cambia cuando el agente termina.",
+        "refused": "No se detuvo: {{reason}}.",
+        "unknown": "No hay confirmación de la solicitud de detención. No se volvió a enviar."
+      },
+      "reasons": {
+        "ended": "el agente ya había terminado",
+        "stale": "la sesión cambió",
+        "changing": "hay un comando en ejecución o la sesión se está recargando, vuelve a intentarlo cuando termine",
+        "unavailable": "esto ya no está disponible para el agente",
+        "busy": "hay demasiadas solicitudes en espera, vuelve a intentarlo en breve",
+        "notSent": "el agente no lo recibió",
+        "failed": "la solicitud fue rechazada",
+        "interrupted": "se interrumpió la conexión"
+      },
+      "lookup": {
+        "check": "Comprobar",
+        "pending": "Todavía se está procesando.",
+        "failed": "No se pudo comprobar. Inténtalo de nuevo.",
+        "unconfirmed": "No se puede confirmar el resultado. Consulta en los registros del agente lo que hizo."
+      }
+    },
+    "approval": {
+      "waiting": "Esperando tu aprobación",
+      "show": "Mostrar solicitud",
+      "from": "Solicitud del subagente {{child}}, iniciado por «{{parent}}»",
+      "fromConversation": "Solicitud del subagente {{child}} de esta conversación",
+      "target": "Objetivo:",
+      "reconnecting": "Reconectando. Podrás responder cuando se confirme esta solicitud.",
+      "ended": "El agente que hizo la solicitud ya terminó.",
+      "off": "Esta sesión no acepta aprobaciones para sus subagentes.",
+      "notSent": "Tu respuesta no fue aceptada. Elige de nuevo.",
+      "unconfirmed": "Tu respuesta no llegó. Elige de nuevo.",
+      "checking": "Comprobando si esta solicitud sigue abierta…",
+      "checkFailed": "No se pudo comprobar si esta solicitud sigue abierta.",
+      "options": {
+        "allowOnce": "Permitir una vez",
+        "allowAgent": "Permitir para este agente",
+        "reject": "Rechazar"
+      },
+      "result": {
+        "answered": "Tu respuesta: {{choice}}",
+        "allowed": "Permitido",
+        "denied": "No permitido",
+        "withdrawn": "Retirada. Ninguna respuesta llegó al agente.",
+        "unconfirmed": "Tu respuesta: {{choice}}. No hay confirmación de que llegara.",
+        "closed": "Ya no está abierta. Se respondió en otro lugar o se retiró.",
+        "replaced": "Cerrada porque se reemplazó la sesión del agente."
+      }
+    },
+    "notice": {
+      "running": "Añadiendo resultados de agentes en segundo plano…",
+      "waiting": "Hay resultados de agentes en segundo plano en espera. Se añaden cuando termine este turno.",
+      "held": "Hay resultados de agentes en segundo plano en espera.",
+      "addNow": "Añadir ahora",
+      "kept": "Los resultados en espera no se añadieron. Llegarán con tu próximo mensaje.",
+      "cancelled": "Se dejó de añadir resultados. Los restantes llegarán con tu próximo mensaje.",
+      "unknown": "No hay confirmación de que se añadieran los resultados en espera.",
+      "stopFailed": "No se pudo detener. Inténtalo de nuevo."
     }
   },
   "runningInput": {
@@ -167,12 +249,18 @@
       "orientation": "Solo se normalizó la orientación (original {{from}} → enviada {{to}})",
       "bytesChange": "{{from}} → {{to}}",
       "thumbnail": "Imagen {{index}}",
+      "loadStored": "Mostrar esta imagen de la sesión",
+      "storedOnly": "La imagen se conserva en la sesión. Se puede mostrar mientras la sesión esté abierta.",
       "pending": "Enviando imágenes a {{mode}}…",
       "queued": "Píxeles de imagen en cola para {{mode}}",
       "queuedEnded": "Píxeles de imagen en cola · La entrada no confirmada como consumida puede procesarse en el siguiente prompt",
       "queuedStopped": "Píxeles de imagen en cola · No se confirmó si se procesaron después de Detener",
       "unknown": "Imágenes de {{mode}}: resultado desconocido. Se conservó el borrador; comprueba el resultado antes de volver a enviar.",
       "rejected": "Imágenes de {{mode}} no puestas en cola: {{reason}}. Se conservó el borrador.",
+      "withdrawn": "Imágenes de {{mode}}: al detener, se retiraron antes de que el agente terminara de responder. No forman parte de la conversación.",
+      "undelivered": "Imágenes de {{mode}}: la sesión terminó antes de que el agente las leyera. No se entregaron.",
+      "restoredUnknown": "Imágenes de {{mode}}: no se pudo confirmar el resultado. Studio no las vuelve a enviar. Revisa primero la conversación.",
+      "restoredRejected": "No se enviaron las imágenes de {{mode}} ({{total}}): {{reason}}.",
       "checkResult": "Comprobar resultado",
       "caption": "Studio añadió una descripción fija en inglés a la entrada del modelo:",
       "window": "Esta solicitud al modelo sustituyó {{omitted}} imágenes anteriores por marcadores y conservó {{kept}} ({{bytes}}). El historial de la conversación no cambia.",
@@ -186,6 +274,7 @@
       "listSeparator": ", ",
       "reason": {
         "cancelled": "se canceló la preparación",
+        "interrupted": "no llegaron a la sesión antes de que la ventana se recargara o se cerrara",
         "invalidImage": "no se pudo leer una imagen como PNG o JPEG",
         "unsupportedFormat": "este formato solo se puede enviar como ruta",
         "textOnlyModel": "el modelo actual solo acepta texto. Cambia a un modelo con entrada de imágenes o envía solo rutas",

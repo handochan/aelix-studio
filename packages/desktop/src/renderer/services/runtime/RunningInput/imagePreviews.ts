@@ -27,7 +27,7 @@ export function createRunningImagePreviews() {
     read(receipt: RunningInputReceipt, digest: string): string | undefined {
       const owner = owners.get(receipt.requestId);
       if (
-        receipt.status === 'queued' &&
+        (receipt.status === 'queued' || receipt.status === 'withdrawn' || receipt.status === 'undelivered') &&
         owner?.bindingId === receipt.bindingId &&
         owner.turnId === receipt.turnId &&
         owner.digests.includes(digest)

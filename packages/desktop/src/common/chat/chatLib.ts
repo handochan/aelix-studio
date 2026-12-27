@@ -459,6 +459,8 @@ export interface IConfirmation<Option extends any = any> {
    * Used for "always allow" permission memory
    */
   command_type?: string;
+  /** Marks a scoped question of an Aelix session (Studio #93), which its S3 model shows and answers. */
+  bindingId?: string;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

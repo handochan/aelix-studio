@@ -121,8 +121,10 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
       .then((rows) => {
         if (disposed || pending !== changes) return;
         retryDelay = LIST_RETRY_MS;
+        // A row with a binding is a scoped question; the S3 model recovers those itself.
         const stillPending = (rows ?? []).filter(
-          ({ id, call_id }) => changes.get(id) !== 'removed' && changes.get(call_id) !== 'removed'
+          ({ id, call_id, bindingId }) =>
+            !bindingId && changes.get(id) !== 'removed' && changes.get(call_id) !== 'removed'
         );
         const arrived = new Set<string>();
         for (const [id, action] of changes) {

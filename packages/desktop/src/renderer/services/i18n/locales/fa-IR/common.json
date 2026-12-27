@@ -120,6 +120,16 @@
     "startupDirectory": {
       "title": "پوشه راه‌اندازی در دسترس نیست",
       "description": "Aelix Studio باز شد، اما AionCore نتوانست شروع شود چون پوشه کاری یا پوشه لاگ پیکربندی‌شده وجود ندارد، در دسترس نیست یا به دلیل مجوزها مسدود شده است. بررسی کنید پوشه‌ها وجود دارند و قابل نوشتن هستند، سپس Aelix Studio را دوباره راه‌اندازی کنید.",
+      "descriptionWithFolder": "Aelix Studio باز شد، اما AionCore نتوانست شروع شود چون این پوشه وجود ندارد، در دسترس نیست یا به دلیل مجوزها مسدود شده است: {{folder}}. بررسی کنید که وجود دارد و قابل نوشتن است، سپس برنامه را دوباره راه‌اندازی کنید.",
+      "sendDiagnostics": "ذخیره گزارش در دستگاه",
+      "diagnosticsSent": "گزارش در دستگاه آماده شد. چیزی ارسال نشد.",
+      "diagnosticsReportSuccess": "گزارش در دستگاه آماده شد. چیزی ارسال نشد.",
+      "diagnosticsReportFailed": "گزارش آماده نشد. دوباره تلاش کنید."
+    },
+    "hostBlocked": {
+      "title": "ممکن است macOS بخشی از Aelix Studio را مسدود کرده باشد",
+      "description": "Aelix Studio باز شد، اما برنامه aelix-studio-host داخل آن اجرا نشد. macOS می‌تواند برنامه‌های داخل یک برنامه دانلودشده بدون امضای کد را مسدود کند. System Settings → Privacy & Security را باز کنید، Aelix Studio یا aelix-studio-host را مجاز کنید و سپس برنامه را دوباره راه‌اندازی کنید. همه مراحل در راهنمای نصب آمده است.",
+      "openInstallGuide": "باز کردن راهنمای نصب",
       "sendDiagnostics": "ذخیره گزارش در دستگاه",
       "diagnosticsSent": "گزارش در دستگاه آماده شد. چیزی ارسال نشد.",
       "diagnosticsReportSuccess": "گزارش در دستگاه آماده شد. چیزی ارسال نشد.",

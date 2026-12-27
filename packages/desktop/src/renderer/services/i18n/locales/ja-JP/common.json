@@ -93,8 +93,8 @@
       "runtimeComponentDescription": "このインストールには必要な組み込み実行コンポーネントが不足しているため、{{resource}} を起動できません。最新版の Aelix Studio パッケージを再インストールしてください。再インストール後も続く場合は、セキュリティソフトまたはウイルス対策ソフトが Aelix Studio コンポーネントを隔離していないか確認してください。"
     },
     "packageArchitectureMismatch": {
-      "title": "Aelix Studio package architecture mismatch",
-      "description": "This Aelix Studio package is for {{packageArch}}, but this Mac is {{deviceArch}}. You may have downloaded the wrong package. Please download and install the {{expectedArch}} package."
+      "title": "このMac用のAelix Studioではありません",
+      "description": "このAelix Studioは{{packageArch}}用ですが、このMacは{{deviceArch}}です。別のファイルをダウンロードした可能性があります。{{expectedArch}}用のファイルをダウンロードしてインストールしてください。"
     },
     "dataMigration": {
       "title": "Local data migration failed",
@@ -118,8 +118,18 @@
       "diagnosticsReportFailed": "レポートを作成できませんでした。再試行してください。"
     },
     "startupDirectory": {
-      "title": "Startup directory is unavailable",
-      "description": "Aelix Studio opened, but AionCore could not start because the configured work or log directory is missing, unavailable, or blocked by permissions. Check that the configured directories exist and are writable, then restart Aelix Studio.",
+      "title": "起動用フォルダを使用できません",
+      "description": "Aelix Studioは開きましたが、設定された作業フォルダまたはログフォルダが存在しない、利用できない、または権限で制限されているため、AionCoreを起動できませんでした。フォルダが存在し書き込み可能であることを確認してから、Aelix Studioを再起動してください。",
+      "descriptionWithFolder": "Aelix Studioは開きましたが、AionCoreを起動できませんでした。このフォルダが存在しない、利用できない、または権限で制限されています: {{folder}}。フォルダが存在し書き込み可能であることを確認してから、アプリを再起動してください。",
+      "sendDiagnostics": "レポートをローカルに保存",
+      "diagnosticsSent": "レポートをローカルで作成しました。外部には送信されていません。",
+      "diagnosticsReportSuccess": "レポートをローカルで作成しました。外部には送信されていません。",
+      "diagnosticsReportFailed": "レポートを作成できませんでした。再試行してください。"
+    },
+    "hostBlocked": {
+      "title": "macOSがAelix Studioの一部をブロックした可能性があります",
+      "description": "Aelix Studioは開きましたが、中のプログラムaelix-studio-hostが起動しませんでした。コード署名のないアプリをダウンロードした場合、macOSがアプリ内のプログラムをブロックすることがあります。「システム設定」→「プライバシーとセキュリティ」でAelix Studioまたはaelix-studio-hostを許可し、アプリを再起動してください。すべての手順はインストールガイドにあります。",
+      "openInstallGuide": "インストールガイドを開く",
       "sendDiagnostics": "レポートをローカルに保存",
       "diagnosticsSent": "レポートをローカルで作成しました。外部には送信されていません。",
       "diagnosticsReportSuccess": "レポートをローカルで作成しました。外部には送信されていません。",

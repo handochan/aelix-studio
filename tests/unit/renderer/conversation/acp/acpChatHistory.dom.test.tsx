@@ -20,7 +20,11 @@ vi.mock('@/renderer/pages/conversation/Messages/hooks', () => ({
   useMessageLstCache,
 }));
 vi.mock('@/renderer/pages/conversation/Messages/artifacts', () => ({ ConversationArtifactProvider: children }));
-vi.mock('@/renderer/pages/conversation/Messages/acp/SubagentProgress', () => ({ ChildRecordsProvider: children }));
+vi.mock('@/renderer/pages/conversation/Messages/acp/SubagentProgress', () => ({
+  ChildRecordsProvider: children,
+  NoticeBar: () => null,
+  QuestionRows: () => null,
+}));
 vi.mock('@/renderer/pages/conversation/Messages/MessageList', () => ({ default: () => null }));
 vi.mock('@/renderer/pages/conversation/Messages/usePendingConfirmationsRecovery', () => ({
   usePendingConfirmationsRecovery: () => {},

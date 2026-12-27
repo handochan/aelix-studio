@@ -9,9 +9,12 @@ export type RunningInputTurn = { active: true; turnId: string } | { active: fals
 
 export type RunningInputOutcome =
   | { status: 'queued'; captionAdded?: boolean }
-  | { status: 'rejected'; reason: RunningImageRejection }
+  /** `interrupted`: this window reloaded before ACP received the images. */
+  | { status: 'rejected'; reason: RunningImageRejection | 'interrupted' }
   | { status: 'rejected'; failure: RelayFailure }
-  | { status: 'unknown'; failure?: RelayFailure };
+  | { status: 'unknown'; failure?: RelayFailure }
+  /** Images only. Stop took them back, or their worker ended before the model read them. */
+  | { status: 'withdrawn' | 'undelivered' };
 
 /** Metadata for the display-oriented original and the immutable transmitted image. */
 export type RunningImageDetails = Readonly<{
@@ -34,6 +37,8 @@ export type RunningInputReceipt = Readonly<
     hostTurnId?: string | null;
     /** Present for a pixel write. Receipt and preview can be inspected on the original binding and turn. */
     pixels?: RunningImageBatch;
+    /** Read back after a reload or from another window. The composer holds no draft or preview for it. */
+    restored?: Readonly<{ imageCount: number }>;
   } & (RunningInputOutcome | { status: 'pending' })
 >;
 
@@ -101,6 +106,8 @@ export type RunningInputSnapshot = Readonly<{
         modes: readonly RunningInputMode[];
         canLookup: boolean;
         pixelModes?: readonly RunningInputMode[];
+        /** ACP records image outcomes beyond this binding and lists them with the image state. */
+        imageRecords?: true;
       };
   /** Capability discovery succeeded, even if the subsequent state read failed. */
   negotiated: boolean;

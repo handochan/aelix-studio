@@ -38,6 +38,7 @@ export function createChild(row: ChildListRow, epoch: string): ChildRecord {
     read: 'open',
     live: true,
     expanded: false,
+    probing: false,
     readFailures: 0,
     retryScheduled: false,
     retryAfterMs: null,
@@ -78,14 +79,12 @@ type Claim = {
   state: ChildState;
   end: ChildEnd;
   profile?: string | null;
-  parentToolCallId?: string | null;
 };
 
 const contradicts = (claim: Claim, identity: ChildIdentity): boolean =>
   claim.state !== identity.state ||
   claim.end !== identity.end ||
-  (claim.profile !== undefined && claim.profile !== identity.profile) ||
-  (claim.parentToolCallId !== undefined && claim.parentToolCallId !== identity.parentToolCallId);
+  (claim.profile !== undefined && claim.profile !== identity.profile);
 
 type Applied = { child: ChildRecord; conflict: boolean };
 

@@ -728,7 +728,8 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
         <div
           key={item.id}
           id={`message-${getProcessedItemAnchorId(item)}`}
-          className={`${rowWidthClass} min-w-0 message-item px-8px m-t-10px ${item.type}`}
+          // A step group whose tools all show in their child's records renders nothing.
+          className={`${rowWidthClass} min-w-0 message-item px-8px m-t-10px empty:hidden ${item.type}`}
           style={highlighted ? highlightStyle : undefined}
         >
           {item.type === 'file_summary' && <MessageFileChanges diffsChanges={item.diffs} />}

@@ -20,11 +20,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify tag matches the product version
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-      - uses: oven-sh/setup-bun@v2
+      - name: Verify the tag, the release notes and the user guides
+        run: node scripts/studio-preview/packaging/releaseNotes.mjs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run format:check
@@ -36,7 +36,8 @@ jobs:
     needs: code-quality
     uses: ./.github/workflows/_build-reusable.yml
     with:
-      release: true
+      # The first Beta ships without code signing (#9, 2026-12-27). Any other tag needs signatures.
+      signing: ${{ github.ref_name == 'v0.1.0-beta.1' && 'unsigned' || 'required' }}
     secrets:
       BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
       P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
@@ -54,11 +55,15 @@ jobs:
       skip_code_quality: true
 
   release:
-    name: Stage signed release
+    name: Stage release draft
     if: vars.PUBLISH_RELEASE == 'true'
     needs: [build-pipeline, pack-web-cli]
     runs-on: ubuntu-latest
     environment: release
+    # Two runs of one tag must not upload at the same time. The second one then finds the finished draft and stops.
+    concurrency:
+      group: release-draft-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -66,25 +71,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Download qualified installers
-        uses: actions/download-artifact@v7
+      - name: Verify and stage the exact qualified files
+        uses: ./.github/actions/stage-release
         with:
-          pattern: studio-build-*
-          path: build-artifacts
-      - name: Verify receipts and stage the exact qualified files
-        run: node scripts/studio-preview/packaging/releaseReceipt.mjs stage build-artifacts release-assets release-evidence
-      - name: Save immutable evidence for the S3 mirror
-        uses: actions/upload-artifact@v6
-        with:
-          name: studio-release-evidence-${{ github.run_attempt }}
-          path: release-evidence/*
-          if-no-files-found: error
-      - name: Stage a new release draft for the existing product tag
+          operation: stage
+      - name: Create the one release draft for the existing product tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch --no-tags origin "refs/tags/$GITHUB_REF_NAME"
-          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git rev-parse HEAD)"
-          options=(--draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME")
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "${options[@]}" release-assets/*
+        run: node scripts/studio-preview/packaging/releaseDraft.mjs release-assets

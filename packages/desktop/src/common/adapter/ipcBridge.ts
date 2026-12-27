@@ -1957,8 +1957,11 @@ export interface IResponseMessage {
   type: string;
   data: unknown;
   msg_id: string;
+  /** Empty for output outside any turn of the parent, such as a background child's. */
   turn_id?: string;
   conversation_id: string;
+  /** Relay binding of an Aelix session. On an `acp_permission` frame it marks a scoped question (Studio #93). */
+  bindingId?: string;
   created_at?: number;
   /** Backend turn anchor (codex Turn.id) for fork gating; mirrors the
    *  persisted messages.backend_turn_id so live frames gate like history. */

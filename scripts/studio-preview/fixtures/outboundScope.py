@@ -75,6 +75,18 @@ CALL = re.compile(r'^(\w+)\(')
 RESUMED = re.compile(r'^<\.\.\. (\w+) resumed>')
 ADDR = re.compile(r'sa_family=AF_INET6?\b[^{}]*')
 QUOTED = r'"(?:[^"\\]|\\.)*"'
+# A TCP socket as strace names it: its local address, then the peer it had by then, if any,
+# e.g. <TCP:[127.0.0.1:45413]> or <TCP:[127.0.0.1:45413->127.0.0.1:39193]>.
+TCP_ADDRESS = r'(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\]):\d{1,5}'
+TCP_NAME = re.compile(rf'^\w+\(\d+<(TCP(?:v6)?:\[{TCP_ADDRESS}(?:->({TCP_ADDRESS}))?)\]>')
+# Any socket that strace could look up, e.g. <TCP:[224108850]>, <UDPv6:[...]> or <UNIX-STREAM:[...]>.
+SOCKET_LABEL = re.compile(r'^\w+\(\d+<(?!socket:)[\w-]+:\[')
+UNNAMED = ''
+# A record of a call that can set a peer: the end of a split one, or a whole one or its beginning.
+PEER_RECORD = re.compile(r'(?:(\d+)(?:<[^>]*>)?\s+)?'
+                         r'(?:<\.\.\. (connect|sendto|sendmsg|sendmmsg) resumed>|(connect|sendto|sendmsg|sendmmsg)\()(.*)')
+# Any other error means that this call connected nothing. After these two the connection can still be made.
+CONNECT_REFUSED = re.compile(r'\)\s+=\s+-1 (?!EINPROGRESS\b|EINTR\b)')
 REGISTER_ENTRY = '???( <unfinished ...>'
 REGISTER_RESUME_HEAD = '<... ??? resumed>)'
 # strace 7.3 (https://github.com/strace/strace/blob/v7.3/) print_event_exit()
@@ -193,6 +205,111 @@ def decode_path(quoted):
     return raw.decode('utf-8', 'surrogateescape')
 
 
+# A record that could not be interpreted is deleted with its trace, so its syntax
+# is the only evidence left. Everything outside this vocabulary is a placeholder.
+RECORD_TOKENS = re.compile(
+    r'(?P<keep><unfinished \.\.\.>|<\.\.\. (?:[a-z0-9_]{1,32}|\?\?\?) resumed>|<unavailable>|[-\d.]+|[()\[\]{}=?,|&+*:;!~/ ])'
+    r'|(?P<quoted>"(?:[^"\\]|\\.)*"?)|(?P<label><(?:->|"(?:[^"\\]|\\.)*"|[^<>"])*>?)|(?P<word>[^\W\d]\w*)|.', re.S)
+RECORD_WORDS = NETWORK | UDP_META | FD_META | FORK | EXEC | IO_URING | FATAL_SIGNALS | set(STRACE_ERRNOS.values()) | {
+    'NULL', 'sa_family', 'AF_INET', 'AF_INET6', 'AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC', 'sin_port', 'sin6_port', 'htons',
+    'sin_addr', 'inet_addr', 'inet_pton', 'msg_name', 'msg_namelen', 'deleted', 'exited', 'killed', 'with', 'by'}
+RECORD_PEER = re.compile(r'<(?:TCP|UDP)(?:v6)?:\[[0-9a-fA-F.:\[\]>-]*\]>')
+RECORD_KERNEL_FILE = re.compile(r'<anon_inode:(?:inotify|\[(?:eventpoll|eventfd|io_uring|pidfd|signalfd|timerfd)\])>')
+RECORD_LIMIT = 200
+GAP_LIMIT = 50
+
+
+def redact_record(line):
+    """Keep strace syntax and socket peers, never a path, an argument or a payload."""
+    def token(match):
+        value = match[0]
+        if match['keep'] or match['word'] and value in RECORD_WORDS:
+            return value
+        if match['quoted']:
+            try:
+                return f'"{ipaddress.ip_address(value.strip(chr(34)))}"'
+            except ValueError:
+                return '"..."'
+        if match['label']:
+            if RECORD_PEER.fullmatch(value) or RECORD_KERNEL_FILE.fullmatch(value):
+                return value
+            kind = re.match(r'<(UNIX|NETLINK|pipe|socket|anon_inode)\b', value)
+            return f'<{kind[1]}>' if kind else '<file>' if value.startswith('</') else '<other>'
+        return 'x'
+    text = RECORD_TOKENS.sub(token, line)
+    return text if len(text) <= RECORD_LIMIT else text[:RECORD_LIMIT] + '...'
+
+
+def read_address(value):
+    """The address and port of one printed IP socket address, or None where strace printed no such field."""
+    address = re.search(r'(?:inet_addr\(|inet_pton\(AF_INET6, )"([^"]+)"', value)
+    port = re.search(r'sin6?_port=htons\((\d+)\)', value)
+    return address and address[1], port and port[1]
+
+
+def peer_calls(paths):
+    """Yield every connect and addressed send, with the two parts of a split record joined.
+
+    sendmmsg prints its addresses only when it returns. A call that never returned
+    comes without a result, and a result without its entry comes without a descriptor.
+    """
+    for path in paths:
+        entered = {}
+        # Read line by line: a trace can take most of the auditor's memory.
+        with path.open() as trace:
+            for raw in trace:
+                record = PEER_RECORD.match(raw)
+                if not record: continue
+                task, resumed, call, rest = record.groups()
+                if resumed:
+                    line = entered.pop(task, resumed + '(') + rest
+                else:
+                    line = call + '(' + rest
+                    if '<unfinished ...>' in rest:
+                        line, entered[task] = entered.get(task), line.replace('<unfinished ...>', '')
+                if line: yield line
+        yield from entered.values()
+
+
+def tcp_peers(paths):
+    """Settle the peer of each TCP name from the whole capture.
+
+    strace -yy looks a socket up once and keeps that name for the socket's whole
+    life, so a name can lack a peer or keep an old one. Only connect and a send with
+    MSG_FASTOPEN set a peer, and both print the name with the address.
+
+    Returns the peer for a name without one, when all those calls agree on it and
+    at least one of them can have connected. Returns None for a name whose own peer
+    any of them contradicts. An address that is not a readable IP address, such as
+    AF_UNSPEC, which disconnects, agrees with nothing. A call whose descriptor strace
+    could not name may be on any socket, so then no peer is filled in.
+    """
+    named, connected = {}, set()
+    for line in peer_calls(paths):
+        if not line.startswith('connect(') and 'MSG_FASTOPEN' not in line: continue
+        tcp = TCP_NAME.match(line)
+        if tcp:
+            name = tcp[1]
+            peers = named.setdefault(name, (tcp[2], set()))[1]
+            for value in ADDR.findall(line) or ['']:
+                address, port = read_address(value)
+                peers.add(None if not address or not port else
+                          (f'[{address}]' if ':' in address else address) + ':' + port)
+        elif SOCKET_LABEL.match(line):
+            # A UNIX or UDP socket, or a TCP socket without an address yet, has no name to settle.
+            continue
+        else:
+            name = UNNAMED
+        if not CONNECT_REFUSED.search(line): connected.add(name)
+    settled = {}
+    for name, (own, peers) in named.items():
+        if own is not None:
+            if peers != {own}: settled[name] = None
+        elif len(peers) == 1 and None not in peers and name in connected and UNNAMED not in connected:
+            settled[name] = next(iter(peers))
+    return settled
+
+
 def canonical(value):
     return str(Path(value).resolve())
 
@@ -257,6 +374,11 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
     terminal_at, terminal_shapes = {}, {}
     register_holes, hole_resumes = {}, set()
     result_holes = {}
+    peers = tcp_peers(sorted(paths))
+    completed_peers = set()
+    # The strace text behind each open gap, for the redacted failure report only.
+    current = {'sequence': 0, 'text': None}
+    gap_records = {}
     invalid_terminal_stops = set()
     def count_result_gap(pid, call, line, started):
         kind = 'other-result-gap'
@@ -277,8 +399,13 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             states[pid]['process'] = name
         return states[pid]
 
+    def note_gap(pid):
+        if pid is not None and current['text'] is not None:
+            gap_records.setdefault((pid, current['sequence']), current['text'])
+
     def unparsed(pid, kind, count=1, call=None):
         item=state(pid)
+        if count>0:note_gap(pid)
         key=kind+(':'+call if call in NETWORK | FD_META | UDP_META else '')
         item['unparsed']+=count
         item['unparsed_kinds'][key]=item['unparsed_kinds'].get(key,0)+count
@@ -291,6 +418,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         if pid is not None: issue['pid'] = pid
         if call in FORK | EXEC: issue['syscall'] = call
         classification_issues.append(issue)
+        note_gap(pid)
 
     def unknown(pid, call, kind='incomplete'):
         if call in NETWORK:
@@ -308,6 +436,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         # Joining an unfinished entry can introduce whitespace immediately
         # after '('; it is lexical whitespace, not an unknown destination.
         line = re.sub(r'^(\w+\()\s+', r'\1', line)
+        current.update(sequence=started, text=line)
         udp_records.append((pid, line, started, sequence))
         clone = CLONE_CALL.fullmatch(line) if line.startswith('clone(') else None
         awaiting_clone = pid in pending_clone_restarts
@@ -455,6 +584,15 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             classification_issue('unknown_syscall', pid); return
         accepted=call in ('accept','accept4')
         if accepted and re.search(r'=\s+-1\b',line):return
+        # Give a send the peer that the whole capture settled for this name. A name
+        # whose peer was contradicted loses it and is as unknown as one without any.
+        tcp=TCP_NAME.match(line)
+        if tcp and call!='connect' and not accepted and tcp[1] in peers:
+            name=tcp[1]
+            if peers[name] is None:line=line.replace(name,name.removesuffix('->'+tcp[2]),1)
+            else:
+                line=line.replace(name,name+'->'+peers[name],1)
+                completed_peers.add((pid,started))
         def destination(address, port):
             try:
                 parsed = ipaddress.ip_address(address.strip('[]'))
@@ -475,11 +613,10 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 family in line for family in ('AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC')):
             unparsed(pid,'unknown_address_family',call=call)
         for value in destinations:
-            address = re.search(r'(?:inet_addr\(|inet_pton\(AF_INET6, )"([^"]+)"', value)
-            port = re.search(r'sin6?_port=htons\((\d+)\)', value)
+            address, port = read_address(value)
             if not address or not port:
                 unparsed(pid,'address_fields',call=call); continue
-            destination(address[1], port[1])
+            destination(address, port)
         if accepted and not destinations and not any(family in line for family in ('AF_UNIX','UNIX')):
             peer=re.search(r'=\s+\d+<(?:TCP|UDP)(?:v6)?:\[(.*?)\]>',line)
             if peer and '->' in peer[1]:
@@ -493,6 +630,10 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         null_count = (1 if call in ('send', 'write', 'writev') and re.match(r'\w+\(\d+<(?:TCP|UDP)(?:v6)?:\[[^>]*->', line) else
                       1 if call == 'sendto' and re.search(r', NULL, 0\s*(?:\)\s+=|$)', line) else
                       len(re.findall(r'msg_name=NULL', line)) if call in ('sendmsg', 'sendmmsg') else 0)
+        # Only UDP is known to send to the address in the call. A connected TCP socket
+        # ignores it, so judge the socket's own peer as well.
+        if destinations and call in ('sendto','sendmsg','sendmmsg') and not re.match(r'\w+\(\d+<UDP(?:v6)?:',line):
+            null_count=max(null_count,1)
         if not destinations and not any(family in line for family in ('AF_UNIX', 'AF_NETLINK', 'AF_UNSPEC')):
             if call == 'connect' or call in ('send', 'sendto', 'sendmsg', 'sendmmsg') and not null_count:
                 unparsed(pid,'destination',call=call)
@@ -525,7 +666,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 pid, name, line = int(prefix[1]), prefix[2], prefix[3]
             else:
                 pid, name, line = legacy_pid, None, raw
-                if selected and line: classification_issue('missing_task_prefix', pid)
+            current.update(sequence=sequence, text=line)
+            if not prefix and selected and line: classification_issue('missing_task_prefix', pid)
             state(pid, name)
             # Keep register stubs blocking until independent kernel proof.
             # With kernel evidence, signal notifications and normal termination
@@ -568,7 +710,9 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             resumed = RESUMED.match(line)
             if '<unfinished ...>' in line:
                 if pid in pending:
+                    current.update(sequence=pending[pid][2], text=pending[pid][1] + '<unfinished ...>')
                     unknown(pid, pending[pid][0],'overwritten_entry')
+                    current.update(sequence=sequence, text=line)
                 if not call:
                     classification_issue('unknown_unfinished_syscall', pid); continue
                 pending[pid] = (call[1], line.replace('<unfinished ...>', ''), sequence)
@@ -582,12 +726,15 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 started = previous[2]
             record(pid, line, started)
     for pid, (call, _line, _started) in pending.items():
+        current.update(sequence=_started, text=_line + '<unfinished ...>')
         if kernel_capture is not None and call in NETWORK | {'close'}:
             record(pid,_line,_started)
         else: unknown(pid, call,'pending_at_end')
+    current['text'] = None
     for pid in pending_clone_restarts:
         classification_issue('unknown_fork_result', pid, 'clone')
     for pid, at in terminal_stops.items():
+        current.update(sequence=at, text=REGISTER_ENTRY)
         if pid in invalid_terminal_stops or terminal_at.get(pid, 0) <= at:
             classification_issue('unknown_unfinished_syscall', pid)
             classification_issues[-1]['registerRecordKinds']=terminal_shapes[pid]
@@ -596,6 +743,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             # tree. It blocks selected trees and whole-command enforcement;
             # an unselected sibling is retained in the report-only measurement.
             unparsed(pid,'register_stub',register_holes[pid])
+    current['text'] = None
 
     # Resolve /proc/self/exe from the captured executable inherited at fork,
     # never from the auditor's /proc or from a mutable process/thread name.
@@ -706,7 +854,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                                              {pid: tgid(pid) for pid in states},parents,
                                              {pid for pid,item in states.items() if item['finished']} if not classification_issues else set(),
                                              set(event_keys) | {(pid,seq) for pid,seq,call,connects in udp_writes if connects},
-                                             metadata_allowed=metadata_allowed, task_evidence=task_evidence)
+                                             metadata_allowed=metadata_allowed, task_evidence=task_evidence,
+                                             completed_peers=completed_peers)
         from uring.socketObjects import reconcile as reconcile_objects
         connect_keys={key for key,event in event_keys.items() if event['syscall']=='connect'}
         proven_tcp={(operation['pid'],operation['sequence']) for operation in network_evidence['operationDiagnostics']
@@ -737,7 +886,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                 {pid:tgid(pid) for pid in states},parents,
                 {pid for pid,item in states.items() if item['finished']} if not classification_issues else set(),
                 set(event_keys)|{(pid,seq) for pid,seq,call,connects in udp_writes if connects},
-                metadata_allowed=metadata_allowed, task_evidence=task_evidence)
+                metadata_allowed=metadata_allowed, task_evidence=task_evidence, completed_peers=completed_peers)
             object_evidence=reconcile_objects(kernel_capture,network_evidence,set(states),
                                               included if selected else set(states),connect_keys,required_udp,
                                               task_evidence=task_evidence)
@@ -765,6 +914,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             task_evidence.checkpoint(force=True)
         for evidence in network_evidence['resolved']:
             unparsed(evidence['pid'],'register_stub',-evidence['records'])
+            gap_records.pop((evidence['pid'],terminal_stops[evidence['pid']]),None)
             evidence['straceRecordKinds']=terminal_shapes[evidence['pid']]
             if task_evidence is not None:
                 task_evidence.note(task_evidence.resolution, evidence['pid'], 'registerResolutions', evidence['records'])
@@ -772,8 +922,10 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             key=(evidence['pid'],evidence['sequence'])
             if key in result_holes:
                 unparsed(evidence['pid'],'result',-1,result_holes[key])
+                gap_records.pop(key,None)
         for evidence in network_evidence['metadataFields']:
             unparsed(evidence['pid'],'result',-1,'close')
+            gap_records.pop((evidence['pid'],evidence['sequence']),None)
             if task_evidence is not None:
                 task_evidence.note(task_evidence.resolution, evidence['pid'], 'closeResolutions', evidence['records'])
 
@@ -785,12 +937,6 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
             if origin:
                 states[pid]['events'].append({**origin, 'pid': pid, 'process': states[pid]['process'],
                     'syscall': call, '_sequence': sequence, 'failed': True})
-
-    for pid, item in states.items():
-        for event in item['events']:
-            key = (pid, event.pop('_sequence'))
-            event['udpAssociationOnly'] = event['syscall'] == 'connect' and key in exempt
-            if event['udpAssociationOnly']: event['external'] = False
 
     raw_records={(pid,seq):line for pid,line,seq,*_ in udp_records}
     operation_diagnostics={(item['pid'],item['sequence']):item for item in
@@ -804,6 +950,16 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
               'file' if label.startswith('/') else 'other')
         return {'pid':key[0],'sequence':key[1],'fd':int(match[1]) if match else None,
                 'straceSocketKind':kind,'kernel':operation_diagnostics.get(key)}
+
+    network_issues=[{**issue,'record':redact_record(raw_records[issue['pid'],issue['sequence']])}
+                    if (issue.get('pid'),issue.get('sequence')) in raw_records else issue
+                    for issue in (network_evidence or {}).get('issues',[])]
+    for pid, item in states.items():
+        for event in item['events']:
+            key = (pid, event.pop('_sequence'))
+            event['udpAssociationOnly'] = event['syscall'] == 'connect' and key in exempt
+            if event['udpAssociationOnly']: event['external'] = False
+            if event['external']: event['socket'] = descriptor_diagnostic(key)['straceSocketKind']
 
     def strace_task(pid):
         kinds = dict(task_evidence.gaps.get(pid, {}))
@@ -830,7 +986,7 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                    for _ in range(states[pid]['external_accepts'])]
         if network_evidence is not None:
             issues = [dict(issue) for issue in issues]
-            for issue in network_evidence['issues']:
+            for issue in network_issues:
                 if issue.get('pid') is not None and issue['pid'] not in pids: continue
                 # Preserve existing control counts while retaining every new
                 # cause on the already-fatal per-task classification. This
@@ -846,6 +1002,15 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
         nonnetwork=[evidence for evidence in (network_evidence or {}).get('nonNetworkWrites',[]) if evidence['pid'] in pids]
         result_fields=[evidence for evidence in (network_evidence or {}).get('resultFields',[]) if evidence['pid'] in pids]
         metadata_fields=[evidence for evidence in (network_evidence or {}).get('metadataFields',[]) if evidence['pid'] in pids]
+        blocking = {issue.get('pid') for issue in issues}
+        shapes = [{'pid': pid, 'process': states[pid]['process'], 'sequence': at, 'record': redact_record(text)}
+                  for (pid, at), text in sorted(gap_records.items(), key=lambda item: item[0][1])
+                  if pid in pids or pid in blocking]
+        # One unreconciled operation anywhere in the capture withholds every exact
+        # gap resolution, so name those that this scope does not report itself.
+        withheld = [dict(issue, process=states[issue['pid']]['process'] if issue.get('pid') in states else None)
+                    for issue in network_issues + (object_evidence or {}).get('issues', [])
+                    if issue.get('pid') is not None and issue['pid'] not in pids]
         external_diagnostics=[]
         for key,event in event_keys.items():
             if key[0] in pids and event['external']:
@@ -882,6 +1047,8 @@ def analyze_processes(paths, scope_executables=(), require_executables=(), requi
                     if object_evidence is not None else {'verified':False}),
                 'unparsedRecords': sum(states[pid]['unparsed'] for pid in pids) + len(issues),
                 'classificationErrors': len(issues), 'classificationIssues': issues,
+                'unparsedRecordShapes': shapes[:GAP_LIMIT], 'unparsedRecordShapeCount': len(shapes),
+                'proofsWithheldOutsideScope': withheld[:GAP_LIMIT], 'proofsWithheldOutsideScopeCount': len(withheld),
                 'kernelResolvedRecords': sum(evidence['records'] for evidence in resolutions),
                 'kernelResolutions': resolutions,
                 'kernelNotExecutedInvocations': len(nonexecution),

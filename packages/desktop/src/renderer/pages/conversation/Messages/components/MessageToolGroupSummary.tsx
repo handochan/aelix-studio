@@ -12,9 +12,11 @@ import LocalImageView from '@/renderer/components/media/LocalImageView';
 import { downloadFileFromPath } from '@/renderer/utils/file/download';
 import SubagentProgressPanel, {
   isChildCard,
+  isShownInRecords,
   presentCancelReport,
   presentSubagentTool,
   readCardChild,
+  useChildRecordsState,
   type ChildCard,
   type SubagentPresentation,
 } from '../acp/SubagentProgress';
@@ -229,7 +231,17 @@ const ToolItemDetail: React.FC<{
   );
 };
 
-const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messages }) => {
+/** The group's nested tools that already show in their child's records (Studio #93), as one comparable value. */
+const toolsInRecords = (records: ReturnType<typeof useChildRecordsState>, messages: ToolMessage[]): string =>
+  messages
+    .flatMap((message) => {
+      if (message.type !== 'acp_tool_call' || !message.content?.update) return [];
+      const id = message.content.update.tool_call_id;
+      return isShownInRecords(records, id, message.content._meta) ? [id] : [];
+    })
+    .join('\u0000');
+
+const ToolGroup: React.FC<{ messages: ToolMessage[]; inRecords: string }> = React.memo(({ messages, inRecords }) => {
   const extensionsByCall = useMemo(
     () =>
       new Map<string, unknown>(
@@ -242,9 +254,14 @@ const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messag
     [messages]
   );
   const normalized = useMemo(() => normalizeToolMessages(messages), [messages]);
+  // A child's own tools show once, in its records. Those have no room for an image.
+  const visible = useMemo(() => {
+    const shown = new Set(inRecords.split('\u0000'));
+    return normalized.filter((item) => item.imagePath || !shown.has(item.key));
+  }, [normalized, inRecords]);
   const presented = useMemo(
     () =>
-      normalized.map((item) => {
+      visible.map((item) => {
         const extension = extensionsByCall.get(item.key);
         const subagents = extension ? presentSubagentTool(extension, item.status) : null;
         const compaction = readAcpCompaction(extension);
@@ -252,7 +269,7 @@ const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messag
         const card = isChildCard(item.key, extension) ? { id: item.key, ...readCardChild(extension) } : null;
         return { item: subagents ? { ...item, status: subagents.parentStatus } : item, subagents, compaction, card };
       }),
-    [normalized, extensionsByCall]
+    [visible, extensionsByCall]
   );
   const tools = presented.map(({ item }) => item);
   const hasProgressDetails = presented.some(({ subagents, compaction }) => subagents !== null || compaction !== null);
@@ -264,6 +281,7 @@ const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messag
     if ((hasRunning || hasProgressDetails) && (!hasProgressDetails || !userToggled.current)) setShowMore(true);
   }, [hasRunning, hasProgressDetails]);
 
+  if (presented.length === 0 && normalized.length > 0) return null;
   return (
     <div className='tool-group-summary'>
       <div
@@ -290,6 +308,13 @@ const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messag
       )}
     </div>
   );
+});
+
+const MessageToolGroupSummary: React.FC<{ messages: ToolMessage[] }> = ({ messages }) => {
+  const records = useChildRecordsState();
+  // The records change with every hint of a running child; the group only when its own rows do.
+  const inRecords = useMemo(() => toolsInRecords(records, messages), [records, messages]);
+  return <ToolGroup messages={messages} inRecords={inRecords} />;
 };
 
 export default React.memo(MessageToolGroupSummary);

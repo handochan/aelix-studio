@@ -112,6 +112,7 @@ vi.mock('@/renderer/pages/conversation/runtime/useConversationRuntimeView', () =
 }));
 vi.mock('@/renderer/pages/conversation/utils/ensureConversationRuntime', () => ({
   ensureConversationRuntime: vi.fn(),
+  onConversationRuntimeReady: () => () => {},
 }));
 vi.mock('@/renderer/services/FileService', () => ({ allSupportedExts: [] }));
 // NOTE: emitter + useAddEventListener are NOT mocked — the real bus drives the guards.

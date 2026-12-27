@@ -8,6 +8,7 @@ Optional executable roots select descendant trees; the default remains whole-com
 Exit 86 means detected outbound attempts; 87 means incomplete/unparseable evidence.
 """
 import argparse
+from collections import Counter
 import contextlib
 import ctypes
 import hashlib
@@ -325,6 +326,44 @@ def task_evidence_receipt(task_evidence, *, replay=False, interrupted=False):
     return fields
 
 
+FINDING_LINES = 40
+
+
+def finding_lines(report):
+    """Explain a verdict in the job log: destinations, processes and redacted records.
+
+    Reports are uploaded as artifacts, so the log alone must tell an external
+    attempt from a record the audit could not read. Every value comes from the
+    report, which holds no path, argument, environment or payload.
+    """
+    names = {item['pid']: item['process'] for item in report.get('processes', [])}
+    external = Counter((item['process'], item['syscall'], item['socket'], item['address'], item['port'], item['failed'])
+                       for item in report.get('external', []))
+    lines = [f"external {process}: {syscall} {socket} {f'[{address}]' if ':' in address else address}:{port}"
+             f"{' failed' if failed else ''} x{count}"
+             for (process, syscall, socket, address, port, failed), count in external.most_common()]
+    loss = report.get('ioUring', {}).get('capture', {}).get('programLoss')
+    if loss:
+        lines.append('kernel program loss ' + json.dumps(loss, sort_keys=True))
+    lines += [f"unread pid {item['pid']} ({item['process']}): " + json.dumps(item['unparsedRecordKinds'], sort_keys=True)
+              for item in report.get('processes', []) if item.get('unparsedRecords')]
+    lines += [f"record pid {item['pid']} ({item['process']}): {item['record']}"
+              for item in report.get('unparsedRecordShapes', [])]
+    for label, issues in (('issue', report.get('classificationIssues', [])),
+                          ('outside the enforced trees', report.get('proofsWithheldOutsideScope', []))):
+        groups = {}
+        for issue in issues:
+            process = issue.get('process') or names.get(issue.get('pid'))
+            groups.setdefault((issue.get('reason'), process), []).append(issue)
+        for (reason, process), group in groups.items():
+            first = {key: value for key, value in group[0].items() if key not in ('reason', 'process')}
+            lines.append(f"{label} {reason}{f' ({process})' if process else ''} x{len(group)}"
+                         f"{'; first ' + json.dumps(first, sort_keys=True) if first else ''}")
+    if len(lines) > FINDING_LINES:
+        lines[FINDING_LINES:] = [f'{len(lines) - FINDING_LINES} more findings are in the saved report']
+    return lines
+
+
 def write_task_evidence(report, pending, payload):
     """Append the counters while streaming the already-saved verdict."""
     with report.open('rb') as source, pending.open('wb') as target:
@@ -591,7 +630,11 @@ def _capture_once(command, report_path, *, scope_executables=(), require_executa
     report.update(verdict)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(evidence_receipt | report, indent=2) + '\n')
-    print(json.dumps({key: report[key] for key in ('status', 'externalAttempts', 'unparsedRecords', 'commandExitCode')}))
+    print(json.dumps({'report': report_path.name} | {key: report[key] for key in
+                     ('status', 'outcome', 'externalAttempts', 'unparsedRecords', 'commandExitCode')}))
+    for line in finding_lines(report):
+        print(f'  {report_path.name}: {line}')
+    sys.stdout.flush()
     return code, None if replay else counters, replay
 
 

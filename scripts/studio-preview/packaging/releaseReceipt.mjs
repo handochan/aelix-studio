@@ -10,13 +10,32 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const resultDir = path.join(root, '.local/provider-installer');
 const artifactDir = path.join(resultDir, 'artifacts');
 const version = readJson(path.join(root, 'package.json')).version;
+const darwinSigning = { signed: 'developer-id-notarized-stapled', unsigned: 'ad-hoc' };
+const linuxSigning = { signed: 'not-applicable', unsigned: 'not-applicable' };
 const targets = {
-  'darwin-arm64': { ext: 'dmg', metadata: 'latest-arm64-mac.yml', releaseSigning: 'developer-id-notarized-stapled' },
-  'darwin-x64': { ext: 'dmg', metadata: 'latest-mac.yml', releaseSigning: 'developer-id-notarized-stapled' },
-  'linux-arm64': { ext: 'deb', metadata: 'latest-linux-arm64.yml', releaseSigning: 'not-applicable' },
-  'linux-x64': { ext: 'deb', metadata: 'latest-linux.yml', releaseSigning: 'not-applicable' },
-  'win32-x64': { ext: 'exe', metadata: 'latest.yml', releaseSigning: 'authenticode-timestamped' },
+  'darwin-arm64': { ext: 'dmg', metadata: 'latest-arm64-mac.yml', releaseSigning: darwinSigning },
+  'darwin-x64': { ext: 'dmg', metadata: 'latest-mac.yml', releaseSigning: darwinSigning },
+  'linux-arm64': { ext: 'deb', metadata: 'latest-linux-arm64.yml', releaseSigning: linuxSigning },
+  'linux-x64': { ext: 'deb', metadata: 'latest-linux.yml', releaseSigning: linuxSigning },
+  'win32-x64': {
+    ext: 'exe',
+    metadata: 'latest.yml',
+    releaseSigning: { signed: 'authenticode-timestamped', unsigned: 'unsigned' },
+  },
 };
+// The owner approved a public release without code signing for the first Beta only (#9,
+// 2026-12-27). Every other version needs platform signatures or its own recorded decision.
+const unsignedReleases = ['0.1.0-beta.1'];
+// CI installs and runs these standalone WebUI packages. The Windows package is only packed, so it
+// stays an Actions artifact.
+const webuiTargets = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
+const webuiInstaller = 'install-aelix-studio-web.sh';
+const webuiManifest = 'studio-webui-sha256.json';
+
+/** Whether this product version may be published without platform signatures. */
+export function isUnsignedRelease(releaseVersion = version) {
+  return unsignedReleases.includes(releaseVersion);
+}
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -43,12 +62,23 @@ function digest(file, algorithm, encoding) {
   return hash.digest(encoding);
 }
 
-function fileReceipt(directory, name) {
+export function fileReceipt(directory, name) {
   assert.equal(name, path.basename(name), 'Expected a flat artifact filename');
   const file = path.join(directory, name);
   const info = fs.lstatSync(file);
   assert(info.isFile() && info.size > 0, `Missing or empty release asset: ${name}`);
   return { name, bytes: info.size, sha256: digest(file, 'sha256', 'hex') };
+}
+
+/** Files that only the in-app updater uses. The macOS updater installs the ZIP, not the DMG. */
+function updaterFiles({ target, installer }) {
+  const { ext, metadata } = targets[target];
+  return ext === 'dmg' ? [metadata, installer.replace(/\.dmg$/, '.zip')] : [metadata];
+}
+
+/** Updater files reach a release only when the owner approved in-app updates for its version. */
+function releaseNames(receipt) {
+  return [receipt.installer, ...(receipt.updateFeedApproved ? updaterFiles(receipt) : [])];
 }
 
 function checkReceiptIdentity(receipt, expected) {
@@ -59,9 +89,7 @@ function checkReceiptIdentity(receipt, expected) {
   const filename = path.basename(receipt.installer);
   assert.equal(filename, receipt.installer);
   assert(filename.startsWith(`aelix-studio-${expected.version}-`) && filename.endsWith(`.${platform.ext}`));
-  const names = [receipt.installer, platform.metadata];
-  if (platform.ext === 'dmg') names.push(receipt.installer.replace(/\.dmg$/, '.zip'));
-  assert.deepEqual(receipt.files.map(({ name }) => name).sort(), names.sort());
+  assert.deepEqual(receipt.files.map(({ name }) => name).sort(), releaseNames(receipt).sort());
 }
 
 function checkReceipt(receipt, directory, expected = { version, commit: commit() }) {
@@ -74,9 +102,7 @@ export function writeBuildReceipt({ directory, target, signing, mode, receiptPat
   const installers = fs.readdirSync(directory).filter((name) => name.endsWith(`.${ext}`));
   assert.equal(installers.length, 1, 'Expected exactly one installer');
   const [installer] = installers;
-  const files = [installer, metadata];
   const updaterAsset = ext === 'dmg' ? installer.replace(/\.dmg$/, '.zip') : installer;
-  if (ext === 'dmg') files.push(updaterAsset);
   if (target === 'darwin-arm64') fs.renameSync(path.join(directory, 'latest-mac.yml'), path.join(directory, metadata));
   const updateInfo = parseYaml(fs.readFileSync(path.join(directory, metadata), 'utf8'));
   const expectedFile = updateInfo.files.find(({ url }) => url === updaterAsset);
@@ -94,8 +120,8 @@ export function writeBuildReceipt({ directory, target, signing, mode, receiptPat
     signing,
     updateFeedApproved: version !== '0.1.0-beta.1' && process.env.STUDIO_APPROVED_UPDATE_VERSION === version,
     installer,
-    files: files.map((name) => fileReceipt(directory, name)),
   };
+  receipt.files = releaseNames(receipt).map((name) => fileReceipt(directory, name));
   checkReceipt(receipt, directory);
   fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
   writeJson(receiptPath, receipt);
@@ -110,10 +136,10 @@ export function qualifiedManifest(receipt, acceptance) {
   assert.equal(acceptance.smokeStatus, 'passed');
   assert.equal(acceptance.extensionQualification.status, 'passed');
   if (receipt.target.startsWith('darwin-')) {
-    const release = receipt.mode === 'release';
-    assert.equal(acceptance.adHocSignatureVerified, !release);
-    assert.equal(acceptance.developerId, release);
-    assert.equal(acceptance.notarized, release);
+    const signed = receipt.signing.status === darwinSigning.signed;
+    assert.equal(acceptance.adHocSignatureVerified, !signed);
+    assert.equal(acceptance.developerId, signed);
+    assert.equal(acceptance.notarized, signed);
   }
   const outbound = receipt.target.startsWith('linux-') ? 'passed' : 'not-applicable';
   if (outbound === 'passed') {
@@ -153,13 +179,14 @@ function qualificationReceipt(directory, target, expected) {
   checkReceiptIdentity(receipt, expected);
   assert.equal(receipt.target, target);
   assert.equal(receipt.mode, 'release');
-  assert.equal(receipt.signing.status, targets[target].releaseSigning);
+  const signed = !isUnsignedRelease(receipt.version);
+  assert.equal(receipt.signing.status, targets[target].releaseSigning[signed ? 'signed' : 'unsigned']);
   assert.equal(typeof receipt.updateFeedApproved, 'boolean');
-  if (target.startsWith('darwin-')) {
+  if (signed && target.startsWith('darwin-')) {
     assert.match(receipt.signing.teamId, /^[A-Z0-9]{10}$/);
     assert.match(receipt.signing.notarySubmissionId, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i);
   }
-  if (target === 'win32-x64') {
+  if (signed && target === 'win32-x64') {
     for (const signature of [receipt.signing.installer, receipt.signing.app]) {
       assert.match(signature.signerThumbprint, /^[a-f0-9]{40}$/i);
       assert.match(signature.timestampThumbprint, /^[a-f0-9]{40}$/i);
@@ -171,7 +198,39 @@ function qualificationReceipt(directory, target, expected) {
     extensions: 'passed',
     outbound: target.startsWith('linux-') ? 'passed' : 'not-applicable',
   });
-  return { manifest: manifestFile, files: receipt.files, updateFeedApproved: receipt.updateFeedApproved };
+  const { files, updateFeedApproved } = receipt;
+  return {
+    manifest: manifestFile,
+    files,
+    unreleased: updateFeedApproved ? [] : updaterFiles(receipt),
+    updateFeedApproved,
+  };
+}
+
+/** Collect the standalone WebUI packages that the same run installed and started. */
+function webuiSources(downloadDir) {
+  const sources = webuiTargets.flatMap((target) => {
+    const directory = path.join(downloadDir, `web-cli-${target}`);
+    const archive = `aelix-studio-web-${version}-${target.replace(/x64$/, 'x86_64')}.tar.gz`;
+    const receipt = fileReceipt(directory, archive);
+    const checksum = `${archive}.sha256`;
+    assert.equal(fs.readFileSync(path.join(directory, checksum), 'utf8'), `${receipt.sha256}  ${archive}\n`);
+    return [
+      { directory, file: receipt },
+      { directory, file: fileReceipt(directory, checksum) },
+    ];
+  });
+  const directory = path.join(downloadDir, 'install-aelix-studio-web-script');
+  const script = fs.readFileSync(path.join(directory, webuiInstaller), 'utf8');
+  assert(script.includes(`VERSION="\${VERSION:-${version}}"`), 'The WebUI installer is not stamped with this version');
+  return [...sources, { directory, file: fileReceipt(directory, webuiInstaller) }];
+}
+
+function webuiReceipt(directory, expected) {
+  const receipt = readJson(path.join(directory, webuiManifest));
+  assert.equal(receipt.version, expected.version);
+  assert.equal(receipt.commit, expected.commit);
+  return [fileReceipt(directory, webuiManifest), ...receipt.files];
 }
 
 function addFiles(destination, files) {
@@ -181,20 +240,23 @@ function addFiles(destination, files) {
   }
 }
 
-function stageRelease(downloadDir, releaseDir, evidenceDir) {
+/** A rehearsal stages the same files from a dry run, on any ref, for a build that has no tag yet. */
+function stageRelease(downloadDir, releaseDir, evidenceDir, rehearsal = false) {
   const expected = { version, commit: commit() };
   const { GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = process.env;
-  assert.equal(GITHUB_REF, `refs/tags/v${version}`);
+  if (!rehearsal) assert.equal(GITHUB_REF, `refs/tags/v${version}`);
   assert(/^\d+$/.test(GITHUB_RUN_ID) && /^\d+$/.test(GITHUB_RUN_ATTEMPT));
   const names = new Map();
   const sources = Object.keys(targets).map((target) => {
     const directory = path.join(downloadDir, `studio-build-${target}`);
-    const { manifest, files } = qualificationReceipt(directory, target, expected);
+    const { manifest, files, unreleased } = qualificationReceipt(directory, target, expected);
     addFiles(names, [manifest, ...files]);
-    assert.deepEqual(fs.readdirSync(directory).sort(), [manifest.name, ...files.map(({ name }) => name)].sort());
+    const built = [manifest.name, ...files.map(({ name }) => name), ...unreleased];
+    assert.deepEqual(fs.readdirSync(directory).sort(), built.sort());
     for (const file of files) assert.deepEqual(fileReceipt(directory, file.name), file);
     return { directory, manifest, files };
   });
+  const webui = webuiSources(downloadDir);
   fs.mkdirSync(releaseDir);
   fs.mkdirSync(evidenceDir);
   for (const { directory, manifest, files } of sources) {
@@ -202,6 +264,10 @@ function stageRelease(downloadDir, releaseDir, evidenceDir) {
       fs.copyFileSync(path.join(directory, name), path.join(releaseDir, name));
     fs.copyFileSync(path.join(directory, manifest.name), path.join(evidenceDir, manifest.name));
   }
+  for (const { directory, file } of webui)
+    fs.copyFileSync(path.join(directory, file.name), path.join(releaseDir, file.name));
+  for (const directory of [releaseDir, evidenceDir])
+    writeJson(path.join(directory, webuiManifest), { ...expected, files: webui.map(({ file }) => file) });
   const origin = {
     ...expected,
     ref: GITHUB_REF,
@@ -210,6 +276,11 @@ function stageRelease(downloadDir, releaseDir, evidenceDir) {
   };
   writeJson(path.join(evidenceDir, 'origin.json'), origin);
   verifyPublishedAssets(evidenceDir, releaseDir, origin);
+  const staged = fs.readdirSync(releaseDir).map((name) => fileReceipt(releaseDir, name));
+  const rows = staged.map(({ name, bytes, sha256 }) => `| ${name} | ${bytes} | \`${sha256}\` |`);
+  const summary = ['| File | Bytes | SHA-256 |', '| --- | ---: | --- |', ...rows, ''].join('\n');
+  console.log(summary);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
 }
 
 /** Compare downloaded Release assets to immutable evidence from the successful tag workflow. */
@@ -224,7 +295,8 @@ export function verifyPublishedAssets(evidenceDir, publishedDir, origin) {
     manifests.push(manifest.name);
     approvals.add(updateFeedApproved);
   }
-  assert.deepEqual(fs.readdirSync(evidenceDir).sort(), [...manifests, 'origin.json'].sort());
+  addFiles(expectedFiles, webuiReceipt(evidenceDir, origin));
+  assert.deepEqual(fs.readdirSync(evidenceDir).sort(), [...manifests, webuiManifest, 'origin.json'].sort());
   assert.equal(approvals.size, 1, 'Release installers disagree about updater approval');
   assert.deepEqual(fs.readdirSync(publishedDir).sort(), [...expectedFiles.keys()].sort());
   for (const [name, info] of expectedFiles) assert.deepEqual(fileReceipt(publishedDir, name), info);
@@ -235,8 +307,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const [, , operation, source, destination, evidence] = process.argv;
   if (operation === 'qualify') {
     qualify();
-  } else if (operation === 'stage' && source && destination && evidence) {
-    stageRelease(source, destination, evidence);
+  } else if (['stage', 'rehearse'].includes(operation) && source && destination && evidence) {
+    stageRelease(source, destination, evidence, operation === 'rehearse');
   } else if (operation === 'verify-mirror' && source && destination) {
     const { STUDIO_RELEASE_TAG, STUDIO_RELEASE_COMMIT, STUDIO_RELEASE_RUN, STUDIO_RELEASE_ATTEMPT } = process.env;
     const approved = verifyPublishedAssets(source, destination, {
@@ -249,7 +321,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `update_feed_approved=${approved}\n`);
   } else {
     throw new Error(
-      'Use qualify, stage <qualified-dir> <release-dir> <evidence-dir>, or verify-mirror <evidence-dir> <release-dir>'
+      'Use qualify, stage|rehearse <qualified-dir> <release-dir> <evidence-dir>, or verify-mirror <evidence-dir> <release-dir>'
     );
   }
 }

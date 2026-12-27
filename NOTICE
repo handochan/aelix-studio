@@ -1,0 +1,14 @@
+Aelix Studio
+Copyright 2026 Aelix contributors
+
+This product is a modified version of AionUi
+(https://github.com/iOfficeAI/AionUi), Copyright 2025 AionUi (aionui.com),
+licensed under the Apache License, Version 2.0. The LICENSE file is the
+license text distributed with the upstream repository. Changes made for
+Aelix Studio are recorded as commits on top of upstream v2.2.2
+(6744099b279b991c17e31c243f0920477bd31cb6).
+
+The installers also contain the Aelix Studio host, a modified version of
+AionCore (https://github.com/iOfficeAI/AionCore), and the Aelix agent
+runtime (https://github.com/handochan/aelix-ai). Their license and notice
+files are kept next to those components.
