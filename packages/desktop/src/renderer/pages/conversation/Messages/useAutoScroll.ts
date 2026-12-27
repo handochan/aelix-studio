@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TMessage } from '@/common/chat/chatLib';
+import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput/History/marker';
 
 const PROGRAMMATIC_SCROLL_GUARD_MS = 150;
 const AT_BOTTOM_THRESHOLD_PX = 100;
@@ -217,7 +218,8 @@ export function useAutoScroll({ messages, itemCount }: UseAutoScrollOptions): Us
       return;
     }
 
-    if (lastMessage?.position !== 'right') {
+    // The row of a running image appears when the model reads it, not when the user sends it.
+    if (lastMessage?.position !== 'right' || runningImagesRequestId(lastMessage)) {
       scheduleAutoFollow();
       return;
     }
