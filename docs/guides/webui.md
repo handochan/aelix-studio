@@ -278,7 +278,7 @@ Access from other devices: `http://YOUR_IP_ADDRESS:3000`. Over a VPN, use this c
 
 ### Port Already in Use
 
-If port 3000 is already in use, the application will automatically try the next available port. Check the console output for the actual port number.
+If the port is already in use, the WebUI stays closed and says why: the desktop settings show the port, and `--webui` prints it in the terminal. Stop the program that uses the port and try again, or give `--webui` another port with `--port <number>`.
 
 ### Cannot Access from Browser
 
