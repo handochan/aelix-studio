@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { resolveLocaleKey } from '@/common/utils';
+import { aelixProfileProblem, useAelixProfiles } from '@/renderer/hooks/assistant/useAelixProfiles';
 import { useConversationAssistants } from '@renderer/pages/conversation/hooks/useConversationAssistants';
 import {
   assistantToOption,
@@ -19,13 +21,24 @@ export function useTeamAssistantOptions(locale = 'en-US'): {
     isLoading?: boolean;
     error?: unknown;
   };
+  const { t } = useTranslation();
   const localeKey = resolveLocaleKey(locale);
+  const profiles = useAelixProfiles(Boolean(result.presetAssistants?.some((assistant) => assistant.aelix_profile)));
   const assistants = useMemo(
     () =>
       filterTeamSupportedAssistants(
-        (result.presetAssistants ?? []).map((assistant) => assistantToOption(assistant, localeKey))
+        (result.presetAssistants ?? []).map((assistant) => {
+          const option = assistantToOption(assistant, localeKey);
+          const problem = assistant.aelix_profile && aelixProfileProblem(assistant.aelix_profile, profiles, t);
+          // A member that could not start its session is refused here, where the reason can be shown.
+          if (problem) {
+            option.team_selectable = false;
+            option.team_block_reason = problem;
+          }
+          return option;
+        })
       ),
-    [result.presetAssistants, localeKey]
+    [result.presetAssistants, localeKey, profiles, t]
   );
   const filterByQuery = useMemo(
     () => (query: string) => {

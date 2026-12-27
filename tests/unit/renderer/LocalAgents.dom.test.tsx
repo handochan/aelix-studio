@@ -97,6 +97,7 @@ import AgentModalContent from '@renderer/components/settings/SettingsModal/conte
 import { SettingsViewModeProvider } from '@renderer/components/settings/SettingsModal/settingsViewContext';
 import { ipcBridge } from '@/common';
 import { MemoryRouter } from 'react-router-dom';
+import { SWRConfig } from 'swr';
 import { getBoundAssistants } from '@renderer/pages/settings/AgentSettings/BoundAssistants';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 
@@ -291,6 +292,45 @@ describe('LocalAgents', () => {
     fireEvent.click(screen.getByText('settings.agentManagement.localAgentsSetupLink'));
 
     expect(openExternalUrl).toHaveBeenCalledWith('https://github.com/iOfficeAI/AionUi/wiki/ACP-Setup');
+  });
+
+  it.each([
+    ['offers to turn an Aelix profile into an assistant', { aelix_profile: null }, 1],
+    ['offers no assistant from a profile when the host does not support it', {}, 0],
+  ])('%s', async (_case, support, buttons) => {
+    const ref = { name: 'reviewer', scope: 'user', revision: `sha256:${'1'.repeat(64)}` };
+    window.__studioNativeResources = {
+      request: async () => ({
+        ok: true,
+        data: { profiles: [{ ref, description: 'Reviews' }], diagnostics: [], nextCursor: null },
+      }),
+    };
+    vi.mocked(ipcBridge.assistants.list.invoke).mockResolvedValue([
+      {
+        id: 'bare:builtin-aelix',
+        agent_id: 'builtin-aelix',
+        source: 'generated',
+        name: 'Aelix',
+        ...support,
+      } as Assistant,
+    ]);
+    useManagedAgents.mockReturnValue({
+      agents: [{ ...makeAgents()[1], id: 'builtin-aelix', name: 'Aelix', backend: 'aelix' }],
+      revalidate: vi.fn(),
+      refreshCatalog: vi.fn(),
+    });
+    try {
+      render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <LocalAgents aelixProfiles={{ expanded: true, profile: null }} />
+        </SWRConfig>
+      );
+      await screen.findByTestId('aelix-profile-reviewer');
+      await waitFor(() => expect(screen.queryAllByTestId('aelix-profile-assistant-reviewer')).toHaveLength(buttons));
+    } finally {
+      delete window.__studioNativeResources;
+      vi.mocked(ipcBridge.assistants.list.invoke).mockResolvedValue([]);
+    }
   });
 
   it('binds assistants to managed agents by agent_id instead of runtime backend', () => {

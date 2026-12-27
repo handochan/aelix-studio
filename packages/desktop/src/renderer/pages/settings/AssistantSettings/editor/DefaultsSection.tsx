@@ -67,6 +67,8 @@ type DefaultsSectionProps = {
   handleSkillSelectionChange: (values: string[]) => void;
   selectedItemsLabel: (count: number) => string;
   autoDefaultOptionLabel: string;
+  /** Names the unset model and thought level when something else decides them, such as an Aelix profile. */
+  autoModelOptionLabel?: string;
   readonlySelectionSummary: (items: string[], emptyLabel: string) => string;
 };
 
@@ -103,12 +105,18 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
   handleSkillSelectionChange,
   selectedItemsLabel,
   autoDefaultOptionLabel,
+  autoModelOptionLabel = autoDefaultOptionLabel,
   readonlySelectionSummary,
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const canEditDefaultModelAndPermission = !isReadOnlyAssistant || isBuiltin;
   const canEditDefaultSkillsAndMcps = !isReadOnlyAssistant;
+  // Shown on the first row that remembers the last used value.
+  const modelIsRemembered = autoModelOptionLabel === autoDefaultOptionLabel;
+  const rememberHint = t('settings.assistantDefaultConfigHint', {
+    defaultValue: 'Remember last used only takes effect after this assistant has recorded a previous selection.',
+  });
   const hasFixedThoughtLevelValue =
     defaultThoughtLevelMode === 'fixed' &&
     defaultThoughtLevelValue &&
@@ -127,10 +135,7 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
         <ConfigRow
           icon={<LinkCloud theme='outline' size='14' />}
           label={t('settings.assistantDefaultModelLabel', { defaultValue: 'Model' })}
-          hint={t('settings.assistantDefaultConfigHint', {
-            defaultValue:
-              'Remember last used only takes effect after this assistant has recorded a previous selection.',
-          })}
+          hint={modelIsRemembered ? rememberHint : undefined}
         >
           <Select
             key={`assistant-default-model-${localeKey}`}
@@ -156,7 +161,7 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
             })}
             data-testid='select-assistant-default-model'
           >
-            <Select.Option value={AUTO_SELECT_VALUE}>{autoDefaultOptionLabel}</Select.Option>
+            <Select.Option value={AUTO_SELECT_VALUE}>{autoModelOptionLabel}</Select.Option>
             {modelOptions.map((option) => (
               <Select.Option key={`${localeKey}-${option.key}`} value={option.value} data-label={option.label}>
                 {option.description ? (
@@ -174,6 +179,7 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
         <ConfigRow
           icon={<Shield theme='outline' size='14' />}
           label={t('settings.assistantDefaultPermissionLabel', { defaultValue: 'Permission' })}
+          hint={modelIsRemembered ? undefined : rememberHint}
         >
           <Select
             key={`assistant-default-permission-${localeKey}-${defaultPermissionMode}`}
@@ -246,7 +252,7 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
               })}
               data-testid='select-assistant-default-thought-level'
             >
-              <Select.Option value={AUTO_SELECT_VALUE}>{autoDefaultOptionLabel}</Select.Option>
+              <Select.Option value={AUTO_SELECT_VALUE}>{autoModelOptionLabel}</Select.Option>
               {thoughtLevelOptions.map((option) => (
                 <Select.Option key={`${localeKey}-${option.value}`} value={option.value}>
                   {option.description ? (

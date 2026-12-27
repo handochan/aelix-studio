@@ -6,12 +6,16 @@
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
+import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
+import { aelixAssistant, installProfileHelper, REVIEWER } from '../../runtime/aelixProfiles/helper';
 
 const createTeamInvokeMock = vi.fn();
 const resolveDefaultTeamAgentModelMock = vi.fn();
 const messageErrorMock = vi.fn();
+/** Assistants that follow an Aelix profile, for the tests that need one. */
+let profileAssistants: Assistant[] = [];
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
@@ -36,11 +40,12 @@ vi.mock('react-i18next', () => ({
 
 vi.mock('@renderer/hooks/context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'user-1' } }),
+  onUserChange: () => () => undefined,
 }));
 
 vi.mock('@renderer/pages/conversation/hooks/useConversationAssistants', () => ({
   useConversationAssistants: () => ({
-    presetAssistants: assistants(),
+    presetAssistants: [...assistants(), ...profileAssistants],
   }),
 }));
 
@@ -128,6 +133,40 @@ describe('TeamCreateModal', () => {
     resolveDefaultTeamAgentModelMock.mockReset();
     resolveDefaultTeamAgentModelMock.mockResolvedValue(undefined);
     messageErrorMock.mockReset();
+  });
+
+  it.each([
+    ['limits its tools', { profile: { tools: ['read'] } }, 1],
+    ['is made for Teams', { profile: { tools: ['read', 'aionui-team__team_send_message'] } }, 0],
+    ['does not limit its tools', { profile: { tools: null } }, 0],
+  ])('says what a leader cannot do when its profile %s, and keeps the choice open', async (_case, changes, notes) => {
+    profileAssistants = [aelixAssistant({ aelix_profile: REVIEWER })];
+    const helper = installProfileHelper([REVIEWER]);
+    helper.state.changes = changes;
+    try {
+      render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <TeamCreateModal visible onClose={vi.fn()} onCreated={vi.fn()} />
+        </SWRConfig>
+      );
+      expect(screen.queryByTestId('team-create-leader-note')).not.toBeInTheDocument();
+      const option = await screen.findByTestId('team-create-agent-option-assistant-reviewer');
+      fireEvent.click(option);
+
+      await waitFor(() =>
+        expect(helper.request).toHaveBeenCalledWith(expect.objectContaining({ action: 'profiles/show' }))
+      );
+      await waitFor(() => expect(screen.queryAllByTestId('team-create-leader-note')).toHaveLength(notes));
+      if (notes > 0) {
+        expect(screen.getByTestId('team-create-leader-note')).toHaveTextContent(
+          'settings.aelixNative.profiles.withoutTeamTools'
+        );
+      }
+      expect(option).toBeEnabled();
+    } finally {
+      profileAssistants = [];
+      delete window.__studioNativeResources;
+    }
   });
 
   it('keeps blocked assistants visible and prevents selecting them', () => {

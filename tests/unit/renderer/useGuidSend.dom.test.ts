@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { Message } from '@arco-design/web-react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BackendHttpError } from '@/common/adapter/httpBridge';
 import type { IMcpServer } from '@/common/config/storage';
 import { useGuidSend, type GuidSendDeps } from '@/renderer/pages/guid/hooks/useGuidSend';
 
@@ -119,6 +120,50 @@ describe('useGuidSend', () => {
     await act(() => result.current.handleSend());
     expect(createConversationInvokeMock).not.toHaveBeenCalled();
     expect(deps.setInput).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and says why while the profile of the assistant changed or is gone', async () => {
+    const deps = { ...createDeps(), modelSelectionHint: 'Pick a model first', profileHint: 'The profile changed' };
+    vi.mocked(Message.warning).mockClear();
+    const { result } = renderHook(() => useGuidSend(deps));
+    expect(result.current.isButtonDisabled).toBe(true);
+    act(() => result.current.sendMessageHandler());
+    expect(Message.warning).toHaveBeenCalledExactlyOnceWith('The profile changed');
+    await act(() => result.current.handleSend());
+    expect(createConversationInvokeMock).not.toHaveBeenCalled();
+    expect(deps.setInput).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the profile that refused the start',
+      { kind: 'profile_unavailable', profile: 'reviewer' },
+      'conversation.agentError.codes.USER_AGENT_OPERATION_REFUSED.profileUnavailable',
+    ],
+    ['the failed model switch otherwise', undefined, 'agent.model.switchFailed'],
+  ])('names %s when the first session does not open with the picked model', async (_case, data, message) => {
+    const deps = { ...createDeps(), selectedBuiltinAelix: true, selectedAcpModel: 'fixture/chosen' };
+    ensureRuntimeMock.mockRejectedValue(
+      data
+        ? new BackendHttpError({
+            method: 'POST',
+            path: '/api/conversations/conv-1/runtime/ensure',
+            status: 502,
+            body: {
+              code: 'USER_AGENT_OPERATION_REFUSED',
+              error: 'The agent refused this operation',
+              details: { protocol_code: -32004, data },
+            },
+          })
+        : new Error('no reply')
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(Message.error).mockClear();
+    const { result } = renderHook(() => useGuidSend(deps));
+    act(() => result.current.sendMessageHandler());
+    await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith(message));
+    expect(deps.setInput).not.toHaveBeenCalled();
+    expect(deps.navigate).not.toHaveBeenCalled();
   });
 
   it('blocks the queued first prompt when ACP only advertises a fallback model', async () => {

@@ -217,6 +217,25 @@ describe('usePresetAssistantInfo', () => {
     }
   });
 
+  it('gives the user’s own assistant on Aelix the Aelix mark until it has an avatar', () => {
+    useSWRMock.mockReturnValue({ data: [], isLoading: false });
+    TEST_LOGOS.aelix = 'data:image/svg+xml;charset=utf-8,aelix-mark';
+    const conversationOf = (avatar: string) =>
+      ({
+        ...makeConversation({ agent_id: 'builtin-aelix', assistant_id: 'assistant-reviewer' }),
+        assistant: { id: 'assistant-reviewer', source: 'user', name: 'Aelix · reviewer', avatar, backend: 'aelix' },
+      }) as TChatConversation;
+    try {
+      const { result } = renderHook(() => usePresetAssistantInfo(conversationOf('')));
+      expect(result.current.info).toMatchObject({ logo: TEST_LOGOS.aelix, isEmoji: false, isFallback: false });
+
+      const own = renderHook(() => usePresetAssistantInfo(conversationOf('🔎')));
+      expect(own.result.current.info).toMatchObject({ logo: '🔎', isEmoji: true });
+    } finally {
+      delete TEST_LOGOS.aelix;
+    }
+  });
+
   it('restores local absolute assistant snapshot avatars from the backend assistant catalog', () => {
     useSWRMock.mockImplementation((key: unknown) => {
       if (key === 'assistants.list') {

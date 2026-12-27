@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NativeResourcesService } from './service.js';
 import fixture from './studio-7-d16-v1.json';
 import baseline from '../../../../../scripts/studio-preview/baseline.json';
+import sessionProfile from '../../../../../tests/fixtures/studio-146-session-profile-v1.json';
 
 const cases = new Map(fixture.map((entry) => [entry.id, entry]));
 function resolveRefs(value: unknown): unknown {
@@ -31,6 +32,9 @@ function resolveRefs(value: unknown): unknown {
 }
 const command = (id: string) => resolveRefs(cases.get(id)!.command) as Record<string, unknown>;
 const reply = (id: string) => resolveRefs(cases.get(id)!.reply) as { ok: boolean; data?: Record<string, unknown> };
+/** The revision of a bundled profile, which does not depend on where the app is installed. */
+const bundledRevision = (source: string, content: Buffer | string) =>
+  'sha256:' + createHash('sha256').update(`studio-profile/1\0bundled\0${source}\0`).update(content).digest('hex');
 const mockSpawn = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -151,6 +155,13 @@ describe('D16 global resources service', () => {
     expect(createHash('sha256').update(body).digest('hex')).toBe(
       'a35b7a631f9441701f5211d2dd503c6d19e1a00ee49547b8be133e999b4f46c2'
     );
+  });
+
+  it('agrees with ACP on the revision of a bundled profile', () => {
+    // Assistants store the revision of this helper and ACP compares it with its own (aelix-acp#85). The
+    // vector is shared; the pinned native suite below holds the helper to the same rule.
+    const { source, rawUtf8, ref } = sessionProfile.bundledProfile;
+    expect(bundledRevision(source, rawUtf8)).toBe(ref.revision);
   });
 
   it('keeps the opaque runtime ID stable across settings writes and changes it for a new root or runtime', async () => {
@@ -798,6 +809,35 @@ describe.skipIf(!nativeSource)('isolated pinned native end-to-end', () => {
       });
     }
   }, 90000);
+
+  it('identifies bundled profiles by their place in the bundle, as ACP does', async () => {
+    const { profiles } = (await current({ action: 'profiles/list', limit: 100 })) as {
+      profiles: { ref: { name: string; scope: string; revision: string } }[];
+    };
+    const bundled = profiles.map(({ ref }) => ref).filter(({ scope }) => scope === 'bundled');
+    expect(bundled.map(({ name }) => name)).toEqual(['explorer', 'general-purpose']);
+    const directory = path.join(
+      path.resolve(nativeSource!),
+      'packages/aelix-coding-agent/src/aelix_coding_agent/agents/builtin'
+    );
+    for (const { name, revision } of bundled) {
+      const content = await readFile(path.join(directory, `${name}.md`));
+      expect(revision).toBe(bundledRevision(`bundled:agents/${name}.md`, content));
+    }
+  });
+
+  it('shows the whole prompt of a profile, not only its beginning', async () => {
+    const prompt = `${'Read the diff first. \u{1F50E}\n'.repeat(3000)}Then run the deploy script.`;
+    await writeFile(
+      path.join(agent, 'agents', 'long.md'),
+      `---\nname: long\ndescription: Long prompt\n---\n${prompt}\n`
+    );
+    const { profile } = (await current({ action: 'profiles/show', name: 'long' })) as {
+      profile: { promptPreview: string; promptTruncated: boolean };
+    };
+    expect(profile.promptPreview.trim()).toBe(prompt);
+    expect(profile.promptTruncated).toBe(false);
+  });
 
   it.each(['tool', 'linked tool', 'mcp'])(
     'rejects a stale %s write after an already-held CLI lock lets its owner commit',

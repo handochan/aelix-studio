@@ -260,6 +260,28 @@ describe('GuidActionRow send gating', () => {
   });
 });
 
+describe('GuidActionRow model of an Aelix profile', () => {
+  it('says in the mobile sheet that the profile sets the model until the user picks one', () => {
+    environment.isMobile = true;
+    const currentAcpCachedModelInfo = {
+      current_model_id: null,
+      current_model_label: null,
+      available_models: [{ id: 'fixture/one', label: 'Loopback one' }],
+    };
+    const { unmount } = renderActionRow({ currentAcpCachedModelInfo, unpickedModelLabel: 'Set by the profile' });
+    expect(screen.getByTestId('model')).toHaveAttribute('data-meta', 'Set by the profile');
+    unmount();
+
+    renderActionRow({
+      currentAcpCachedModelInfo,
+      unpickedModelLabel: 'Set by the profile',
+      selectedAcpModel: 'fixture/one',
+    });
+    expect(screen.getByTestId('model')).toHaveAttribute('data-meta', 'Loopback one');
+    environment.isMobile = false;
+  });
+});
+
 describe('GuidActionRow skill/MCP submenu search', () => {
   beforeEach(() => {
     vi.clearAllMocks();

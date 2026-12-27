@@ -8,7 +8,7 @@ import {
   buildAgentRuntimeThoughtLevelOption,
 } from '@/renderer/utils/model/agentRuntimeCatalog';
 import type { AgentModeOption } from '@/renderer/utils/model/agentTypes';
-import { useAgentLogos, resolveAgentAvatar } from '@/renderer/utils/model/agentLogo';
+import { useAgentLogos, resolveAgentAvatar, resolveRuntimeAssistantAvatar } from '@/renderer/utils/model/agentLogo';
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
 import type { AvailableBackend } from './types';
 import { filterAssistantEditorBackends } from './assistantUtils';
@@ -19,7 +19,8 @@ import { Info, Robot } from '@icon-park/react';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
+import { BUILTIN_AELIX_AGENT_ID, isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
+import AelixProfileField from './editor/AelixProfileField';
 import IdentitySection from './editor/IdentitySection';
 import PromptsSection from './editor/PromptsSection';
 import DefaultsSection from './editor/DefaultsSection';
@@ -340,6 +341,23 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
       return <span className='text-20px'>{editAvatar}</span>;
     }
 
+    // The same fallback as in the assistant lists, such as the Aelix mark.
+    const agentAvatar = resolveRuntimeAssistantAvatar(agentLogos, {
+      source: activeAssistant?.source ?? 'user',
+      agent_id: editAgent,
+      runtime: availableBackends.find(({ id }) => id === editAgent)?.runtimeKey,
+    });
+    if (agentAvatar.kind === 'image') {
+      return (
+        <ThemedLogo
+          src={agentAvatar.value}
+          alt=''
+          className='object-contain'
+          style={{ width: 24, height: 24, color: 'var(--text-primary)' }}
+        />
+      );
+    }
+
     return <Robot theme='outline' size={20} />;
   };
 
@@ -532,6 +550,14 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
             </div>
           </div>
         </div>
+        {agent.profile && editAgent === BUILTIN_AELIX_AGENT_ID && !isIdentityLocked ? (
+          <AelixProfileField
+            value={agent.profile.value}
+            opened={agent.profile.opened}
+            onChange={agent.profile.setValue}
+            getPopupContainer={getEditorSelectPopupContainer}
+          />
+        ) : null}
       </div>
 
       <DefaultsSection
@@ -569,6 +595,7 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
         handleSkillSelectionChange={handleSkillSelectionChange}
         selectedItemsLabel={selectedItemsLabel}
         autoDefaultOptionLabel={autoDefaultOptionLabel}
+        autoModelOptionLabel={agent.profile?.value ? t('settings.aelixNative.assistantProfile.fromProfile') : undefined}
         readonlySelectionSummary={readonlySelectionSummary}
       />
 

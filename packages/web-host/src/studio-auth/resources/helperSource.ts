@@ -258,7 +258,9 @@ def profiles(command, content):
         if parsed is None or parsed.name != original.name:
             diagnostics.append(diagnostic("invalid-profile", source=source(path, original.scope)))
             continue
-        prefix = "\0".join(("studio-profile/1", parsed.scope, actual.as_uri(), "")).encode()
+        # Where the app is installed is no part of a bundled profile. ACP computes the same (aelix-acp#85).
+        place = "bundled:agents/" + path.name if parsed.scope == "bundled" else actual.as_uri()
+        prefix = "\0".join(("studio-profile/1", parsed.scope, place, "")).encode()
         ref = dict(name=parsed.name, scope=parsed.scope, revision="sha256:" + hashlib.sha256(prefix + raw).hexdigest())
         if name is None:
             rows.append(dict(ref=ref, description=parsed.description))
@@ -274,10 +276,9 @@ def profiles(command, content):
                 if item.is_relative_to(path.parent) and item != path.parent else display_name(item.name)
                 for item in items
             ]
-        prompt = parsed.body.encode()[:8192].decode("utf-8", errors="ignore")
         return dict(profile=dict(
             ref=ref, source=source(path, parsed.scope), description=parsed.description,
-            promptMode=parsed.system_prompt, promptPreview=prompt, promptTruncated=prompt != parsed.body,
+            promptMode=parsed.system_prompt, promptPreview=parsed.body, promptTruncated=False,
             provider=parsed.provider, model=parsed.model, tools=parsed.tools, skills=paths(parsed.skills),
             approvalMode=parsed.approval_mode,
             policy=dict(builtinTools=parsed.builtin_tools, excludeTools=parsed.exclude_tools,

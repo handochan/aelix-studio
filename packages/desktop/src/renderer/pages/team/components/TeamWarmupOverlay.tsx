@@ -8,6 +8,7 @@ import React from 'react';
 import { Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
+import { useProfileProblemOf } from '@/renderer/hooks/assistant/useAelixProfiles';
 import type { TeamWarmupMemberState, TeamWarmupPhase } from '../hooks/useTeamWarmup';
 import TeamAgentIdentity from './TeamAgentIdentity';
 
@@ -53,19 +54,25 @@ export function simplifyWarmupError(raw: string | undefined): string | undefined
 
 const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, colorOf, onRetry }) => {
   const { t } = useTranslation();
-  if (phase === 'ready') return null;
-
   const isFailure = phase === 'error';
+  const profileProblemOf = useProfileProblemOf(isFailure);
+  if (phase === 'ready') return null;
 
   // 收集**所有**失败成员（后端并发重建可能同时报多个 failed，各带自己的 error）。
   // 按 assistants 顺序（Leader 在前）稳定排序，便于逐行展示。
   const failedMembers = assistants
     .filter((a) => runtimeStatus.get(a.slot_id)?.status === 'failed')
-    .map((a) => ({ assistant: a, error: runtimeStatus.get(a.slot_id)?.error }));
+    .map((a) => ({
+      assistant: a,
+      // What the host reported, and what is wrong with the member's profile. Either can be the cause.
+      reason: [simplifyWarmupError(runtimeStatus.get(a.slot_id)?.error), profileProblemOf(a.assistant_id)]
+        .filter(Boolean)
+        .join('\n'),
+    }));
   // 取不到任何 failed 时，回退到 Leader 作为单个失败对象。
   const fallbackLeader = assistants.find((a) => a.role === 'leader');
   if (failedMembers.length === 0 && fallbackLeader) {
-    failedMembers.push({ assistant: fallbackLeader, error: undefined });
+    failedMembers.push({ assistant: fallbackLeader, reason: '' });
   }
   const isMulti = failedMembers.length > 1;
   const single = failedMembers[0];
@@ -169,20 +176,19 @@ const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, 
                       {m.assistant.assistant_name}
                       {m.assistant.role === 'leader' ? t('team.warmup.leaderSuffix', { defaultValue: ' (Lead)' }) : ''}
                     </span>
-                    <span className='min-w-0 break-words' style={{ color: 'var(--danger)' }}>
-                      {simplifyWarmupError(m.error) ??
-                        t('team.warmup.unknownError', { defaultValue: 'failed to start' })}
+                    <span className='min-w-0 whitespace-pre-line break-words' style={{ color: 'var(--danger)' }}>
+                      {m.reason || t('team.warmup.unknownError', { defaultValue: 'failed to start' })}
                     </span>
                   </div>
                 ))}
               </div>
-            ) : single?.error ? (
+            ) : single?.reason ? (
               <div
                 data-testid='team-warmup-error'
-                className='max-w-320px max-h-64px overflow-y-auto text-11px leading-relaxed text-start rounded-6px px-10px py-6px'
+                className='max-w-320px max-h-96px overflow-y-auto whitespace-pre-line text-11px leading-relaxed text-start rounded-6px px-10px py-6px'
                 style={{ background: 'color-mix(in srgb, var(--danger) 8%, var(--bg-base))', color: 'var(--danger)' }}
               >
-                {simplifyWarmupError(single.error)}
+                {single.reason}
               </div>
             ) : null}
             <div className='text-12px text-t-tertiary text-center leading-relaxed'>

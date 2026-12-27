@@ -246,10 +246,12 @@ const GENERATED_ASSISTANT_PREFIX = 'bare:';
  * A generated assistant is its agent's own entry. The host keeps data and remote URL
  * icons on the agent but omits them from assistant avatars, so a generated assistant
  * without a usable avatar shows its agent's catalog icon (for example the Aelix mark
- * that native Aelix agents store).
+ * that native Aelix agents store). Any other assistant on Aelix, such as one that follows
+ * a profile, wears the Aelix mark too, as it does in the assistant lists.
  */
-function resolveGeneratedAssistantAgentLogo(conversation: TChatConversation, logos: AgentLogoMap): string | null {
+function resolveAssistantAgentLogo(conversation: TChatConversation, logos: AgentLogoMap): string | null {
   const assistant = conversation.assistant;
+  if (assistant?.backend === 'aelix') return resolveAgentLogo(logos, { backend: assistant.backend });
   if (assistant?.source !== 'generated') return null;
   const extraAgentId = (conversation.extra as { agent_id?: unknown } | undefined)?.agent_id;
   const agentId =
@@ -341,7 +343,7 @@ export function usePresetAssistantInfo(conversation: TChatConversation | undefin
       }
 
       const info = buildPresetInfoFromConversationAssistant(conversation.assistant);
-      const agentLogo = info.isFallback ? resolveGeneratedAssistantAgentLogo(conversation, logos) : null;
+      const agentLogo = info.isFallback ? resolveAssistantAgentLogo(conversation, logos) : null;
       return {
         info: agentLogo ? { ...info, logo: agentLogo, isEmoji: false, isFallback: false } : info,
         isLoading: false,

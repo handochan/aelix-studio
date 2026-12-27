@@ -1998,6 +1998,9 @@
       "model": "模型",
       "tools": "工具",
       "skills": "技能",
+      "delegatesTo": "可委派给",
+      "allProfiles": "所有已启用的配置档案",
+      "withoutTeamTools": "配置档案 {{profile}} 限制了工具，因此该助手在团队中无法向成员发送消息或添加成员。如有需要，请为团队使用单独的配置档案。",
       "approvalMode": "委派审批",
       "promptMode": "提示词模式",
       "prompt": "提示词",
@@ -2030,6 +2033,33 @@
       "savedValueDiffers": "已保存的值与您的选择不同",
       "nativeMismatch": "Aelix 报告了差异",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "配置档案",
+      "none": "不使用配置档案",
+      "hint": "新会话会使用此配置档案启动。其设置只保存在配置档案文件中，请使用 Aelix CLI 编辑。",
+      "badge": "配置档案 · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "配置档案或 Aelix 默认值",
+      "create": "创建助手",
+      "createNamed": "用 {{profile}} 创建助手",
+      "createFailed": "无法创建助手。请重新加载列表后重试。",
+      "open": "打开助手",
+      "openNamed": "打开使用 {{profile}} 的助手",
+      "changed": "为此助手选择配置档案 {{profile}} 之后，它已更改。请先查看并使用新版本，然后才能开始新会话。",
+      "updated": "Studio 更新后，配置档案 {{profile}} 已更改。请先查看并使用新版本，然后才能开始新会话。",
+      "missing": "Aelix 找不到配置档案 {{profile}}。它可能已被重命名或删除，或者文件有错误。请恢复它，或为此助手选择其他配置档案。",
+      "unknown": "无法读取配置档案列表，因此无法判断 {{profile}} 是否已更改。会话开始时 Aelix 会进行检查。",
+      "listFailed": "无法读取配置档案列表，因此现在无法选择配置档案。",
+      "extensions": "配置档案 {{profile}} 会加载自己的扩展，因此无法用它开始会话。请从配置档案中移除这些扩展，或选择其他配置档案。",
+      "teamOnly": "配置档案 {{profile}} 指定了团队工具，因此无法用它在团队之外开始会话。请仅在团队中使用它，并为其他会话使用单独的配置档案。",
+      "unusable": "Aelix 无法在会话中使用配置档案 {{profile}}，例如它指定了未知的工具，或会加载自己的扩展。请检查该配置档案，或为此助手选择其他配置档案。",
+      "shadowed": "此项目有自己的同名配置档案 {{profile}}，因此 Aelix 不会使用此助手所用的配置档案。请重命名项目中的配置档案，或在其他文件夹中开始会话。如果刚刚恢复了配置档案，请重新检查。",
+      "outdated": "此会话是在更改助手的配置档案之前创建的。请开始新会话，以使用助手当前的配置档案。",
+      "useNew": "使用新版本",
+      "saveToUse": "保存助手后，新会话将使用此版本。",
+      "showSettings": "查看其设置",
+      "hideSettings": "隐藏其设置"
     }
   }
 }

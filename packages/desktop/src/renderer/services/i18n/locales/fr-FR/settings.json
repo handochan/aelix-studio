@@ -1997,6 +1997,9 @@
       "model": "Modèle",
       "tools": "Outils",
       "skills": "Compétences",
+      "delegatesTo": "Peut déléguer à",
+      "allProfiles": "Tous les profils activés",
+      "withoutTeamTools": "Le profil {{profile}} limite ses outils. Dans une équipe, l'assistant ne peut donc ni écrire à des membres ni en ajouter. Si nécessaire, utilisez un autre profil pour les équipes.",
       "approvalMode": "Approbation déléguée",
       "promptMode": "Mode de prompt",
       "prompt": "Prompt",
@@ -2029,6 +2032,33 @@
       "savedValueDiffers": "la valeur enregistrée diffère de votre choix",
       "nativeMismatch": "Aelix a signalé une différence",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Aucun profil",
+      "hint": "Les nouvelles conversations démarrent avec ce profil. Ses réglages restent dans le fichier du profil, que vous modifiez avec Aelix CLI.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Profil ou valeur par défaut d'Aelix",
+      "create": "Créer un assistant",
+      "createNamed": "Créer un assistant à partir de {{profile}}",
+      "createFailed": "Impossible de créer l'assistant. Rechargez la liste et réessayez.",
+      "open": "Ouvrir l'assistant",
+      "openNamed": "Ouvrir l'assistant de {{profile}}",
+      "changed": "Le profil {{profile}} a changé après avoir été choisi pour cet assistant. De nouvelles conversations pourront démarrer une fois la nouvelle version vérifiée et adoptée.",
+      "updated": "Une mise à jour de Studio a changé le profil {{profile}}. De nouvelles conversations pourront démarrer une fois la nouvelle version vérifiée et adoptée.",
+      "missing": "Aelix ne trouve pas le profil {{profile}}. Il a été renommé ou supprimé, ou son fichier contient une erreur. Restaurez-le ou choisissez un autre profil pour cet assistant.",
+      "unknown": "La liste des profils n'a pas pu être lue. Impossible de savoir si {{profile}} a changé. Aelix le vérifie au démarrage d'une conversation.",
+      "listFailed": "La liste des profils n'a pas pu être lue. Aucun profil ne peut être choisi pour le moment.",
+      "extensions": "Impossible de démarrer une conversation avec le profil {{profile}}, car il charge ses propres extensions. Retirez-les du profil ou choisissez-en un autre.",
+      "teamOnly": "Le profil {{profile}} indique les outils d'équipe. Aucune conversation ne peut donc démarrer avec lui hors d'une équipe. Utilisez-le uniquement dans des équipes, et un autre profil pour les autres conversations.",
+      "unusable": "Aelix ne peut pas utiliser le profil {{profile}} dans une conversation, par exemple parce qu'il indique un outil inconnu ou charge ses propres extensions. Vérifiez le profil ou choisissez-en un autre pour cet assistant.",
+      "shadowed": "Ce projet a son propre profil nommé {{profile}}. Aelix n'utilise donc pas celui de cet assistant. Renommez le profil du projet ou démarrez la conversation dans un autre dossier. Si vous venez de restaurer le profil, vérifiez à nouveau.",
+      "outdated": "Cette conversation a été créée avant le changement de profil de l'assistant. Démarrez une nouvelle conversation pour utiliser le profil actuel de l'assistant.",
+      "useNew": "Utiliser la nouvelle version",
+      "saveToUse": "Enregistrez l'assistant pour que les nouvelles conversations utilisent cette version.",
+      "showSettings": "Afficher ses réglages",
+      "hideSettings": "Masquer ses réglages"
     }
   }
 }

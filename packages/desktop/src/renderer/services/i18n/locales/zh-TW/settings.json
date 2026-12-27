@@ -1999,6 +1999,9 @@
       "model": "模型",
       "tools": "工具",
       "skills": "技能",
+      "delegatesTo": "可委派給",
+      "allProfiles": "所有已啟用的設定檔",
+      "withoutTeamTools": "設定檔 {{profile}} 限制了工具，因此該助理在團隊中無法向成員傳送訊息或新增成員。如有需要，請為團隊使用另外的設定檔。",
       "approvalMode": "委派核准",
       "promptMode": "提示詞模式",
       "prompt": "提示詞",
@@ -2031,6 +2034,33 @@
       "savedValueDiffers": "已儲存的值與您的選擇不同",
       "nativeMismatch": "Aelix 回報了差異",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "設定檔",
+      "none": "不使用設定檔",
+      "hint": "新對話會使用此設定檔啟動。其設定只保存在該檔案中，請使用 Aelix CLI 編輯。",
+      "badge": "設定檔 · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "設定檔或 Aelix 預設值",
+      "create": "建立助理",
+      "createNamed": "用 {{profile}} 建立助理",
+      "createFailed": "無法建立助理。請重新載入清單後再試一次。",
+      "open": "開啟助理",
+      "openNamed": "開啟使用 {{profile}} 的助理",
+      "changed": "為此助理選擇設定檔 {{profile}} 之後，它已變更。請先檢視並使用新版本，才能開始新對話。",
+      "updated": "Studio 更新後，設定檔 {{profile}} 已變更。請先檢視並使用新版本，才能開始新對話。",
+      "missing": "Aelix 找不到設定檔 {{profile}}。它可能已重新命名或刪除，或者檔案有錯誤。請還原它，或為此助理選擇其他設定檔。",
+      "unknown": "無法讀取設定檔清單，因此無法判斷 {{profile}} 是否已變更。對話開始時 Aelix 會進行檢查。",
+      "listFailed": "無法讀取設定檔清單，因此目前無法選擇設定檔。",
+      "extensions": "設定檔 {{profile}} 會載入自己的擴充，因此無法用它開始對話。請從設定檔中移除這些擴充，或選擇其他設定檔。",
+      "teamOnly": "設定檔 {{profile}} 指定了團隊工具，因此無法用它在團隊之外開始對話。請僅在團隊中使用它，並為其他對話使用另外的設定檔。",
+      "unusable": "Aelix 無法在對話中使用設定檔 {{profile}}，例如它指定了未知的工具，或會載入自己的擴充。請檢查該設定檔，或為此助理選擇其他設定檔。",
+      "shadowed": "此專案有自己的同名設定檔 {{profile}}，因此 Aelix 不會使用此助理所用的設定檔。請重新命名專案中的設定檔，或在其他資料夾中開始對話。如果剛剛還原了設定檔，請重新檢查。",
+      "outdated": "此對話是在變更助理的設定檔之前建立的。請開始新對話，以使用助理目前的設定檔。",
+      "useNew": "使用新版本",
+      "saveToUse": "儲存助理後，新對話將使用此版本。",
+      "showSettings": "檢視其設定",
+      "hideSettings": "隱藏其設定"
     }
   }
 }

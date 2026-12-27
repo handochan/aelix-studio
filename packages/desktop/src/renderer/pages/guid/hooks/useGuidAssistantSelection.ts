@@ -6,9 +6,11 @@
 
 import {
   assistantRuntimeKey,
+  BUILTIN_AELIX_AGENT_ID,
   canStartAssistantConversation,
   isAionrsAssistant,
   isBuiltinAelixAssistant,
+  startsBuiltinAelix,
   type Assistant,
 } from '@/common/types/agent/assistantTypes';
 import { configService } from '@/common/config/configService';
@@ -118,16 +120,25 @@ export function pickDefaultAssistantSelectionKey(assistants: Assistant[]): strin
   return preferred?.id ?? null;
 }
 
-/** Whether this page would choose `candidate` (preselected, saved, or default) if it were available. */
-function wouldSelect(candidate: Assistant, assistants: Assistant[], preselectAssistantId?: string): boolean {
-  const available = assistants.map((assistant) =>
-    assistant.id === candidate.id ? { ...assistant, agent_status: 'online' as const } : assistant
+/** What this page chooses: the assistant the user asked for, the last used one, or the default. */
+function preferredAssistantSelectionKey(assistants: Assistant[], requestedAssistantId?: string): string | null {
+  return (
+    resolveAssistantSelectionKey(requestedAssistantId, assistants) ??
+    readPersistedGuidAssistantSelectionKey(assistants) ??
+    pickDefaultAssistantSelectionKey(assistants)
   );
-  const preferred =
-    resolveAssistantSelectionKey(preselectAssistantId, available) ??
-    readPersistedGuidAssistantSelectionKey(available) ??
-    pickDefaultAssistantSelectionKey(available);
-  return preferred === candidate.id;
+}
+
+/** Plain Aelix and every other assistant on it. They share its state, but each can be switched off. */
+const runsBuiltinAelix = ({ agent_id }: Assistant): boolean => agent_id === BUILTIN_AELIX_AGENT_ID;
+
+/** Whether this page would choose an assistant that runs builtin Aelix if Aelix were available. */
+function wouldSelectBuiltinAelix(assistants: Assistant[], requestedAssistantId?: string): boolean {
+  const available = assistants.map((assistant) =>
+    runsBuiltinAelix(assistant) ? { ...assistant, agent_status: 'online' as const } : assistant
+  );
+  const preferred = preferredAssistantSelectionKey(available, requestedAssistantId);
+  return available.some((assistant) => assistant.id === preferred && runsBuiltinAelix(assistant));
 }
 
 type UseGuidAssistantSelectionOptions = {
@@ -149,6 +160,10 @@ export const useGuidAssistantSelection = ({
   const managedAgentRuntimeCatalog = useManagedAgentRuntimeCatalog();
   const explicitModelAssistantRef = useRef<string | null>(null);
   const userPickedAssistantRef = useRef(false);
+  // The page drops the request from its navigation state right after the first render, which can be
+  // before the assistants were read. It stays the choice until the user picks another assistant.
+  const requestedAssistantIdRef = useRef<string | undefined>(undefined);
+  if (preselectAssistantId || resetAssistant) requestedAssistantIdRef.current = preselectAssistantId;
 
   const setSelectedMode = useCallback(
     (mode: React.SetStateAction<string>, _options?: { persistPreference?: boolean }) => {
@@ -186,6 +201,7 @@ export const useGuidAssistantSelection = ({
       const normalizedId = resolveAssistantSelectionKey(assistantId, assistants);
       if (!normalizedId) return;
       userPickedAssistantRef.current = true;
+      requestedAssistantIdRef.current = undefined;
       _setSelectedAssistantId(normalizedId);
       persistGuidAssistantSelectionKey(normalizedId);
     },
@@ -201,7 +217,7 @@ export const useGuidAssistantSelection = ({
 
   useLayoutEffect(() => {
     if (!resetHandledRef.current && assistants.length > 0) {
-      const resolvedPreselect = resolveAssistantSelectionKey(preselectAssistantId, assistants);
+      const resolvedPreselect = resolveAssistantSelectionKey(requestedAssistantIdRef.current, assistants);
       if (resolvedPreselect) {
         resetHandledRef.current = true;
         _setSelectedAssistantId(resolvedPreselect);
@@ -224,16 +240,17 @@ export const useGuidAssistantSelection = ({
     }
   }, [assistants, locationKey, preselectAssistantId, resetAssistant, selectedAssistantIdState]);
 
-  // One failed session (even a transient network error) leaves Aelix offline until a probe.
-  // Probe once per visit when Aelix would be the choice; the probe records a non-session
-  // verdict, so a still-broken Aelix is not probed again.
+  // One failed session (even a transient network error) leaves Aelix offline until a probe, and with it
+  // every assistant that runs on it. Probe once per visit when one of them would be the choice; the
+  // probe records a non-session verdict, so a still-broken Aelix is not probed again.
   const aelixRecheckStartedRef = useRef(false);
   const [aelixProbed, setAelixProbed] = useState(false);
   useEffect(() => {
     if (aelixRecheckStartedRef.current) return;
-    const aelix = assistants.find(isBuiltinAelixAssistant);
-    if (!aelix || aelix.enabled === false || aelix.agent_status !== 'offline') return;
-    if (!wouldSelect(aelix, assistants, preselectAssistantId)) return;
+    const offline = assistants.some(
+      (assistant) => runsBuiltinAelix(assistant) && assistant.enabled !== false && assistant.agent_status === 'offline'
+    );
+    if (!offline || !wouldSelectBuiltinAelix(assistants, requestedAssistantIdRef.current)) return;
     aelixRecheckStartedRef.current = true;
     void recheckAelixAfterSessionFailure()
       .catch(() => false)
@@ -242,13 +259,17 @@ export const useGuidAssistantSelection = ({
       });
   }, [assistants, preselectAssistantId]);
 
-  // Restore Aelix as the choice once the refreshed list shows it, unless the user picked another.
+  // Once the refreshed list shows Aelix again, choose as if it had been available from the start,
+  // unless the user picked another assistant meanwhile. An assistant that follows a profile must
+  // never turn into plain Aelix or another agent here.
   useLayoutEffect(() => {
     if (!aelixProbed) return;
-    const aelix = assistants.find(isBuiltinAelixAssistant);
-    if (!aelix || !canStartAssistantConversation(aelix)) return;
+    if (!assistants.some((assistant) => runsBuiltinAelix(assistant) && canStartAssistantConversation(assistant)))
+      return;
     setAelixProbed(false);
-    if (!userPickedAssistantRef.current) _setSelectedAssistantId(aelix.id);
+    if (!userPickedAssistantRef.current) {
+      _setSelectedAssistantId(preferredAssistantSelectionKey(assistants, requestedAssistantIdRef.current));
+    }
   }, [aelixProbed, assistants]);
 
   const selectedAssistant = useMemo(
@@ -268,14 +289,17 @@ export const useGuidAssistantSelection = ({
         : undefined,
     [managedAgentRuntimeCatalog, selectedAssistant?.agent_id]
   );
-  const cachedAgentRuntimeModelInfo = useMemo(
-    () => buildAgentRuntimeModelInfo(selectedManagedAgentRuntimeCatalog),
-    [selectedManagedAgentRuntimeCatalog]
-  );
+  // The runtime catalog reports the last session's model and thinking level. A profile brings its
+  // own, so nothing is shown or sent for them until the user picks a model.
+  const followsProfile = Boolean(selectedAssistant?.aelix_profile);
+  const cachedAgentRuntimeModelInfo = useMemo(() => {
+    const info = buildAgentRuntimeModelInfo(selectedManagedAgentRuntimeCatalog);
+    return info && followsProfile ? { ...info, current_model_id: null, current_model_label: null } : info;
+  }, [followsProfile, selectedManagedAgentRuntimeCatalog]);
   // The ACP catalog is a snapshot from the last session: a fresh profile has none, and it
   // misses providers configured since. The helper lists them; Send still confirms live.
   const { data: nativeCatalog, isLoading: nativeCatalogLoading } = useSWR(
-    isBuiltinAelixAssistant(selectedAssistant) ? NATIVE_AUTH_CATALOG_KEY : null,
+    startsBuiltinAelix(selectedAssistant) ? NATIVE_AUTH_CATALOG_KEY : null,
     loadNativeAuthCatalog
   );
   const selectedAgentRuntimeModelInfo = useMemo<AcpModelInfo | null>(() => {
@@ -309,8 +333,8 @@ export const useGuidAssistantSelection = ({
     [selectedManagedAgentRuntimeCatalog]
   );
   const selectedAgentRuntimeThoughtLevelOption = useMemo(
-    () => buildAgentRuntimeThoughtLevelOption(selectedManagedAgentRuntimeCatalog),
-    [selectedManagedAgentRuntimeCatalog]
+    () => (followsProfile ? null : buildAgentRuntimeThoughtLevelOption(selectedManagedAgentRuntimeCatalog)),
+    [followsProfile, selectedManagedAgentRuntimeCatalog]
   );
   const currentThoughtLevelOption = useMemo<AgentRuntimeDerivedOption | null>(() => {
     if (!selectedAgentRuntimeThoughtLevelOption) return null;
@@ -322,16 +346,18 @@ export const useGuidAssistantSelection = ({
   const currentAgentModeOptions = selectedAgentRuntimeModeState.options;
 
   const selectedAssistantAvailable = Boolean(selectedAssistant);
-  // Aelix refuses a prompt while native has no model. Without a pick, Send needs the
-  // runtime to report one (a fresh profile has no runtime report at all).
-  const modelSelectionRequired =
-    isBuiltinAelixAssistant(selectedAssistant) &&
-    !selectedAcpModel &&
-    !getReportedCurrentModelId(selectedManagedAgentRuntimeCatalog);
   // Once the catalogs have loaded and offer nothing (no provider yet, or the helper failed),
   // picking cannot help: the user needs to add a model first.
-  const modelSetupRequired =
-    modelSelectionRequired && !nativeCatalogLoading && !selectedAgentRuntimeModelInfo?.available_models.length;
+  const offersNoModel = !nativeCatalogLoading && !selectedAgentRuntimeModelInfo?.available_models.length;
+  // Aelix refuses a prompt while native has no model. Without a pick, Send needs the
+  // runtime to report one (a fresh profile has no runtime report at all). An Aelix profile
+  // may bring its model, so there Send waits only while there is no model at all.
+  const modelSelectionRequired =
+    !selectedAcpModel &&
+    (followsProfile
+      ? offersNoModel
+      : isBuiltinAelixAssistant(selectedAssistant) && !getReportedCurrentModelId(selectedManagedAgentRuntimeCatalog));
+  const modelSetupRequired = modelSelectionRequired && offersNoModel;
 
   const modelSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {
@@ -362,7 +388,7 @@ export const useGuidAssistantSelection = ({
     modelSelectionScopeRef.current = selectionScope;
     if (scopeChanged) explicitModelAssistantRef.current = null;
     const retainExplicitModel =
-      isBuiltinAelixAssistant(selectedAssistant) && explicitModelAssistantRef.current === selectedAssistantId;
+      startsBuiltinAelix(selectedAssistant) && explicitModelAssistantRef.current === selectedAssistantId;
 
     _setSelectedAcpModel((previousModelId) => {
       if (

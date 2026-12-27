@@ -1997,6 +1997,9 @@
       "model": "Model",
       "tools": "Araçlar",
       "skills": "Beceriler",
+      "delegatesTo": "Görev devredebileceği profiller",
+      "allProfiles": "Açık olan tüm profiller",
+      "withoutTeamTools": "{{profile}} profili araçlarını sınırladığı için asistan bir Team içinde üyelere mesaj gönderemez veya üye ekleyemez. Gerekirse Team için ayrı bir profil kullanın.",
       "approvalMode": "Devredilen onay",
       "promptMode": "İstem modu",
       "prompt": "İstem",
@@ -2029,6 +2032,33 @@
       "savedValueDiffers": "kaydedilen değer seçiminizden farklı",
       "nativeMismatch": "Aelix bir fark bildirdi",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Profil yok",
+      "hint": "Yeni sohbetler bu profille başlar. Ayarları profil dosyasında kalır; dosyayı Aelix CLI ile düzenlersiniz.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Profil veya Aelix varsayılanı",
+      "create": "Asistan oluştur",
+      "createNamed": "{{profile}} profilinden asistan oluştur",
+      "createFailed": "Asistan oluşturulamadı. Listeyi yeniden yükleyip tekrar deneyin.",
+      "open": "Asistanı aç",
+      "openNamed": "{{profile}} profilinin asistanını aç",
+      "changed": "{{profile}} profili bu asistan için seçildikten sonra değişti. Yeni sürümü inceleyip kullanmayı seçtiğinizde yeni sohbetler başlatılabilir.",
+      "updated": "Bir Studio güncellemesi {{profile}} profilini değiştirdi. Yeni sürümü inceleyip kullanmayı seçtiğinizde yeni sohbetler başlatılabilir.",
+      "missing": "Aelix, {{profile}} profilini bulamıyor. Yeniden adlandırılmış veya silinmiş ya da dosyasında hata var. Profili geri yükleyin veya bu asistan için başka bir profil seçin.",
+      "unknown": "Profil listesi okunamadığı için {{profile}} profilinin değişip değişmediği bilinmiyor. Aelix bunu sohbet başlarken denetler.",
+      "listFailed": "Profil listesi okunamadığı için şu anda profil seçilemiyor.",
+      "extensions": "{{profile}} profili kendi uzantılarını yüklediği için bu profille sohbet başlatılamaz. Uzantıları profilden kaldırın veya başka bir profil seçin.",
+      "teamOnly": "{{profile}} profili Team araçlarını belirttiği için Team dışında bu profille sohbet başlatılamaz. Onu yalnızca Team içinde, diğer sohbetlerde ise ayrı bir profil kullanın.",
+      "unusable": "Aelix, {{profile}} profilini sohbette kullanamıyor. Profil bilinmeyen bir araç belirtiyor veya kendi uzantılarını yüklüyor olabilir. Profili kontrol edin veya bu asistan için başka bir profil seçin.",
+      "shadowed": "Bu projede {{profile}} adında ayrı bir profil var, bu yüzden Aelix bu asistanın profilini kullanmıyor. Projedeki profilin adını değiştirin veya sohbeti başka bir klasörde başlatın. Profili az önce geri yüklediyseniz yeniden denetleyin.",
+      "outdated": "Bu sohbet, asistanın profili değiştirilmeden önce oluşturuldu. Asistanın şimdiki profilini kullanmak için yeni bir sohbet başlatın.",
+      "useNew": "Yeni sürümü kullan",
+      "saveToUse": "Yeni sohbetlerin bu sürümle başlaması için asistanı kaydedin.",
+      "showSettings": "Ayarlarını göster",
+      "hideSettings": "Ayarlarını gizle"
     }
   }
 }

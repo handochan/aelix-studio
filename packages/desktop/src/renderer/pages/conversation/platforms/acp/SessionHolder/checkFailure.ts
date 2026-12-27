@@ -5,7 +5,12 @@
  */
 
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
-import { normalizeAgentErrorResolution, type AgentErrorResolutionKind } from '@/common/chat/chatLib';
+import {
+  normalizeAgentErrorResolution,
+  type AgentErrorResolutionKind,
+  type AgentStreamErrorInfo,
+} from '@/common/chat/chatLib';
+import { buildSendFailureError } from '../buildSendFailureError';
 
 /**
  * Why a holder check ended without a lock result. It decides which existing guidance
@@ -16,7 +21,14 @@ import { normalizeAgentErrorResolution, type AgentErrorResolutionKind } from '@/
  * - `unknown`: a transport failure or any other error.
  */
 export type CheckFailure =
-  | { kind: 'agent'; code: string; resolutions: AgentErrorResolutionKind[]; detail?: string }
+  | {
+      kind: 'agent';
+      code: string;
+      resolutions: AgentErrorResolutionKind[];
+      detail?: string;
+      /** Set when Aelix refused to open the session, with the reason the host passed on. */
+      refusal?: AgentStreamErrorInfo;
+    }
   | { kind: 'upstream'; resolutions: AgentErrorResolutionKind[]; detail?: string }
   | { kind: 'unknown'; detail?: string };
 
@@ -41,7 +53,11 @@ export const classifyCheckFailure = (error: unknown): CheckFailure => {
   const detail = trimmed(details.detail) ?? trimmed(details.message) ?? trimmed(error.backendMessage);
   if (error.code.startsWith('USER_AGENT_')) {
     const resolution = normalizeAgentErrorResolution(details.resolution)?.kind ?? DEFAULT_RESOLUTIONS[error.code];
-    return { kind: 'agent', code: error.code, resolutions: resolution ? [resolution] : [], detail };
+    const resolutions = resolution ? [resolution] : [];
+    // A refusal is explained from its validated reason; the agent's own text stays out of it.
+    return error.code === 'USER_AGENT_OPERATION_REFUSED'
+      ? { kind: 'agent', code: error.code, resolutions, refusal: buildSendFailureError(error, '') }
+      : { kind: 'agent', code: error.code, resolutions, detail };
   }
   if (error.code === 'BAD_GATEWAY') {
     return { kind: 'upstream', resolutions: UPSTREAM_RESOLUTIONS, detail };
