@@ -12,7 +12,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runToExit, spawnChild } from '../../process';
 import { ExtensionFailure } from '../../types';
-import { bindTarget, cliArguments, ELSEWHERE_EXIT, type TerminalContext } from './run';
+import { bindTarget, cliArguments, ELSEWHERE_EXIT, PROBE_SOURCE, type TerminalContext } from './run';
 import type { TerminalTarget } from './target';
 
 const PYTHON = ['python3', 'python'].find(
@@ -104,6 +104,41 @@ describe.skipIf(!PYTHON)('starting the CLI with a real Python', () => {
       base: SYSTEM,
       timeouts: { installerMs: 30_000, verifyMs: 30_000 },
     }) as unknown as TerminalContext;
+
+  it('refuses an interpreter that stands outside any environment', async () => {
+    // The place looks like an environment, but no pyvenv.cfg makes it one.
+    const root = path.join(scratch, 'no environment');
+    const bin = path.join(root, WINDOWS ? 'Scripts' : 'bin');
+    await mkdir(bin, { recursive: true });
+    const base = spawnSync(PYTHON ?? '', ['-c', 'import sys; print(sys.executable)'])
+      .stdout.toString()
+      .trim();
+    const probe = [
+      'import sys',
+      `sys.executable = ${JSON.stringify(path.join(bin, WINDOWS ? 'python.exe' : 'python'))}`,
+      PROBE_SOURCE,
+    ].join('\n');
+    const answer = spawnSync(base, ['-I', '-S', '-B', '-c', probe], { env: SYSTEM, encoding: 'utf8' });
+    expect(JSON.parse(answer.stdout)).toMatchObject({ prefix: root, venv: false });
+  });
+
+  it('finds an environment’s site directory with the site.py of Debian and Ubuntu', async () => {
+    // Theirs names site-packages only while sys.prefix differs from the base; with -S both are the
+    // base until something sets it, as site.venv() does when the CLI starts.
+    const debian = [
+      'import site, sys',
+      'plain = site.getsitepackages',
+      'def patched(prefixes=None):',
+      '    paths = plain(prefixes)',
+      '    if sys.base_prefix != sys.prefix:',
+      '        return paths',
+      '    return [path.replace("site-packages", "dist-packages") for path in paths]',
+      'site.getsitepackages = patched',
+      PROBE_SOURCE,
+    ].join('\n');
+    const answer = spawnSync(PYTHON ?? '', ['-I', '-S', '-B', '-c', debian], { env: SYSTEM, encoding: 'utf8' });
+    expect(JSON.parse(answer.stdout).purelib).toMatch(/site-packages$/);
+  });
 
   // Links need a privilege on Windows; its interpreter there is a copy that starts the base one.
   for (const mode of WINDOWS ? (['--copies'] as const) : (['--symlinks', '--copies'] as const)) {

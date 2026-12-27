@@ -62,6 +62,7 @@ export type {
   TerminalDistributionChange,
   TerminalGlobalExtension,
   TerminalGlobalExtensionKind,
+  TerminalProcess,
   TerminalSelection,
   TerminalSelectionSave,
   TerminalUnverified,

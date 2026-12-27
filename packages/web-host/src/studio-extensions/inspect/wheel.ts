@@ -136,6 +136,8 @@ export type WheelFacts = {
   startupFiles: string[];
   /** Names of the scripts the installer would write next to the interpreter. */
   scripts: string[];
+  /** Names the wheel puts at the top of the environment itself (`share`, `pyvenv.cfg`), lower-cased. */
+  prefix: string[];
 };
 
 /** Lower-cased first component of a module or package name at the top of `site-packages`. */
@@ -249,8 +251,10 @@ export async function readWheel(file: string): Promise<WheelFacts> {
     const top = new Set<string>();
     const startup = new Set<string>();
     const scripts = new Set(parseScriptNames(points));
+    const prefix = new Set<string>();
     for (const [member, destination] of placed) {
       if (destination.area === 'scripts') scripts.add(destination.parts[0]);
+      if (destination.area === 'data') prefix.add(destination.parts[0].toLowerCase());
       if (destination.area !== 'site' || member.name.startsWith(`${info}/`)) continue;
       top.add(topLevelName(destination.parts[0]));
       if (isStartupEntry(destination.parts[0])) startup.add(member.name);
@@ -265,6 +269,7 @@ export async function readWheel(file: string): Promise<WheelFacts> {
       topLevel: [...top].toSorted(),
       startupFiles: [...startup].toSorted(),
       scripts: [...scripts].toSorted(),
+      prefix: [...prefix].toSorted(),
     };
   } finally {
     await handle.close();

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { runToExit, type RunResult, type Spawn } from '../../process.js';
+import { runToExit, type RunOptions, type RunResult, type Spawn } from '../../process.js';
 import { ExtensionFailure, type TerminalSelection, type TerminalSelectionSave } from '../../types.js';
 import { opaqueId } from '../list.js';
 
@@ -81,9 +81,8 @@ export type SelectionRun = {
   env: Record<string, string>;
   cwd: string;
   timeoutMs: number;
-  signal?: AbortSignal;
-  /** See `RunOptions.closeMs`. */
-  closeMs?: number;
+  /** How the run ends, with the change or by itself. */
+  ending?: Pick<RunOptions, 'signal' | 'closeMs' | 'endGroup'>;
   /** Masks for the output tail: see `RunOptions.mask`. */
   mask?: (text: string) => string;
 };
@@ -138,8 +137,7 @@ export async function converseSelections(
     { command: run.command, args: [...run.args, ...SELECTION_ARGUMENTS], env: run.env, cwd: run.cwd },
     {
       timeoutMs: run.timeoutMs,
-      signal: run.signal,
-      closeMs: run.closeMs,
+      ...run.ending,
       redact: true,
       mask: run.mask,
       input: request(LIST, 'selections/list', { kind: 'extension' }),

@@ -29,7 +29,7 @@ export const listSafeFileUrl = (target: string): string => pathToFileURL(target)
  * It is the allow-listed management environment of Studio installs (ADR 5.4) without what
  * binds a generation to the bundle (`PYTHONPATH`, the bundle's constraints): the user's pip
  * settings, environment proxies and `PIP_*` stay out, offline imports keep their dead proxy,
- * and online installs get Studio's index, proxy, private Git and Git transport rules only.
+ * and online installs get Studio's index, proxy and Git transport rules only.
  *
  * The agent directory is the one that CLI uses itself, so native keeps its install records
  * and its `extensions` list where the terminal reads them.

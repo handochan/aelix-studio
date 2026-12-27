@@ -128,7 +128,14 @@ export type ExtensionCommand =
    * see `TerminalCliListing`. Needs neither the Studio runtime nor the change lock.
    */
   | { action: 'list_terminal' }
-  | TerminalCommand;
+  | TerminalCommand
+  /**
+   * Let a terminal environment take changes again although something an installer left there
+   * still runs (`TerminalCliEnvironment.heldBy`). `confirmed` is the user's, told what runs.
+   * Nothing is signalled, and what it may still use is removed only once it ended. Answered with
+   * the listing as it is then.
+   */
+  | { action: 'terminal_release'; environmentId: string; confirmed: true };
 
 /**
  * A change to the user's terminal `aelix` (D04 stage 2, Studio #165). Each runs that
@@ -142,9 +149,10 @@ export type ExtensionCommand =
  * this one change; without it nothing runs (`CONFIRMATION_REQUIRED`). `terminal_state` needs it
  * too: reading the state starts that CLI with its extensions, whose code runs.
  *
- * Installs take the sources and settings of Studio installs: online ones the proxy, its
- * credentials (`proxyCredentials`, as for `install`) and private Git; a file import runs
- * offline. Git subdirectories are not offered here (`UNSUPPORTED`).
+ * Installs take the sources and settings of Studio installs: online ones the proxy and its
+ * credentials (`proxyCredentials`, as for `install`); a file import runs offline. A Git
+ * subdirectory (`TERMINAL_GIT_SUBDIRECTORY`), and any Git source while private Git is on
+ * (`TERMINAL_PRIVATE_GIT`), are not offered here yet.
  */
 export type TerminalCommand =
   | {
@@ -333,10 +341,15 @@ export type ExtensionFailureCode =
    */
   | 'TERMINAL_ENVIRONMENT_UNAVAILABLE'
   /**
-   * Something an earlier change started in that environment still runs (`PROCESSES_REMAINING`):
-   * the environment takes no other change from this Studio process until it ends.
+   * Something an earlier install or removal left in that environment still runs
+   * (`TerminalCliEnvironment.heldBy`): it takes no other change from this Studio process until
+   * that ended, or until the user lets it (`terminal_release`).
    */
   | 'TERMINAL_STILL_RUNNING'
+  /** A Git subdirectory cannot be installed into the terminal CLI yet. Nothing ran. */
+  | 'TERMINAL_GIT_SUBDIRECTORY'
+  /** Nothing can be installed from Git into the terminal CLI yet while private Git is on. Nothing ran. */
+  | 'TERMINAL_PRIVATE_GIT'
   /** That CLI has no extension selection (an `aelix` before control-v1 `selections`, aelix-ai #624). */
   | 'SELECTIONS_UNSUPPORTED'
   /** Native refused to change the selection; its reason is in `detail`. */
@@ -420,9 +433,10 @@ export type TerminalSelectionSave = {
  * still starts was not checked (the change or the check was stopped or timed out, or the change
  * brought startup code or replaced files of the CLI). `CLEANUP_FAILED`: a temporary directory of
  * the change, or a kept wheel set nothing installed from, was left behind.
- * `PROCESSES_REMAINING`: something the change started still ran when it ended, so what it left
- * may still change; Studio sends it nothing more, and the environment takes no other change until
- * it ends (`TERMINAL_STILL_RUNNING`). `ABNORMAL_EXIT`: the CLI answered, then ended with an error
+ * `PROCESSES_REMAINING`: something the change started still ran when it ended (`processes`).
+ * After an install or removal what it left may still change, and the environment takes no other
+ * change until that ended or the user lets it (`TERMINAL_STILL_RUNNING`); an extension's own
+ * process, left when the CLI was only asked something, holds nothing. `ABNORMAL_EXIT`: the CLI answered, then ended with an error
  * or a signal.
  */
 export type TerminalUnverified =
@@ -454,7 +468,15 @@ export type TerminalChangeResult = {
   selectionSave?: TerminalSelectionSave;
   /** What this result could not establish; absent when everything was. */
   unverified?: TerminalUnverified[];
+  /**
+   * With `PROCESSES_REMAINING`: the processes that still ran. Empty when all that shows of them
+   * is that they hold the output open (they left the process group they were started in).
+   */
+  processes?: TerminalProcess[];
 };
+
+/** A running process of a terminal change, by its ID and its executable's name. */
+export type TerminalProcess = { pid: number; name: string };
 
 export type ExtensionRollback = { current: string; previous: string | null; revision: number };
 
@@ -503,6 +525,11 @@ export type TerminalCliEnvironment = {
    * stands for the real path without telling it, and holds for this Studio process only.
    */
   id?: string;
+  /**
+   * What an earlier install or removal of this Studio process left running there: the
+   * environment takes no change until it ended or the user lets it (`terminal_release`).
+   */
+  heldBy?: TerminalProcess[];
   location: string;
   /** Every way it was found, in this order: uv tool, pipx, launcher. */
   foundBy: TerminalCliFoundBy[];
