@@ -153,7 +153,7 @@ describe('D16 global resources service', () => {
     expect(renderer.equals(body)).toBe(true);
     expect(fixture).toHaveLength(137);
     expect(createHash('sha256').update(body).digest('hex')).toBe(
-      'c5341c0d677faa21ba8294ec3350edabc3a15942889529df4e8c6b4a00f53627'
+      'a35b7a631f9441701f5211d2dd503c6d19e1a00ee49547b8be133e999b4f46c2'
     );
   });
 

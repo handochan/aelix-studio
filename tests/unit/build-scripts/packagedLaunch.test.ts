@@ -22,7 +22,8 @@ async function launch(platform: 'win32' | 'darwin' | 'linux', args: string[], un
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const exit = vi.fn();
   const kill = vi.fn();
-  const spawn = vi.fn((_command: string, _args: string[] = []) => {
+  const launchProcess = { exitCode: undefined };
+  const spawn = vi.fn((_command: string, _args: string[] = [], _options?: object, _launch?: object) => {
     const child = new EventEmitter();
     queueMicrotask(() => child.emit('exit', 0, null));
     return child;
@@ -43,15 +44,27 @@ async function launch(platform: 'win32' | 'darwin' | 'linux', args: string[], un
       cwd: () => root,
       env: {},
       exit,
+      get exitCode() {
+        return launchProcess.exitCode;
+      },
+      set exitCode(value) {
+        launchProcess.exitCode = value;
+      },
       kill,
     },
   }));
   vi.doMock('node:child_process', () => ({ spawn }));
+  vi.doMock('../../../scripts/local-run/isolation.mjs', () => ({
+    runIsolated: (...args: [string, string[], object, object]) => {
+      spawn(...args);
+      return 0;
+    },
+  }));
   await import('../../../scripts/packaged-launch.mjs');
   if (unreadable && !args.includes('--help')) {
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
   } else if (!args.includes('--dry-run') && !args.includes('--help')) {
-    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    await vi.waitFor(() => expect(launchProcess.exitCode).toBe(0));
   }
   const kills = spawn.mock.calls.filter(([command]) => command === 'taskkill' || command === 'pkill');
   return { spawn, kills, kill, log, error, executable };
@@ -61,6 +74,7 @@ afterEach(() => {
   vi.doUnmock('node:fs');
   vi.doUnmock('node:process');
   vi.doUnmock('node:child_process');
+  vi.doUnmock('../../../scripts/local-run/isolation.mjs');
   vi.restoreAllMocks();
   vi.resetModules();
 });
@@ -69,7 +83,10 @@ describe.each(['win32', 'darwin', 'linux'] as const)('packaged launch on %s', (p
   it('launches without terminating processes by default', async () => {
     const result = await launch(platform, []);
     expect(result.kills).toHaveLength(0);
-    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }));
+    // The guard holds the packaged app's own profile suspect if it leaves no log in the scratch home.
+    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }), {
+      profiles: ['Aelix Studio'],
+    });
   });
 
   it('terminates the existing process-name targets only when clean is requested', async () => {
@@ -90,7 +107,9 @@ describe.each(['win32', 'darwin', 'linux'] as const)('packaged launch on %s', (p
   it.each([['--no-clean'], ['--clean', '--no-clean']])('keeps legacy no-clean precedence for %j', async (...args) => {
     const result = await launch(platform, args);
     expect(result.kills).toHaveLength(0);
-    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }));
+    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }), {
+      profiles: ['Aelix Studio'],
+    });
   });
 
   it('documents the compatibility flag without requiring a packaged app', async () => {

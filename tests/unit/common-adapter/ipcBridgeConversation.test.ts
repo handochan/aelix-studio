@@ -115,6 +115,19 @@ describe('ipcBridge conversation adapter', () => {
     expect((call?.body as { sessions?: unknown } | undefined)?.sessions).toBeUndefined();
   });
 
+  it('passes on why an idle host takes no prompt after a turn', async () => {
+    await import('@/common/adapter/ipcBridge');
+    const mapped = httpBridgeMocks.wsMappedEmitter.mock.calls as unknown as [
+      string,
+      (raw: unknown) => { runtime: Record<string, unknown> },
+    ][];
+    const [, map] = mapped.find(([event]) => event === 'turn.completed')!;
+    const runtime = { state: 'idle', can_send_message: false, send_blocked_reason: 'stop_unconfirmed' };
+
+    expect(map({ session_id: 'conv-1', turn_id: 'turn-1', runtime }).runtime).toMatchObject(runtime);
+    expect(map({ session_id: 'conv-1', turn_id: 'turn-1', runtime: {} }).runtime.send_blocked_reason).toBeUndefined();
+  });
+
   it('reads the cross-session master switch off the typed settings endpoint, not the client KV', async () => {
     // Channel matters: this switch is a typed column (migration 040), so it must
     // NOT go through `/api/settings/client`.

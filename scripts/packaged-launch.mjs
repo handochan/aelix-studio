@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { runIsolated } from './local-run/isolation.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -100,20 +101,12 @@ Default: launch without terminating running processes.
 
   if (dryRun) return;
 
-  const child = spawn(packaged.executablePath, passthroughArgs, {
-    cwd: packaged.cwd,
-    env,
-    stdio: 'inherit',
-    shell: false,
-  });
-
-  child.on('exit', (code, signal) => {
-    if (signal) {
-      process.kill(process.pid, signal);
-      return;
-    }
-    process.exit(code ?? 0);
-  });
+  process.exitCode = await runIsolated(
+    packaged.executablePath,
+    passthroughArgs,
+    { cwd: packaged.cwd, env, stdio: 'inherit', shell: false },
+    { profiles: ['Aelix Studio'] }
+  );
 }
 
 main().catch((error) => {

@@ -45,6 +45,7 @@ import {
   aelixSheetEntries,
   useAelixSessionControls,
 } from '@/renderer/pages/conversation/runtime/AelixSessionControls';
+import { RestartRequiredNotice, useManualApprovalStop } from '@/renderer/pages/conversation/runtime/ManualApproval';
 import {
   RunningInputModeSwitch,
   RunningInputNotices,
@@ -174,6 +175,8 @@ const AcpSendBox: React.FC<{
   session_mode?: string;
   agent_name?: string;
   messageState: UseAcpMessageReturn;
+  /** A manual approval card (#7) is waiting, which it can do while no turn runs. Undefined while not known. */
+  manualApprovalPending?: boolean;
   teamSendMessage?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
   teamRuntime?: TeamSendBoxRuntime;
   /** Blocks typing, sending, and the stored first message (e.g. while the session holder is unknown). */
@@ -186,6 +189,7 @@ const AcpSendBox: React.FC<{
   session_mode,
   agent_name,
   messageState,
+  manualApprovalPending,
   teamSendMessage,
   teamRuntime,
   sendBlocked = false,
@@ -327,6 +331,20 @@ const AcpSendBox: React.FC<{
   const addOrUpdateMessageRef = useLatestRef(addOrUpdateMessage);
   const runtimeView = useConversationRuntimeView(conversation_id);
   const { markSendStarted, markSendAccepted, markSendFailed, supportsMidturnDelivery } = runtimeView;
+  const standalone = !teamRuntime && !teamSendMessage && !teamPermission;
+  const manualApproval = useManualApprovalStop({
+    conversation_id,
+    enabled: standalone,
+    cardPending: manualApprovalPending,
+    runtimeView,
+  });
+  const { sendRefused, restartRequired } = manualApproval;
+  // What to do instead of sending, for the disabled Send and for Enter.
+  const sendRefusalHint = restartRequired
+    ? t('conversation.agentError.resolution.reconnect_agent')
+    : manualApproval.cardWaits
+      ? t('conversation.commandQueue.approvalBlocked')
+      : undefined;
   const {
     beginSubmission: beginCompactionSubmission,
     blocked: compactionStopBlocked,
@@ -349,7 +367,7 @@ const AcpSendBox: React.FC<{
   const commandQueueRuntimeGate = teamRuntime?.runtimeGate ?? {
     hydrated: runtimeView.hydrated,
     canSendMessage: runtimeView.canSendMessage,
-    isProcessing: runtimeView.isProcessing,
+    isProcessing: runtimeView.isProcessing || manualApproval.pending,
   };
   const isCancelling = runtimeView.state === 'cancelling';
   const isBusy = isCancelling || commandQueueRuntimeGate.isProcessing || !commandQueueRuntimeGate.canSendMessage;
@@ -368,7 +386,7 @@ const AcpSendBox: React.FC<{
   );
   const runningInput = useRunningInput({
     conversationId: conversation_id,
-    enabled: !teamRuntime && !teamSendMessage && !teamPermission,
+    enabled: standalone,
     enablePixels: true,
     host: hostTurnState(getConversationRuntimeViewSnapshot(conversation_id)),
     hostTurnId: runtimeView.activeTurnId,
@@ -376,7 +394,7 @@ const AcpSendBox: React.FC<{
     stopping: isCancelling,
     draftVersion: runningInputDraftVersion,
     modelVersion: runtimeConfig.model?.currentValue ?? model_info?.current_model_id,
-    paused: sendBlocked || manualCompactionRunning || compactionStopBlocked,
+    paused: sendBlocked || manualCompactionRunning || compactionStopBlocked || manualApproval.pending || sendRefused,
   });
   const runningInputSendable = runningInput.available && !supportsMidturnDelivery;
   // Builtin Aelix profile and per-conversation tools (#7). Discovery only reads; writes need idle.
@@ -386,7 +404,7 @@ const AcpSendBox: React.FC<{
   }, [reloadRuntimeConfig]);
   const aelixControls = useAelixSessionControls({
     conversationId: conversation_id,
-    enabled: backend === 'aelix' && !teamRuntime && !teamSendMessage && !teamPermission,
+    enabled: backend === 'aelix' && standalone,
     hostState: hostTurnState(getConversationRuntimeViewSnapshot(conversation_id)),
     onProfileApplied: rereadModel,
   });
@@ -620,8 +638,9 @@ Please check your local CLI tool authentication status`,
     isBusy,
     runtimeGate: commandQueueRuntimeGate,
     // While sending is blocked, the Draft Box keeps its items, including after this
-    // send box unmounts, instead of auto-sending them.
-    holdExecution: sendBlocked,
+    // send box unmounts, instead of auto-sending them. The runtime store does not know
+    // that a manual approval waits, and a prompt sent then fails and ends the agent.
+    holdExecution: sendBlocked || manualApproval.pending,
     onExecute: executeCommand,
   });
 
@@ -652,6 +671,10 @@ Please check your local CLI tool authentication status`,
   };
 
   const onSendHandler = async (message: string, draft: ComposerDraft): Promise<void | false> => {
+    if (sendRefused || manualApproval.pending) {
+      Message.warning(sendRefusalHint ?? t('conversation.commandQueue.midturnBlocked'));
+      return false;
+    }
     const files = collectChatFileRefs(uploadFile, atPath);
     const sessions = selectedSessions;
     const removeSubmitted = () => removeSubmittedReferences(files, sessions);
@@ -972,9 +995,9 @@ Please check your local CLI tool authentication status`,
     const turnId = runtimeView.activeTurnId;
     const finishStop = runningInput.beginStop(turnId);
     if (!turnId) {
-      // The click still interrupts pending preflight, but there is no host Stop to acknowledge.
-      finishStop('failed');
+      // The click still interrupts pending preflight. Without a turn, only a manual approval has a host Stop.
       resetState();
+      finishStop(manualApproval.canStop ? await manualApproval.stop() : 'failed');
       resetActiveExecution('stop');
       return;
     }
@@ -1043,9 +1066,11 @@ Please check your local CLI tool authentication status`,
     ]
   );
   const sendBoxWidthClass = getChatSurfaceWidthClass();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusInput = useCallback(() => rootRef.current?.querySelector('textarea')?.focus(), []);
 
   return (
-    <div className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
+    <div ref={rootRef} className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
       <CommandQueuePanel
         items={queuedCommands}
         mode={queueMode}
@@ -1061,6 +1086,9 @@ Please check your local CLI tool authentication status`,
         onRemove={remove}
         onClear={clear}
       />
+      {standalone && (
+        <RestartRequiredNotice conversation_id={conversation_id} required={restartRequired} returnFocus={focusInput} />
+      )}
       <RunningInputStack
         notices={
           <RunningInputNotices
@@ -1095,18 +1123,19 @@ Please check your local CLI tool authentication status`,
         onSelectedSessionsChange={setSelectedSessions}
         crossSessionEnabled={crossSessionEnabled}
         isTeamConversation={Boolean(teamRuntime)}
-        loading={teamRuntime?.loading ?? isBusy}
+        loading={teamRuntime?.loading ?? (isBusy && !sendRefused)}
         active={teamRuntime?.isActive}
         onFocused={teamRuntime?.onFocus}
         disabled={sendBlocked}
         sendDisabled={(!supportsMidturnDelivery && isBusy && !runningInputSendable) || modelSelectionRequired}
         sendDisabledTooltip={
-          !supportsMidturnDelivery && isBusy && !runningInputSendable
+          sendRefusalHint ??
+          (!supportsMidturnDelivery && isBusy && !runningInputSendable
             ? t('conversation.commandQueue.midturnBlockedSendHint', {
                 defaultValue:
                   'The current agent is still working and cannot receive another message yet. Add it to Draft box instead.',
               })
-            : modelSelectionHint
+            : modelSelectionHint)
         }
         placeholder={
           sendBlocked
@@ -1200,7 +1229,8 @@ Please check your local CLI tool authentication status`,
         slash_commands={slashCommands}
         onSlashBuiltinCommand={onSlashBuiltinCommand}
         allowSendWhileLoading
-        compactActions={false}
+        // Nothing can be sent while a manual approval waits, so a draft must not take the place of its Stop.
+        compactActions={manualApproval.canStop}
         sendButtonPrefix={
           // Agents reporting a window size (UsageUpdate.size) get a progress
           // ring; agents reporting only a token count get a hollow ring whose

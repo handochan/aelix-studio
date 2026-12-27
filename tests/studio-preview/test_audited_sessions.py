@@ -180,9 +180,9 @@ class ProviderStageTests(unittest.TestCase):
                 profile.mkdir()
                 env = self.provider.provider_environment(
                     profile, root, 'http://127.0.0.1/v1', root / 'runtime', root / 'host', offline_mode=offline)
-                self.assertEqual(env['HOME'], str(profile / 'home'))
-                self.assertEqual(env['CFFIXED_USER_HOME'], str(profile / 'home'))
-                self.assertEqual(env['AIONUI_E2E_USER_DATA_DIR'], str(profile / 'studio'))
+                self.assertEqual(env['HOME'], str(profile.resolve() / 'home'))
+                self.assertEqual(env['CFFIXED_USER_HOME'], str(profile.resolve() / 'home'))
+                self.assertEqual(env['AIONUI_E2E_USER_DATA_DIR'], str(profile.resolve() / 'studio'))
                 config = profile / 'studio/config/aionui-config.txt'
                 preferences = json.loads(unquote(base64.b64decode(config.read_text()).decode()))
                 self.assertIs(preferences['network.offlineMode'], offline)
