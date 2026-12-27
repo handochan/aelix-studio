@@ -453,6 +453,20 @@ describe('messages that the agent keeps', () => {
       expect(chat.current.messages[4]).toMatchObject({ content: { update: { status: 'completed' } } });
     });
 
+    it('adds no empty block when a thinking block ends after its turn was replaced', async () => {
+      const chat = await openChat();
+      await send('question-2', 'Do it');
+      await stream(chat, 'thinking', 'turn', { content: 'Compare', status: 'thinking' });
+      mocks.isRunning = false;
+      load([...replayedEarlier, replayed('e', 'Do it', 'right'), replayed('f', 'Done.')]);
+      act(() => mocks.reconnected?.());
+      await settle();
+      const list = ['Question', 'Answer', 'Do it', 'Done.'];
+      expect(shown(chat)).toEqual(list);
+      await stream(chat, 'thinking', 'turn', { content: '', status: 'done', duration: 5 });
+      expect(shown(chat)).toEqual(list);
+    });
+
     it('does not keep words twice that arrive behind the stored ones', async () => {
       const chat = await openChat();
       await send('question-2', 'Do it');
@@ -848,6 +862,18 @@ describe('messages that the agent keeps', () => {
     expect(shown(chat)).toEqual(['Asked in a terminal', 'Answered there', 'Go on']);
   });
 
+  it('leaves the first turn of a chat alone, also its notices', async () => {
+    stored = [];
+    const chat = await openChat();
+    await send('question', 'Go on');
+    await stream(chat, 'tips', 'turn', { content: 'Out of credit', type: 'warning' });
+    store(notice('Out of credit'));
+    const { messages } = chat.current;
+    await refresh();
+    expect(chat.current.messages).toBe(messages);
+    expect(shown(chat)).toEqual(['Go on', 'Out of credit']);
+  });
+
   it('ends the loading state when the agent does not start', async () => {
     stored = [];
     const start = deferred<never>();
@@ -862,19 +888,31 @@ describe('messages that the agent keeps', () => {
   });
 
   describe('when requests overlap', () => {
-    it('ignores a first page that arrives after the new one, and tries a failed one again', async () => {
+    it('waits for a late first page, and tries a failed refresh again', async () => {
       const first = deferred<ReturnType<typeof query>>();
       const second = deferred<ReturnType<typeof query>>();
       mocks.page.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
       const chat = renderChat();
-      await refresh(true);
-      await act(async () => first.resolve(query({ limit: 50 })));
-      expect(chat.current).toMatchObject({ messages: [], isLoading: true });
-
+      const page = query({ limit: 50 });
       load([...replayedEarlier, ...terminal]);
+      await refresh(true);
+      expect(chat.current).toMatchObject({ messages: [], isLoading: true });
+      await act(async () => first.resolve(page));
+      await settle();
+      expect(shown(chat)).toEqual(['Question', 'Answer']);
+
       await act(async () => second.reject(new Error('offline')));
+      await settle();
       expect(shown(chat)).toEqual(all);
       expect(chat.current.isLoading).toBe(false);
+    });
+
+    it('shows the messages when only the first page fails', async () => {
+      mocks.page.mockRejectedValueOnce(new Error('offline'));
+      const chat = await openChat();
+      expect(shown(chat)).toEqual([]);
+      await refresh();
+      expect(shown(chat)).toEqual(['Question', 'Answer']);
     });
 
     it('takes a first page that has just arrived for replaceable', async () => {

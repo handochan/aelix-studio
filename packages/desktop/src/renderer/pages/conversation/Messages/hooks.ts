@@ -359,6 +359,8 @@ export function composeMessageWithIndex(
           return newList;
         }
       }
+      // The stored version has taken its place, or this window has missed the block.
+      if (!message.content.content) return list;
     }
 
     if (last.type === 'thinking' && last.msg_id === message.msg_id) {
@@ -989,6 +991,8 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   useEffect(() => {
     paginationRef.current = pagination;
   }, [pagination]);
+  // Settles when the first page has arrived or failed.
+  const firstPageRef = useRef<Promise<unknown> | undefined>(undefined);
   // A page that was read before the messages were rewritten must not come back.
   const refreshRef = useRef(0);
   // The list can differ from what is stored. The end of the next turn puts it right.
@@ -1039,29 +1043,53 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   }, [key]);
 
   /**
+   * Put the history in front of a running turn when the chat has none yet: the agent of an imported session delivers it
+   * together with the first turn. The turn itself stays as it is.
+   */
+  const addHistory = useCallback(async (): Promise<void> => {
+    if (paginationRef.current.newestCursor) return;
+    const refresh = refreshRef.current;
+    const page = await loadLatestConversationMessages(key, {
+      limit: DEFAULT_MESSAGE_PAGE_LIMIT,
+      contentMode: 'compact',
+    });
+    if (refresh !== refreshRef.current) return;
+    const messages = page.items.map(normalizeDbMessage);
+    update((current) => {
+      const known = findInList(messages, current).findIndex((position) => position >= 0);
+      return prependHistoryMessages(current, known < 0 ? messages : messages.slice(0, known));
+    });
+    setPagination((current) => ({
+      ...current,
+      oldestCursor: page.oldest_cursor ?? undefined,
+      newestCursor: page.newest_cursor ?? undefined,
+      hasMoreBefore: page.has_more_before,
+      hasMoreAfter: page.has_more_after,
+    }));
+  }, [key, setPagination, update]);
+
+  /**
    * Show what is stored, as if the chat had been opened again. While a turn runs or a card waits, nothing changes: what
    * the list has from the stream is ahead of the store. The end of the turn brings the rest.
    */
   const refreshMessages = useCallback(
     async (isAfterTurn = false): Promise<void> => {
+      isOutdatedRef.current = true;
+      await firstPageRef.current;
       refreshRef.current += 1;
       const refresh = refreshRef.current;
-      isOutdatedRef.current = true;
       // Live messages that have arrived come first.
       for (const flush of waitingBatches) flush();
       let shownAtRequest = listRef.current;
       update((list) => (shownAtRequest = list));
-      const waitForTurnEnd = async () => {
-        // The messages before the turn are not there yet, so they cannot come up twice.
-        if (refresh === refreshRef.current && !paginationRef.current.newestCursor) await loadMessages();
-      };
       // This window can have missed the start or the end of a turn, so only the host knows.
-      if (isConversationProcessing(await getConversationOrNull(key))) return waitForTurnEnd();
+      const isRunning = isConversationProcessing(await getConversationOrNull(key));
       if (refresh !== refreshRef.current) return;
+      if (isRunning) return addHistory();
 
       const { newest, top, stored } = await readStoredMessages();
       if (refresh !== refreshRef.current) return;
-      if (hasNewWords(listRef.current, shownAtRequest)) return waitForTurnEnd();
+      if (hasNewWords(listRef.current, shownAtRequest)) return addHistory();
 
       const { gapAfterId, hasMoreBefore } = paginationRef.current;
       const reachesStart = !top.has_more_before;
@@ -1089,7 +1117,7 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
         }),
       }));
     },
-    [key, loadMessages, readStoredMessages, setPagination, update]
+    [addHistory, key, readStoredMessages, setPagination, update]
   );
 
   useEffect(() => {
@@ -1098,7 +1126,9 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     const refresh = refreshRef.current;
     setLoading(true);
     setPagination({ ...EMPTY_MESSAGE_PAGINATION_STATE });
-    void loadMessages()
+    const firstPage = loadMessages();
+    firstPageRef.current = firstPage.catch(() => {});
+    void firstPage
       // Without stored messages, the history can only come from the agent.
       .then((messages) => (agentKeepsHistory && !messages.length ? pendingConversationRuntime(key) : undefined))
       .catch(() => {
@@ -1119,7 +1149,6 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     if (!key || !agentKeepsHistory) return;
     const refresh = () => {
       void refreshMessages()
-        // The first page may have been dropped for this one, so it is worth a second try.
         .catch(() => refreshMessages())
         .catch(() => {
           console.error('[useMessageLstCache] Failed to refresh messages');
