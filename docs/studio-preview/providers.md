@@ -17,6 +17,9 @@ bun start
 # Or: bun run webui
 ```
 
+These commands run in a [disposable home](../contributing/local-run-isolation.md) that is deleted on exit. Keys
+saved in the default `~/.aelix/agent` go with it, so set `AELIX_CODING_AGENT_DIR` to keep them.
+
 Development also discovers `.local/studio-preview`; packaged hosts look under
 `resources/studio-preview`. Runtime selection is host-owned, never renderer input.
 The existing preparation venv is a qualification environment with absolute paths.

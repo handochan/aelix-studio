@@ -23,7 +23,7 @@ async function launch(platform: 'win32' | 'darwin' | 'linux', args: string[], un
   const exit = vi.fn();
   const kill = vi.fn();
   const launchProcess = { exitCode: undefined };
-  const spawn = vi.fn((_command: string, _args: string[] = [], _options?: object) => {
+  const spawn = vi.fn((_command: string, _args: string[] = [], _options?: object, _launch?: object) => {
     const child = new EventEmitter();
     queueMicrotask(() => child.emit('exit', 0, null));
     return child;
@@ -55,7 +55,7 @@ async function launch(platform: 'win32' | 'darwin' | 'linux', args: string[], un
   }));
   vi.doMock('node:child_process', () => ({ spawn }));
   vi.doMock('../../../scripts/local-run/isolation.mjs', () => ({
-    runIsolated: (...args: [string, string[], object]) => {
+    runIsolated: (...args: [string, string[], object, object]) => {
       spawn(...args);
       return 0;
     },
@@ -83,7 +83,10 @@ describe.each(['win32', 'darwin', 'linux'] as const)('packaged launch on %s', (p
   it('launches without terminating processes by default', async () => {
     const result = await launch(platform, []);
     expect(result.kills).toHaveLength(0);
-    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }));
+    // The guard holds the packaged app's own profile suspect if it leaves no log in the scratch home.
+    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }), {
+      profiles: ['Aelix Studio'],
+    });
   });
 
   it('terminates the existing process-name targets only when clean is requested', async () => {
@@ -104,7 +107,9 @@ describe.each(['win32', 'darwin', 'linux'] as const)('packaged launch on %s', (p
   it.each([['--no-clean'], ['--clean', '--no-clean']])('keeps legacy no-clean precedence for %j', async (...args) => {
     const result = await launch(platform, args);
     expect(result.kills).toHaveLength(0);
-    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }));
+    expect(result.spawn).toHaveBeenCalledWith(result.executable, [], expect.objectContaining({ shell: false }), {
+      profiles: ['Aelix Studio'],
+    });
   });
 
   it('documents the compatibility flag without requiring a packaged app', async () => {

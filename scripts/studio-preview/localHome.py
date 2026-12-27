@@ -1,6 +1,8 @@
 """Scratch environment and real-home audit for Studio launch drivers.
 
-Mirrors scripts/local-run/studioHome.mjs and isolation.mjs; keep the rules in step.
+Mirrors scripts/local-run/studioHome.mjs and isolation.mjs; keep the rules in step. Only runIsolated's
+suspect profiles have no counterpart here: these drivers start Studio in E2E mode or a host with
+explicit directories, so a real log that they wrote would name the scratch root.
 """
 from contextlib import contextmanager
 import datetime
@@ -22,7 +24,9 @@ PROFILE_ROOTS = tuple(root for name in NAMES
 WINDOWS_PROFILES = tuple(Path('AppData/Roaming') / name for name in NAMES)
 STUDIO_PATHS = (*map(Path, ALIASES), *LOG_TREES, *PROFILE_ROOTS, *WINDOWS_PROFILES)
 TEST_OVERRIDES = ('AIONUI_E2E_USER_DATA_DIR', 'AIONUI_DATA_DIR', 'AIONUI_LOG_DIR')
-ROLLOVER_FILE = re.compile(r'(\d{4})/(\d{2})/(\d{2})/(\d{4})-(\d{2})-(\d{2})(?:\.aioncore)?(?:\.old)?\.log')
+# Studio writes <date>.log; its host adds <date>.aioncore.log and <date>.aionrs.log.
+ROLLOVER_FILE = re.compile(r'(\d{4})/(\d{2})/(\d{2})/(\d{4})-(\d{2})-(\d{2})'
+                           r'(?:\.(?:aioncore|aionrs))?(?:\.old)?\.log')
 CACHE_FILE = re.compile(r'(.+?)\.[a-z]+-\d+(?:\.opt-\d+)?\.pyc', re.IGNORECASE)
 MAX_LINK_HOPS = 40
 _real_home_failure = None
@@ -78,8 +82,9 @@ def isolated_environment(root, base, *, profile='studio', data='data', logs='log
     home = directory('home')
     for name in ALIASES:
         alias = Path(home) / name
+        info = _entry_info(alias)
         # resolve() follows the whole link chain, also for a dangling target.
-        if alias.is_symlink() and not alias.resolve().is_relative_to(scratch):
+        if info and info['type'] == 'symlink' and not alias.resolve().is_relative_to(scratch):
             raise ValueError(f'Studio scratch alias escapes its profile: {name}')
     for name in NAMES:
         directory(Path('home/Library/Logs') / name)
@@ -174,7 +179,7 @@ def _local_dates(start, end):
 
 
 def _rollover_entry(relative, info, dates):
-    """The logger's YYYY/MM/DD/YYYY-MM-DD[.aioncore][.old].log layout, dated within the run."""
+    """The loggers' YYYY/MM/DD/YYYY-MM-DD[.aioncore|.aionrs][.old].log layout, dated within the run."""
     if info['type'] == 'directory':
         parts = relative.split('/')
         return len(parts) <= 3 and any('/'.join(date[:len(parts)]) == relative for date in dates)

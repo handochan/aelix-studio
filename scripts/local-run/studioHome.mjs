@@ -2,17 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const NAMES = ['Aelix Studio', 'Aelix Studio-Dev', 'Aelix Studio-Dev-2'];
+/** Studio profile names: installed app, development app and second development instance. */
+export const NAMES = ['Aelix Studio', 'Aelix Studio-Dev', 'Aelix Studio-Dev-2'];
 /** macOS CLI-safe aliases that Studio points at its profiles. */
 export const ALIASES = ['', '-dev', '-dev-2'].flatMap((suffix) => [
   '.aelix-studio' + suffix,
   '.aelix-studio-config' + suffix,
 ]);
-/** Electron log directories under the account home: macOS `Library/Logs`, Linux `<profile>/logs`. */
-export const LOG_TREES = NAMES.flatMap((name) => [
-  path.join('Library', 'Logs', name),
-  path.join('.config', name, 'logs'),
-]);
+/** Electron log directories of one profile: macOS `Library/Logs`, Linux `<profile>/logs`. */
+const logTrees = (name) => [path.join('Library', 'Logs', name), path.join('.config', name, 'logs')];
+export const LOG_TREES = NAMES.flatMap(logTrees);
 /** Profile roots on macOS and Linux. The guard compares their existence and type only. */
 export const PROFILE_ROOTS = NAMES.flatMap((name) => [
   path.join('Library', 'Application Support', name),
@@ -23,7 +22,8 @@ export const WINDOWS_PROFILES = NAMES.map((name) => path.join('AppData', 'Roamin
 /** Account-home paths that a scratch root or a chosen data directory must never be inside. */
 export const STUDIO_PATHS = [...ALIASES, ...LOG_TREES, ...PROFILE_ROOTS, ...WINDOWS_PROFILES];
 
-const ROLLOVER_FILE = /^(\d{4})\/(\d{2})\/(\d{2})\/(\d{4})-(\d{2})-(\d{2})(?:\.aioncore)?(?:\.old)?\.log$/;
+/** Studio writes `<date>.log`; its host adds `<date>.aioncore.log` and `<date>.aionrs.log`. */
+const ROLLOVER_FILE = /^(\d{4})\/(\d{2})\/(\d{2})\/(\d{4})-(\d{2})-(\d{2})(?:\.(?:aioncore|aionrs))?(?:\.old)?\.log$/;
 const MAX_LINK_HOPS = 40;
 
 /** The account's home from the user database, independent of HOME and USERPROFILE in a nested driver. */
@@ -122,7 +122,7 @@ function localDates(start, end) {
   return dates;
 }
 
-/** The logger's `YYYY/MM/DD/YYYY-MM-DD[.aioncore][.old].log` layout, dated within the run. */
+/** The loggers' `YYYY/MM/DD/YYYY-MM-DD[.aioncore|.aionrs][.old].log` layout, dated within the run. */
 function rolloverEntry(relative, info, dates) {
   if (info.type === 'directory') {
     const parts = relative.split('/');
@@ -133,6 +133,13 @@ function rolloverEntry(relative, info, dates) {
     Boolean(match) &&
     match.slice(1, 4).join('-') === match.slice(4, 7).join('-') &&
     dates.some((date) => date.join('/') === match.slice(1, 4).join('/'))
+  );
+}
+
+/** Whether Studio or its host wrote a dated log into this log directory. */
+export function hasDatedLog(directory) {
+  return Object.entries(treeEntries(directory)).some(
+    ([relative, info]) => info.type === 'file' && info.size > 0 && ROLLOVER_FILE.test(relative)
   );
 }
 
@@ -180,10 +187,11 @@ function containsMarker(filename, start, end, markers) {
 
 /**
  * Compare two snapshots. Aliases and profile roots must match exactly. In the log trees, removed
- * entries, type changes, symlinks and non-rollover entries fail. Grown or new files fail only when
- * the bytes written during the run contain one of the run's scratch roots; otherwise they are reported.
+ * entries, type changes, symlinks and non-rollover entries fail. Grown or new files fail when the bytes
+ * written during the run contain one of the run's scratch roots, or when they belong to one of the
+ * `suspects`: profiles that the run may have opened for real. Other growth is reported.
  */
-export function compareStudioHome(before, after, { home, roots = [] }) {
+export function compareStudioHome(before, after, { home, roots = [], suspects = [] }) {
   const failures = [];
   const reports = [];
   for (const alias of ALIASES) {
@@ -195,7 +203,10 @@ export function compareStudioHome(before, after, { home, roots = [] }) {
   }
   const markers = scratchMarkers(roots);
   const dates = localDates(new Date(before.takenAt), new Date(after.takenAt));
-  const attribute = (label, filename, start, end) => {
+  const suspectTrees = new Set(suspects.flatMap(logTrees).map(portable));
+  const attribute = (tree, relative, start, end) => {
+    const label = path.posix.join(tree, relative);
+    const filename = path.join(home, tree, ...relative.split('/'));
     let marked;
     try {
       marked = markers.length > 0 && containsMarker(filename, start, end, markers);
@@ -203,8 +214,10 @@ export function compareStudioHome(before, after, { home, roots = [] }) {
       failures.push(`${label} could not be read (${error.code ?? error.message})`);
       return;
     }
+    const gained = `${label} gained ${end - start} bytes`;
     if (marked) failures.push(`${label} contains this run's scratch path`);
-    else reports.push(`${label} gained ${end - start} bytes`);
+    else if (suspectTrees.has(tree)) failures.push(`${gained}, but this run left no Studio log in its scratch home`);
+    else reports.push(gained);
   };
   for (const tree of Object.keys(before.trees)) {
     const previous = before.trees[tree];
@@ -217,15 +230,14 @@ export function compareStudioHome(before, after, { home, roots = [] }) {
       else if (info.type === 'file' && next.size !== info.size) {
         // A shrunken file was rewritten, so search all of it.
         const start = next.size > info.size ? info.size : 0;
-        attribute(label, path.join(home, tree, ...relative.split('/')), start, next.size);
+        attribute(tree, relative, start, next.size);
       }
     }
     for (const [relative, info] of Object.entries(current)) {
       if (relative in previous) continue;
       const label = path.posix.join(tree, relative);
       if (!rolloverEntry(relative, info, dates)) failures.push(`${label} is a new ${info.type}`);
-      else if (info.type === 'file' && info.size > 0)
-        attribute(label, path.join(home, tree, ...relative.split('/')), 0, info.size);
+      else if (info.type === 'file' && info.size > 0) attribute(tree, relative, 0, info.size);
     }
   }
   return { failures, reports };
@@ -241,8 +253,12 @@ export function isStudioHomeChange(error) {
 }
 
 /** Throw on real-home changes and print the activity that the run did not cause. */
-export function assertStudioHomeUnchanged(before, after, { home, roots = [], log = console.warn, reported } = {}) {
-  const { failures, reports } = compareStudioHome(before, after, { home: home ?? accountHome(), roots });
+export function assertStudioHomeUnchanged(
+  before,
+  after,
+  { home, roots = [], suspects = [], log = console.warn, reported } = {}
+) {
+  const { failures, reports } = compareStudioHome(before, after, { home: home ?? accountHome(), roots, suspects });
   for (const report of reports) {
     if (reported?.has(report)) continue;
     reported?.add(report);
@@ -259,8 +275,9 @@ let realHomeFailure;
 
 /**
  * Capture before launch; the returned check compares after child shutdown, including failure paths.
- * Pass the run's scratch roots at creation or to the check. A failure on the account home sticks
- * for the rest of the process.
+ * Pass the run's scratch roots at creation or to the check, and to the check also the `suspects` of
+ * compareStudioHome. A failure on the account home sticks for the rest of the process and fails it,
+ * also when a caller only records the error.
  */
 export function guardStudioHome({ home, roots = [], env = process.env, now = () => new Date(), log } = {}) {
   if (hostedRunner(env)) return () => {};
@@ -268,16 +285,20 @@ export function guardStudioHome({ home, roots = [], env = process.env, now = () 
   const watched = home ?? accountHome();
   const before = snapshotStudioHome(watched, now());
   const reported = new Set();
-  return (extraRoots = []) => {
+  return (extraRoots = [], suspects = []) => {
     try {
       assertStudioHomeUnchanged(before, snapshotStudioHome(watched, now()), {
         home: watched,
         roots: [...roots, ...extraRoots],
+        suspects,
         log,
         reported,
       });
     } catch (error) {
-      if (!home && isStudioHomeChange(error)) realHomeFailure = error;
+      if (!home && isStudioHomeChange(error)) {
+        realHomeFailure = error;
+        process.exitCode = 1;
+      }
       throw error;
     }
   };

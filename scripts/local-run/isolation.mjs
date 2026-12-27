@@ -6,10 +6,12 @@ import {
   accountHome,
   ALIASES,
   guardStudioHome,
+  hasDatedLog,
   hostedRunner,
   isStudioHomeChange,
   isWithin,
   linkDestination,
+  NAMES,
   STUDIO_PATHS,
 } from './studioHome.mjs';
 
@@ -22,7 +24,6 @@ export {
   StudioHomeChangedError,
 } from './studioHome.mjs';
 
-const NAMES = ['Aelix Studio', 'Aelix Studio-Dev', 'Aelix Studio-Dev-2'];
 /** Test-only profile, data and log overrides that a production-defaults audit must not receive. */
 const TEST_OVERRIDES = ['AIONUI_E2E_USER_DATA_DIR', 'AIONUI_DATA_DIR', 'AIONUI_LOG_DIR'];
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -145,7 +146,8 @@ export function assertElectronIsolation(env, { platform = process.platform, runn
   if (env.AIONUI_E2E_TEST === '1' && env.AIONUI_E2E_USER_DATA_DIR) return;
   throw new Error(
     'Windows Electron resolves its profile through SHGetFolderPath, so a scratch USERPROFILE or APPDATA cannot ' +
-      'isolate this launch. Use an E2E-mode launch or a GitHub-hosted runner.'
+      "isolate this launch. Use an E2E-mode launch, a GitHub-hosted runner or, for this account's real profile, " +
+      '`bun run dev:account`.'
   );
 }
 
@@ -223,15 +225,29 @@ function signalStatus(signal) {
   return number ? 128 + number : 1;
 }
 
-/** Keep the foreground launcher alive through child shutdown and the final guard. */
-export async function runIsolated(command, args, options = {}, { root, paths } = {}) {
+/** Whether a Studio with one of these profiles kept its log in the scratch home of this environment. */
+function leftScratchLog(env, profiles) {
+  return profiles.some((name) =>
+    [path.join(env.HOME, 'Library', 'Logs', name), path.join(env.XDG_CONFIG_HOME, name, 'logs')].some(hasDatedLog)
+  );
+}
+
+/**
+ * Keep the foreground launcher alive through child shutdown and the final guard. Its Studio has no test
+ * overrides, so if isolation stopped working, the real log would not name the scratch root. Only the dated
+ * log in the scratch home proves isolation. Without one, growth in the real logs of `profiles`, the ones
+ * the child may open, fails the run.
+ */
+export async function runIsolated(command, args, options = {}, { root, paths, profiles = NAMES } = {}) {
   const check = guardStudioHome();
   const scratch = root ?? makeScratchRoot();
+  let started;
   try {
     const env = isolatedEnvironment(scratch, options.env, paths);
     assertElectronIsolation(env);
     const detached = process.platform !== 'win32';
     const child = spawn(command, args, { stdio: 'inherit', ...options, detached, env });
+    child.once('spawn', () => (started = env));
     const forward = (signal) => {
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
       if (!detached) {
@@ -256,12 +272,15 @@ export async function runIsolated(command, args, options = {}, { root, paths } =
     }
   } finally {
     try {
-      check([scratch]);
+      check([scratch], started && !leftScratchLog(started, profiles) ? profiles : []);
     } finally {
       if (!root) fs.rmSync(scratch, { recursive: true, force: true });
     }
   }
 }
+
+/** macOS and Windows volumes usually ignore case, which also matters for a directory that does not exist yet. */
+const foldCase = (value) => (process.platform === 'linux' ? value : value.toLowerCase());
 
 /**
  * Validate an explicit standalone WebUI data or log directory, also one that does not exist yet.
@@ -272,20 +291,28 @@ export function standaloneDirectory(value) {
   const requested = path.resolve(value);
   let existing = requested;
   while (!fs.lstatSync(existing, { throwIfNoEntry: false })) existing = path.dirname(existing);
-  const resolved = path.resolve(fs.realpathSync(existing), path.relative(existing, requested));
-  const realHome = accountHome();
-  const studio = STUDIO_PATHS.map((entry) => path.join(realHome, entry));
+  // Both sides need the native variant: it returns the on-disk case and expands Windows short names.
+  const resolved = path.resolve(fs.realpathSync.native(existing), path.relative(existing, requested));
+  const realHome = foldCase(fs.realpathSync.native(accountHome()));
+  const studio = STUDIO_PATHS.map((entry) => path.join(realHome, foldCase(entry)));
   if (
-    [requested, resolved].some(
-      (candidate) => isWithin(candidate, realHome) || studio.some((entry) => isWithin(entry, candidate))
-    )
+    [requested, resolved]
+      .map(foldCase)
+      .some((candidate) => isWithin(candidate, realHome) || studio.some((entry) => isWithin(entry, candidate)))
   ) {
     throw new Error('Studio WebUI data and logs need a directory outside the home root and the Studio desktop paths');
   }
   return resolved;
 }
 
-export function standaloneEnvironment({ data, log } = {}) {
+/**
+ * The isolated environment of the source WebUI commands. A blank directory counts as not given.
+ * @param {{ data?: string, log?: string }} [directories]
+ */
+export function standaloneEnvironment(directories = {}) {
+  const given = (value) => (value?.trim() ? value : undefined);
+  const data = given(directories.data);
+  const log = given(directories.log);
   const check = guardStudioHome();
   const root = makeScratchRoot();
   try {

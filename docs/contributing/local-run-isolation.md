@@ -23,14 +23,22 @@ user database, independently of the child environment. It watches:
 
 In a log tree, a removed entry, a type change, a symlink, or a new entry fails
 the run. The only new entries allowed are dated rollover files
-(`YYYY/MM/DD/YYYY-MM-DD[.aioncore][.old].log`) and their directories, dated
-within the run window, so the window can span local midnight. The guard reads
-the bytes that grew or that a new file holds. It fails only when they contain
-one of the run's scratch roots, which Studio logs when it starts its host
-(`--data-dir`). Other growth, such as the account's own running Studio writing
-its log, is printed as a report and does not fail the run.
+(`YYYY/MM/DD/YYYY-MM-DD[.aioncore|.aionrs][.old].log`) and their directories,
+dated within the run window, so the window can span local midnight. Studio writes
+the plain name, its host the other two. The guard reads the bytes that grew or
+that a new file holds. It fails when they contain one of the run's scratch roots,
+which Studio logs when it starts its host (`--data-dir`). Other growth, such as
+the account's own running Studio writing its log, is printed as a report and does
+not fail the run.
 
-A failure says to stop launching Studio and sticks for the rest of the process.
+`bun run dev` and the packaged-app launcher have no E2E profile. If their
+isolation stopped working, Studio would log the account's own path instead of the
+scratch root. For them, the dated log that Studio leaves in the scratch home is
+the proof of isolation. Without one, growth in the real log of the profile they
+open also fails the run.
+
+A failure says to stop launching Studio, sticks for the rest of the process and
+sets its exit status.
 Inspect the evidence before any further launch. Playwright also runs the guard
 once for the whole run (`tests/e2e/globalHomeGuard.ts`), because a failure seen
 only inside a worker changes no more than that worker's exit code.
@@ -51,8 +59,10 @@ does not skip it.
   ignores `USERPROFILE` and `APPDATA`. Outside GitHub-hosted runners, an
   Electron launch is refused unless it is an E2E-mode launch
   (`AIONUI_E2E_TEST=1`). Studio then moves its profile, logs and host data to
-  the scratch `AIONUI_E2E_USER_DATA_DIR`. The production-defaults audits
-  refuse Windows entirely. The guard does not watch `%APPDATA%\Aelix Studio*`.
+  the scratch `AIONUI_E2E_USER_DATA_DIR`. So `bun run dev` and the packaged-app
+  launcher do not run on a local Windows machine; use `bun run dev:account`
+  there. The production-defaults audits refuse Windows entirely. The guard does
+  not watch `%APPDATA%\Aelix Studio*`.
 
 ## Bundled bytecode checks
 
@@ -85,6 +95,11 @@ unattended. Two exceptions are for the account owner only:
 bun run webui --no-build --no-open --data-dir ~/.aelix-studio-web-dev
 bun run resetpass --data-dir ~/.aelix-studio-web-dev
 ```
+
+An isolated run deletes its scratch home when it ends. Agent logins made in that
+run and Provider keys saved in `~/.aelix/agent` go with it, also with
+`bun run webui --data-dir`. To keep the keys, set `AELIX_CODING_AGENT_DIR` to a
+directory of your own before you start.
 
 Run `bun run package` in the same worktree before using `--no-build` or the
 built Electron e2e harness. The released `aelix-studio-web` CLI and installed

@@ -2,13 +2,16 @@
 import datetime
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/studio-preview'))
+import localHome
 from localHome import account_home, bytecode_for, guard_studio_home, isolated_environment
 
 
@@ -50,6 +53,19 @@ class LocalHomeIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaisesRegex(ValueError, 'escapes scratch'):
                 isolated_environment(temporary, {}, logs='../logs')
+
+    def test_setup_rejects_a_scratch_alias_that_leaves_the_scratch_root(self):
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as elsewhere:
+            root = Path(temporary).resolve()
+            for name in ('home', 'studio'):
+                (root / name).mkdir()
+            link(root / 'studio', root / 'inside')
+            link(root / 'inside', root / 'home/.aelix-studio-dev')
+            isolated_environment(root, {})
+            link(elsewhere, root / 'hop')
+            link(root / 'hop', root / 'home/.aelix-studio')
+            with self.assertRaisesRegex(ValueError, r'alias escapes its profile: \.aelix-studio$'):
+                isolated_environment(root, {})
 
 
 class RealHomeGuardTests(unittest.TestCase):
@@ -110,19 +126,44 @@ class RealHomeGuardTests(unittest.TestCase):
 
     def test_dated_rollover_within_the_run_and_across_midnight_passes(self):
         with self.guard(at(14, 23, 58), at(15, 0, 2)):
+            self.write('2026/12/14/2026-12-14.old.log', 'owner rotation\n')
             self.write('2026/12/14/2026-12-14.aioncore.log', 'owner host\n')
+            self.write('2026/12/14/2026-12-14.aionrs.log', 'owner host agent\n')
             self.write('2026/12/15/2026-12-15.log', 'owner after midnight\n')
-        self.assertEqual(len(self.reports), 2)
+        self.assertEqual(len(self.reports), 4)
 
     def test_dated_file_outside_the_run_fails(self):
         with self.assertRaisesRegex(RuntimeError, r'2026/12/15 is a new directory'):
             with self.guard():
                 self.write('2026/12/15/2026-12-15.log', 'tomorrow\n')
 
+    def test_file_of_another_day_in_an_existing_dated_directory_fails(self):
+        (self.logs / '2026/12/14').mkdir()
+        # The first is named for another day, the second belongs to a day outside the run.
+        for name in ('2026/12/14/2026-12-13.log', '2026/12/13/2026-12-13.aionrs.log'):
+            with self.subTest(name), self.assertRaisesRegex(RuntimeError, f'{re.escape(name)} is a new file'):
+                with self.guard():
+                    self.write(name, 'unexpected\n')
+
     def test_new_dated_file_with_the_scratch_root_fails(self):
-        with self.assertRaisesRegex(RuntimeError, r"2026-12-14\.aioncore\.log contains this run's scratch path"):
-            with self.guard():
-                self.write('2026/12/14/2026-12-14.aioncore.log', f'data_dir={self.root}\n')
+        for writer in ('aioncore', 'aionrs'):
+            name = f'2026-12-14.{writer}.log'
+            with self.subTest(name), self.assertRaisesRegex(
+                    RuntimeError, re.escape(name) + " contains this run's scratch path"):
+                with self.guard():
+                    self.write(f'2026/12/14/{name}', f'data_dir={self.root}\n')
+
+    def test_change_of_the_account_home_refuses_every_later_guard(self):
+        with (mock.patch.object(localHome, 'account_home', return_value=self.home),
+              mock.patch.object(localHome, '_real_home_failure', None)):
+            with self.assertRaisesRegex(RuntimeError, r'\.aelix-studio changed'):
+                with guard_studio_home(environ={}):
+                    (self.home / '.aelix-studio').mkdir()
+            launched = []
+            with self.assertRaisesRegex(RuntimeError, r'\.aelix-studio changed'):
+                with guard_studio_home(environ={}):
+                    launched.append('must not start')
+            self.assertEqual(launched, [])
 
     def test_structural_log_changes_fail(self):
         cases = {

@@ -101,12 +101,12 @@ Default: launch without terminating running processes.
 
   if (dryRun) return;
 
-  process.exitCode = await runIsolated(packaged.executablePath, passthroughArgs, {
-    cwd: packaged.cwd,
-    env,
-    stdio: 'inherit',
-    shell: false,
-  });
+  process.exitCode = await runIsolated(
+    packaged.executablePath,
+    passthroughArgs,
+    { cwd: packaged.cwd, env, stdio: 'inherit', shell: false },
+    { profiles: ['Aelix Studio'] }
+  );
 }
 
 main().catch((error) => {

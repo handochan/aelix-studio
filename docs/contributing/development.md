@@ -153,8 +153,9 @@ Use the Rust MSVC toolchain and install Microsoft C++ Build Tools. After install
 
 These commands use a disposable home and profile, so they never touch this account's Studio data. Only
 `bun run dev:account` opens the development app with the account's real Studio-Dev profile, and only from an
-interactive terminal. `bun run webui` keeps its data only with `--data-dir`, and `bun run resetpass` needs the
-same directory. See [local run isolation](local-run-isolation.md).
+interactive terminal. On Windows the isolated desktop commands refuse to start, so use `bun run dev:account` there.
+`bun run webui` keeps its data only with `--data-dir`, and `bun run resetpass` needs the same directory. Agent logins
+and Provider keys from an isolated run are deleted with its home. See [local run isolation](local-run-isolation.md).
 
 ### Build & Distribution
 

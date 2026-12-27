@@ -84,13 +84,13 @@ describe('real-home guard', () => {
     expect(() => check([root])).toThrow(/2026-12-13\.log contains this run's scratch path/);
   });
 
-  it("accepts the account app's dated files for the day of the run", () => {
+  it("accepts the account app's and its host's dated files for the day of the run", () => {
     const { home, logs } = ownerHome();
     const { check, log } = guard(home);
-    write(path.join(logs, '2026', '12', '14', '2026-12-14.log'), 'owner rollover\n');
-    write(path.join(logs, '2026', '12', '14', '2026-12-14.aioncore.old.log'), 'owner host rollover\n');
+    const names = ['.log', '.old.log', '.aioncore.log', '.aionrs.log'];
+    for (const name of names) write(path.join(logs, '2026', '12', '14', '2026-12-14' + name), 'owner\n');
     expect(() => check([scratch()])).not.toThrow();
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(names.length);
   });
 
   it('accepts a rollover after local midnight within the run', () => {
@@ -107,12 +107,23 @@ describe('real-home guard', () => {
     expect(() => check()).toThrow(/2026\/12\/15 is a new directory/);
   });
 
-  it('fails when the run writes its scratch root into a new dated file', () => {
+  it.each(['aioncore', 'aionrs'])('fails when the run writes its scratch root into a new %s log', (writer) => {
     const { home, logs } = ownerHome();
     const root = scratch();
     const { check } = guard(home);
-    write(path.join(logs, '2026', '12', '14', '2026-12-14.aioncore.log'), `data_dir=${root}/studio\n`);
-    expect(() => check([root])).toThrow(/2026-12-14\.aioncore\.log contains this run's scratch path/);
+    write(path.join(logs, '2026', '12', '14', `2026-12-14.${writer}.log`), `data_dir=${root}/studio\n`);
+    expect(() => check([root])).toThrow(`2026-12-14.${writer}.log contains this run's scratch path`);
+  });
+
+  it.each([
+    ['named for another day', '14', '2026-12-13.log'],
+    ['of a day outside the run', '13', '2026-12-13.aionrs.log'],
+  ])('fails for a new file %s in an existing dated directory', (_case, day, name) => {
+    const { home, logs } = ownerHome();
+    fs.mkdirSync(path.join(logs, '2026', '12', '14'));
+    const { check } = guard(home);
+    write(path.join(logs, '2026', '12', day, name), 'unexpected\n');
+    expect(() => check()).toThrow(`2026/12/${day}/${name} is a new file`);
   });
 
   it('fails for a new entry that is not a dated log', () => {
@@ -292,6 +303,18 @@ describe('bundle bytecode check', () => {
 
 type Isolation = typeof import('../../../scripts/local-run/isolation.mjs');
 
+const dev = 'Aelix Studio-Dev';
+const macLogs = (home: string, name = dev) => `path.join(process.env.${home}, 'Library/Logs', '${name}')`;
+const linuxLogs = `path.join(process.env.XDG_CONFIG_HOME, '${dev}', 'logs')`;
+/** Code for a child that adds a line to today's log in each directory, as Studio does. */
+const studioLogs = (...directories: string[]) => `
+  const fs = require('fs'), path = require('path'), now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0'));
+  for (const directory of [${directories.join(', ')}]) {
+    fs.mkdirSync(path.join(directory, ...day), { recursive: true });
+    fs.appendFileSync(path.join(directory, ...day, day.join('-') + '.log'), 'studio line\\n');
+  }`;
+
 describe('isolated launchers', () => {
   const e2e = { AIONUI_E2E_TEST: '1' };
   let account: string;
@@ -376,6 +399,8 @@ describe('isolated launchers', () => {
         throw new Error('launch failed');
       });
       await expect(isolation.launchIsolatedElectron(electron, { env: e2e })).rejects.toThrow(/changed real-home state/);
+      // A caller such as the startup benchmark only records the failed launch.
+      expect(process.exitCode).toBe(1);
     });
 
     it('refuses the next launch after a home change without creating a scratch root', async () => {
@@ -392,11 +417,13 @@ describe('isolated launchers', () => {
   });
 
   describe('runIsolated', () => {
-    const node = (code: string, env: Record<string, string> = {}) =>
-      isolation.runIsolated(process.execPath, ['-e', code], {
-        stdio: 'ignore',
-        env: { ...process.env, ...e2e, ...env },
-      });
+    const node = (code: string, env: Record<string, string> = {}, launch: { profiles?: string[] } = {}) =>
+      isolation.runIsolated(
+        process.execPath,
+        ['-e', code],
+        { stdio: 'ignore', env: { ...process.env, ...e2e, ...env } },
+        launch
+      );
 
     it('returns the child exit code and removes its scratch root', async () => {
       const mkdtemp = vi.spyOn(fs, 'mkdtempSync');
@@ -431,6 +458,136 @@ describe('isolated launchers', () => {
         "require('fs').symlinkSync(process.env.TARGET, require('path').join(process.env.ACCOUNT, '.aelix-studio'), 'junction')";
       await expect(node(code, { ACCOUNT: account, TARGET: scratch() })).rejects.toThrow(/changed real-home state/);
     });
+
+    describe('when no log names the scratch root', () => {
+      beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        for (const name of [dev, 'Aelix Studio', 'Aelix Studio-Dev-2']) {
+          fs.mkdirSync(path.join(account, 'Library', 'Logs', name), { recursive: true });
+        }
+      });
+
+      it.each([
+        ['its own profile', dev, { profiles: [dev] }],
+        ['any profile by default', 'Aelix Studio-Dev-2', {}],
+      ])('fails when the child logged only to the real home, for %s', async (_case, name, launch) => {
+        const result = node(studioLogs(macLogs('ACCOUNT', name)), { ACCOUNT: account }, launch);
+        await expect(result).rejects.toThrow(/gained \d+ bytes, but this run left no Studio log in its scratch home/);
+      });
+
+      it.each([
+        ['macOS', macLogs('HOME')],
+        ['Linux', linuxLogs],
+      ])("reports the account's own logging while the child logs to its scratch home on %s", async (_case, own) => {
+        const code = studioLogs(own, macLogs('ACCOUNT'));
+        await expect(node(code, { ACCOUNT: account }, { profiles: [dev] })).resolves.toBe(0);
+        expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(/gained \d+ bytes.*reported, not failed/));
+      });
+
+      it("does not blame a child that never started for the account's own logging", async () => {
+        const missing = isolation.runIsolated(path.join(account, 'missing'), [], { stdio: 'ignore', env: e2e });
+        const day = new Date();
+        const parts = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) =>
+          String(part).padStart(2, '0')
+        );
+        write(path.join(account, 'Library', 'Logs', dev, ...parts, parts.join('-') + '.log'), 'owner line\n');
+        await expect(missing).rejects.toMatchObject({ code: 'ENOENT' });
+      });
+
+      it("reports the installed Studio's logging when the development app never started", async () => {
+        const code = studioLogs(macLogs('ACCOUNT', 'Aelix Studio')) + '; process.exit(1);';
+        await expect(node(code, { ACCOUNT: account }, { profiles: [dev] })).resolves.toBe(1);
+        expect(console.warn).toHaveBeenCalledOnce();
+      });
+    });
+  });
+
+  describe('Windows without E2E mode', () => {
+    const { platform } = process;
+    beforeEach(() => Object.defineProperty(process, 'platform', { value: 'win32' }));
+    afterEach(() => Object.defineProperty(process, 'platform', { value: platform }));
+
+    it('refuses both launchers before anything starts and points to the owner command', async () => {
+      const mkdtemp = vi.spyOn(fs, 'mkdtempSync');
+      const { electron, launch } = fakeElectron();
+      const refusal = /SHGetFolderPath.*bun run dev:account/;
+      await expect(isolation.launchIsolatedElectron(electron, { env: {} })).rejects.toThrow(refusal);
+      const started = path.join(account, 'started');
+      const code = `require('fs').writeFileSync(${JSON.stringify(started)}, '')`;
+      await expect(isolation.runIsolated(process.execPath, ['-e', code], { env: {} })).rejects.toThrow(refusal);
+      expect([launch.mock.calls.length, fs.existsSync(started)]).toEqual([0, false]);
+      expect(mkdtemp.mock.results.map(({ value }) => fs.existsSync(String(value)))).toEqual([false, false]);
+    });
+  });
+
+  // `bun run webui` and `bun run resetpass` take their environment and directory checks from here.
+  describe('standaloneEnvironment', () => {
+    const profile = () => path.join(account, 'webui-profile');
+
+    it.each([
+      ['data', { data: '.aelix-studio' }],
+      ['data', { data: 'Library/Application Support/Aelix Studio-Dev/aionui' }],
+      ['log', { log: 'Library/Logs/Aelix Studio' }],
+      ['log', { data: 'webui-profile', log: '.config/Aelix Studio/logs' }],
+    ])('refuses a Studio desktop path as %s directory without leaving a scratch root', (_kind, relative) => {
+      const mkdtemp = vi.spyOn(fs, 'mkdtempSync');
+      const directories = Object.fromEntries(
+        Object.entries(relative).map(([kind, value]) => [kind, path.join(account, value)])
+      );
+      expect(() => isolation.standaloneEnvironment(directories)).toThrow(/Studio desktop paths/);
+      expect(fs.existsSync(String(mkdtemp.mock.results[0]?.value))).toBe(false);
+    });
+
+    it('keeps the logs of an explicit data directory inside it, unless a log directory is given', () => {
+      const data = path.join(fs.realpathSync.native(account), 'webui-profile');
+      const log = path.join(fs.realpathSync.native(account), 'webui-logs');
+      const byData = isolation.standaloneEnvironment({ data });
+      const byBoth = isolation.standaloneEnvironment({ data, log });
+      expect(byData.env).toMatchObject({ AIONUI_DATA_DIR: data, AIONUI_LOG_DIR: path.join(data, 'logs') });
+      expect(byBoth.env).toMatchObject({ AIONUI_DATA_DIR: data, AIONUI_LOG_DIR: log });
+      expect(byData.env.HOME).not.toContain(path.basename(account));
+      byData.finish();
+      byBoth.finish();
+    });
+
+    it.each(['', '  '])('keeps the temporary profile for a blank directory %j', (blank) => {
+      const { env, finish } = isolation.standaloneEnvironment({ data: blank, log: blank });
+      const root = path.dirname(env.HOME);
+      expect([env.AIONUI_DATA_DIR, env.AIONUI_LOG_DIR].map((directory) => path.dirname(directory))).toEqual([
+        root,
+        root,
+      ]);
+      finish();
+    });
+
+    it('reports a home change at the end and still removes its scratch root', () => {
+      const { env, finish } = isolation.standaloneEnvironment({ data: profile() });
+      retarget();
+      expect(finish).toThrow(/changed real-home state/);
+      expect([process.exitCode, fs.existsSync(path.dirname(env.HOME))]).toEqual([1, false]);
+    });
+  });
+});
+
+describe('development launcher', () => {
+  afterEach(() => {
+    vi.doUnmock('../../../scripts/local-run/isolation.mjs');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    ['', 'Aelix Studio-Dev'],
+    ['1', 'Aelix Studio-Dev-2'],
+  ])('names the profile it opens with AIONUI_MULTI_INSTANCE=%j', async (instance, profile) => {
+    const runIsolated = vi.fn(async (..._launch: unknown[]) => 0);
+    vi.resetModules();
+    vi.doMock('../../../scripts/local-run/isolation.mjs', () => ({ runIsolated }));
+    vi.stubEnv('AIONUI_MULTI_INSTANCE', instance);
+    const { exitCode } = process;
+    await import('../../../scripts/local-run/dev.mjs');
+    process.exitCode = exitCode;
+    expect(runIsolated.mock.calls.map((call) => call.at(-1))).toEqual([{ profiles: [profile] }]);
   });
 });
 
@@ -449,7 +606,16 @@ describe('owner workflow', () => {
 
   it('accepts a persistent WebUI directory that is not a Studio desktop path', () => {
     const profile = path.join(account, 'webui-profile', 'data');
-    expect(standaloneDirectory(profile)).toBe(profile);
+    expect(standaloneDirectory(profile)).toBe(path.join(fs.realpathSync.native(account), 'webui-profile', 'data'));
+  });
+
+  it.skipIf(process.platform === 'linux').each([
+    ['an existing profile', 'library/application support/aelix studio/aionui'],
+    ['a profile that does not exist yet', 'library/application support/aelix studio-dev-2'],
+    ['an alias that does not exist yet', '.AELIX-STUDIO-dev'],
+  ])('refuses %s in another case, which is the same directory on this system', (_case, spelling) => {
+    fs.mkdirSync(path.join(account, 'Library', 'Application Support', 'Aelix Studio', 'aionui'), { recursive: true });
+    expect(() => standaloneDirectory(path.join(account, spelling))).toThrow(/Studio desktop paths/);
   });
 
   it('refuses the home root, its ancestors and the Studio desktop paths', () => {
