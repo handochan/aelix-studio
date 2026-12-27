@@ -16,7 +16,8 @@ type Props = { question?: TerminalQuestion };
  * (Studio #165; ADR A8: consent at every press). It says what is done where and what runs for
  * it. Turning an extension off or on, and reading the state, run that CLI with the extensions
  * installed in it (2026-12-27 user decision): the text says so plainly. Studio can neither
- * check nor undo a change there; reading the state changes nothing.
+ * check nor undo a change there; reading the state changes nothing. Unlocking an environment
+ * names what still runs there and what can go wrong.
  */
 const TerminalConfirm: React.FC<Props> = ({ question }) => {
   const { t } = useTranslation();
@@ -30,7 +31,7 @@ const TerminalConfirm: React.FC<Props> = ({ question }) => {
       title={t(`settings.agentExtensions.terminal.confirm.title.${kind}`)}
       okText={t(`settings.agentExtensions.terminal.confirm.ok.${kind}`)}
       cancelText={t('settings.agentExtensions.actions.cancel')}
-      okButtonProps={kind === 'remove' ? { status: 'danger' } : undefined}
+      okButtonProps={kind === 'remove' ? { status: 'danger' } : kind === 'release' ? { status: 'warning' } : undefined}
       onOk={() => question?.answer(true)}
       onCancel={() => question?.answer(false)}
       data-testid='terminal-confirm'
@@ -48,7 +49,7 @@ const TerminalConfirm: React.FC<Props> = ({ question }) => {
           content={t(`settings.agentExtensions.terminal.confirm.runs.${runs}`)}
           data-testid='terminal-confirm-runs'
         />
-        {kind !== 'state' && (
+        {kind !== 'state' && kind !== 'release' && (
           <span className='text-12px text-t-secondary'>{t('settings.agentExtensions.terminal.confirm.noUndo')}</span>
         )}
       </div>

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ExtensionOperation } from '@aionui/web-host';
+import type { ExtensionOperation, TerminalProcess } from '@aionui/web-host';
 
 /**
  * Every code the helper or its channel answers, mapped to the screen's own text. The helper's
@@ -67,6 +67,8 @@ const CODES = [
   'CONFIRMATION_REQUIRED',
   'TERMINAL_ENVIRONMENT_UNAVAILABLE',
   'TERMINAL_STILL_RUNNING',
+  'TERMINAL_GIT_SUBDIRECTORY',
+  'TERMINAL_PRIVATE_GIT',
   'SELECTIONS_UNSUPPORTED',
   'SELECTION_REFUSED',
   'SELECTION_NOT_CONFIRMED',
@@ -109,7 +111,6 @@ const TERMINAL_CODES = new Set([
   'INVALID_INPUT',
   'REQUEST_MISMATCH',
   'SHARED_DISTRIBUTION_FILES',
-  'UNSUPPORTED',
 ]);
 
 /** The key of a terminal change's text, in place of the general one, by code and by action. */
@@ -131,6 +132,10 @@ export const TERMINAL_TEXTS: readonly string[] = [
   'STATE_NOT_CONFIRMED',
   'EXTENSION_GONE',
 ];
+
+/** Processes as a text names them: `python (1234)`; `unnamed` for those that show no name. */
+export const processNames = (processes: TerminalProcess[] | undefined, unnamed: string): string =>
+  processes?.length ? processes.map(({ pid, name }) => `${name || unnamed} (${pid})`).join(', ') : unnamed;
 
 /** The i18n key of the text for a change that failed. */
 export function operationFailureKey(operation: ExtensionOperation): string {

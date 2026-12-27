@@ -655,11 +655,11 @@
       "searched": "Ubicaciones revisadas",
       "actions": {
         "install": "Instalar aquí",
-        "checkState": "Ver estado"
+        "checkState": "Ver estado",
+        "release": "Desbloquear"
       },
       "selectionsHint": "Activada o desactivada según la configuración de este aelix. Un cambio se aplica la próxima vez que se inicie aelix.",
       "noSelections": "Este aelix no muestra extensiones que activar o desactivar.",
-      "subdirectoryUnavailable": "Aún no se puede instalar un subdirectorio de Git en el aelix del terminal. Instala el repositorio sin subdirectorio o un wheel.",
       "installTitle": "Instalar en el aelix del terminal",
       "confirm": {
         "title": {
@@ -667,27 +667,31 @@
           "remove": "¿Quitar del aelix del terminal?",
           "disable": "¿Desactivar en el aelix del terminal?",
           "enable": "¿Activar en el aelix del terminal?",
-          "state": "¿Ver el estado del aelix del terminal?"
+          "state": "¿Ver el estado del aelix del terminal?",
+          "release": "¿Desbloquear este entorno?"
         },
         "ok": {
           "install": "Instalar",
           "remove": "Quitar",
           "disable": "Desactivar",
           "enable": "Activar",
-          "state": "Ver"
+          "state": "Ver",
+          "release": "Desbloquear"
         },
         "body": {
           "install": "Studio instala {{subject}} con el propio aelix de este entorno:",
           "remove": "Studio quita {{subject}} con el propio aelix de este entorno:",
           "disable": "Studio desactiva {{subject}} en la configuración de este aelix:",
           "enable": "Studio activa {{subject}} en la configuración de este aelix:",
-          "state": "Studio pregunta a este aelix qué extensiones están activadas:"
+          "state": "Studio pregunta a este aelix qué extensiones están activadas:",
+          "release": "Sigue en ejecución en este entorno: {{subject}}"
         },
         "runs": {
           "install": "Esto ejecuta la CLI del terminal (aelix) y su instalador (pip o uv). El instalador instala el paquete y lo que necesita; un paquete de código fuente también ejecuta su código de compilación.",
           "remove": "Esto ejecuta la CLI del terminal (aelix) y su instalador (pip o uv) para quitar el paquete. Las dependencias que se instalaron con él se quedan.",
           "change": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para aplicar el cambio. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal.",
-          "state": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para leer el estado. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal. Abrir esta pantalla por sí solo nunca ejecuta nada."
+          "state": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para leer el estado. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal. Abrir esta pantalla por sí solo nunca ejecuta nada.",
+          "release": "Puede que todavía esté cambiando archivos aquí. Si desbloqueas y haces otro cambio ahora, ambos pueden mezclarse y este aelix puede dejar de funcionar. Studio no detiene el proceso."
         },
         "noUndo": "Este entorno no pertenece a Studio: no puede comprobar ni deshacer el cambio allí."
       },
@@ -712,25 +716,26 @@
           "AFTER_UNREADABLE": "No se pudo leer el entorno tras el cambio: no se sabe qué cambió.",
           "HEALTH_NOT_CHECKED": "No se comprobó si este aelix sigue iniciándose.",
           "CLEANUP_FAILED": "Quedó una carpeta temporal del cambio.",
-          "PROCESSES_REMAINING": "Algo que inició este cambio sigue en ejecución, así que el resultado aún puede cambiar. Studio no lo toca. Cuando termine, este entorno podrá volver a cambiarse aquí.",
+          "PROCESSES_REMAINING": "Algo que inició este cambio sigue en ejecución ({{processes}}), así que el resultado aún puede cambiar. El entorno queda bloqueado hasta que termine; también puedes desbloquearlo en la lista.",
           "ABNORMAL_EXIT": "Este aelix respondió y luego terminó con un error: lo que dijo puede no ser cierto."
         },
-        "exitCode": "Código de salida de aelix: {{code}}"
+        "exitCode": "Código de salida de aelix: {{code}}",
+        "extensionProcesses": "Una extensión dejó algo en ejecución después de que aelix terminara ({{processes}}). Studio no lo toca."
       },
       "unmanaged": "No se puede cambiar aquí. Studio solo cambia un aelix que tenga su propio entorno virtual, como el que crean uv tool o pipx.",
       "globalHint": "Estos elementos no se pueden quitar aquí. Para desactivarlos o activarlos, mira el estado de un aelix de arriba.",
-      "privateGitUnavailable": "Mientras el Git privado esté activado, aún no se puede instalar desde Git en el aelix del terminal. Desactívalo en los ajustes de instalación para instalar un repositorio público, o instala un wheel.",
       "errors": {
         "AMBIGUOUS_NAME": "No se puede saber con seguridad qué extensión quitaría aelix, así que no se quitó nada. Quítala en el terminal con aelix extension remove.",
         "BUNDLE_OVERLAP": "Este paquete reemplazaría archivos del propio aelix, así que no se instaló.",
         "INVALID_INPUT": "Algunos valores no son válidos, o este es un paquete del propio aelix. Actualiza el propio aelix en el terminal.",
         "REQUEST_MISMATCH": "El resultado no es lo que se pidió. Lo que ya cambió se queda en este entorno.",
         "SHARED_DISTRIBUTION_FILES": "Esta extensión registra como suyos archivos del propio aelix. Al quitarla también se borrarían, así que no se quitó.",
-        "UNSUPPORTED": "Aún no se puede instalar en el aelix del terminal: un subdirectorio de Git, o un repositorio de Git mientras el Git privado está activado.",
         "STARTUP_CODE": "El cambio trajo a este entorno código que se ejecuta cada vez que se inicia su Python, así que Studio no volvió a iniciar este aelix. El código sigue ahí.",
         "STATE_NOT_CONFIRMED": "Este aelix terminó con un error después de responder, así que su estado no es fiable. Vuelve a verlo.",
         "EXTENSION_GONE": "Esta extensión ya no está en este aelix. Vuelve a ver el estado."
-      }
+      },
+      "held": "Bloqueado: algo que inició aquí una instalación o eliminación anterior sigue en ejecución ({{processes}}). Se desbloquea solo cuando termine.",
+      "unnamedProcess": "un proceso sin nombre conocido"
     },
     "gitDiagnostic": {
       "authentication": "Falló la autenticación de Git. Compruebe la cuenta, la clave SSH o el asistente de credenciales de este repositorio.",
@@ -807,7 +812,9 @@
       "SELECTIONS_UNSUPPORTED": "Este aelix no puede informar ni cambiar qué extensiones están activadas. Actualiza aelix (0.1.0 o posterior) y vuelve a intentarlo.",
       "SELECTION_REFUSED": "aelix rechazó cambiar esta extensión.",
       "SELECTION_NOT_CONFIRMED": "El cambio se envió, pero no se pudo confirmar. Puede estar guardado: vuelve a ver el estado.",
-      "TERMINAL_STILL_RUNNING": "Algo que inició un cambio anterior en este entorno sigue en ejecución. Vuelve a intentarlo cuando termine."
+      "TERMINAL_STILL_RUNNING": "Algo que inició una instalación o eliminación anterior en este entorno sigue en ejecución. Espera a que termine o desbloquea el entorno en la lista.",
+      "TERMINAL_GIT_SUBDIRECTORY": "Aún no se puede instalar un subdirectorio de Git en el aelix del terminal. Instala el repositorio sin subdirectorio o un wheel.",
+      "TERMINAL_PRIVATE_GIT": "Mientras el Git privado esté activado, aún no se puede instalar nada desde Git en el aelix del terminal. Desactívalo en los ajustes de instalación para instalar un repositorio público, o instala un wheel."
     }
   },
   "modelDescription": "Configura proveedores de LLM y claves de API para usar en todos los asistentes. Solo Aion CLI admite modelos personalizados; los demás agentes usan sus modelos integrados.",

@@ -667,11 +667,11 @@
       "searched": "Places looked in",
       "actions": {
         "install": "Install here",
-        "checkState": "Check state"
+        "checkState": "Check state",
+        "release": "Unlock"
       },
       "selectionsHint": "On or off as this aelix's settings say. A change applies the next time aelix starts.",
       "noSelections": "This aelix lists no extensions to turn on or off.",
-      "subdirectoryUnavailable": "Installing a Git subdirectory into the terminal aelix is not available yet. Install the repository without a subdirectory, or a wheel.",
       "installTitle": "Install into the terminal aelix",
       "confirm": {
         "title": {
@@ -679,27 +679,31 @@
           "remove": "Remove from the terminal aelix?",
           "disable": "Turn off in the terminal aelix?",
           "enable": "Turn on in the terminal aelix?",
-          "state": "Check the state of the terminal aelix?"
+          "state": "Check the state of the terminal aelix?",
+          "release": "Unlock this environment?"
         },
         "ok": {
           "install": "Install",
           "remove": "Remove",
           "disable": "Turn off",
           "enable": "Turn on",
-          "state": "Check"
+          "state": "Check",
+          "release": "Unlock"
         },
         "body": {
           "install": "Studio installs {{subject}} into this environment with its own aelix:",
           "remove": "Studio removes {{subject}} from this environment with its own aelix:",
           "disable": "Studio turns {{subject}} off in the settings of this aelix:",
           "enable": "Studio turns {{subject}} on in the settings of this aelix:",
-          "state": "Studio asks this aelix which extensions are on:"
+          "state": "Studio asks this aelix which extensions are on:",
+          "release": "This is still running in this environment: {{subject}}"
         },
         "runs": {
           "install": "This runs the terminal CLI (aelix) and its installer (pip or uv). The installer installs the package and what it needs; a source package also runs its build code.",
           "remove": "This runs the terminal CLI (aelix) and its installer (pip or uv) to remove the package. The packages it needed stay.",
           "change": "This runs the terminal CLI (aelix) and the extensions installed in it to apply the change. The code of those extensions runs, as when you start aelix in your terminal.",
-          "state": "This runs the terminal CLI (aelix) and the extensions installed in it to read the state. The code of those extensions runs, as when you start aelix in your terminal. Opening this screen alone never runs anything."
+          "state": "This runs the terminal CLI (aelix) and the extensions installed in it to read the state. The code of those extensions runs, as when you start aelix in your terminal. Opening this screen alone never runs anything.",
+          "release": "It may still be changing files here. If you unlock and change something else now, the two can mix, and this aelix may stop working. Studio does not stop the process."
         },
         "noUndo": "Studio does not own this environment: it cannot check or undo the change there."
       },
@@ -724,25 +728,26 @@
           "AFTER_UNREADABLE": "The environment could not be read after the change: what changed is not known.",
           "HEALTH_NOT_CHECKED": "Whether this aelix still starts was not checked.",
           "CLEANUP_FAILED": "A temporary folder of the change was left behind.",
-          "PROCESSES_REMAINING": "Something this change started is still running, so the result may still change. Studio leaves it alone. This environment can be changed here again once it has ended.",
+          "PROCESSES_REMAINING": "Something this change started is still running ({{processes}}), so the result may still change. The environment is locked here until that has ended; you can also unlock it in the list.",
           "ABNORMAL_EXIT": "This aelix answered, then ended with an error: what it said may not hold."
         },
-        "exitCode": "aelix exit code: {{code}}"
+        "exitCode": "aelix exit code: {{code}}",
+        "extensionProcesses": "An extension left something running after aelix ended ({{processes}}). Studio leaves it alone."
       },
       "unmanaged": "Studio cannot change this one. It only changes an aelix that has a virtual environment of its own, such as one uv tool or pipx made.",
       "globalHint": "These cannot be removed here. Check the state of an aelix above to turn them off or on.",
-      "privateGitUnavailable": "While private Git is on, installing from Git into the terminal aelix is not available yet. Turn it off in the install settings to install a public repository, or install a wheel.",
       "errors": {
         "AMBIGUOUS_NAME": "Studio cannot be sure which extension aelix would remove, so nothing was removed. Remove it in the terminal with aelix extension remove.",
         "BUNDLE_OVERLAP": "This package would replace files of aelix itself, so it was not installed.",
         "INVALID_INPUT": "Some values are not valid, or this is a package of aelix itself. Update aelix itself in the terminal.",
         "REQUEST_MISMATCH": "The result is not what was asked for. What was already changed stays in this environment.",
         "SHARED_DISTRIBUTION_FILES": "This extension lists files of aelix itself. Removing it would remove those too, so it was not removed.",
-        "UNSUPPORTED": "This cannot be installed into the terminal aelix yet: a Git subdirectory, or a Git repository while private Git is on.",
         "STARTUP_CODE": "The change put code into this environment that runs whenever its Python starts, so Studio did not start this aelix again. The code is still there.",
         "STATE_NOT_CONFIRMED": "This aelix ended with an error after it answered, so its state cannot be relied on. Check it again.",
         "EXTENSION_GONE": "This extension is no longer in this aelix. Check the state again."
-      }
+      },
+      "held": "Locked: something an earlier install or removal started here is still running ({{processes}}). It unlocks by itself once that has ended.",
+      "unnamedProcess": "a process without a known name"
     },
     "gitDiagnostic": {
       "authentication": "Git authentication failed. Check the account, SSH key or credential helper for this repository.",
@@ -819,7 +824,9 @@
       "SELECTIONS_UNSUPPORTED": "This aelix cannot report or change which extensions are on. Update aelix (0.1.0 or later) and try again.",
       "SELECTION_REFUSED": "aelix refused to change this extension.",
       "SELECTION_NOT_CONFIRMED": "The change was sent but could not be confirmed. It may be saved: check the state again.",
-      "TERMINAL_STILL_RUNNING": "Something an earlier change started in this environment is still running. Try again once it has ended."
+      "TERMINAL_STILL_RUNNING": "Something an earlier install or removal started in this environment is still running. Wait until it has ended, or unlock the environment in the list.",
+      "TERMINAL_GIT_SUBDIRECTORY": "A Git subdirectory cannot be installed into the terminal aelix yet. Install the repository without a subdirectory, or a wheel.",
+      "TERMINAL_PRIVATE_GIT": "While private Git is on, nothing can be installed from Git into the terminal aelix yet. Turn it off in the install settings to install a public repository, or install a wheel."
     }
   },
   "modelDescription": "Configure LLM providers and API keys for use across all assistants. Only Aion CLI supports custom models; other agents use their own built-in models.",

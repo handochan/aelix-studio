@@ -23,12 +23,13 @@ export type EntryQuestion = { id: number; entry: ExtensionEntry; answer: (yes: b
 
 /**
  * A change to the user's terminal CLI, as the confirmation shows it (Studio #165): what is done,
- * to which extension or source, in which environment (its masked location).
+ * to which extension or source, in which environment (its masked location). `release` lets an
+ * environment take changes again although something still runs there.
  */
 export type TerminalAsk = {
-  kind: 'install' | 'remove' | 'disable' | 'enable' | 'state';
+  kind: 'install' | 'remove' | 'disable' | 'enable' | 'state' | 'release';
   location: string;
-  /** The extension, or what is installed (a package, a wheel, a repository). */
+  /** The extension, what is installed (a package, a wheel, a repository), or what still runs. */
   subject?: string;
 };
 export type TerminalQuestion = { id: number; change: TerminalAsk; answer: (yes: boolean) => void };

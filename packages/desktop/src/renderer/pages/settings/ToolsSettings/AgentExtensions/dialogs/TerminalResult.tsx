@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ExtensionOperation, TerminalChangeResult } from '@aionui/web-host';
+import type { ExtensionOperation, TerminalChangeResult, TerminalUnverified } from '@aionui/web-host';
 import { Alert } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { processNames } from '../messages';
 
 type Props = { operation: ExtensionOperation };
 
@@ -56,6 +57,11 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
   const { action, phase, terminal: result } = operation;
   const ended = phase === 'completed';
   const doubtful = result?.cliStarts === false || (result?.unverified?.length ?? 0) > 0;
+  const installs = action === 'terminal_install' || action === 'terminal_remove';
+  // What an installer left holds the environment; what an extension left is only told.
+  const unverifiedKey = (code: TerminalUnverified): string =>
+    code === 'PROCESSES_REMAINING' && !installs ? 'extensionProcesses' : `unverified.${code}`;
+  const processes = processNames(result?.processes, t('settings.agentExtensions.terminal.unnamedProcess'));
   return (
     <div className='flex flex-col gap-8px' data-testid='terminal-result'>
       {result && ended && (
@@ -79,13 +85,11 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
         <Alert
           key={code}
           type='warning'
-          content={t(`settings.agentExtensions.terminal.result.unverified.${code}`)}
+          content={t(`settings.agentExtensions.terminal.result.${unverifiedKey(code)}`, { processes })}
           data-testid='terminal-result-unverified'
         />
       ))}
-      {result && (action === 'terminal_install' || action === 'terminal_remove') && (
-        <Changes result={result} ended={ended} />
-      )}
+      {result && installs && <Changes result={result} ended={ended} />}
       {phase === 'failed' && result?.exitCode !== undefined && (
         <span className='text-12px text-t-secondary' data-testid='terminal-result-exit'>
           {t('settings.agentExtensions.terminal.result.exitCode', { code: result.exitCode })}

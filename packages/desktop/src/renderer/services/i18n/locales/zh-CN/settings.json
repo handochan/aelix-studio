@@ -667,11 +667,11 @@
       "searched": "查找过的位置",
       "actions": {
         "install": "安装到此处",
-        "checkState": "查看状态"
+        "checkState": "查看状态",
+        "release": "解锁"
       },
       "selectionsHint": "按此 aelix 的设置显示开关。更改将在 aelix 下次启动时生效。",
       "noSelections": "此 aelix 没有可开关的扩展。",
-      "subdirectoryUnavailable": "暂不支持将 Git 子目录安装到终端 aelix。请不带子目录安装仓库，或使用 wheel。",
       "installTitle": "安装到终端 aelix",
       "confirm": {
         "title": {
@@ -679,27 +679,31 @@
           "remove": "从终端 aelix 移除？",
           "disable": "在终端 aelix 中关闭？",
           "enable": "在终端 aelix 中开启？",
-          "state": "查看终端 aelix 的状态？"
+          "state": "查看终端 aelix 的状态？",
+          "release": "解锁此环境？"
         },
         "ok": {
           "install": "安装",
           "remove": "移除",
           "disable": "关闭",
           "enable": "开启",
-          "state": "查看"
+          "state": "查看",
+          "release": "解锁"
         },
         "body": {
           "install": "Studio 将使用此环境自己的 aelix 安装 {{subject}}：",
           "remove": "Studio 将使用此环境自己的 aelix 移除 {{subject}}：",
           "disable": "Studio 将在此 aelix 的设置中关闭 {{subject}}：",
           "enable": "Studio 将在此 aelix 的设置中开启 {{subject}}：",
-          "state": "Studio 会询问此 aelix 开启了哪些扩展："
+          "state": "Studio 会询问此 aelix 开启了哪些扩展：",
+          "release": "此环境中仍在运行：{{subject}}"
         },
         "runs": {
           "install": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）。安装工具会安装软件包及其依赖；源码包还会运行其构建代码。",
           "remove": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）来移除软件包。随之安装的依赖会保留。",
           "change": "这会运行终端 CLI（aelix）以及其中已安装的扩展来应用更改。与在终端启动 aelix 时一样，这些扩展的代码会运行。",
-          "state": "这会运行终端 CLI（aelix）以及其中已安装的扩展来读取状态。与在终端启动 aelix 时一样，这些扩展的代码会运行。仅打开此页面不会运行任何内容。"
+          "state": "这会运行终端 CLI（aelix）以及其中已安装的扩展来读取状态。与在终端启动 aelix 时一样，这些扩展的代码会运行。仅打开此页面不会运行任何内容。",
+          "release": "该进程可能仍在更改此处的文件。如果现在解锁并进行其他更改，两次更改可能混在一起，导致此 aelix 无法工作。Studio 不会结束该进程。"
         },
         "noUndo": "此环境不属于 Studio：Studio 无法检查或撤销其中的更改。"
       },
@@ -724,25 +728,26 @@
           "AFTER_UNREADABLE": "更改后无法读取该环境：不清楚更改了什么。",
           "HEALTH_NOT_CHECKED": "未检查此 aelix 是否仍能启动。",
           "CLEANUP_FAILED": "更改的临时文件夹未被清理。",
-          "PROCESSES_REMAINING": "此更改启动的进程仍在运行，结果可能还会变化。Studio 不会处理这些进程。全部结束后，可以在此再次更改此环境。",
+          "PROCESSES_REMAINING": "此更改启动的进程仍在运行（{{processes}}），结果可能还会变化。结束前此环境会被锁定，也可以在列表中手动解锁。",
           "ABNORMAL_EXIT": "此 aelix 已响应，随后以错误结束：其响应可能不可靠。"
         },
-        "exitCode": "aelix 退出代码：{{code}}"
+        "exitCode": "aelix 退出代码：{{code}}",
+        "extensionProcesses": "扩展启动的进程在 aelix 结束后仍在运行（{{processes}}）。Studio 不会处理它。"
       },
       "unmanaged": "无法在此更改。Studio 只更改拥有自己虚拟环境的 aelix，例如由 uv tool 或 pipx 安装的。",
       "globalHint": "这些项目无法在此移除。要关闭或开启，请查看上方 aelix 的状态。",
-      "privateGitUnavailable": "私有 Git 开启时，暂不支持从 Git 安装到终端 aelix。请在安装设置中关闭私有 Git 后安装公开仓库，或使用 wheel。",
       "errors": {
         "AMBIGUOUS_NAME": "无法确定 aelix 会移除哪个扩展，因此没有移除任何内容。请在终端中使用 aelix extension remove 移除。",
         "BUNDLE_OVERLAP": "此软件包会覆盖 aelix 自身的文件，因此没有安装。",
         "INVALID_INPUT": "某些值无效，或者这是 aelix 自身的软件包。请在终端中更新 aelix 自身。",
         "REQUEST_MISMATCH": "结果与请求不符。已经发生的更改会保留在此环境中。",
         "SHARED_DISTRIBUTION_FILES": "此扩展把 aelix 自身的文件记为自己的文件。移除它会一并删除这些文件，因此没有移除。",
-        "UNSUPPORTED": "暂时无法安装到终端 aelix：Git 子目录，或私有 Git 开启时的 Git 仓库。",
         "STARTUP_CODE": "此更改带来了每次启动此环境的 Python 时都会运行的代码，因此 Studio 没有再次启动此 aelix。这些代码仍然保留。",
         "STATE_NOT_CONFIRMED": "此 aelix 在响应后因错误结束，其状态不可靠。请再次查看。",
         "EXTENSION_GONE": "此扩展已不在此 aelix 中。请再次查看状态。"
-      }
+      },
+      "held": "已锁定：之前的安装或移除在此启动的进程仍在运行（{{processes}}）。结束后会自动解锁。",
+      "unnamedProcess": "名称未知的进程"
     },
     "gitDiagnostic": {
       "authentication": "Git 身份验证失败。请检查此仓库使用的账户、SSH 密钥或凭据助手。",
@@ -819,7 +824,9 @@
       "SELECTIONS_UNSUPPORTED": "此 aelix 无法报告或更改扩展的开关。请将 aelix 更新到 0.1.0 或更高版本后重试。",
       "SELECTION_REFUSED": "aelix 拒绝更改此扩展。",
       "SELECTION_NOT_CONFIRMED": "更改已发送，但无法确认。它可能已保存：请再次查看状态。",
-      "TERMINAL_STILL_RUNNING": "之前的更改在此环境中启动的进程仍在运行。请在其结束后重试。"
+      "TERMINAL_STILL_RUNNING": "之前的安装或移除在此环境中启动的进程仍在运行。请等待其结束，或在列表中解锁此环境。",
+      "TERMINAL_GIT_SUBDIRECTORY": "暂时无法将 Git 子目录安装到终端 aelix。请不带子目录安装仓库，或使用 wheel。",
+      "TERMINAL_PRIVATE_GIT": "私有 Git 开启时，暂时无法从 Git 安装到终端 aelix。请在安装设置中关闭私有 Git 后安装公开仓库，或使用 wheel。"
     }
   },
   "modelDescription": "配置大模型服务商与 API Key，供所有助手使用。目前仅 Aion CLI 支持自定义模型，其它 Agent 使用各自内置的模型。",

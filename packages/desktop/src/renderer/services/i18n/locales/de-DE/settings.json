@@ -657,11 +657,11 @@
       "searched": "Durchsuchte Orte",
       "actions": {
         "install": "Hier installieren",
-        "checkState": "Status prüfen"
+        "checkState": "Status prüfen",
+        "release": "Entsperren"
       },
       "selectionsHint": "Ein oder aus laut den Einstellungen dieses aelix. Eine Änderung gilt ab dem nächsten Start von aelix.",
       "noSelections": "Dieses aelix listet keine Erweiterungen zum Ein- oder Ausschalten.",
-      "subdirectoryUnavailable": "Ein Git-Unterverzeichnis in das Terminal-aelix zu installieren ist noch nicht verfügbar. Installieren Sie das Repository ohne Unterverzeichnis oder ein Wheel.",
       "installTitle": "In das Terminal-aelix installieren",
       "confirm": {
         "title": {
@@ -669,27 +669,31 @@
           "remove": "Aus dem Terminal-aelix entfernen?",
           "disable": "Im Terminal-aelix ausschalten?",
           "enable": "Im Terminal-aelix einschalten?",
-          "state": "Status des Terminal-aelix prüfen?"
+          "state": "Status des Terminal-aelix prüfen?",
+          "release": "Diese Umgebung entsperren?"
         },
         "ok": {
           "install": "Installieren",
           "remove": "Entfernen",
           "disable": "Ausschalten",
           "enable": "Einschalten",
-          "state": "Prüfen"
+          "state": "Prüfen",
+          "release": "Entsperren"
         },
         "body": {
           "install": "Studio installiert {{subject}} mit dem eigenen aelix dieser Umgebung:",
           "remove": "Studio entfernt {{subject}} mit dem eigenen aelix dieser Umgebung:",
           "disable": "Studio schaltet {{subject}} in den Einstellungen dieses aelix aus:",
           "enable": "Studio schaltet {{subject}} in den Einstellungen dieses aelix ein:",
-          "state": "Studio fragt dieses aelix, welche Erweiterungen eingeschaltet sind:"
+          "state": "Studio fragt dieses aelix, welche Erweiterungen eingeschaltet sind:",
+          "release": "In dieser Umgebung läuft noch: {{subject}}"
         },
         "runs": {
           "install": "Dies führt die Terminal-CLI (aelix) und ihr Installationsprogramm (pip oder uv) aus. Es installiert das Paket und dessen Abhängigkeiten; ein Quellpaket führt auch seinen Build-Code aus.",
           "remove": "Dies führt die Terminal-CLI (aelix) und ihr Installationsprogramm (pip oder uv) aus, um das Paket zu entfernen. Mitinstallierte Abhängigkeiten bleiben.",
           "change": "Dies führt die Terminal-CLI (aelix) und die darin installierten Erweiterungen aus, um die Änderung anzuwenden. Der Code dieser Erweiterungen wird ausgeführt, wie beim Start von aelix im Terminal.",
-          "state": "Dies führt die Terminal-CLI (aelix) und die darin installierten Erweiterungen aus, um den Status zu lesen. Der Code dieser Erweiterungen wird ausgeführt, wie beim Start von aelix im Terminal. Das bloße Öffnen dieser Seite führt nichts aus."
+          "state": "Dies führt die Terminal-CLI (aelix) und die darin installierten Erweiterungen aus, um den Status zu lesen. Der Code dieser Erweiterungen wird ausgeführt, wie beim Start von aelix im Terminal. Das bloße Öffnen dieser Seite führt nichts aus.",
+          "release": "Der Prozess ändert hier womöglich noch Dateien. Wenn Sie jetzt entsperren und etwas anderes ändern, können sich beide Änderungen vermischen, und dieses aelix funktioniert womöglich nicht mehr. Studio beendet den Prozess nicht."
         },
         "noUndo": "Diese Umgebung gehört nicht Studio: Studio kann die Änderung dort weder prüfen noch rückgängig machen."
       },
@@ -714,25 +718,26 @@
           "AFTER_UNREADABLE": "Die Umgebung konnte nach der Änderung nicht gelesen werden: Was sich geändert hat, ist nicht bekannt.",
           "HEALTH_NOT_CHECKED": "Ob dieses aelix noch startet, wurde nicht geprüft.",
           "CLEANUP_FAILED": "Ein temporärer Ordner der Änderung ist zurückgeblieben.",
-          "PROCESSES_REMAINING": "Etwas, das diese Änderung gestartet hat, läuft noch; das Ergebnis kann sich also noch ändern. Studio greift nicht ein. Sobald alles beendet ist, kann diese Umgebung hier wieder geändert werden.",
+          "PROCESSES_REMAINING": "Etwas, das diese Änderung gestartet hat, läuft noch ({{processes}}); das Ergebnis kann sich also noch ändern. Die Umgebung bleibt bis dahin gesperrt; Sie können sie auch in der Liste entsperren.",
           "ABNORMAL_EXIT": "Dieses aelix hat geantwortet und dann mit einem Fehler geendet: Was es sagte, stimmt womöglich nicht."
         },
-        "exitCode": "Exit-Code von aelix: {{code}}"
+        "exitCode": "Exit-Code von aelix: {{code}}",
+        "extensionProcesses": "Eine Erweiterung hat nach dem Ende von aelix etwas laufen lassen ({{processes}}). Studio greift nicht ein."
       },
       "unmanaged": "Hier nicht änderbar. Studio ändert nur ein aelix mit eigener virtueller Umgebung, wie uv tool oder pipx sie anlegen.",
       "globalHint": "Diese Einträge lassen sich hier nicht entfernen. Prüfen Sie den Status eines aelix oben, um sie aus- oder einzuschalten.",
-      "privateGitUnavailable": "Solange privates Git eingeschaltet ist, kann aus Git noch nicht in das Terminal-aelix installiert werden. Schalten Sie es in den Installationseinstellungen aus, um ein öffentliches Repository zu installieren, oder installieren Sie ein Wheel.",
       "errors": {
         "AMBIGUOUS_NAME": "Es ist nicht sicher, welche Erweiterung aelix entfernen würde, daher wurde nichts entfernt. Entfernen Sie sie im Terminal mit aelix extension remove.",
         "BUNDLE_OVERLAP": "Dieses Paket würde Dateien von aelix selbst ersetzen und wurde deshalb nicht installiert.",
         "INVALID_INPUT": "Einige Werte sind ungültig, oder dies ist ein Paket von aelix selbst. Aktualisieren Sie aelix selbst im Terminal.",
         "REQUEST_MISMATCH": "Das Ergebnis entspricht nicht der Anforderung. Was bereits geändert wurde, bleibt in dieser Umgebung.",
         "SHARED_DISTRIBUTION_FILES": "Diese Erweiterung führt Dateien von aelix selbst als ihre eigenen auf. Beim Entfernen gingen auch diese verloren, daher wurde sie nicht entfernt.",
-        "UNSUPPORTED": "Dies lässt sich noch nicht in das Terminal-aelix installieren: ein Git-Unterverzeichnis oder ein Git-Repository, solange privates Git eingeschaltet ist.",
         "STARTUP_CODE": "Mit der Änderung kam Code in diese Umgebung, der bei jedem Start ihres Python läuft. Studio hat dieses aelix deshalb nicht erneut gestartet. Der Code ist noch vorhanden.",
         "STATE_NOT_CONFIRMED": "Dieses aelix endete nach seiner Antwort mit einem Fehler; der Status ist daher nicht verlässlich. Prüfen Sie ihn erneut.",
         "EXTENSION_GONE": "Diese Erweiterung ist nicht mehr in diesem aelix. Prüfen Sie den Status erneut."
-      }
+      },
+      "held": "Gesperrt: Etwas, das eine frühere Installation oder Entfernung hier gestartet hat, läuft noch ({{processes}}). Sobald es beendet ist, wird die Sperre aufgehoben.",
+      "unnamedProcess": "ein Prozess ohne bekannten Namen"
     },
     "gitDiagnostic": {
       "authentication": "Git-Authentifizierung fehlgeschlagen. Prüfen Sie das Konto, den SSH-Schlüssel oder den Anmeldehelfer für dieses Repository.",
@@ -809,7 +814,9 @@
       "SELECTIONS_UNSUPPORTED": "Dieses aelix kann nicht melden oder ändern, welche Erweiterungen eingeschaltet sind. Aktualisieren Sie aelix (0.1.0 oder neuer) und versuchen Sie es erneut.",
       "SELECTION_REFUSED": "aelix hat die Änderung dieser Erweiterung abgelehnt.",
       "SELECTION_NOT_CONFIRMED": "Die Änderung wurde gesendet, konnte aber nicht bestätigt werden. Sie ist womöglich gespeichert: Prüfen Sie den Status erneut.",
-      "TERMINAL_STILL_RUNNING": "Etwas, das eine frühere Änderung in dieser Umgebung gestartet hat, läuft noch. Versuchen Sie es erneut, sobald es beendet ist."
+      "TERMINAL_STILL_RUNNING": "Etwas, das eine frühere Installation oder Entfernung in dieser Umgebung gestartet hat, läuft noch. Warten Sie, bis es beendet ist, oder entsperren Sie die Umgebung in der Liste.",
+      "TERMINAL_GIT_SUBDIRECTORY": "Ein Git-Unterverzeichnis lässt sich noch nicht in das Terminal-aelix installieren. Installieren Sie das Repository ohne Unterverzeichnis oder ein Wheel.",
+      "TERMINAL_PRIVATE_GIT": "Solange privates Git eingeschaltet ist, lässt sich aus Git noch nichts in das Terminal-aelix installieren. Schalten Sie es in den Installationseinstellungen aus, um ein öffentliches Repository zu installieren, oder installieren Sie ein Wheel."
     }
   },
   "modelDescription": "LLM-Anbieter und API-Schlüssel für alle Assistenten konfigurieren. Nur Aion CLI unterstützt eigene Modelle; andere Agenten nutzen ihre integrierten Modelle.",

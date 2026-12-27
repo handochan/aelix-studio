@@ -129,6 +129,10 @@ function fakeHelper(): void {
           },
         });
       if (action === 'list_terminal') return reply({ ok: true, data: host.listing });
+      if (action === 'terminal_release') {
+        host.listing = { ...host.listing, environments: [environment()] };
+        return reply({ ok: true, data: host.listing });
+      }
       if (action === 'poll') {
         const { end, action: started } = running.get(command.operationId)!;
         const [phase, code] = end.phase.split(':');
@@ -334,6 +338,60 @@ describe('the state, and turning extensions off and on', () => {
   );
 });
 
+describe('an environment something still runs in', () => {
+  const held = {
+    heldBy: [
+      { pid: 4242, name: 'python' },
+      { pid: 4243, name: '' },
+    ],
+  };
+
+  it(
+    'names what runs, takes no change, and is unlocked only after a confirmation that names it too',
+    async () => {
+      host.listing.environments = [environment(held)];
+      const listed = await open();
+      expect(within(listed).getByTestId('terminal-held')).toHaveTextContent(
+        `python (4242), ${T}.unnamedProcess (4243)`
+      );
+      for (const action of ['terminal-check-state', 'terminal-install', 'terminal-remove'])
+        expect(within(listed).getByTestId(action)).toBeDisabled();
+      fireEvent.click(within(listed).getByTestId('terminal-release'));
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent(`${T}.confirm.body.release`);
+      expect(dialog).toHaveTextContent('python (4242)');
+      // What can go wrong is said; that Studio cannot undo a change is not what is asked here.
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.release`);
+      expect(within(dialog).queryByText(`${T}.confirm.noUndo`)).toBeNull();
+      await answer(false);
+      await settle();
+      expect(sent()).toEqual([]);
+
+      fireEvent.click(within(listed).getByTestId('terminal-release'));
+      await answer(true);
+      // The answer is the list as it is then.
+      await waitFor(() => expect(screen.queryByTestId('terminal-held')).toBeNull());
+      expect(sent()).toEqual([{ action: 'terminal_release', environmentId: ID, confirmed: true }]);
+      expect(screen.getByTestId('terminal-install')).toBeEnabled();
+    },
+    LONG
+  );
+
+  it(
+    'shows what holds it when a change is refused for that',
+    async () => {
+      await open();
+      host.ends.push({ code: 'TERMINAL_STILL_RUNNING' });
+      host.listing = { ...host.listing, environments: [environment(held)] };
+      fireEvent.click(screen.getByTestId('terminal-remove'));
+      await answer(true);
+      expect(await screen.findByTestId('terminal-held')).toBeInTheDocument();
+      expect(Message.error).toHaveBeenCalledWith(failureKey('TERMINAL_STILL_RUNNING'));
+    },
+    LONG
+  );
+});
+
 describe('installing and removing', () => {
   const typeName = async (name: string): Promise<void> => {
     fireEvent.change(await screen.findByTestId('install-name'), { target: { value: name } });
@@ -415,7 +473,9 @@ describe('installing and removing', () => {
       const listed = await open();
       fireEvent.click(within(listed).getByTestId('terminal-install'));
       fireEvent.click(await screen.findByTestId('install-git-tab'));
-      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(`${T}.subdirectoryUnavailable`);
+      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(
+        failureKey('TERMINAL_GIT_SUBDIRECTORY')
+      );
       expect(screen.getByLabelText('settings.agentExtensions.install.subdirectory')).toBeDisabled();
       fireEvent.change(screen.getByTestId('install-git-url'), {
         target: { value: 'https://git.example/pack.git@v1' },
@@ -433,7 +493,7 @@ describe('installing and removing', () => {
       const listed = await open();
       fireEvent.click(within(listed).getByTestId('terminal-install'));
       fireEvent.click(await screen.findByTestId('install-git-tab'));
-      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(`${T}.privateGitUnavailable`);
+      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(failureKey('TERMINAL_PRIVATE_GIT'));
       expect(screen.getByTestId('install-git-url')).toBeDisabled();
       expect(screen.getByTestId('install-submit')).toBeDisabled();
     },
@@ -523,6 +583,25 @@ describe('how a terminal change is told', () => {
     });
     expect(screen.getByTestId('terminal-result-done')).not.toHaveClass('arco-alert-success');
     expect(screen.getByTestId('terminal-result-unverified')).toHaveClass('arco-alert-warning');
+  });
+
+  it('says what an installer left holds the environment, and what an extension left does not', () => {
+    const terminal: TerminalChangeResult = {
+      environmentId: ID,
+      changes: [],
+      unverified: ['PROCESSES_REMAINING'],
+      processes: [{ pid: 4242, name: 'node' }],
+    };
+    show({ phase: 'completed', action: 'terminal_state', terminal });
+    expect(screen.getByTestId('terminal-result-unverified')).toHaveTextContent(`${T}.result.extensionProcesses`);
+    expect(screen.getByTestId('terminal-result-unverified')).toHaveTextContent('node (4242)');
+    cleanup();
+    // One that left its process group shows no name.
+    show({ phase: 'completed', action: 'terminal_install', terminal: { ...terminal, processes: [] } });
+    expect(screen.getByTestId('terminal-result-unverified')).toHaveTextContent(
+      `${T}.result.unverified.PROCESSES_REMAINING`
+    );
+    expect(screen.getByTestId('terminal-result-unverified')).toHaveTextContent(`${T}.unnamedProcess`);
   });
 
   it('does not say that nothing changed when that could not be read', () => {

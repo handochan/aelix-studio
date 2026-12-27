@@ -316,6 +316,7 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       return;
     }
     asksRef.current.failure(code);
+    if (code === 'TERMINAL_STILL_RUNNING') await refreshTerminal(flow);
   };
 
   /** An offline change (update from a file, remove) in `flow`: started, or its code told. */
@@ -323,8 +324,11 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     const reply = await flow.answer(send(command, flow));
     if (reply === 'declined') return;
     const code = failureCode(reply);
-    if (code !== undefined) asksRef.current.failure(code);
-    else if (reply.ok && isOperation(reply.data)) {
+    if (code !== undefined) {
+      asksRef.current.failure(code);
+      // The list says what still runs there, and offers to unlock it.
+      if (code === 'TERMINAL_STILL_RUNNING') await refreshTerminal(flow);
+    } else if (reply.ok && isOperation(reply.data)) {
       if ('environmentId' in command) environmentOf.current.set(reply.data.operationId, command.environmentId);
       start(reply.data, { ...flow.sender, request: flow.request, retried: false });
     }
@@ -390,6 +394,20 @@ export function useAgentExtensions(asks: Asks, owner: string) {
           enabled,
           confirmed: true,
         });
+      }),
+    /**
+     * Let a held environment take changes again: `processes` names what still runs there, for
+     * the confirmation. The answer is the list as it is then.
+     */
+    terminalRelease: (environment: TerminalCliEnvironment, processes: string) =>
+      runFlow(async () => {
+        const flow = startFlow(true);
+        const { id, location } = environment;
+        if (!id || !(await confirmTerminal(flow, { kind: 'release', location, subject: processes }))) return;
+        const reply = await flow.answer(send({ action: 'terminal_release', environmentId: id, confirmed: true }, flow));
+        if (reply === 'declined') return;
+        if (reply.ok) setTerminal({ data: reply.data as TerminalCliListing, loading: false });
+        else asksRef.current.failure(failureCode(reply) ?? 'UNKNOWN');
       }),
     /** What sends operation `operationId` again, if anything (see `retryOf`). */
     retryOf,

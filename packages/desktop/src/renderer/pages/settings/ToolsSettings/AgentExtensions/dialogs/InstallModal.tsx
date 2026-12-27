@@ -231,11 +231,8 @@ const InstallModal: React.FC<Props> = ({
             {terminal && (
               <Alert
                 type={privateGitBlocks ? 'warning' : 'info'}
-                content={t(
-                  privateGitBlocks
-                    ? 'settings.agentExtensions.terminal.privateGitUnavailable'
-                    : 'settings.agentExtensions.terminal.subdirectoryUnavailable'
-                )}
+                // The helper's own refusals, said before it is asked.
+                content={t(failureKey(privateGitBlocks ? 'TERMINAL_PRIVATE_GIT' : 'TERMINAL_GIT_SUBDIRECTORY'))}
                 data-testid='install-terminal-git'
               />
             )}

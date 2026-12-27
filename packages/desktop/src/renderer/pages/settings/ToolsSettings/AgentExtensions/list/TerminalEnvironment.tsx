@@ -5,11 +5,12 @@
  */
 
 import type { TerminalCliEnvironment, TerminalSelection } from '@aionui/web-host';
-import { Button, Switch, Tag } from '@arco-design/web-react';
+import { Alert, Button, Switch, Tag } from '@arco-design/web-react';
 import { Delete, Plus, Search } from '@icon-park/react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { offAndLocked } from '../InstallSettings';
+import { processNames } from '../messages';
 
 /** Status tags in the theme's meaning colors: read, nothing to read, could not read. */
 const STATUS_CLASS: Record<TerminalCliEnvironment['status'], string> = {
@@ -30,6 +31,8 @@ export type TerminalEnvironmentActions = {
   onRemove: (environment: TerminalCliEnvironment, name: string) => void;
   onCheckState: (environment: TerminalCliEnvironment) => void;
   onSetEnabled: (environment: TerminalCliEnvironment, row: TerminalSelection, enabled: boolean) => void;
+  /** Let an environment take changes again although something still runs there (`heldBy`). */
+  onRelease: (environment: TerminalCliEnvironment) => void;
 };
 
 type Props = TerminalEnvironmentActions & {
@@ -42,19 +45,23 @@ type Props = TerminalEnvironmentActions & {
  * One place the terminal CLI was found. A `listed` environment can be changed (Studio #165):
  * install into it, remove an extension, and, once its state was read on request, turn
  * extensions off or on. Each change asks first; reading the state starts that CLI too, so it
- * runs only when the user asks. Any other place says why Studio cannot change it.
+ * runs only when the user asks. While something an installer left there still runs, it takes
+ * no change unless the user unlocks it. Any other place says why Studio cannot change it.
  */
 const TerminalEnvironment: React.FC<Props> = ({
   environment,
   selections,
-  busy,
+  busy: running,
   onInstall,
   onRemove,
   onCheckState,
   onSetEnabled,
+  onRelease,
 }) => {
   const { t } = useTranslation();
   const manageable = environment.status === 'listed' && environment.id !== undefined;
+  const { heldBy } = environment;
+  const busy = running || heldBy !== undefined;
   return (
     <div
       className='flex flex-col gap-8px px-16px py-12px bg-1 rd-8px border border-border-2'
@@ -103,6 +110,25 @@ const TerminalEnvironment: React.FC<Props> = ({
         <div className='text-12px text-t-secondary break-all'>
           {t('settings.agentExtensions.terminal.launchers', { launchers: environment.launchers.join(', ') })}
         </div>
+      )}
+      {heldBy && (
+        <Alert
+          type='warning'
+          content={t('settings.agentExtensions.terminal.held', {
+            processes: processNames(heldBy, t('settings.agentExtensions.terminal.unnamedProcess')),
+          })}
+          action={
+            <Button
+              size='small'
+              disabled={running}
+              onClick={() => onRelease(environment)}
+              data-testid='terminal-release'
+            >
+              {t('settings.agentExtensions.terminal.actions.release')}
+            </Button>
+          }
+          data-testid='terminal-held'
+        />
       )}
       {!manageable && environment.status !== 'no_cli' && (
         <div className='text-12px text-t-secondary' data-testid='terminal-unmanaged'>

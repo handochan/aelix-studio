@@ -27,7 +27,7 @@ import { useQuestions } from './dialogs/questions';
 import InstallSettings from './InstallSettings';
 import ExtensionList from './list/ExtensionList';
 import TerminalSection from './list/TerminalSection';
-import { failureKey } from './messages';
+import { failureKey, processNames } from './messages';
 import { createFlow, runFlow } from './state/flow';
 import { forgetOwners, isCurrent, isFinished, sessionEpoch } from './state/operation';
 import { useAgentExtensions, type Asks } from './state/useAgentExtensions';
@@ -284,6 +284,12 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
           onRemove={(environment, name) => void actions.terminalRemove(environment, name)}
           onCheckState={(environment) => void actions.terminalState(environment)}
           onSetEnabled={(environment, row, enabled) => void actions.terminalSetEnabled(environment, row, enabled)}
+          onRelease={(environment) =>
+            void actions.terminalRelease(
+              environment,
+              processNames(environment.heldBy, t('settings.agentExtensions.terminal.unnamedProcess'))
+            )
+          }
         />
       </div>
 
