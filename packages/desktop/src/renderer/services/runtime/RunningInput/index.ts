@@ -188,7 +188,7 @@ export function createRunningInputClient(
   async function discover(current: number): Promise<void> {
     const hostTurnId = getHostTurnId();
     const isCurrent = () => !disposed && current === generation;
-    let reply = await requestRelay(path);
+    let reply = await requestRelay(path, undefined, lifetime.signal, undefined, isCurrent);
     if (
       isCurrent() &&
       reply.kind === 'failure' &&
@@ -196,7 +196,7 @@ export function createRunningInputClient(
       (await refreshSession()) &&
       isCurrent()
     ) {
-      reply = await requestRelay(path);
+      reply = await requestRelay(path, undefined, lifetime.signal, undefined, isCurrent);
     }
     if (!isCurrent()) return;
     if (reply.kind === 'failure') {
@@ -240,7 +240,10 @@ export function createRunningInputClient(
     // H1 advertises requests only. The snapshot is read after discovery, without a socket subscription.
     const state = await requestRelay(
       path,
-      JSON.stringify({ bindingId, method: INPUT_METHODS.state, payload: {} } satisfies RelayCall)
+      JSON.stringify({ bindingId, method: INPUT_METHODS.state, payload: {} } satisfies RelayCall),
+      lifetime.signal,
+      undefined,
+      isCurrent
     );
     if (!isCurrent()) return;
     if (state.kind === 'failure' && observeMissingTask(state.failure)) return;
@@ -439,7 +442,10 @@ export function createRunningInputClient(
         method: INPUT_METHODS.imageState,
         payload: {},
       } satisfies RelayCall),
-      signal
+      signal,
+      undefined,
+      // Also when a newer reading came first: a submission needs its own answer.
+      () => !signal.aborted
     );
     const result = reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined;
     const state = parseImageState(result, target.turnId);
@@ -789,7 +795,10 @@ export function createRunningInputClient(
             bindingId: original.bindingId,
             method: INPUT_METHODS.lookup,
             payload: { requestId },
-          } satisfies RelayCall)
+          } satisfies RelayCall),
+          lifetime.signal,
+          undefined,
+          () => !disposed && binding === original.bindingId
         );
         if (disposed || binding !== original.bindingId) return { status: 'binding-changed', refreshHistory: true };
         const result = reply.kind === 'success' && isRecord(reply.data) ? reply.data.result : undefined;

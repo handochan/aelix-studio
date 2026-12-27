@@ -574,8 +574,11 @@ describe('changing an extension', () => {
     expect(changes()).toHaveLength(1);
   });
 
-  it('says that nothing was sent when the host held the change back', async () => {
-    answer = () => Response.json({ success: false, code: 'EXT_UNAVAILABLE', error: 'x' }, { status: 409 });
+  it.each([
+    [409, 'EXT_UNAVAILABLE'],
+    [429, 'EXT_RATE_LIMITED'],
+  ])('says that nothing was sent when the host held the change back (%i %s)', async (status, code) => {
+    answer = () => Response.json({ success: false, code, error: 'x' }, { status });
     await openPanel();
     await choose(NOTES, 'Off');
     expect(notice()).toContain('The change was not sent to Aelix, so nothing changed.');
