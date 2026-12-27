@@ -8,6 +8,7 @@ import {
   profilePreview,
   profileRef,
   projectWrite,
+  relayMethods,
   relayRefusal,
   resourceKind,
   selectionChanges,
@@ -67,17 +68,13 @@ type Binding = {
 };
 
 function capabilities(value: unknown): SessionCapabilities | undefined {
-  if (
-    !isRecord(value) ||
-    value.version !== 1 ||
-    !Array.isArray(value.requests) ||
-    !Array.isArray(value.notifications)
-  ) {
-    return undefined;
-  }
+  if (!isRecord(value) || value.version !== 1) return undefined;
   const bindingId = decode(token, value.bindingId);
-  const requests = decode(names, value.requests);
-  if (!bindingId || !requests || value.notifications.length !== 0) return undefined;
+  const requests = decode(relayMethods, value.requests);
+  const notifications = decode(relayMethods, value.notifications);
+  if (!bindingId || !requests || !notifications) return undefined;
+  // These features use no notification, so other names are ignored. A name in both directions is malformed.
+  if (notifications.some((name) => requests.includes(name))) return undefined;
   return Object.freeze({
     bindingId,
     profilesList: requests.includes(methods.profilesList),

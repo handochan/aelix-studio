@@ -110,6 +110,16 @@ export function names(value: unknown): string[] {
   return result;
 }
 
+/** One direction of a discovery reply, under the limits the relay contract sets for each list. */
+export function relayMethods(value: unknown): string[] {
+  const methods = names(value);
+  requireValid(methods.length <= 32);
+  for (const name of methods) {
+    requireValid(name.length <= 96 && /^_aelix\/session(?:\/[a-z][a-z0-9-]*)+$/.test(name));
+  }
+  return methods;
+}
+
 export function pageLimit(value: unknown): number {
   const result = natural(value);
   requireValid(result >= 1 && result <= 100);
