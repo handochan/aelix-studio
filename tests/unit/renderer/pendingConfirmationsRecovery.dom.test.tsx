@@ -14,6 +14,7 @@ import {
   watchPendingConfirmations,
 } from '@/renderer/pages/conversation/Messages/usePendingConfirmationsRecovery';
 import AcpChat from '@/renderer/pages/conversation/platforms/acp/AcpChat';
+import { useConversationListSync } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { RestartRequiredNotice, useManualApprovalStop } from '@/renderer/pages/conversation/runtime/ManualApproval';
 import { resetConversationRuntimeViewStoreForTest } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import { useConversationRuntimeView } from '@/renderer/pages/conversation/runtime/useConversationRuntimeView';
@@ -325,6 +326,47 @@ describe('a waiting manual approval card', () => {
     expect(screen.getByTestId('composer')).toHaveTextContent('true');
     withdraw();
     expect(screen.getByTestId('composer')).toHaveTextContent('false');
+  });
+});
+
+describe('a manual approval without a turn in the sidebar', () => {
+  const sidebar = () => {
+    const { result } = renderHook(() => useConversationListSync());
+    return (id: string) => ({
+      generating: result.current.isConversationGenerating(id),
+      waiting: result.current.isConversationWaitingConfirmation(id),
+    });
+  };
+  const open = async (id: string, runtime: TConversationRuntimeSummary) => {
+    wire.get.mockReset().mockResolvedValue({ id, runtime });
+    renderHook(() => useConversationRuntimeView(id));
+    await act(async () => {});
+  };
+  beforeEach(resetConversationRuntimeViewStoreForTest);
+  afterEach(cleanup);
+
+  it('waits for the user while the card is shown and leaves nothing behind', () => {
+    const shown = sidebar();
+    arrive(CARD, 'conv-live');
+    expect(shown('conv-live')).toEqual({ generating: false, waiting: true });
+    withdraw(CARD, 'conv-live');
+    expect(shown('conv-live')).toEqual({ generating: false, waiting: false });
+  });
+
+  it('leaves nothing behind when the conversation was opened while the card waited', async () => {
+    const shown = sidebar();
+    await open('conv-opened', WAITING);
+    expect(shown('conv-opened')).toEqual({ generating: false, waiting: true });
+    withdraw(CARD, 'conv-opened');
+    expect(shown('conv-opened')).toEqual({ generating: false, waiting: false });
+  });
+
+  it('marks a turn that waits for an approval, but not a restart', async () => {
+    const shown = sidebar();
+    await open('conv-turn', { ...WAITING, turn_id: 'turn-1' });
+    expect(shown('conv-turn')).toEqual({ generating: true, waiting: true });
+    await open('conv-restart', RESTARTING);
+    expect(shown('conv-restart')).toEqual({ generating: false, waiting: false });
   });
 });
 

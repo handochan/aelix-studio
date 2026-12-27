@@ -80,6 +80,10 @@ const flushRuntimeViewLogs = (logs: ConversationRuntimeViewLogEntry[]): void => 
 const getRuntimeOrNull = (runtime: TConversationRuntimeSummary | undefined): TConversationRuntimeSummary | null =>
   runtime ?? null;
 
+/** Only a completed turn ends the sidebar's generating mark, so a card or a restart without one must not set it. */
+const isGenerating = ({ is_processing, state, turn_id }: TConversationRuntimeSummary): boolean =>
+  is_processing === true && (Boolean(turn_id) || (state !== 'waiting_confirmation' && state !== 'restarting'));
+
 // Multiple mounted surfaces and a reconnect/Send can observe the same missing summary.
 const pendingReads = new WeakMap<ConversationRuntimeView, ReturnType<typeof getConversationOrNull>>();
 
@@ -111,7 +115,7 @@ export const useConversationRuntimeView = (conversation_id: string): UseConversa
         const runtime = getRuntimeOrNull(conversation?.runtime);
         flushRuntimeViewLogs(hydrateSucceeded(conversation_id, runtime));
         if (runtime) {
-          reconcileGeneratingFromRuntime(conversation_id, runtime.is_processing === true);
+          reconcileGeneratingFromRuntime(conversation_id, isGenerating(runtime));
           reconcileWaitingConfirmationFromRuntime(conversation_id, runtime.pending_confirmations ?? 0);
         }
       } catch (error: unknown) {
