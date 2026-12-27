@@ -431,9 +431,9 @@ ext-test-watch:
 # Utilities
 # ============================================================
 
-# Reset WebUI password
-reset-password:
-    bun run resetpass
+# Reset WebUI password; pass --data-dir <WebUI data directory>
+reset-password *ARGS:
+    bun run resetpass {{ ARGS }}
 
 # Clean build artifacts
 clean:

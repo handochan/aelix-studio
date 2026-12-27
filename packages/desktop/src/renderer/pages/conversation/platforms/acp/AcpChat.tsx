@@ -75,7 +75,7 @@ const AcpChat: React.FC<{
   promptCapability,
 }) => {
   useMessageLstCache(conversation_id, backend === 'aelix');
-  usePendingConfirmationsRecovery(conversation_id);
+  const manualApprovalPending = usePendingConfirmationsRecovery(conversation_id);
   usePlanRecovery(conversation_id);
   const teamPermission = useTeamPermission();
   const messageState = useAcpMessage(conversation_id, {
@@ -90,6 +90,7 @@ const AcpChat: React.FC<{
       session_mode={session_mode}
       agent_name={agent_name}
       messageState={messageState}
+      manualApprovalPending={manualApprovalPending}
       teamSendMessage={teamSendMessage}
       teamRuntime={teamRuntime}
       sendBlocked={sendBlocked}

@@ -97,8 +97,7 @@ describe('checking an import set before any installer runs', () => {
     expect(result.problems).toEqual([
       {
         code: 'DIRECT_REFERENCE',
-        message:
-          'demo_lib-0.1.0-py3-none-any.whl: direct-reference dependency hidden@git+ssh://example.invalid/hidden.git',
+        message: 'demo_lib-0.1.0-py3-none-any.whl: hidden@git+ssh://example.invalid/hidden.git',
       },
     ]);
   });

@@ -57,7 +57,7 @@ export async function checkImport(target: string, files: string[], bundle: Bundl
     for (const text of wheel.requires) {
       const requirement = parseRequirement(text);
       if (!requirement) report('INVALID_WHEEL', file, `requirement cannot be read: ${text}`);
-      else if (requirement.url !== undefined) report('DIRECT_REFERENCE', file, `direct-reference dependency ${text}`);
+      else if (requirement.url !== undefined) report('DIRECT_REFERENCE', file, text);
     }
   }
   const wheel = check.target;

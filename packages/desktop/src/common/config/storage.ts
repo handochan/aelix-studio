@@ -153,6 +153,9 @@ export type TConversationRuntimeSummary = {
    * mid-turn UI on. Optional/undefined is treated as false for older
    * backends/responses that don't send it yet. */
   supports_midturn_delivery?: boolean;
+  /** Why an idle Host takes no prompt: `stop_unconfirmed` after a Stop it could
+   * not confirm. Later Hosts may add values, and those before aelix.15 send none. */
+  send_blocked_reason?: string;
 };
 
 export type TConversationAssistantIdentity = {
@@ -190,8 +193,8 @@ interface IChatConversation<T, Extra> {
   /**
    * Session-fork capability (from `ConversationResponse.fork_capability`).
    * Filled ONLY on the single-conversation detail response (never on lists).
-   * Present = the fork entry point may be shown; `at_turn` = any message may
-   * be forked (codex), otherwise only the latest turn (claude / ACP HEAD fork).
+   * Present = the fork entry point may be shown; `at_turn` = earlier messages may
+   * be forked (codex, Aelix), otherwise only the latest turn (claude / ACP HEAD fork).
    */
   fork_capability?: TForkCapability;
   /**

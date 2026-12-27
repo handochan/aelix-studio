@@ -61,6 +61,9 @@
   color: var(--color-text-2);
   font-size: 12px;
   line-height: 1.4;
+  white-space: pre-wrap;
+  /* The agent's own lines are English, so in a right-to-left UI each line takes its own direction. */
+  unicode-bidi: plaintext;
 }
 
 .detailBlock {
