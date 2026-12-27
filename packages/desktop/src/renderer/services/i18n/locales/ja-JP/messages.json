@@ -86,6 +86,7 @@
     "errorParentUnbound": "この会話にはまだ分岐できるバックエンドセッションがありません",
     "errorHeadChanged": "会話が進んだため、分岐点が変わりました。最新の応答からもう一度分岐してください。",
     "errorHeadUnavailable": "メッセージを送信し、応答が終わってから分岐してください。",
+    "errorPointUnavailable": "この応答は現在のセッションに残っていません。会話を開き直し、表示されている応答から分岐してください。",
     "errorPointUnsupported": "このエージェントは最新メッセージからのみ分岐できます",
     "errorUnsupported": "このエージェントは分岐をサポートしていません",
     "errorGeneric": "分岐に失敗しました：{{message}}"
