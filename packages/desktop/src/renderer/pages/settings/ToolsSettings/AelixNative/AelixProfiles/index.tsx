@@ -7,39 +7,30 @@
 import { Alert, Button, Spin, Tag, Typography } from '@arco-design/web-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type {
-  GlobalProfiles,
-  ProfilePreview,
-  ResourceFailure,
-  ResourceResult,
-} from '@/renderer/services/runtime/NativeResources';
-import { approvalModeLabel, diagnosticLabel, failureLabel, promptModeLabel, type Label } from './labels';
-import { useNativeClient } from './useNativeClient';
+import { supportsAelixProfiles, type Assistant } from '@/common/types/agent/assistantTypes';
+import type { GlobalProfiles, ResourceFailure, ResourceResult } from '@/renderer/services/runtime/NativeResources';
+import { diagnosticLabel, failureLabel } from '../labels';
+import { useNativeClient } from '../useNativeClient';
+import ProfileAssistantButton from './ProfileAssistantButton';
+import ProfilePreviewView, { type PreviewState } from './ProfilePreviewView';
 
 type AelixProfilesProps = {
   /** Open the list on mount, for example from the assistant editor's profile link. */
   defaultExpanded?: boolean;
   /** Profile name to preview once the list loads. */
   focusProfile?: string | null;
+  /** The user's assistants. With a host that supports it, each profile can become one of them. */
+  assistants?: readonly Assistant[];
 };
-
-type PreviewState =
-  | { name: string; status: 'loading' }
-  | { name: string; status: 'ready'; profile: ProfilePreview }
-  | { name: string; status: 'changed' }
-  | { name: string; status: 'failed'; failure: ResourceFailure };
 
 const P = 'settings.aelixNative.profiles';
 const MAX_PAGES = 25;
 
-const listValue = (values: readonly string[] | null, inherit: string, none: string) =>
-  values === null ? inherit : values.length === 0 ? none : values.join(', ');
-
 /**
- * Discover and preview globally available Aelix profiles. This is read-only: profiles are made
- * with the Aelix CLI and chosen per conversation in the composer.
+ * Discover and preview globally available Aelix profiles, and turn one into an assistant. The
+ * profiles themselves are read-only here: they are made with the Aelix CLI.
  */
-const AelixProfiles: React.FC<AelixProfilesProps> = ({ defaultExpanded = false, focusProfile }) => {
+const AelixProfiles: React.FC<AelixProfilesProps> = ({ defaultExpanded = false, focusProfile, assistants = [] }) => {
   const { t } = useTranslation();
   const client = useNativeClient({ observeRuntime: false });
   const [expanded, setExpanded] = useState(defaultExpanded || Boolean(focusProfile));
@@ -117,49 +108,6 @@ const AelixProfiles: React.FC<AelixProfilesProps> = ({ defaultExpanded = false, 
     if (catalog.profiles.some((entry) => entry.ref.name === focusProfile)) void inspect(focusProfile);
   }, [catalog, focusProfile, inspect]);
 
-  const renderPreview = (state: PreviewState) => {
-    if (state.status === 'loading') return <Spin size={16} />;
-    if (state.status === 'changed') return <Alert type='warning' content={t(`${P}.changed`)} />;
-    if (state.status === 'failed') {
-      const label: Label =
-        state.failure.reason === 'PROFILE_UNAVAILABLE' ? { key: `${P}.unavailable` } : failureLabel(state.failure);
-      return <Alert type='warning' content={t(label.key, label.values)} />;
-    }
-    const { profile } = state;
-    const inherit = t(`${P}.inherit`);
-    const none = t(`${P}.none`);
-    const fields: [string, string][] = [
-      [t(`${P}.source`), profile.source],
-      [t(`${P}.model`), [profile.provider, profile.model].filter(Boolean).join(' / ') || inherit],
-      [t(`${P}.tools`), listValue(profile.tools, inherit, none)],
-      [t(`${P}.skills`), listValue(profile.skills, inherit, none)],
-      [
-        t(`${P}.approvalMode`),
-        t(approvalModeLabel(profile.approvalMode).key, approvalModeLabel(profile.approvalMode).values),
-      ],
-      [t(`${P}.promptMode`), t(promptModeLabel(profile.promptMode).key, promptModeLabel(profile.promptMode).values)],
-    ];
-    return (
-      <div className='flex flex-col gap-6px text-12px' data-testid={`aelix-profile-preview-${profile.ref.name}`}>
-        {fields.map(([name, value]) => (
-          <div key={name} className='flex gap-8px'>
-            <span className='w-120px shrink-0 text-t-secondary'>{name}</span>
-            <span className='min-w-0 break-all text-t-primary'>{value}</span>
-          </div>
-        ))}
-        <div className='flex flex-col gap-4px'>
-          <span className='text-t-secondary'>
-            {t(`${P}.prompt`)}
-            {profile.promptTruncated ? ` ${t(`${P}.truncated`)}` : ''}
-          </span>
-          <pre className='m-0 max-h-160px overflow-auto whitespace-pre-wrap rd-6px bg-fill-1 p-8px text-t-primary'>
-            {profile.promptPreview}
-          </pre>
-        </div>
-      </div>
-    );
-  };
-
   return (
     <div
       className='flex flex-col gap-8px rd-12px border border-border-2 border-solid bg-base px-14px py-10px'
@@ -232,16 +180,21 @@ const AelixProfiles: React.FC<AelixProfilesProps> = ({ defaultExpanded = false, 
                   <Tag size='small'>{t(`${P}.scope.${entry.ref.scope}`)}</Tag>
                   <Typography.Text className='truncate text-12px text-t-secondary'>{entry.description}</Typography.Text>
                 </div>
-                <Button
-                  size='mini'
-                  type='text'
-                  aria-label={t(`${P}.previewNamed`, { name: entry.ref.name })}
-                  onClick={() => void inspect(entry.ref.name)}
-                >
-                  {t(`${P}.preview`)}
-                </Button>
+                <div className='flex shrink-0 items-center'>
+                  <Button
+                    size='mini'
+                    type='text'
+                    aria-label={t(`${P}.previewNamed`, { name: entry.ref.name })}
+                    onClick={() => void inspect(entry.ref.name)}
+                  >
+                    {t(`${P}.preview`)}
+                  </Button>
+                  {supportsAelixProfiles(assistants) ? (
+                    <ProfileAssistantButton profile={entry.ref} assistants={assistants} />
+                  ) : null}
+                </div>
               </div>
-              {preview?.name === entry.ref.name ? renderPreview(preview) : null}
+              {preview?.name === entry.ref.name ? <ProfilePreviewView state={preview} /> : null}
             </div>
           ))}
           {catalog || (failure && failure.status !== 'unsupported') ? (

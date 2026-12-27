@@ -167,6 +167,27 @@ describe('GuidModelSelector', () => {
     expect(container.querySelector('.guid-model-label')).toHaveTextContent('Loopback two');
   });
 
+  it('says who sets the model until the user picks one', () => {
+    const props = {
+      isGeminiMode: false,
+      modelList: [],
+      current_model: undefined,
+      setCurrentModel: vi.fn(),
+      currentAcpCachedModelInfo: {
+        current_model_id: null,
+        current_model_label: null,
+        available_models: [{ id: 'fixture/one', label: 'Loopback one' }],
+      },
+      setSelectedAcpModel: vi.fn(),
+      unpickedModelLabel: 'Set by the profile',
+    };
+    const { container, rerender } = render(<GuidModelSelector {...props} selectedAcpModel={null} />);
+    expect(container.querySelector('.guid-model-label')).toHaveTextContent('Set by the profile');
+
+    rerender(<GuidModelSelector {...props} selectedAcpModel='fixture/one' />);
+    expect(container.querySelector('.guid-model-label')).toHaveTextContent('Loopback one');
+  });
+
   it('shows ACP model descriptions in option tooltips', () => {
     render(
       <GuidModelSelector

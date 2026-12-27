@@ -8,6 +8,7 @@ import React from 'react';
 import { Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
+import { useProfileProblemOf } from '@/renderer/hooks/assistant/useAelixProfiles';
 import type { TeamWarmupMemberState, TeamWarmupPhase } from '../hooks/useTeamWarmup';
 import TeamAgentIdentity from './TeamAgentIdentity';
 
@@ -53,15 +54,19 @@ export function simplifyWarmupError(raw: string | undefined): string | undefined
 
 const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, colorOf, onRetry }) => {
   const { t } = useTranslation();
-  if (phase === 'ready') return null;
-
   const isFailure = phase === 'error';
+  const profileProblemOf = useProfileProblemOf(isFailure);
+  if (phase === 'ready') return null;
 
   // 收集**所有**失败成员（后端并发重建可能同时报多个 failed，各带自己的 error）。
   // 按 assistants 顺序（Leader 在前）稳定排序，便于逐行展示。
   const failedMembers = assistants
     .filter((a) => runtimeStatus.get(a.slot_id)?.status === 'failed')
-    .map((a) => ({ assistant: a, error: runtimeStatus.get(a.slot_id)?.error }));
+    // A changed or missing profile says more than the host's general refusal of the session.
+    .map((a) => ({
+      assistant: a,
+      error: profileProblemOf(a.assistant_id) ?? runtimeStatus.get(a.slot_id)?.error,
+    }));
   // 取不到任何 failed 时，回退到 Leader 作为单个失败对象。
   const fallbackLeader = assistants.find((a) => a.role === 'leader');
   if (failedMembers.length === 0 && fallbackLeader) {

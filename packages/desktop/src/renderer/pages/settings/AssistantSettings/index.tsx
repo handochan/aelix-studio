@@ -18,6 +18,7 @@
  * read-only so users can inspect what's bundled.
  */
 import { Message } from '@arco-design/web-react';
+import { supportsAelixProfiles } from '@/common/types/agent/assistantTypes';
 import { useAssistantEditor, useAssistantList } from '@/renderer/hooks/assistant';
 import { useManagedAgentRuntimeCatalog } from '@/renderer/hooks/agent/useManagedAgents';
 import { buildAssistantEditorBackends, resolveAvatarImageSrc } from './assistantUtils';
@@ -122,6 +123,9 @@ const AssistantSettings: React.FC = () => {
       value: editor.editAgent,
       setValue: editor.setEditAgent,
       availableBackends,
+      profile: supportsAelixProfiles(assistants)
+        ? { value: editor.editAelixProfile, setValue: editor.chooseAelixProfile }
+        : undefined,
     },
     prompts: {
       text: editor.editRecommendedPromptsText,

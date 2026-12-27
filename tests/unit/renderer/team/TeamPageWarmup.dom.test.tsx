@@ -68,7 +68,10 @@ vi.mock('@arco-design/web-react', async () => {
   };
 });
 
-vi.mock('@/renderer/hooks/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }));
+vi.mock('@/renderer/hooks/context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1' } }),
+  onUserChange: () => () => undefined,
+}));
 vi.mock('@/renderer/hooks/context/LayoutContext', () => ({ useLayoutContext: () => layoutState }));
 
 vi.mock('@/common', () => ({

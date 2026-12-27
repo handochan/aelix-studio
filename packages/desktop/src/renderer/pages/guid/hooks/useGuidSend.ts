@@ -16,6 +16,7 @@ import { type TFunction } from 'i18next';
 import type { NavigateFunction } from 'react-router-dom';
 import { mutate as swrMutate } from 'swr';
 import { getConversationCreateErrorMessage } from '@/renderer/pages/conversation/utils/conversationCreateError';
+import { getHttpAelixRefusalBody } from '@/renderer/pages/conversation/Messages/acp/aelixErrorGuidance';
 import { AelixInitialModelUnconfirmed, confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
 
 export type GuidSendDeps = {
@@ -37,6 +38,8 @@ export type GuidSendDeps = {
   modelSelectionRequired?: boolean;
   /** Shown when Send is attempted while a model pick is required. */
   modelSelectionHint?: string;
+  /** Why the assistant's Aelix profile holds Send back: it changed or is gone. */
+  profileHint?: string;
   selectedAssistantBackend: string;
   selectedMode: string;
   selectedAcpModel: string | null;
@@ -88,6 +91,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     selectedBuiltinAelix,
     modelSelectionRequired = false,
     modelSelectionHint,
+    profileHint,
     selectedAssistantBackend,
     selectedMode,
     selectedAcpModel,
@@ -109,9 +113,10 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     localeKey,
   } = deps;
   const sendingRef = useRef(false);
+  const sendHeld = modelSelectionRequired || profileHint !== undefined;
 
   const handleSend = useCallback(async () => {
-    if (!selectedAssistantId || !selectedAssistantAvailable || modelSelectionRequired) {
+    if (!selectedAssistantId || !selectedAssistantAvailable || sendHeld) {
       return;
     }
 
@@ -305,7 +310,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     selectedAssistantId,
     selectedAssistantAvailable,
     selectedBuiltinAelix,
-    modelSelectionRequired,
+    sendHeld,
     selectedAssistantBackend,
     selectedMode,
     selectedAcpModel,
@@ -325,9 +330,10 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
 
   const sendMessageHandler = useCallback(() => {
     if (loading || !selectedAssistantId || !selectedAssistantAvailable || sendingRef.current) return;
-    // Keep the draft: a send that waits for a model pick must not clear the input.
-    if (modelSelectionRequired) {
-      if (modelSelectionHint) Message.warning(modelSelectionHint);
+    // Keep the draft: a send that waits for a model pick or a profile check must not clear the input.
+    if (sendHeld) {
+      const hint = profileHint ?? modelSelectionHint;
+      if (hint) Message.warning(hint);
       return;
     }
     sendingRef.current = true;
@@ -344,9 +350,10 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
       })
       .catch((error) => {
         console.error('[useGuidSend] Failed to send message');
+        // The model step opens the session, so a refused start (such as a changed profile) surfaces in its cause.
         Message.error(
           error instanceof AelixInitialModelUnconfirmed
-            ? t('agent.model.switchFailed')
+            ? (getHttpAelixRefusalBody(error.cause, t) ?? t('agent.model.switchFailed'))
             : getConversationCreateErrorMessage(error, t)
         );
       })
@@ -358,7 +365,8 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     loading,
     selectedAssistantId,
     selectedAssistantAvailable,
-    modelSelectionRequired,
+    sendHeld,
+    profileHint,
     modelSelectionHint,
     handleSend,
     setLoading,
@@ -376,7 +384,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
   // Calculate button disabled state. Empty input is allowed once an assistant is
   // picked — that path creates an empty conversation ("start chat") rather than
   // sending a message, so the gate only blocks while loading or with no assistant.
-  const isButtonDisabled = loading || !selectedAssistantId || !selectedAssistantAvailable || modelSelectionRequired;
+  const isButtonDisabled = loading || !selectedAssistantId || !selectedAssistantAvailable || sendHeld;
 
   return {
     handleSend,

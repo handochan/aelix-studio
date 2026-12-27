@@ -1893,6 +1893,26 @@
       "savedValueDiffers": "el valor guardado difiere de tu elección",
       "nativeMismatch": "Aelix informó de una diferencia",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Perfil",
+      "none": "Sin perfil",
+      "hint": "Las conversaciones nuevas empiezan con este perfil. Su configuración está solo en el archivo del perfil, que se edita con Aelix CLI.",
+      "badge": "Perfil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Según el perfil",
+      "create": "Crear asistente",
+      "createNamed": "Crear un asistente a partir de {{profile}}",
+      "createFailed": "No se pudo crear el asistente. Recarga la lista e inténtalo de nuevo.",
+      "open": "Abrir asistente",
+      "openNamed": "Abrir el asistente de {{profile}}",
+      "changed": "El perfil {{profile}} cambió después de elegirlo para este asistente. Podrás empezar conversaciones nuevas cuando revises la nueva versión y la uses.",
+      "missing": "Aelix no encuentra el perfil {{profile}}. Se ha renombrado o eliminado, o su archivo tiene un error. Restáuralo o elige otro perfil para este asistente.",
+      "unknown": "No se pudo leer la lista de perfiles, así que no se sabe si {{profile}} cambió. Aelix lo comprueba al empezar una conversación.",
+      "extensions": "No se pueden empezar conversaciones con el perfil {{profile}} porque carga sus propias extensiones. Quítalas del perfil o elige otro.",
+      "useNew": "Usar la nueva versión",
+      "showSettings": "Mostrar su configuración",
+      "hideSettings": "Ocultar su configuración"
     }
   }
 }

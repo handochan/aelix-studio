@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useProfileProblemOf } from '@/renderer/hooks/assistant/useAelixProfiles';
+import { useOpenAssistant } from '@/renderer/hooks/assistant/useOpenAssistant';
+import { useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
+import { resolveAelixErrorCopy } from '@/renderer/pages/conversation/Messages/acp/aelixErrorGuidance';
 import { Button, Tag } from '@arco-design/web-react';
 import { Browser, Caution, Lock, Terminal } from '@icon-park/react';
 import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
@@ -19,6 +23,8 @@ export type HolderNotice = {
   body: string;
   /** Existing agent-error suggestions (e.g. log in to the agent) for a failed check. */
   hints: string[];
+  /** The assistant whose Aelix profile changed or is gone, when that is why the session cannot open. */
+  assistantId?: string;
 };
 
 /**
@@ -27,10 +33,14 @@ export type HolderNotice = {
  * unrecognized holder. A failed check reuses the existing agent-error guidance (title,
  * body, suggestions) when the host gave a structured agent error, and the
  * login/installation suggestions for a plain upstream failure, so an agent that needs a
- * login still says so while sending stays paused.
+ * login still says so while sending stays paused. A session Aelix refused to open says why,
+ * and names the assistant's profile when that changed or is gone.
  */
 export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFailure): HolderNotice => {
   const { t } = useTranslation();
+  const refusal = !holder && failure?.kind === 'agent' ? failure.refusal : undefined;
+  const assistantId = useConversationContextSafe()?.assistantId;
+  const profileProblem = useProfileProblemOf(refusal !== undefined)(assistantId);
   if (holder) {
     return {
       variant: holder.kind,
@@ -51,10 +61,13 @@ export const useHolderNotice = (holder: SessionHolder | null, failure?: CheckFai
       title: t(`conversation.agentError.codes.${failure.code}.title`, {
         defaultValue: t('conversation.agentError.fallbackTitle'),
       }),
-      body: t(`conversation.agentError.codes.${failure.code}.body`, {
-        defaultValue: failure.detail ?? t('conversation.sessionHolder.unconfirmed.body'),
-      }),
-      hints,
+      body:
+        resolveAelixErrorCopy(refusal, t)?.body ??
+        t(`conversation.agentError.codes.${failure.code}.body`, {
+          defaultValue: failure.detail ?? t('conversation.sessionHolder.unconfirmed.body'),
+        }),
+      hints: profileProblem ? [...hints, profileProblem] : hints,
+      assistantId: profileProblem && assistantId,
     };
   }
   return {
@@ -72,6 +85,16 @@ const HOLDER_ICONS: Record<HolderNotice['variant'], typeof Lock> = {
   other: Lock,
   unconfirmed: Caution,
   agent: Caution,
+};
+
+const OpenAssistantButton: React.FC<{ assistantId: string }> = ({ assistantId }) => {
+  const { t } = useTranslation();
+  const openAssistant = useOpenAssistant();
+  return (
+    <Button size='small' type='primary' className='ml-auto' onClick={() => openAssistant(assistantId)}>
+      {t('settings.aelixNative.assistantProfile.open')}
+    </Button>
+  );
 };
 
 type SessionHolderBarProps = {
@@ -127,7 +150,13 @@ const SessionHolderBar: React.FC<SessionHolderBarProps> = ({ holder, recheckStat
           )}
           {detail && <span className='text-12px leading-18px text-t-secondary line-clamp-2 break-words'>{detail}</span>}
         </div>
-        <Button size='small' className='ml-auto' loading={recheckState === 'checking'} onClick={onRecheck}>
+        {notice.assistantId ? <OpenAssistantButton assistantId={notice.assistantId} /> : null}
+        <Button
+          size='small'
+          className={notice.assistantId ? undefined : 'ml-auto'}
+          loading={recheckState === 'checking'}
+          onClick={onRecheck}
+        >
           {t('conversation.sessionHolder.recheck')}
         </Button>
       </div>

@@ -1893,6 +1893,26 @@
       "savedValueDiffers": "the saved value differs from your choice",
       "nativeMismatch": "Aelix reported a difference",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profile",
+      "none": "No profile",
+      "hint": "New chats start with this profile. Its settings stay in the profile file, which you edit with the Aelix CLI.",
+      "badge": "Profile · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Set by the profile",
+      "create": "Make assistant",
+      "createNamed": "Make an assistant from {{profile}}",
+      "createFailed": "The assistant could not be created. Reload the list and try again.",
+      "open": "Open assistant",
+      "openNamed": "Open the assistant for {{profile}}",
+      "changed": "The profile {{profile}} changed after it was chosen for this assistant. New chats can start once you check the new version and use it.",
+      "missing": "Aelix cannot find the profile {{profile}}. It was renamed or deleted, or its file has an error. Restore it, or choose another profile for this assistant.",
+      "unknown": "Studio could not read the profile list, so it cannot tell whether {{profile}} changed. Aelix checks it when a chat starts.",
+      "extensions": "Chats cannot start with the profile {{profile}} because it loads its own extensions. Remove them from the profile, or choose another one.",
+      "useNew": "Use the new version",
+      "showSettings": "Show its settings",
+      "hideSettings": "Hide its settings"
     }
   }
 }

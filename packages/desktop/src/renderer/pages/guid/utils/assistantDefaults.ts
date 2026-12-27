@@ -23,10 +23,12 @@ export const resolveGuidAssistantDefaults = (
     };
   }
 
+  // An Aelix profile brings its own model and thinking level. The last used ones would override it.
+  const remembersModel = !detail.aelix_profile;
   const modelId =
     detail.defaults.model.mode === 'fixed'
       ? detail.defaults.model.value
-      : detail.defaults.model.mode === 'auto'
+      : detail.defaults.model.mode === 'auto' && remembersModel
         ? detail.preferences.last_model_id
         : undefined;
 
@@ -41,7 +43,7 @@ export const resolveGuidAssistantDefaults = (
   const thoughtLevel =
     thoughtLevelDefault.mode === 'fixed'
       ? thoughtLevelDefault.value
-      : thoughtLevelDefault.mode === 'auto'
+      : thoughtLevelDefault.mode === 'auto' && remembersModel
         ? detail.preferences.last_thought_level_value
         : undefined;
 

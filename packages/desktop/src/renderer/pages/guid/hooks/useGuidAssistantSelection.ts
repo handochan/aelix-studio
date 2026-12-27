@@ -9,6 +9,7 @@ import {
   canStartAssistantConversation,
   isAionrsAssistant,
   isBuiltinAelixAssistant,
+  startsBuiltinAelix,
   type Assistant,
 } from '@/common/types/agent/assistantTypes';
 import { configService } from '@/common/config/configService';
@@ -242,13 +243,16 @@ export const useGuidAssistantSelection = ({
       });
   }, [assistants, preselectAssistantId]);
 
-  // Restore Aelix as the choice once the refreshed list shows it, unless the user picked another.
+  // Once the refreshed list shows Aelix again, restore the saved choice, such as an assistant that
+  // runs Aelix with a profile, or else Aelix itself, unless the user picked another meanwhile.
   useLayoutEffect(() => {
     if (!aelixProbed) return;
     const aelix = assistants.find(isBuiltinAelixAssistant);
     if (!aelix || !canStartAssistantConversation(aelix)) return;
     setAelixProbed(false);
-    if (!userPickedAssistantRef.current) _setSelectedAssistantId(aelix.id);
+    if (!userPickedAssistantRef.current) {
+      _setSelectedAssistantId(readPersistedGuidAssistantSelectionKey(assistants) ?? aelix.id);
+    }
   }, [aelixProbed, assistants]);
 
   const selectedAssistant = useMemo(
@@ -268,14 +272,17 @@ export const useGuidAssistantSelection = ({
         : undefined,
     [managedAgentRuntimeCatalog, selectedAssistant?.agent_id]
   );
-  const cachedAgentRuntimeModelInfo = useMemo(
-    () => buildAgentRuntimeModelInfo(selectedManagedAgentRuntimeCatalog),
-    [selectedManagedAgentRuntimeCatalog]
-  );
+  // The runtime catalog reports the last session's model and thinking level. A profile brings its
+  // own, so nothing is shown or sent for them until the user picks a model.
+  const followsProfile = Boolean(selectedAssistant?.aelix_profile);
+  const cachedAgentRuntimeModelInfo = useMemo(() => {
+    const info = buildAgentRuntimeModelInfo(selectedManagedAgentRuntimeCatalog);
+    return info && followsProfile ? { ...info, current_model_id: null, current_model_label: null } : info;
+  }, [followsProfile, selectedManagedAgentRuntimeCatalog]);
   // The ACP catalog is a snapshot from the last session: a fresh profile has none, and it
   // misses providers configured since. The helper lists them; Send still confirms live.
   const { data: nativeCatalog, isLoading: nativeCatalogLoading } = useSWR(
-    isBuiltinAelixAssistant(selectedAssistant) ? NATIVE_AUTH_CATALOG_KEY : null,
+    startsBuiltinAelix(selectedAssistant) ? NATIVE_AUTH_CATALOG_KEY : null,
     loadNativeAuthCatalog
   );
   const selectedAgentRuntimeModelInfo = useMemo<AcpModelInfo | null>(() => {
@@ -309,8 +316,8 @@ export const useGuidAssistantSelection = ({
     [selectedManagedAgentRuntimeCatalog]
   );
   const selectedAgentRuntimeThoughtLevelOption = useMemo(
-    () => buildAgentRuntimeThoughtLevelOption(selectedManagedAgentRuntimeCatalog),
-    [selectedManagedAgentRuntimeCatalog]
+    () => (followsProfile ? null : buildAgentRuntimeThoughtLevelOption(selectedManagedAgentRuntimeCatalog)),
+    [followsProfile, selectedManagedAgentRuntimeCatalog]
   );
   const currentThoughtLevelOption = useMemo<AgentRuntimeDerivedOption | null>(() => {
     if (!selectedAgentRuntimeThoughtLevelOption) return null;
@@ -362,7 +369,7 @@ export const useGuidAssistantSelection = ({
     modelSelectionScopeRef.current = selectionScope;
     if (scopeChanged) explicitModelAssistantRef.current = null;
     const retainExplicitModel =
-      isBuiltinAelixAssistant(selectedAssistant) && explicitModelAssistantRef.current === selectedAssistantId;
+      startsBuiltinAelix(selectedAssistant) && explicitModelAssistantRef.current === selectedAssistantId;
 
     _setSelectedAcpModel((previousModelId) => {
       if (

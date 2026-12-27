@@ -19,7 +19,8 @@ import { Info, Robot } from '@icon-park/react';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
+import { BUILTIN_AELIX_AGENT_ID, isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
+import AelixProfileField from './editor/AelixProfileField';
 import IdentitySection from './editor/IdentitySection';
 import PromptsSection from './editor/PromptsSection';
 import DefaultsSection from './editor/DefaultsSection';
@@ -532,6 +533,13 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
             </div>
           </div>
         </div>
+        {agent.profile && editAgent === BUILTIN_AELIX_AGENT_ID && !isIdentityLocked ? (
+          <AelixProfileField
+            value={agent.profile.value}
+            onChange={agent.profile.setValue}
+            getPopupContainer={getEditorSelectPopupContainer}
+          />
+        ) : null}
       </div>
 
       <DefaultsSection
@@ -569,6 +577,7 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
         handleSkillSelectionChange={handleSkillSelectionChange}
         selectedItemsLabel={selectedItemsLabel}
         autoDefaultOptionLabel={autoDefaultOptionLabel}
+        autoModelOptionLabel={agent.profile?.value ? t('settings.aelixNative.assistantProfile.fromProfile') : undefined}
         readonlySelectionSummary={readonlySelectionSummary}
       />
 

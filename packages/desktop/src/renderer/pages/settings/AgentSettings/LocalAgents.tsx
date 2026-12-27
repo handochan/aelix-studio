@@ -286,7 +286,7 @@ const LocalAgents: React.FC<LocalAgentsProps> = ({ aelixProfiles }) => {
               <Typography.Text className='text-12px text-t-secondary'>
                 {t('settings.aelixNative.profiles.cardHidden')}
               </Typography.Text>
-              <AelixProfiles defaultExpanded focusProfile={aelixProfiles.profile} />
+              <AelixProfiles defaultExpanded focusProfile={aelixProfiles.profile} assistants={assistants} />
             </div>
           ) : null}
           {visibleOfficialAgents.map((agent) => {
@@ -301,13 +301,14 @@ const LocalAgents: React.FC<LocalAgentsProps> = ({ aelixProfiles }) => {
                 isTesting={testingAgentId === agent.id}
               />
             );
-            // The builtin Aelix card also lists globally discovered native profiles (read-only).
+            // The builtin Aelix card also lists globally discovered native profiles.
             return agent.id === BUILTIN_AELIX_AGENT_ID ? (
               <div key={agent.id} className='flex flex-col gap-6px'>
                 {card}
                 <AelixProfiles
                   defaultExpanded={aelixProfiles?.expanded}
                   focusProfile={aelixProfiles?.profile ?? null}
+                  assistants={assistants}
                 />
               </div>
             ) : (

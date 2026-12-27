@@ -9,13 +9,15 @@ import { buildGuidSlashCommands } from '@/common/chat/slash/guidSlashCommands';
 import type { SlashCommandItem } from '@/common/chat/slash/types';
 import type { IMcpServer, TProviderWithModel } from '@/common/config/storage';
 import { resolveLocaleKey } from '@/common/utils';
-import { isBuiltinAelixAssistant, type AssistantDetail } from '@/common/types/agent/assistantTypes';
+import { startsBuiltinAelix, type AssistantDetail } from '@/common/types/agent/assistantTypes';
 
 import { useInputFocusRing } from '@/renderer/hooks/chat/useInputFocusRing';
 import { appendPromptToDraft } from '@/renderer/hooks/chat/useSendBoxDraft';
 import { getFuzzyMatchIndices, useSlashCommandController } from '@/renderer/hooks/chat/useSlashCommandController';
 import { openExternalUrl } from '@/renderer/utils/platform';
 import SlashCommandMenu, { type SlashCommandMenuItem } from '@/renderer/components/chat/SlashCommandMenu';
+import { useAssistantProfileProblem } from '@/renderer/hooks/assistant/useAelixProfiles';
+import AssistantProfileNotice from './components/AssistantProfileNotice';
 import AssistantSelectionArea from './components/AssistantSelectionArea';
 import GuidActionRow from './components/GuidActionRow';
 import GuidInputCard from './components/GuidInputCard';
@@ -254,6 +256,10 @@ const GuidPage: React.FC = () => {
   const openModelSettings = useCallback(() => {
     void navigate('/settings/model');
   }, [navigate]);
+  const profileHint = useAssistantProfileProblem(agentSelection.selectedAssistant);
+  const unpickedModelLabel = agentSelection.selectedAssistant?.aelix_profile
+    ? t('settings.aelixNative.assistantProfile.fromProfile')
+    : undefined;
 
   const send = useGuidSend({
     // Input state
@@ -269,9 +275,10 @@ const GuidPage: React.FC = () => {
     // Agent state
     selectedAssistantId: agentSelection.selectedAssistantId,
     selectedAssistantAvailable: agentSelection.selectedAssistantAvailable,
-    selectedBuiltinAelix: isBuiltinAelixAssistant(agentSelection.selectedAssistant),
+    selectedBuiltinAelix: startsBuiltinAelix(agentSelection.selectedAssistant),
     modelSelectionRequired: agentSelection.modelSelectionRequired,
     modelSelectionHint,
+    profileHint,
     selectedAssistantBackend: agentSelection.selectedAssistantBackend,
     selectedMode: agentSelection.selectedMode,
     selectedAcpModel: agentSelection.selectedAcpModel,
@@ -437,7 +444,7 @@ const GuidPage: React.FC = () => {
         // (the catalog may still be loading). Other agents keep the saved model until then.
         const usable =
           availableModelIds.has(resolvedDefaults.modelId) ||
-          (availableModelIds.size === 0 && !isBuiltinAelixAssistant(agentSelection.selectedAssistant));
+          (availableModelIds.size === 0 && !startsBuiltinAelix(agentSelection.selectedAssistant));
         agentSelection.setSelectedAcpModel(usable ? resolvedDefaults.modelId : null, { persistPreference: false });
       } else if (shouldApplyDefaultModel) {
         agentSelection.setSelectedAcpModel(null, { persistPreference: false });
@@ -617,6 +624,7 @@ const GuidPage: React.FC = () => {
       onThoughtLevelSelect={setGuidSelectedThoughtLevel}
       modelSelectionRequired={agentSelection.modelSelectionRequired}
       modelSetupRequired={agentSelection.modelSetupRequired}
+      unpickedModelLabel={unpickedModelLabel}
     />
   );
 
@@ -643,6 +651,7 @@ const GuidPage: React.FC = () => {
       selectedAcpModel={agentSelection.selectedAcpModel}
       modelSelectionRequired={agentSelection.modelSelectionRequired}
       modelSetupRequired={agentSelection.modelSetupRequired}
+      unpickedModelLabel={unpickedModelLabel}
       onAddModel={openModelSettings}
       setSelectedAcpModel={setGuidSelectedAcpModel}
       thoughtLevelOption={isGeminiMode ? null : agentSelection.currentThoughtLevelOption}
@@ -663,7 +672,7 @@ const GuidPage: React.FC = () => {
       }
       loading={guidInput.loading}
       isButtonDisabled={send.isButtonDisabled}
-      sendDisabledHint={modelSelectionHint}
+      sendDisabledHint={profileHint ?? modelSelectionHint}
       onSend={send.sendMessageHandler}
     />
   );
@@ -699,6 +708,10 @@ const GuidPage: React.FC = () => {
             localeKey={localeKey}
             onSelectAssistant={handleSelectAssistant}
           />
+
+          {selectedAssistantId && profileHint ? (
+            <AssistantProfileNotice assistantId={selectedAssistantId} reason={profileHint} />
+          ) : null}
 
           <GuidInputCard
             focusRequestKey={navState?.focusPrefill && navState.prefillPrompt ? location.key : undefined}

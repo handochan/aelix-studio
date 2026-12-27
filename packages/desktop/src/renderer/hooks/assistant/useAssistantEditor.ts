@@ -1,6 +1,14 @@
 import { ipcBridge } from '@/common';
 import type { IMcpServer } from '@/common/config/storage';
-import type { Assistant, CreateAssistantRequest, UpdateAssistantRequest } from '@/common/types/agent/assistantTypes';
+import {
+  BUILTIN_AELIX_AGENT_ID,
+  supportsAelixProfiles,
+  type AelixProfileRef,
+  type Assistant,
+  type AssistantDetail,
+  type CreateAssistantRequest,
+  type UpdateAssistantRequest,
+} from '@/common/types/agent/assistantTypes';
 import type { Message } from '@arco-design/web-react';
 import type {
   AssistantListItem,
@@ -53,6 +61,10 @@ const resolveLocalizedProfileField = (
   fallbackValue = ''
 ): string => localizedValues?.[localeKey] ?? localizedValues?.['en-US'] ?? baseValue ?? fallbackValue;
 
+/** The stored profile. The detail is fresher than the list; an older host sends the field in neither. */
+const storedAelixProfile = (assistant: Assistant, detail?: AssistantDetail): AelixProfileRef | null =>
+  (detail?.aelix_profile !== undefined ? detail.aelix_profile : assistant.aelix_profile) ?? null;
+
 const isAutoInjectedBuiltinSkill = (skill: SkillInfo): boolean => skill.source === 'builtin' && skill.is_auto_inject;
 
 const deriveBuiltinAutoSkills = (skills: SkillInfo[]): BuiltinAutoSkill[] =>
@@ -85,6 +97,7 @@ export const useAssistantEditor = ({
   const [editAvatar, setEditAvatar] = useState('');
   const [editAvatarPreview, setEditAvatarPreview] = useState<string | undefined>(undefined);
   const [editAgent, setEditAgentState] = useState<string>('');
+  const [editAelixProfile, setEditAelixProfile] = useState<AelixProfileRef | null>(null);
   const [editRecommendedPromptsText, setEditRecommendedPromptsText] = useState('');
   const [defaultModelMode, setDefaultModelMode] = useState<AssistantScalarDefaultMode>('auto');
   const [defaultModelValue, setDefaultModelValue] = useState('');
@@ -220,8 +233,22 @@ export const useAssistantEditor = ({
 
       resetModelAndPermissionDefaults();
       setEditAgentState(nextAgent);
+      if (nextAgent !== BUILTIN_AELIX_AGENT_ID) setEditAelixProfile(null);
     },
     [editAgent, resetModelAndPermissionDefaults]
+  );
+
+  const chooseAelixProfile = useCallback(
+    (profile: AelixProfileRef | null) => {
+      setEditAelixProfile(profile);
+      const nameAfter = ({ name }: AelixProfileRef) =>
+        t('settings.aelixNative.assistantProfile.assistantName', { profile: name });
+      // An unnamed assistant is named after its profile, and such a name follows a change of profile.
+      if (profile && (!editName.trim() || (editAelixProfile && editName === nameAfter(editAelixProfile)))) {
+        setEditName(nameAfter(profile));
+      }
+    },
+    [editAelixProfile, editName, t]
   );
 
   const handleEdit = async (assistant: AssistantListItem) => {
@@ -234,6 +261,7 @@ export const useAssistantEditor = ({
     setEditAvatar(assistant.avatar || '');
     setEditAvatarPreview(undefined);
     setEditAgent(assistant.agent_id || '');
+    setEditAelixProfile(storedAelixProfile(assistant));
     resetDefaultConfigState();
     resetSkillEditorState();
 
@@ -253,6 +281,7 @@ export const useAssistantEditor = ({
       setEditAvatar(detail.profile.avatar || '');
       setEditAvatarPreview(undefined);
       setEditAgent(detail.engine.agent_id || assistant.agent_id || '');
+      setEditAelixProfile(storedAelixProfile(assistant, detail));
       setEditContext(detail.rules.content || '');
       setEditRecommendedPromptsText(resolveLocalizedRecommendedPrompts(detail, localeKey).join('\n'));
       setDefaultModelMode(detail.defaults.model.mode === 'fixed' ? 'fixed' : 'auto');
@@ -292,6 +321,7 @@ export const useAssistantEditor = ({
     setEditAvatar('\u{1F916}');
     setEditAvatarPreview(undefined);
     setEditAgent('');
+    setEditAelixProfile(null);
     resetDefaultConfigState();
     resetSkillEditorState();
 
@@ -321,6 +351,7 @@ export const useAssistantEditor = ({
     setEditAvatar(assistant.avatar || '\u{1F916}');
     setEditAvatarPreview(undefined);
     setEditAgent(assistant.agent_id || '');
+    setEditAelixProfile(storedAelixProfile(assistant));
     resetDefaultConfigState();
     resetSkillEditorState();
 
@@ -448,6 +479,9 @@ export const useAssistantEditor = ({
         skills: { mode: defaultSkillsMode, value: selectedSkills },
         mcps: { mode: defaultMcpMode, value: selectedMcpIds },
       };
+      const profile = supportsAelixProfiles(assistants) && {
+        aelix_profile: editAgent === BUILTIN_AELIX_AGENT_ID ? editAelixProfile : null,
+      };
 
       if (isCreating) {
         const createRequest: CreateAssistantRequest = {
@@ -460,6 +494,7 @@ export const useAssistantEditor = ({
           disabled_builtin_skills: disabledBuiltinSkills.length > 0 ? disabledBuiltinSkills : undefined,
           recommended_prompts: recommendedPrompts,
           defaults,
+          ...profile,
         };
         const created = await ipcBridge.assistants.create.invoke(createRequest);
         await persistAssistantRules(created.id, editContext);
@@ -512,6 +547,7 @@ export const useAssistantEditor = ({
             disabled_builtin_skills: disabledBuiltinSkills.length > 0 ? disabledBuiltinSkills : undefined,
             recommended_prompts: recommendedPrompts,
             defaults,
+            ...profile,
           };
         }
         await ipcBridge.assistants.update.invoke(updateRequest);
@@ -619,6 +655,8 @@ export const useAssistantEditor = ({
     setEditAvatarPreview,
     editAgent,
     setEditAgent,
+    editAelixProfile,
+    chooseAelixProfile,
     editRecommendedPromptsText,
     setEditRecommendedPromptsText,
     defaultModelMode,

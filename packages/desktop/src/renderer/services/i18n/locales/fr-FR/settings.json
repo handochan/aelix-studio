@@ -1893,6 +1893,26 @@
       "savedValueDiffers": "la valeur enregistrée diffère de votre choix",
       "nativeMismatch": "Aelix a signalé une différence",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Aucun profil",
+      "hint": "Les nouvelles conversations démarrent avec ce profil. Ses réglages restent dans le fichier du profil, que vous modifiez avec Aelix CLI.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Défini par le profil",
+      "create": "Créer un assistant",
+      "createNamed": "Créer un assistant à partir de {{profile}}",
+      "createFailed": "Impossible de créer l'assistant. Rechargez la liste et réessayez.",
+      "open": "Ouvrir l'assistant",
+      "openNamed": "Ouvrir l'assistant de {{profile}}",
+      "changed": "Le profil {{profile}} a changé après avoir été choisi pour cet assistant. De nouvelles conversations pourront démarrer une fois la nouvelle version vérifiée et adoptée.",
+      "missing": "Aelix ne trouve pas le profil {{profile}}. Il a été renommé ou supprimé, ou son fichier contient une erreur. Restaurez-le ou choisissez un autre profil pour cet assistant.",
+      "unknown": "La liste des profils n'a pas pu être lue. Impossible de savoir si {{profile}} a changé. Aelix le vérifie au démarrage d'une conversation.",
+      "extensions": "Impossible de démarrer une conversation avec le profil {{profile}}, car il charge ses propres extensions. Retirez-les du profil ou choisissez-en un autre.",
+      "useNew": "Utiliser la nouvelle version",
+      "showSettings": "Afficher ses réglages",
+      "hideSettings": "Masquer ses réglages"
     }
   }
 }

@@ -18,6 +18,30 @@ export function isBuiltinAelixAssistant(assistant?: Pick<Assistant, 'source' | '
   return assistant?.source === 'generated' && assistant.agent_id === BUILTIN_AELIX_AGENT_ID;
 }
 
+/**
+ * The native Aelix profile an assistant follows: its name, where Aelix found it and the exact file
+ * version the user chose. The profile file keeps the settings; an assistant holds no copy of them.
+ */
+export type AelixProfileRef = {
+  name: string;
+  scope: 'bundled' | 'user' | 'project';
+  revision: string;
+};
+
+/**
+ * Whether the host keeps a profile on assistants and opens their sessions with it. A host that
+ * does returns the field on every assistant, `null` when unset. Without it an assistant named
+ * after a restricted profile would run as plain Aelix, so nothing offers profiles then.
+ */
+export function supportsAelixProfiles(assistants: readonly Pick<Assistant, 'aelix_profile'>[]): boolean {
+  return assistants.some((assistant) => assistant.aelix_profile !== undefined);
+}
+
+/** Whether an assistant starts the built-in Aelix agent: its own entry, or an assistant that follows a profile. */
+export function startsBuiltinAelix(assistant?: Pick<Assistant, 'source' | 'agent_id' | 'aelix_profile'>): boolean {
+  return isBuiltinAelixAssistant(assistant) || Boolean(assistant?.aelix_profile);
+}
+
 /** Whether an assistant can be selected to start a conversation. */
 export function canStartAssistantConversation(assistant: Pick<Assistant, 'enabled' | 'agent_status'>): boolean {
   return assistant.enabled !== false && assistant.agent_status !== 'missing' && assistant.agent_status !== 'offline';
@@ -63,6 +87,8 @@ export interface Assistant {
   team_selectable: boolean;
   team_block_reason?: string;
   deletable: boolean;
+  /** `null` when the assistant follows no profile; absent when the host cannot start one with a profile. */
+  aelix_profile?: AelixProfileRef | null;
 }
 
 export interface AssistantProfile {
@@ -143,6 +169,7 @@ export interface AssistantDetail {
   team_selectable: boolean;
   team_block_reason?: string;
   deletable: boolean;
+  aelix_profile?: AelixProfileRef | null;
   profile: AssistantProfile;
   state: AssistantState;
   engine: AssistantEngine;
@@ -170,6 +197,8 @@ export interface CreateAssistantRequest {
   recommended_prompts?: string[];
   recommended_prompts_i18n?: Record<string, string[]>;
   defaults?: AssistantDefaultsRequest;
+  /** Left out, an update keeps the stored profile; `null` clears it. */
+  aelix_profile?: AelixProfileRef | null;
 }
 
 export type UpdateAssistantRequest = Partial<Omit<CreateAssistantRequest, 'id'>> & {

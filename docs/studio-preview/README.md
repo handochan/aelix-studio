@@ -275,3 +275,23 @@ Studio’s D16 vectors are byte-identical to the
 [ACP main fixture at `319284971d5d0320bfd5a4cb79faa99e8221736c`](https://github.com/handochan/aelix-acp/blob/319284971d5d0320bfd5a4cb79faa99e8221736c/tests/fixtures/studio-7-d16-v1.json).
 In the pinned ACP, that fixture no longer carries card frames; `acp-manual-approval-v1.json`
 defines them.
+
+## Studio #146 assistants from Aelix profiles
+
+An assistant can follow a bundled or user profile. The Host stores only the reference (name, scope
+and revision) as `aelix_profile` on the assistant and sends it with every new session. ACP applies
+exactly that version before it answers, or refuses to open the session. The profile file remains
+the only source of the prompt, tools, model and approval mode.
+[ACP #85](https://github.com/handochan/aelix-acp/issues/85) · [Host #92](https://github.com/handochan/aelix-studio-host/issues/92)
+
+- Studio shows none of this until the Host returns `aelix_profile` on its assistants. With an older
+  Host, an assistant named after a restricted profile would run as plain Aelix.
+- After the profile file changed, new chats and Team members wait until the user has seen the
+  settings of the new version in the assistant editor and uses it. A profile that was renamed,
+  deleted or no longer parses has to be restored, or replaced by another one. Existing chats keep
+  the version they started with and use the approval card described above.
+- The profile decides the model and thinking level unless the assistant fixes them or the user picks
+  a model for the chat. The last used ones do not apply.
+- Project profiles are not offered, because an assistant is not bound to a project. Native cannot
+  start a session with a profile that declares `extensions:`, and the editor says so.
+- Scheduled tasks and channels have no check before they start. Aelix refuses the session.

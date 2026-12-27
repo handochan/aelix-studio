@@ -1894,6 +1894,26 @@
       "savedValueDiffers": "已保存的值与您的选择不同",
       "nativeMismatch": "Aelix 报告了差异",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "配置档案",
+      "none": "不使用配置档案",
+      "hint": "新会话会使用此配置档案启动。其设置只保存在配置档案文件中，请使用 Aelix CLI 编辑。",
+      "badge": "配置档案 · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "由配置档案决定",
+      "create": "创建助手",
+      "createNamed": "用 {{profile}} 创建助手",
+      "createFailed": "无法创建助手。请重新加载列表后重试。",
+      "open": "打开助手",
+      "openNamed": "打开使用 {{profile}} 的助手",
+      "changed": "为此助手选择配置档案 {{profile}} 之后，它已更改。请先查看并使用新版本，然后才能开始新会话。",
+      "missing": "Aelix 找不到配置档案 {{profile}}。它可能已被重命名或删除，或者文件有错误。请恢复它，或为此助手选择其他配置档案。",
+      "unknown": "无法读取配置档案列表，因此无法判断 {{profile}} 是否已更改。会话开始时 Aelix 会进行检查。",
+      "extensions": "配置档案 {{profile}} 会加载自己的扩展，因此无法用它开始会话。请从配置档案中移除这些扩展，或选择其他配置档案。",
+      "useNew": "使用新版本",
+      "showSettings": "查看其设置",
+      "hideSettings": "隐藏其设置"
     }
   }
 }

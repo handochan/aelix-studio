@@ -1893,6 +1893,26 @@
       "savedValueDiffers": "der gespeicherte Wert weicht von deiner Auswahl ab",
       "nativeMismatch": "Aelix hat eine Abweichung gemeldet",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Kein Profil",
+      "hint": "Neue Unterhaltungen starten mit diesem Profil. Seine Einstellungen stehen nur in der Profildatei, die du mit der Aelix CLI bearbeitest.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Vom Profil festgelegt",
+      "create": "Assistenten erstellen",
+      "createNamed": "Assistenten aus {{profile}} erstellen",
+      "createFailed": "Der Assistent konnte nicht erstellt werden. Lade die Liste neu und versuche es erneut.",
+      "open": "Assistenten öffnen",
+      "openNamed": "Assistenten für {{profile}} öffnen",
+      "changed": "Das Profil {{profile}} hat sich geändert, nachdem es für diesen Assistenten gewählt wurde. Neue Unterhaltungen können starten, sobald du die neue Version geprüft und übernommen hast.",
+      "missing": "Aelix findet das Profil {{profile}} nicht. Es wurde umbenannt oder gelöscht, oder seine Datei enthält einen Fehler. Stelle es wieder her oder wähle ein anderes Profil für diesen Assistenten.",
+      "unknown": "Die Profilliste konnte nicht gelesen werden. Daher ist unklar, ob sich {{profile}} geändert hat. Aelix prüft das beim Start einer Unterhaltung.",
+      "extensions": "Mit dem Profil {{profile}} kann keine Unterhaltung starten, weil es eigene Erweiterungen lädt. Entferne sie aus dem Profil oder wähle ein anderes.",
+      "useNew": "Neue Version verwenden",
+      "showSettings": "Einstellungen anzeigen",
+      "hideSettings": "Einstellungen ausblenden"
     }
   }
 }

@@ -42,6 +42,8 @@ type GuidModelSelectorProps = {
   modelSelectionRequired?: boolean;
   /** A pick is required but there is nothing to pick; offer to add a model instead. */
   modelSetupRequired?: boolean;
+  /** Names the model used without a pick, when that is not the agent's default. */
+  unpickedModelLabel?: string;
 };
 
 /** Composite id for a provider+model pair, so the shared flat model list can track selection. */
@@ -59,10 +61,13 @@ const GuidModelSelector: React.FC<GuidModelSelectorProps> = ({
   onThoughtLevelSelect,
   modelSelectionRequired = false,
   modelSetupRequired = false,
+  unpickedModelLabel,
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const defaultModelLabel = modelSelectionRequired ? t('conversation.welcome.selectModel') : t('common.defaultModel');
+  const defaultModelLabel = modelSelectionRequired
+    ? t('conversation.welcome.selectModel')
+    : (unpickedModelLabel ?? t('common.defaultModel'));
 
   // 过滤掉被禁用的 provider
   const enabledModelList = React.useMemo(() => {

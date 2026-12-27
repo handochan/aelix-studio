@@ -93,6 +93,8 @@ type GuidActionRowProps = {
   modelSelectionRequired?: boolean;
   /** A pick is required but there is nothing to pick; offer to add a model instead. */
   modelSetupRequired?: boolean;
+  /** Names the model used without a pick, when that is not the agent's default. */
+  unpickedModelLabel?: string;
   /** Opens Settings → Model. */
   onAddModel?: () => void;
   setSelectedAcpModel: (model: string | null) => void;
@@ -138,6 +140,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
   selectedAcpModel,
   modelSelectionRequired = false,
   modelSetupRequired = false,
+  unpickedModelLabel = '',
   onAddModel,
   setSelectedAcpModel,
   thoughtLevelOption,
@@ -274,7 +277,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
         : available.find((m) => m.id === selectedAcpModel)?.label ||
           selectedAcpModel ||
           currentAcpCachedModelInfo?.current_model_label ||
-          '';
+          unpickedModelLabel;
       onModelSelect = (key) => setSelectedAcpModel(key);
     }
     if (modelOptions.length === 0 && modelSetupRequired && onAddModel) {
@@ -436,6 +439,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
     selectedAcpModel,
     modelSelectionRequired,
     modelSetupRequired,
+    unpickedModelLabel,
     onAddModel,
     setSelectedAcpModel,
     thoughtLevelOption,

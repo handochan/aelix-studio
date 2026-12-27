@@ -1893,6 +1893,26 @@
       "savedValueDiffers": "kaydedilen değer seçiminizden farklı",
       "nativeMismatch": "Aelix bir fark bildirdi",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Profil yok",
+      "hint": "Yeni sohbetler bu profille başlar. Ayarları profil dosyasında kalır; dosyayı Aelix CLI ile düzenlersiniz.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Profil belirler",
+      "create": "Asistan oluştur",
+      "createNamed": "{{profile}} profilinden asistan oluştur",
+      "createFailed": "Asistan oluşturulamadı. Listeyi yeniden yükleyip tekrar deneyin.",
+      "open": "Asistanı aç",
+      "openNamed": "{{profile}} profilinin asistanını aç",
+      "changed": "{{profile}} profili bu asistan için seçildikten sonra değişti. Yeni sürümü inceleyip kullanmayı seçtiğinizde yeni sohbetler başlatılabilir.",
+      "missing": "Aelix, {{profile}} profilini bulamıyor. Yeniden adlandırılmış veya silinmiş ya da dosyasında hata var. Profili geri yükleyin veya bu asistan için başka bir profil seçin.",
+      "unknown": "Profil listesi okunamadığı için {{profile}} profilinin değişip değişmediği bilinmiyor. Aelix bunu sohbet başlarken denetler.",
+      "extensions": "{{profile}} profili kendi uzantılarını yüklediği için bu profille sohbet başlatılamaz. Uzantıları profilden kaldırın veya başka bir profil seçin.",
+      "useNew": "Yeni sürümü kullan",
+      "showSettings": "Ayarlarını göster",
+      "hideSettings": "Ayarlarını gizle"
     }
   }
 }
