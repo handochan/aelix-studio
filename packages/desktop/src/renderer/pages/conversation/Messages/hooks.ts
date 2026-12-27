@@ -51,6 +51,9 @@ const [useMessagePaginationState, MessagePaginationProvider, useUpdateMessagePag
 
 const beforeUpdateMessageListStack: Array<(list: TMessage[]) => TMessage[]> = [];
 
+/** Live messages wait in batches for a timer. Each entry writes one batch to its list at once. */
+const waitingBatches = new Set<() => void>();
+
 // 消息索引缓存类型定义
 // Message index cache type definitions
 interface MessageIndex {
@@ -415,7 +418,9 @@ export const useMergeLiveMessage = () => {
   const rafRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flush = useCallback(() => {
+    if (rafRef.current !== null) clearTimeout(rafRef.current);
     rafRef.current = null;
+    waitingBatches.delete(flush);
 
     const pending = pendingRef.current;
     if (!pending.length) return;
@@ -473,11 +478,12 @@ export const useMergeLiveMessage = () => {
 
   useEffect(() => {
     return () => {
+      waitingBatches.delete(flush);
       if (rafRef.current !== null) {
         clearTimeout(rafRef.current);
       }
     };
-  }, []);
+  }, [flush]);
 
   return useCallback(
     (message: TMessage | undefined, add = false) => {
@@ -485,6 +491,7 @@ export const useMergeLiveMessage = () => {
         return;
       }
       pendingRef.current.push({ message, add });
+      waitingBatches.add(flush);
       if (rafRef.current === null) {
         rafRef.current = setTimeout(flush);
       }
@@ -988,6 +995,8 @@ export const useMessageLstCache = (key: string) => {
         return;
       }
 
+      // The agent may have read this message in the middle of its answer. The words before it go first.
+      for (const flush of waitingBatches) flush();
       update((list) => {
         const index = getOrBuildIndex(list);
         return composeMessageWithIndex(
