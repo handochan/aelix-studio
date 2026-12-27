@@ -1,6 +1,7 @@
 """Released-host smoke keeps owned paths and isolated GUI environment boundaries."""
 import importlib.util
 import contextlib
+import io
 import os
 import json
 import shutil
@@ -104,6 +105,10 @@ class InstalledForkTests(unittest.TestCase):
                     (str(at), position, json.dumps({'content': content}), status, hidden, at)
                     for at, (content, position, status, hidden) in enumerate(turns)])
                 db.execute("INSERT INTO messages VALUES ('tip', 'forked', 'tips', 'left', 'private tip', 'error', 0, 9)")
+                card = {'update': {'status': 'in_progress', 'title': 'private title'}, '_meta': {'aelix/subagents': {
+                    'children': [{'state': 'done', 'task': 'private task'}, {'state': 'running'}]}}}
+                db.execute("INSERT INTO messages VALUES ('card', 'forked', 'acp_tool_call', 'left', ?, 'work', 0, 10)",
+                           (json.dumps(card),))
             (root / 'acp').mkdir()
             session = root / 'forked.jsonl'
             session.write_text('\n'.join(json.dumps(entry) for entry in [
@@ -128,7 +133,8 @@ class InstalledForkTests(unittest.TestCase):
 
             forked, unbound = self.smoke.read_turn_history(root, ['forked', 'unbound'])
             self.assertEqual(forked['host'], [['right', 'parent', 'finish'], ['left', 'reply', 'finish'],
-                                              ['right', 'child', 'finish'], ['left', 'reply*2', 'work', 'hidden']])
+                                              ['right', 'child', 'finish'], ['left', 'reply*2', 'work', 'hidden'],
+                                              ['tool', 'in_progress', ['done', 'running'], 'work']])
             self.assertEqual(forked['native'], [['user', 'parent'], ['assistant', 'reply']])
             self.assertEqual(forked['hostLog'], [
                 ['T', 'ERROR', 'aionui_conversation::stream_persistence',
@@ -137,6 +143,23 @@ class InstalledForkTests(unittest.TestCase):
             ])
             self.assertEqual((unbound['host'], unbound['native']), ([], None))
             self.assertNotIn('private', json.dumps([forked, unbound]))
+
+            spec = importlib.util.spec_from_file_location('permission_smoke', PATH)
+            permission = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(permission)
+            requests = [{'messages': [{'role': role, 'content': content}]} for role, content in (
+                ('user', 'SYNTHETIC_CHILD_DELEGATION private'), ('user', 'Task: Respond briefly A'), ('tool', 'private result'))]
+            printed = io.StringIO()
+            with patch.dict(sys.modules, providerSmoke=self.smoke), contextlib.redirect_stdout(printed):
+                permission.print_turn_evidence(root, requests)
+            lines = printed.getvalue().splitlines()
+            self.assertEqual(lines[0], 'Turn evidence, model requests: [["user", "SYNTHETIC_CHILD_DELEGATION"], '
+                             '["user", "Respond briefly A"], ["tool", "other"]]')
+            # Without a list, every conversation the host knows is read.
+            self.assertEqual([line.split(':')[0] for line in lines[1:]],
+                             ['Turn evidence, stores', *['Turn evidence, host log forked'] * 2,
+                              'Turn evidence, stores', 'Turn evidence, host log unbound'])
+            self.assertNotIn('private', printed.getvalue())
 
     def test_fork_requires_parent_context_and_child_continuation_in_model_requests(self):
         parent, child, restart = (self.smoke.FORK_PARENT, self.smoke.FORK_CHILD, self.smoke.FORK_RESTART)

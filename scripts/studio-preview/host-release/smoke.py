@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -35,6 +36,22 @@ def validate_installed_python_alias(alias, python):
     # Compare OS file identity, while retaining the probe's whitespace boundary.
     if not alias.samefile(python) or any(char.isspace() for char in str(alias)):
         raise ValueError('Custom-agent test requires an owned whitespace-free alias to installed Python')
+
+
+def print_turn_evidence(sandbox, requests):
+    """Say how far each turn came, to tell a slow turn from a stuck one (Studio #179). Synthetic names only."""
+    from providerSmoke import read_turn_history
+    asked = []
+    for request in requests:
+        last = request['messages'][-1]
+        name = re.search(r'SYNTHETIC_[A-Z_]+|Respond briefly [AB]', json.dumps(last))
+        asked.append([last.get('role'), name[0] if name else 'other'])
+    print('Turn evidence, model requests: ' + json.dumps(asked), flush=True)
+    for turns in read_turn_history(sandbox):
+        log = turns.pop('hostLog')
+        print('Turn evidence, stores: ' + json.dumps(turns), flush=True)
+        for line in log:
+            print(f"Turn evidence, host log {turns['conversation']}: " + json.dumps(line), flush=True)
 
 
 async def run_installed(args, report):
@@ -157,6 +174,12 @@ def setup(api):
                 raise AssertionError('No real synthetic native model requests observed')
             report.update(status='passed', providerRequests=len(fixture.requests), installedPayloadUnchanged=True,
                           installedFiles=len(before), defaultHostOverride=False)
+        except (RuntimeError, TimeoutError):
+            try:
+                print_turn_evidence(sandbox, fixture.requests)
+            except Exception as error:
+                print(f'Turn evidence is unavailable: {type(error).__name__}: {error}', flush=True)
+            raise
         finally:
             if process and process.returncode is None:
                 if os.name == 'nt':

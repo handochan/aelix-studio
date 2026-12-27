@@ -103,8 +103,8 @@ def name_turn(text):
                     for marker, name in TURN_NAMES.items() if marker in text) or 'other'
 
 
-def read_host_log(root, conversation, limit=40):
-    """What the host logged about one conversation, and every warning from the code that stores its turns."""
+def read_host_log(root, conversation, limit=60):
+    """What the host logged about one conversation, and every warning from the code that stores turns."""
     lines = []
     for file in sorted(root.rglob('*.aioncore.log')):
         for line in file.read_text(encoding='utf-8', errors='replace').splitlines():
@@ -113,31 +113,40 @@ def read_host_log(root, conversation, limit=40):
                 fields, level, target = record['fields'], record['level'], record['target']
             except (ValueError, TypeError, KeyError):
                 continue
-            stores = target.startswith(('aionui_conversation', 'aionui_db', 'aionui_ai_agent', 'aionui_feedback'))
-            if stores and (conversation in line or level in ('WARN', 'ERROR')):
+            about = conversation in line and target.startswith(('aionui_ai_agent', 'aionui_conversation', 'aionui_feedback'))
+            if about or (level in ('WARN', 'ERROR') and target.startswith(('aionui_conversation', 'aionui_db'))):
                 kept = {name: str(fields[name])[:160] for name in HOST_LOG_FIELDS if name in fields}
                 lines.append([record.get('timestamp'), level, target, kept])
     return lines[-limit:]
 
 
-def read_turn_history(root, conversations):
+def name_host_row(kind, position, status, hidden, content):
+    """A stored text by turn name, or a tool card by its status and its subagents' states."""
+    name = [position, name_turn(content)]
+    if kind == 'acp_tool_call':
+        card = json.loads(content)
+        children = card.get('_meta', {}).get('aelix/subagents', {}).get('children', [])
+        name = ['tool', card.get('update', {}).get('status'), *([[child.get('state') for child in children]] if children else [])]
+    return [*name, status, *(['hidden'] if hidden else [])]
+
+
+def read_turn_history(root, conversations=None):
     """Name the turns that the host and native hold for a failed check, to tell a lost turn from a hidden one (#177)."""
     root = root.resolve()
-    database, = root.rglob('aionui-backend.db')
+    database, = {file.resolve() for file in root.rglob('aionui-backend.db')}
     with contextlib.closing(sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True)) as db:
         sessions = dict(db.execute('SELECT conversation_id, session_id FROM acp_session'))
-        rows = db.execute("SELECT conversation_id, position, status, hidden, content FROM messages "
-                          "WHERE type = 'text' ORDER BY created_at, id").fetchall()
+        rows = db.execute("SELECT conversation_id, type, position, status, hidden, content FROM messages "
+                          "WHERE type IN ('text', 'acp_tool_call') ORDER BY created_at, id").fetchall()
     with contextlib.closing(sqlite3.connect(f"{(root / 'acp/sessions.sqlite3').as_uri()}?mode=ro", uri=True)) as db:
         files = dict(db.execute('SELECT id, file FROM sessions'))
     history = []
-    for conversation in conversations:
+    for conversation in conversations or sessions:
         file, native = files.get(sessions.get(conversation)), None
         if file and Path(file).is_file():
             entries = [(json.loads(line), line) for line in Path(file).read_text(encoding='utf-8').splitlines()]
             native = [[entry['message'].get('role'), name_turn(line)] for entry, line in entries if entry.get('type') == 'message']
-        host = [[position, name_turn(content), status, *(['hidden'] if hidden else [])]
-                for owner, position, status, hidden, content in rows if owner == conversation]
+        host = [name_host_row(*row) for owner, *row in rows if owner == conversation]
         history.append(dict(conversation=conversation, host=host, native=native, hostLog=read_host_log(root, conversation)))
     return history
 
