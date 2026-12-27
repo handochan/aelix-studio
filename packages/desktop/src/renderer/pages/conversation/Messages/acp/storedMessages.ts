@@ -150,8 +150,10 @@ export function isStoreBehind(stored: TMessage[], list: TMessage[]): boolean {
   const row = stored.find((message) => getStoredRowKey(message) === getStoredRowKey(reply));
   if (row) return row.status === 'work';
   const positions = findInList(stored, list);
+  // A load since would have replaced every live row, too, and added one for the reply.
+  if (stored.some((message, index) => isReplaceable(message) && positions[index] >= 0)) return true;
   const known = positions.findIndex((position) => position >= 0);
-  return known >= 0 && !stored.some((message, index) => index > known && isReplayed(message) && positions[index] < 0);
+  return !stored.some((message, index) => index > known && isReplayed(message) && positions[index] < 0);
 }
 
 type StoredMessages = {

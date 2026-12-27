@@ -622,6 +622,31 @@ describe('messages that the agent keeps', () => {
       }
     );
 
+    it('keeps the start of a reply when another client had started the agent before', async () => {
+      load(replayedEarlier);
+      const chat = await openChat();
+      load([...replayedEarlier, ...terminal]);
+      await send('question-2', 'Do it');
+      await endTurn();
+      await stream(chat, 'content', 'notice', 'Both');
+      const { messages } = chat.current;
+      await reconnect();
+      expect(chat.current.messages).toBe(messages);
+
+      store(text('notice', 'Both are done.'));
+      await finish();
+      expect(shown(chat)).toEqual([...all, 'Do it', 'Both are done.']);
+    });
+
+    it('keeps the start of a reply that is the first message of its chat', async () => {
+      stored = [];
+      const chat = await openChat();
+      await stream(chat, 'content', 'notice', 'Both');
+      const { messages } = chat.current;
+      await reconnect();
+      expect(chat.current.messages).toBe(messages);
+    });
+
     it('shows the whole reply when the chat has missed its end', async () => {
       const chat = await openChat();
       await stream(chat, 'content', 'notice', 'Both');
