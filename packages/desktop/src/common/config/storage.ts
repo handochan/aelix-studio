@@ -190,8 +190,8 @@ interface IChatConversation<T, Extra> {
   /**
    * Session-fork capability (from `ConversationResponse.fork_capability`).
    * Filled ONLY on the single-conversation detail response (never on lists).
-   * Present = the fork entry point may be shown; `at_turn` = any message may
-   * be forked (codex), otherwise only the latest turn (claude / ACP HEAD fork).
+   * Present = the fork entry point may be shown; `at_turn` = earlier messages may
+   * be forked (codex, Aelix), otherwise only the latest turn (claude / ACP HEAD fork).
    */
   fork_capability?: TForkCapability;
   /**

@@ -769,14 +769,20 @@ describe('MessageText fork entry point', () => {
 
   const renderWithCapability = (
     capability: TForkCapability | undefined,
-    props: { isLastMessage?: boolean; hasForkAnchor?: boolean; nativeHead?: string } = {}
+    props: { isLastMessage?: boolean; hasForkAnchor?: boolean; nativeHead?: string } & Partial<
+      Pick<IMessageText, 'native_message' | 'position'>
+    > = {}
   ) => {
     render(
       <ConversationProvider
         value={{ conversation_id: 'conv-fork', workspace: '/workspace/demo', type: 'acp', forkCapability: capability }}
       >
         <MessageText
-          message={forkMessage({ backend_turn_id: props.nativeHead })}
+          message={forkMessage({
+            backend_turn_id: props.nativeHead,
+            native_message: props.native_message,
+            position: props.position ?? 'left',
+          })}
           isLastMessage={props.isLastMessage}
           hasForkAnchor={props.hasForkAnchor}
         />
@@ -814,6 +820,43 @@ describe('MessageText fork entry point', () => {
   it('shows the fork button on the last message for head-only backends', () => {
     renderWithCapability({ at_turn: false }, { isLastMessage: true });
     expect(screen.getByTestId('message-fork-button')).toBeInTheDocument();
+  });
+
+  describe('for an agent that cuts its own session at a message', () => {
+    const aelix = { at_turn: true, requires_native_head: true };
+
+    it.each([
+      ['a stored reply', { native_message: true }, true],
+      ['a live reply', { nativeHead: 'turn-1' }, true],
+      ['a reply without a native position', { hasForkAnchor: true }, false],
+      ['a stored question', { native_message: true, position: 'right' as const }, false],
+    ])('decides the entry point on %s by that message alone', (_name, props, shown) => {
+      renderWithCapability(aelix, { isLastMessage: false, ...props });
+      expect(screen.queryAllByTestId('message-fork-button')).toHaveLength(shown ? 1 : 0);
+    });
+
+    it('forks at a stored reply without a turn reference', async () => {
+      renderWithCapability(aelix, { native_message: true });
+      fireEvent.click(screen.getByTestId('message-fork-button'));
+      await waitFor(() => expect(forkMocks.navigate).toHaveBeenCalledWith('/conversation/conv-forked'));
+      expect(forkMocks.fork).toHaveBeenCalledWith({ conversation_id: 'conv-fork', message_id: 'msg-fork-1' });
+      expect(Message.error).not.toHaveBeenCalled();
+    });
+
+    it('explains that a reply left the current session', async () => {
+      forkMocks.ensureRuntime.mockRejectedValue(new Error('FORK_POINT_UNAVAILABLE: the native fork point changed'));
+      renderWithCapability(aelix, { native_message: true });
+      fireEvent.click(screen.getByTestId('message-fork-button'));
+      await waitFor(() => expect(Message.error).toHaveBeenCalledWith('messages.fork.errorPointUnavailable'));
+      expect(forkMocks.navigate).not.toHaveBeenCalled();
+    });
+
+    it('still asks for a finished reply when the last message names nothing', async () => {
+      renderWithCapability(aelix, { isLastMessage: true });
+      fireEvent.click(screen.getByTestId('message-fork-button'));
+      await waitFor(() => expect(Message.error).toHaveBeenCalledWith('messages.fork.errorHeadUnavailable'));
+      expect(forkMocks.fork).not.toHaveBeenCalled();
+    });
   });
 
   it('clicking fork calls the API, refreshes, navigates, and pre-warms the runtime', async () => {
