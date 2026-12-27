@@ -24,6 +24,11 @@ const record = (events: ChildEvent[], extra: Partial<ChildRecord> = {}): ChildRe
   gaps: [],
   recovering: false,
   trimmed: false,
+  expanded: false,
+  probing: false,
+  readFailures: 0,
+  retryScheduled: false,
+  retryAfterMs: null,
   read: 'open',
   live: true,
   ...extra,
@@ -35,15 +40,35 @@ describe('S3 child record presentation', () => {
       record([
         { kind: 'toolStart', seq: 1, callId: 't1', name: 'read', args: 'a.txt' },
         { kind: 'toolStart', seq: 2, callId: 't2', name: 'write', args: '' },
-        { kind: 'toolEnd', seq: 3, callId: 't1', status: 'no_result' },
+        { kind: 'toolEnd', seq: 3, callId: 't1', status: 'ok' },
         { kind: 'toolEnd', seq: 4, callId: 't9', status: 'ok' },
       ])
     );
     expect(view.items.map((item) => (item.kind === 'tool' ? [item.callId, item.status] : item.kind))).toEqual([
-      ['t1', 'noResult'],
+      ['t1', 'ok'],
       ['t2', 'running'],
       ['t9', 'ok'],
     ]);
+  });
+
+  it.each([
+    ['ok', 'ok'],
+    ['failed', 'error'],
+    ['no_result', 'noResult'],
+    ['a later word', 'other'],
+  ])('shows a tool that native ended as "%s" as %s', (status, shown) => {
+    const view = presentChildRecord(record([{ kind: 'toolEnd', seq: 1, callId: 't1', status }]));
+    expect(view.items).toEqual([expect.objectContaining({ kind: 'tool', status: shown })]);
+  });
+
+  it('says that a child may be stuck, and adds nothing when the mark is cleared', () => {
+    const view = presentChildRecord(
+      record([
+        { kind: 'stuck', seq: 1, stuck: 'repeat' },
+        { kind: 'stuck', seq: 2, stuck: null },
+      ])
+    );
+    expect(view.items).toEqual([{ kind: 'stuck', key: 'seq:1', stuck: 'repeat' }]);
   });
 
   it('places one missing marker where the delivered records resume', () => {
@@ -60,14 +85,12 @@ describe('S3 child record presentation', () => {
     expect(view.items[1]).toMatchObject({ from: 2, through: 3 });
   });
 
-  it('marks an approval open only while asked', () => {
+  it('shows each approval step as native recorded it, and an unknown one only as closed', () => {
+    const steps = ['asked', 'withdrawn', 'asked', 'allowed', 'asked', 'denied', 'expired'];
     const view = presentChildRecord(
-      record([
-        { kind: 'approval', seq: 1, callId: 't9', toolName: 'bash', step: 'asked' },
-        { kind: 'approval', seq: 2, callId: 't9', toolName: 'bash', step: 'withdrawn' },
-      ])
+      record(steps.map((step, index) => ({ kind: 'approval', seq: index + 1, callId: 't9', toolName: 'bash', step })))
     );
-    expect(view.items.map((item) => item.kind === 'approval' && item.open)).toEqual([true, false]);
+    expect(view.items.map((item) => item.kind === 'approval' && item.step)).toEqual([...steps.slice(0, 6), 'closed']);
   });
 
   it('binds records to agent cards and per-child cards, never to a nested child tool', () => {

@@ -3,8 +3,15 @@ import { Down, Right } from '@icon-park/react';
 import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ChildEnd, ChildState } from '@/renderer/services/runtime/ChildRecords';
+import { ApprovalMark, SteerStop } from './ChildControls';
 import { useChildRecordsActions } from './ChildRecordsContext';
-import type { ChildRecordItem, ChildRecordStatus, ChildRecordView, ChildToolStatus } from './cardChildren';
+import type {
+  ChildApprovalStep,
+  ChildRecordItem,
+  ChildRecordStatus,
+  ChildRecordView,
+  ChildToolStatus,
+} from './cardChildren';
 
 const STATE_KEYS = {
   starting: 'acp.subagents.states.starting',
@@ -27,6 +34,13 @@ const TOOL_KEYS = {
   noResult: 'acp.subagents.records.toolStatus.noResult',
   other: 'acp.subagents.records.toolStatus.other',
 } as const satisfies Record<ChildToolStatus, string>;
+const APPROVAL_KEYS = {
+  asked: 'acp.subagents.records.approvalAsked',
+  allowed: 'acp.subagents.records.approvalAllowed',
+  denied: 'acp.subagents.records.approvalDenied',
+  withdrawn: 'acp.subagents.records.approvalWithdrawn',
+  closed: 'acp.subagents.records.approvalClosed',
+} as const satisfies Record<ChildApprovalStep, string>;
 
 const STATUS_KEYS = {
   retrying: 'acp.subagents.records.retrying',
@@ -71,13 +85,7 @@ const RecordItem: React.FC<{ item: ChildRecordItem }> = ({ item }) => {
         </span>
       );
     case 'approval':
-      return (
-        <span>
-          {t(item.open ? 'acp.subagents.records.approvalAsked' : 'acp.subagents.records.approvalClosed', {
-            name: item.toolName,
-          })}
-        </span>
-      );
+      return <span>{t(APPROVAL_KEYS[item.step], { name: item.toolName })}</span>;
     case 'stuck':
       return <span>{t('acp.subagents.records.stuck', { value: item.stuck })}</span>;
     case 'gap':
@@ -90,11 +98,11 @@ const RecordItem: React.FC<{ item: ChildRecordItem }> = ({ item }) => {
 };
 
 /**
- * One child's own text and tool records, collapsed until asked for. The model keeps
- * the open state and reads only open children. Read-only: slice 2 adds the approval,
- * steer and stop controls next to the toggle.
+ * One child's own text and tool records, collapsed until asked for, with its controls.
+ * The model keeps the open state and reads only open children. `name` is what its row
+ * calls it.
  */
-const ChildRecords: React.FC<{ view: ChildRecordView }> = ({ view }) => {
+const ChildRecords: React.FC<{ view: ChildRecordView; name: string }> = ({ view, name }) => {
   const { t } = useTranslation();
   const actions = useChildRecordsActions();
   const open = view.expanded;
@@ -120,12 +128,14 @@ const ChildRecords: React.FC<{ view: ChildRecordView }> = ({ view }) => {
             {t('acp.subagents.records.lastConfirmed')}
           </Tag>
         )}
+        <ApprovalMark view={view} />
         {status && <span data-child-status={status}>{t(STATUS_KEYS[status])}</span>}
         {status === 'failed' && (
           <Button size='mini' type='text' className='!px-0' onClick={() => actions?.retryRead(view.epoch, view.id)}>
             {t('acp.subagents.records.retry')}
           </Button>
         )}
+        <SteerStop view={view} name={name} />
       </div>
       {open && (
         <div

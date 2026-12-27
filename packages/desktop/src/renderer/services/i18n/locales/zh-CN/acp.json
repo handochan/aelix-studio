@@ -109,7 +109,89 @@
       "loading": "正在加载记录…",
       "retrying": "记录加载失败，正在重试…",
       "failed": "部分记录未能加载。",
-      "retry": "重试"
+      "retry": "重试",
+      "approvalAllowed": "已批准：{{name}}",
+      "approvalDenied": "未批准：{{name}}",
+      "approvalWithdrawn": "批准请求已撤回：{{name}}"
+    },
+    "controls": {
+      "reconnecting": "正在重新连接。确认会话后即可操作。",
+      "starting": "代理启动后才能接收消息。",
+      "gone": "此代理已无法接收消息。",
+      "invalid": "无法发送此消息。请检查是否为空或含有损坏的字符。",
+      "tooLarge": "消息超过 64 KiB。请缩短后再发送。",
+      "dismiss": "关闭",
+      "steer": {
+        "open": "发消息",
+        "label": "给 {{name}} 发消息",
+        "placeholder": "告诉此代理需要调整什么",
+        "sending": "正在发送消息…",
+        "accepted": "消息已排队。代理会在下一步读取。",
+        "refused": "消息未发送：{{reason}}。",
+        "unknown": "无法确认消息是否送达。未重新发送。"
+      },
+      "stop": {
+        "open": "停止",
+        "label": "停止 {{name}}",
+        "sending": "正在请求停止…",
+        "accepted": "已请求停止。结束后状态会更新。",
+        "refused": "未停止：{{reason}}。",
+        "unknown": "无法确认停止请求是否送达。未重新发送。"
+      },
+      "reasons": {
+        "ended": "代理已结束",
+        "stale": "会话已变更",
+        "changing": "正在执行命令或重新加载会话，请在结束后重试",
+        "unavailable": "此代理已不支持该操作",
+        "busy": "等待中的请求过多，请稍后再试",
+        "notSent": "代理未接收",
+        "failed": "请求被拒绝",
+        "interrupted": "连接已中断"
+      },
+      "lookup": {
+        "check": "确认",
+        "pending": "仍在处理中。",
+        "failed": "确认失败，请重试。",
+        "unconfirmed": "无法确认结果。请在代理的记录中查看它做了什么。"
+      }
+    },
+    "approval": {
+      "waiting": "等待你批准",
+      "show": "查看请求",
+      "from": "由“{{parent}}”启动的子代理 {{child}} 提出的请求",
+      "fromConversation": "此对话中的子代理 {{child}} 提出的请求",
+      "target": "目标：",
+      "reconnecting": "正在重新连接。确认此请求后即可回答。",
+      "ended": "提出请求的代理已结束。",
+      "off": "此会话不接受子代理的批准。",
+      "notSent": "你的回答未被接受。请重新选择。",
+      "unconfirmed": "你的回答没有送达。请重新选择。",
+      "checking": "正在确认此请求是否仍然有效…",
+      "checkFailed": "无法确认此请求是否仍然有效。",
+      "options": {
+        "allowOnce": "允许一次",
+        "allowAgent": "对此代理始终允许",
+        "reject": "拒绝"
+      },
+      "result": {
+        "answered": "你的回答：{{choice}}",
+        "allowed": "已允许",
+        "denied": "未允许",
+        "withdrawn": "已撤回。没有回答送达代理。",
+        "unconfirmed": "你的回答：{{choice}}。无法确认是否送达。",
+        "closed": "此请求已关闭。它已在别处回答或被撤回。",
+        "replaced": "代理会话已更换，请求随之关闭。"
+      }
+    },
+    "notice": {
+      "running": "正在加入后台代理的结果…",
+      "waiting": "后台代理的结果正在等待。本回合结束后会加入。",
+      "held": "后台代理的结果正在等待。",
+      "addNow": "立即加入",
+      "kept": "等待中的结果未加入。它们会随你的下一条消息加入。",
+      "cancelled": "已停止加入结果。剩余结果会随你的下一条消息加入。",
+      "unknown": "无法确认等待中的结果是否已加入。",
+      "stopFailed": "未能停止，请重试。"
     }
   },
   "runningInput": {

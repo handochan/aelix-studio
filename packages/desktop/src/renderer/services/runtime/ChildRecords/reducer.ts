@@ -1,7 +1,39 @@
+import {
+  NO_QUESTIONS_READ,
+  onAnswer,
+  onAnswered,
+  onAnswerSent,
+  onQuestion,
+  onQuestionRemoved,
+  onQuestionsRead,
+  onQuestionsRequested,
+  parseQuestionFrame,
+  placeQuestions,
+  requestQuestions,
+  resolveOutcomes,
+  retireQuestions,
+  unconfirmQuestions,
+} from './questions';
+import {
+  armWake,
+  fenceWaiting,
+  endTurn,
+  nameNoticeTurn,
+  onDismiss,
+  onLookedUp,
+  onLookup,
+  onSent,
+  onWrite,
+  onWritten,
+  refuseWaiting,
+  type Settled,
+} from './receipts';
 import { applyHint, applyPage, applyProjection, applyRow, createChild } from './records';
 import type {
   ChildListPage,
   ChildListRow,
+  ChildMethods,
+  ChildQuestion,
   ChildRecord,
   ChildRecordsAction,
   ChildRecordsState,
@@ -10,7 +42,9 @@ import type {
   RequestTag,
 } from './types';
 import {
+  NO_METHODS,
   S3_METHODS,
+  isRecord,
   parseActivity,
   parseDiscovery,
   parseEnvelope,
@@ -19,6 +53,7 @@ import {
   parseNoticeWake,
   parseProjection,
   parseRefusal,
+  token,
 } from './wire';
 
 /** Post-ACK buffer ceilings per subscription (contract: 32 frames, 512 KiB). */
@@ -27,7 +62,9 @@ export const MAX_BUFFER_BYTES = 512 * 1024;
 const MAX_RETIRED = 64;
 /** Transient failures of one child's read retried before it shows as failed. */
 export const MAX_READ_RETRIES = 4;
-const EMPTY_SNAPSHOT: ChildRecordsState['snapshot'] = { rows: [], page: null, side: null };
+/** Discoveries that may still find no task after a live frame proved one. */
+const MAX_LATE_DISCOVERIES = 5;
+const EMPTY_SNAPSHOT: ChildRecordsState['snapshot'] = { rows: [], page: null, side: null, first: 0 };
 
 export function createChildRecordsState(conversationId: string): ChildRecordsState {
   return {
@@ -50,7 +87,17 @@ export function createChildRecordsState(conversationId: string): ChildRecordsSta
     refreshQueued: false,
     epoch: null,
     childApprovals: false,
+    methods: NO_METHODS,
     wake: null,
+    heldWake: null,
+    usedWakes: [],
+    noticeTurn: null,
+    seenTurn: null,
+    parentIdle: false,
+    receipts: [],
+    questions: [],
+    removedQuestions: [],
+    questionsRead: NO_QUESTIONS_READ,
     children: {},
     retired: [],
     started: {},
@@ -59,6 +106,7 @@ export function createChildRecordsState(conversationId: string): ChildRecordsSta
     supported: false,
     conflicts: 0,
     probedBinding: null,
+    recheck: false,
   };
 }
 
@@ -68,6 +116,8 @@ const nextAttempt = (state: ChildRecordsState): ChildRecordsState => ({
   attempt: state.attempt + 1,
   started: {},
   backoffScheduled: false,
+  // That includes a check of the binding, so it is due again.
+  recheck: state.recheck || state.started.discover !== undefined,
 });
 
 /** Whether a reply answers the request currently issued for its key. */
@@ -106,7 +156,24 @@ function retireChildren(state: ChildRecordsState): ChildRecordsState {
 
 /** Binding replacement or loss: nothing bound to the old binding survives. */
 function dropBinding(state: ChildRecordsState): ChildRecordsState {
-  return { ...retireChildren(state), epoch: null, wake: null, childApprovals: false };
+  return {
+    ...retireChildren(state),
+    epoch: null,
+    wake: null,
+    heldWake: null,
+    noticeTurn: null,
+    childApprovals: false,
+    methods: NO_METHODS,
+  };
+}
+
+/**
+ * This view may have missed frames. A write that is still waiting must not reach whatever
+ * comes next, and no question can be answered until it is listed again.
+ */
+function loseTouch(state: ChildRecordsState): ChildRecordsState {
+  const next = unconfirmQuestions(refuseWaiting(state));
+  return state.bindingId === null ? next : requestQuestions(next);
 }
 
 const clearTransport = (state: ChildRecordsState): ChildRecordsState => ({
@@ -126,19 +193,21 @@ const clearTransport = (state: ChildRecordsState): ChildRecordsState => ({
 function discontinue(state: ChildRecordsState, release: boolean, retryAfterMs?: number): ChildRecordsState {
   const releasable = release && state.acked && state.bindingId ? state.bindingId : null;
   return {
-    ...clearTransport(nextAttempt(state)),
+    ...clearTransport(nextAttempt(loseTouch(state))),
     phase: 'backoff',
     backoffNext: 'discover',
     backoffRetryAfterMs: retryAfterMs ?? null,
     failures: state.failures + 1,
     release: releasable ?? state.release,
+    recheck: false,
   };
 }
 
 /** Rediscover at once (suspected replacement, priority 1). */
 const rediscover = (state: ChildRecordsState): ChildRecordsState => ({
-  ...clearTransport(nextAttempt(state)),
+  ...clearTransport(nextAttempt(loseTouch(state))),
   phase: 'discovering',
+  recheck: false,
 });
 
 /** Snapshot refresh on the valid subscription (activity resync or a child gap). */
@@ -150,7 +219,7 @@ function refreshSnapshot(state: ChildRecordsState): ChildRecordsState {
 
 /** Retry the snapshot after backoff while keeping the subscription (retention moved). */
 const backoffSnapshot = (state: ChildRecordsState, retryAfterMs?: number): ChildRecordsState => ({
-  ...nextAttempt(state),
+  ...nextAttempt(refuseWaiting(state)),
   phase: 'backoff',
   backoffNext: 'snapshot',
   backoffRetryAfterMs: retryAfterMs ?? null,
@@ -165,7 +234,15 @@ function goDormant(state: ChildRecordsState, bindingId: string | null): ChildRec
     bindingId,
     subscribable: false,
     supported: false,
+    recheck: false,
   };
+}
+
+/** Read what a settled write or lookup leaves open. */
+function followUp({ state, follow }: Settled): ChildRecordsState {
+  if (follow === 'refresh') return refreshSnapshot(state);
+  const bound = state.phase === 'ready' || state.phase === 'snapshot';
+  return follow === 'rediscover' && bound ? discontinue(state, false) : state;
 }
 
 /** Change the child of `epoch`, current or last confirmed; anything else is left alone. */
@@ -198,7 +275,7 @@ const withChild = (state: ChildRecordsState, child: ChildRecord, conflict = fals
 /** Apply one relay notification in order, on a ready snapshot. */
 function applyLiveFrame(state: ChildRecordsState, frame: RelayFrame): ChildRecordsState {
   if (frame.method === S3_METHODS.notice) {
-    return { ...state, wake: parseNoticeWake(frame.payload) ?? state.wake };
+    return { ...state, wake: armWake(state, parseNoticeWake(frame.payload) ?? null) ?? state.wake };
   }
   if (frame.method !== S3_METHODS.activity) return state;
   const activity = parseActivity(frame.payload);
@@ -220,7 +297,8 @@ function applyLiveFrame(state: ChildRecordsState, frame: RelayFrame): ChildRecor
 function completeSnapshot(
   state: ChildRecordsState,
   rows: ChildListRow[],
-  side: NonNullable<ChildRecordsState['snapshot']['side']>
+  side: NonNullable<ChildRecordsState['snapshot']['side']>,
+  first: number
 ): ChildRecordsState {
   let next: ChildRecordsState = side.epoch === state.epoch ? state : retireChildren(state);
   const children: Record<string, ChildRecord> = {};
@@ -244,14 +322,21 @@ function completeSnapshot(
     phase: 'ready',
     epoch: side.epoch,
     childApprovals: side.childApprovals,
-    wake: side.notice,
+    wake: armWake(next, side.notice),
     children,
     conflicts: next.conflicts + conflicts,
     snapshot: EMPTY_SNAPSHOT,
     buffer: [],
     bufferBytes: 0,
   };
-  const queued = next.refreshQueued;
+  const elsewhere = (question: ChildQuestion): boolean =>
+    question.child !== null && question.child.epoch !== side.epoch;
+  // A question asked before this snapshot was requested belongs to an epoch it has replaced.
+  next = placeQuestions(retireQuestions(next, (question) => elsewhere(question) && question.seen <= first));
+  next = fenceWaiting(next);
+  // One asked after it may belong to an epoch this snapshot does not know yet.
+  const newer = next.questions.some((question) => question.status !== 'settled' && elsewhere(question));
+  const queued = next.refreshQueued || newer;
   next = { ...next, refreshQueued: false };
   // Fold newer notifications buffered since the ACK, in relay order.
   for (const frame of state.buffer) {
@@ -267,30 +352,60 @@ const sameSide = (left: ChildRecordsState['snapshot']['side'], right: ChildListP
   left.childApprovals === right.childApprovals &&
   left.notice === right.notice;
 
+const both = (left: ChildMethods, right: ChildMethods): ChildMethods => ({
+  steer: left.steer && right.steer,
+  stop: left.stop && right.stop,
+  notices: left.notices && right.notices,
+  lookup: left.lookup && right.lookup,
+});
+
 const isStaleBinding = (reply: HostReply): boolean =>
   reply.kind === 'failure' && (reply.code === 'EXT_STALE_BINDING' || reply.code === 'EXT_NO_LIVE_TASK');
 
 function onDiscovered(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
-  const current =
-    tag.kind === 'discover' && owns(state, tag) && tag.attempt === state.attempt && state.phase === 'discovering';
-  const settled = finish(state, tag);
-  if (!current) return settled;
+  const current = tag.kind === 'discover' && owns(state, tag) && tag.attempt === state.attempt;
+  const answered = finish(state, tag);
+  if (!current) return answered;
+  // A binding that is in use stays as it is while it is checked, and afterwards if it is still the live one.
+  const inUse = state.phase !== 'discovering';
+  if (inUse && reply.kind === 'success' && parseDiscovery(reply.data)?.bindingId === state.bindingId) return answered;
+  const settled = inUse ? { ...rediscover(answered), recheck: answered.recheck } : answered;
   if (reply.kind === 'failure') {
-    // Transient failures retry; a missing task, denial or auth failure waits for a new binding.
-    return isTransient(reply) ? discontinue(settled, false, reply.retryAfterMs) : goDormant(settled, null);
+    if (isTransient(reply)) return discontinue(settled, false, reply.retryAfterMs);
+    // The runtime came up after this request was sent, so ask again.
+    if (settled.recheck) return rediscover(settled);
+    if (reply.code === 'EXT_NO_LIVE_TASK') {
+      // A live frame already proved a binding: this answer is only late.
+      const proven = settled.probedBinding !== null && settled.probedBinding !== settled.bindingId;
+      if (proven && settled.failures < MAX_LATE_DISCOVERIES) return discontinue(settled, false);
+      // No task, no pending question.
+      return goDormant(
+        retireQuestions(settled, () => true),
+        null
+      );
+    }
+    // A denial or auth failure waits for a new binding.
+    return goDormant(settled, null);
   }
   const discovery = parseDiscovery(reply.data);
   if (!discovery) return goDormant(settled, null);
-  const replaced = settled.bindingId !== null && settled.bindingId !== discovery.bindingId;
-  const base = replaced ? dropBinding(settled) : settled;
-  if (!discovery.list || !discovery.events) return goDormant(base, discovery.bindingId);
-  return {
+  const { bindingId } = discovery;
+  const replaced = settled.bindingId !== null && settled.bindingId !== bindingId;
+  const base = retireQuestions(
+    replaced ? dropBinding(settled) : settled,
+    (question) => question.bindingId !== bindingId
+  );
+  if (!discovery.list || !discovery.events) return goDormant(base, bindingId);
+  return requestQuestions({
     ...clearTransport(base),
-    bindingId: discovery.bindingId,
+    bindingId,
     subscribable: discovery.activity,
     supported: true,
+    recheck: false,
+    // The same binding can only lose operations; a new one needs a fresh open.
+    methods: base.supported && base.bindingId === bindingId ? both(base.methods, discovery.methods) : discovery.methods,
     phase: discovery.activity ? 'subscribing' : 'snapshot',
-  };
+  });
 }
 
 function onListed(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
@@ -319,8 +434,10 @@ function onListed(state: ChildRecordsState, tag: RequestTag, reply: HostReply): 
   const side = continuation
     ? settled.snapshot.side!
     : { epoch: page.epoch, childApprovals: page.childApprovals, notice: page.notice };
-  if (page.nextPage) return { ...settled, snapshot: { rows, page: page.nextPage, side } };
-  return completeSnapshot(settled, rows, side);
+  // The first page fixes the snapshot, so its request says what the snapshot can know.
+  const first = continuation ? settled.snapshot.first : tag.id;
+  if (page.nextPage) return { ...settled, snapshot: { rows, page: page.nextPage, side, first } };
+  return completeSnapshot(settled, rows, side, first);
 }
 
 function onEventsRead(state: ChildRecordsState, tag: RequestTag, reply: HostReply): ChildRecordsState {
@@ -354,14 +471,15 @@ function onEventsRead(state: ChildRecordsState, tag: RequestTag, reply: HostRepl
   if (!page) return withChild(settled, { ...child, read: 'ended' });
   if (page.epoch !== child.epoch) return refreshSnapshot(settled);
   const applied = applyPage(child, page, tag.afterSeq);
-  const next = { ...withChild(settled, applied.child), conflicts: settled.conflicts + applied.conflicts };
+  const read = { ...withChild(settled, applied.child), conflicts: settled.conflicts + applied.conflicts };
+  const next = resolveOutcomes(read, child.id, true);
   switch (applied.outcome) {
     case 'gap':
       return refreshSnapshot(next);
     case 'retention':
       return backoffSnapshot(next);
     case 'invalid':
-      return withChild(next, { ...applied.child, read: 'ended' });
+      return withChild(next, { ...next.children[child.id], read: 'ended' });
     default:
       return next;
   }
@@ -375,7 +493,18 @@ function onAck(state: ChildRecordsState, data: unknown): ChildRecordsState {
   const relaySeq = envelope.relaySeq;
   if (typeof relaySeq !== 'number' || !Number.isSafeInteger(relaySeq) || relaySeq < 0) return state;
   if (state.phase === 'subscribing' && state.subscribeSent && !state.acked) {
-    return { ...state, acked: true, relaySeq, phase: 'snapshot', snapshot: EMPTY_SNAPSHOT, buffer: [], bufferBytes: 0 };
+    return {
+      ...state,
+      acked: true,
+      relaySeq,
+      phase: 'snapshot',
+      snapshot: EMPTY_SNAPSHOT,
+      buffer: [],
+      bufferBytes: 0,
+      // The turn that kept the last wake waiting, or the notice turn, may have ended unseen.
+      heldWake: null,
+      noticeTurn: null,
+    };
   }
   // A repeated ACK is idempotent; a higher counter means frames were missed.
   return state.acked && relaySeq > state.relaySeq ? discontinue(state, true) : state;
@@ -400,16 +529,49 @@ function onRelay(state: ChildRecordsState, data: unknown, bytes: number): ChildR
   return { ...state, relaySeq, buffer: [...state.buffer, frame], bufferBytes: state.bufferBytes + bytes };
 }
 
+/** Another binding on a live frame means the task was replaced (or first appeared); probe it once. */
+function probeBinding(state: ChildRecordsState, bound: string | undefined): ChildRecordsState {
+  if (bound === undefined || bound === state.bindingId || bound === state.probedBinding) return state;
+  switch (state.phase) {
+    // The discovery in flight may have been answered before that task existed.
+    case 'discovering':
+      return { ...state, recheck: true, probedBinding: bound };
+    case 'unsupported':
+      return { ...rediscover(state), probedBinding: bound };
+    // A list of the old binding may still arrive, and would show its children as current.
+    case 'snapshot':
+    case 'ready':
+      return { ...discontinue(state, true), probedBinding: bound };
+    default:
+      return state;
+  }
+}
+
+/** Host turn output, the only frames that can name a notice turn. */
+const TURN_OUTPUT: ReadonlySet<unknown> = new Set(['content', 'thinking', 'acp_tool_call', 'acp_permission']);
+
+function onStream(state: ChildRecordsState, data: unknown): ChildRecordsState {
+  if (!isRecord(data) || data.conversation_id !== state.conversationId) return state;
+  const turn = token(data.turn_id);
+  if (data.type === 'finish' || data.type === 'error') return endTurn(state, turn);
+  const bound = token(data.bindingId);
+  let next = probeBinding(state, bound);
+  // Only the parent's own prompts announce their start.
+  if (turn && data.type === 'start') next = { ...next, seenTurn: turn };
+  else if (turn && bound === next.bindingId && TURN_OUTPUT.has(data.type)) next = nameNoticeTurn(next, turn);
+  if (data.type !== 'acp_permission') return onProjection(next, data);
+  const asked = parseQuestionFrame(data);
+  if (!asked) return next;
+  next = onQuestion(next, asked, next.nextRequestId);
+  const { child } = asked;
+  // A child or epoch this view does not know yet: the snapshot has to catch up first.
+  const known = !child || next.children[child.id]?.epoch === child.epoch;
+  return known || next.phase !== 'ready' ? next : refreshSnapshot(next);
+}
+
 function onProjection(state: ChildRecordsState, data: unknown): ChildRecordsState {
   const projection = parseProjection(data);
-  if (!projection || projection.conversationId !== state.conversationId) return state;
-  const bound = projection.bindingId;
-  // Another binding on a live frame means the task was replaced (or first appeared); probe it once.
-  if (bound !== undefined && bound !== state.bindingId && bound !== state.probedBinding) {
-    if (state.phase === 'unsupported') return { ...rediscover(state), probedBinding: bound };
-    if (state.phase === 'ready') return { ...discontinue(state, true), probedBinding: bound };
-  }
-  if (state.phase !== 'ready' || projection.epoch !== state.epoch) return state;
+  if (!projection || state.phase !== 'ready' || projection.epoch !== state.epoch) return state;
   const child = state.children[projection.id];
   if (!child || !child.live) return child ? state : refreshSnapshot(state);
   const applied = applyProjection(child, projection);
@@ -421,14 +583,18 @@ export function reduceChildRecords(state: ChildRecordsState, action: ChildRecord
     case 'requestStarted': {
       const { tag } = action;
       if (tag.attempt !== state.attempt) return state;
-      // Relay calls count toward the binding's cap until they are answered; discovery is a plain GET.
-      const binding = tag.kind === 'discover' ? null : tag.bindingId;
-      return {
+      // Relay calls count toward the binding's cap until they are answered; the other routes do not.
+      const relayed = tag.kind !== 'discover' && tag.kind !== 'questions' && tag.kind !== 'answer';
+      const next: ChildRecordsState = {
         ...state,
         started: { ...state.started, [tag.key]: tag.id },
-        inFlight: binding === null ? state.inFlight : { ...state.inFlight, [tag.id]: binding },
+        inFlight: relayed && tag.bindingId !== null ? { ...state.inFlight, [tag.id]: tag.bindingId } : state.inFlight,
         nextRequestId: Math.max(state.nextRequestId, tag.id + 1),
       };
+      if (tag.kind === 'discover') return { ...next, recheck: false };
+      if (tag.kind === 'write' || tag.kind === 'lookup') return onSent(next, tag);
+      if (tag.kind === 'answer') return onAnswerSent(next, tag.questionId);
+      return tag.kind === 'questions' ? onQuestionsRequested(next, tag.id) : next;
     }
     case 'discovered':
       return onDiscovered(state, action.tag, action.reply);
@@ -469,8 +635,49 @@ export function reduceChildRecords(state: ChildRecordsState, action: ChildRecord
       return state.acked || state.phase === 'subscribing' || state.phase === 'snapshot'
         ? { ...discontinue(state, false), release: null }
         : { ...state, release: null };
-    case 'projection':
-      return onProjection(state, action.data);
+    case 'stream':
+      return onStream(state, action.data);
+    case 'questionRemoved':
+      return onQuestionRemoved(state, action.data);
+    case 'questionsRead': {
+      const next = onQuestionsRead(finish(state, action.tag), action.tag, action.reply);
+      const foreign = next.questions.find(
+        (question) => question.status !== 'settled' && question.bindingId !== next.bindingId
+      );
+      return probeBinding(next, foreign?.bindingId);
+    }
+    case 'questionsBackoffScheduled':
+      return { ...state, questionsRead: { ...state.questionsRead, retryScheduled: true } };
+    case 'questionsRetry':
+      return state.questionsRead.retryScheduled
+        ? { ...state, questionsRead: { ...state.questionsRead, retryScheduled: false, due: true } }
+        : state;
+    case 'checkQuestions':
+      return requestQuestions(state);
+    case 'answer':
+      return onAnswer(state, action.questionId, action.optionId);
+    case 'answered':
+      return onAnswered(finish(state, action.tag), action.tag.questionId, action.reply);
+    case 'write':
+      return onWrite(state, action);
+    case 'written':
+      return followUp(onWritten(finish(state, action.tag), action.tag, action.reply));
+    case 'lookup':
+      return onLookup(state, action.requestId);
+    case 'lookedUp':
+      return followUp(onLookedUp(finish(state, action.tag), action.tag, action.reply));
+    case 'dismissReceipt':
+      return onDismiss(state, action.requestId);
+    case 'parent':
+      if (action.idle === state.parentIdle) return state;
+      // Going idle is the end of the turn that kept a wake waiting.
+      return { ...state, parentIdle: action.idle, heldWake: action.idle ? null : state.heldWake };
+    case 'wakeNow':
+      return state.heldWake === null ? state : { ...state, heldWake: null };
+    case 'runtimeReady':
+      if (state.phase === 'unsupported') return state.bindingId === null ? rediscover(state) : state;
+      // No frame says that a restart replaced the binding, so it has to be asked for.
+      return state.recheck ? state : { ...state, recheck: true };
     case 'expand':
       return updateChild(state, action.epoch, action.childId, (child) => {
         // Opening a failed child again is a retry.
