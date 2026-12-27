@@ -409,6 +409,11 @@ describe('messages that the agent keeps', () => {
       await refresh();
       await endTurn();
       expect(shown(chat)).toEqual([...all, 'Do it', ...calls]);
+
+      // The list is up to date now, so the next turn's end reads nothing.
+      mocks.page.mockClear();
+      await endTurn();
+      expect(mocks.page).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -522,6 +527,31 @@ describe('messages that the agent keeps', () => {
       await endTurn();
       expect(shown(chat).slice(3)).toEqual(['First I look. Then I fix them.', 'acp_permission']);
     });
+  });
+
+  it('shows a turn once in which the agent read images', async () => {
+    const images = `[[AELIX_RUNNING_IMAGES]]\n${JSON.stringify({
+      v: 1,
+      requestId: '0197a000-0000-7000-8000-000000000001',
+      images: [{ mimeType: 'image/png', width: 2, height: 1, bytes: 9 }],
+    })}\n[[/AELIX_RUNNING_IMAGES]]`;
+    const chat = await openChat();
+    await send('question-2', 'Look');
+    await stream(chat, 'content', 'reply-1', 'I see.');
+    await send('images', images);
+    await stream(chat, 'content', 'reply-2', 'Now I see both.');
+    store(text('reply-1', 'I see.'), text('reply-2', 'Now I see both.'));
+    const turn = ['Look', 'I see.', images, 'Now I see both.'];
+    expect(shown(chat)).toEqual(['Question', 'Answer', ...turn]);
+
+    await endTurn();
+    load([
+      ...replayedEarlier,
+      ...turn.map((content, index) => replayed(`turn-${index}`, content, index % 2 ? 'left' : 'right')),
+    ]);
+    await refresh(true);
+    expect(shown(chat)).toEqual(['Question', 'Answer', ...turn]);
+    expect(chat.current.messages.every(({ id }) => id.startsWith('acp-transcript-'))).toBe(true);
   });
 
   it('keeps an answered approval card at its place until its turn is replaced', async () => {
