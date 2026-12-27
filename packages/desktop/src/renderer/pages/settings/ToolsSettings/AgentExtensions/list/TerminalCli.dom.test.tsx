@@ -1000,6 +1000,13 @@ describe('installing and removing', () => {
       expect(within(dialog).getByTestId('terminal-confirm-private-git')).toHaveTextContent(`${T}.confirm.privateGit`);
       expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.checkout`);
       expect(sent()).toEqual([]);
+      // The helper is told that this was asked: without it, it uses nothing of the user's.
+      await answer(true);
+      await ended();
+      const source = { kind: 'git', url: 'https://git.example/pack.git' };
+      expect(sent()).toEqual([
+        { action: 'terminal_install', environmentId: ID, source, privateGit: true, confirmed: true },
+      ]);
     },
     LONG
   );

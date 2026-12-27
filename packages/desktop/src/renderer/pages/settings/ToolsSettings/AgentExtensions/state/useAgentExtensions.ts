@@ -317,6 +317,7 @@ export function useAgentExtensions(asks: Asks, owner: string) {
             action: 'terminal_install',
             environmentId: change.environment.id,
             source: change.source,
+            ...(change.privateGit ? { privateGit: true } : {}),
             confirmed: true,
             ...extra,
           }
@@ -407,15 +408,21 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   /** Ask before a terminal change; whether the user went on. */
   const confirmTerminal = (flow: Flow, change: TerminalAsk): Promise<boolean> =>
     flow.ask(() => asksRef.current.confirmTerminal(change));
-  const confirmTerminalInstall = async (flow: Flow, location: string, source: ExtensionSource): Promise<boolean> => {
+  /** Ask before an install into a terminal CLI: the change as the user confirmed it, if they did. */
+  const confirmTerminalInstall = async (
+    flow: Flow,
+    environment: { id: string; location: string },
+    source: ExtensionSource
+  ): Promise<Change | undefined> => {
     // The helper checks out and builds a subdirectory, and with private Git any repository
     // (`needsCheckout`). Whether it uses the user's Git access is part of what is asked: as the
-    // settings say now, read without touching the form on the screen.
+    // settings say now, read without touching the form on the screen. The change says what was asked.
     const reply = source.kind === 'git' ? await flow.step(send({ action: 'get_settings' }, flow)) : undefined;
     const now = reply && reply !== 'declined' && reply.ok ? (reply.data as ExtensionSettingsState) : undefined;
-    const privateGit = (now ?? settingsRef.current)?.settings.privateGit === true;
-    const checkout = source.kind === 'git' && (privateGit || source.subdirectory !== undefined);
-    return confirmTerminal(flow, {
+    const privateGit = source.kind === 'git' && (now ?? settingsRef.current)?.settings.privateGit === true;
+    const checkout = privateGit || (source.kind === 'git' && source.subdirectory !== undefined);
+    const { location } = environment;
+    const confirmed = await confirmTerminal(flow, {
       kind: 'install',
       location,
       subject: subjectOf(source),
@@ -425,6 +432,7 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         .map((other) => other.location),
       ...(checkout ? { checkout: { privateGit } } : {}),
     });
+    return confirmed ? { action: 'terminal_install', environment, source, privateGit } : undefined;
   };
 
   const actions = {
@@ -434,8 +442,8 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       runFlow(async () => {
         const flow = startFlow(true);
         const { id, location } = environment;
-        if (!id || !(await confirmTerminalInstall(flow, location, source))) return;
-        await sendOnline(flow, { action: 'terminal_install', environment: { id, location }, source });
+        const change = id && (await confirmTerminalInstall(flow, { id, location }, source));
+        if (change) await sendOnline(flow, change);
       }),
     /**
      * Remove an extension from a terminal CLI environment, after the user confirmed it: aelix
@@ -538,14 +546,12 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         if (!again) return;
         dismiss(operationId);
         const flow = startFlow(true);
-        const { change } = again;
         // A terminal install that ran once runs again: another press, so another confirmation.
-        if (
-          change.action === 'terminal_install' &&
-          !(await confirmTerminalInstall(flow, change.environment.location, change.source))
-        )
-          return;
-        await followUp(flow, code, change, again.retried);
+        const change =
+          again.change.action === 'terminal_install'
+            ? await confirmTerminalInstall(flow, again.change.environment, again.change.source)
+            : again.change;
+        if (change) await followUp(flow, code, change, again.retried);
       }),
     upgrade: (entry: ExtensionEntry) =>
       runFlow(async () => {

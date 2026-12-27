@@ -453,7 +453,7 @@ async function gitSteps(): Promise<void> {
   });
   await new Promise<void>((resolve) => index.listen(0, '127.0.0.1', resolve));
   const indexUrl = `http://127.0.0.1:${String((index.address() as AddressInfo).port)}/simple/`;
-  const install = async (subdirectory?: string): Promise<ExtensionOperation> =>
+  const install = async (what: { subdirectory: string } | { privateGit: true }): Promise<ExtensionOperation> =>
     (await settle(
       await service.request('qualification', {
         action: 'terminal_install',
@@ -462,8 +462,9 @@ async function gitSteps(): Promise<void> {
           kind: 'git',
           url: `git+${pathToFileURL(repository).href}@main`,
           indexUrl,
-          ...(subdirectory ? { subdirectory } : {}),
+          ...('subdirectory' in what ? what : {}),
         },
+        ...('privateGit' in what ? what : {}),
         confirmed: true,
       })
     )) as ExtensionOperation;
@@ -486,7 +487,7 @@ async function gitSteps(): Promise<void> {
   await project(repository, root, 'root');
   const first = commit('first');
 
-  let done = await install('packages/sub');
+  let done = await install({ subdirectory: 'packages/sub' });
   report(
     'Git subdirectory, with a dependency from the index',
     { phase: done.phase, code: done.code, output: done.output, terminal: done.terminal, settings: await settings() },
@@ -502,7 +503,7 @@ async function gitSteps(): Promise<void> {
   );
   await project(path.join(repository, 'packages', 'sub'), sub, 'second', ['aelix-qualification-indexed>=3']);
   const second = commit('second');
-  done = await install('packages/sub');
+  done = await install({ subdirectory: 'packages/sub' });
   report(
     'a new commit of the same version replaces the code',
     { phase: done.phase, code: done.code, output: done.output, terminal: done.terminal, marker: markerOf(sub) },
@@ -518,7 +519,7 @@ async function gitSteps(): Promise<void> {
     privateGit: true,
   };
   const saved = await service.request('qualification', { action: 'set_settings', settings: settingsNow });
-  done = await install();
+  done = await install({ privateGit: true });
   const given = JSON.parse(await readFile(saw, 'utf8')) as Record<string, string>;
   const values = Object.values(given).join('\n');
   report(

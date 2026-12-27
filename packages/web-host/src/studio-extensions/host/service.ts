@@ -419,7 +419,11 @@ export class ExtensionService {
     const entry = { owner, abort, online };
     this.starting.add(entry);
     try {
-      const stored = await this.storedSettings();
+      const read = await this.storedSettings();
+      // The user's Git access is used only where the question named it, and the setting is still on.
+      const privateGit =
+        read.settings.privateGit && command.action === 'terminal_install' && command.privateGit === true;
+      const stored = { ...read, settings: { ...read.settings, privateGit } };
       if (change.action === 'terminal_install') {
         if (online) {
           if (!this.onlineAllowed()) return fail('ONLINE_INSTALL_DISABLED');
@@ -742,6 +746,8 @@ function parseTerminal(command: TerminalCommand): TerminalRequest | undefined {
   }
   const source = parseSource(command.source);
   if (!source) return undefined;
+  const { privateGit } = command;
+  if (privateGit !== undefined && (typeof privateGit !== 'boolean' || source.kind !== 'git')) return undefined;
   const proxyCredentials =
     command.proxyCredentials === undefined ? undefined : parseProxyCredentials(command.proxyCredentials);
   return { action: 'terminal_install', environmentId, source, ...(proxyCredentials ? { proxyCredentials } : {}) };

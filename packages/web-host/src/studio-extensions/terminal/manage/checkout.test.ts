@@ -51,6 +51,10 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
   let installOutput = { exit: 0, output: '' };
   /** An environment whose pip ignores the request to replace what is installed. */
   let stubborn = false;
+  /** Whether the user was told of private Git: as the settings are, unless a test says otherwise. */
+  let told = false;
+  /** Whether any run got the user's SSH agent or credential helper. */
+  let gitAccess = false;
   /** What becomes of a child of the change as it starts (what it leaves running, say). */
   let onChild: (spec: SpawnSpec, child: Child) => Child = (_spec, child) => child;
 
@@ -144,6 +148,7 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     const spawn: Spawn = (spec) => onChild(spec, begun(spec));
     const begun: Spawn = (spec) => {
       calls.push(spec);
+      gitAccess ||= 'SSH_AUTH_SOCK' in spec.env || Object.values(spec.env).join('\n').includes('osxkeychain');
       if (spec.command === 'git') {
         // The address the user gives is served from the local repository.
         const rewrite = `url.${pathToFileURL(repository).href}.insteadOf=https://git.invalid/owner/demo.git`;
@@ -166,6 +171,7 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     });
   };
   const save = async (settings: Record<string, unknown>): Promise<void> => {
+    told = settings.privateGit === true;
     await mkdir(root, { recursive: true });
     await writeFile(
       path.join(root, 'settings.json'),
@@ -205,6 +211,8 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     onBuild = () => Promise.resolve();
     installOutput = { exit: 0, output: '' };
     stubborn = false;
+    told = false;
+    gitAccess = false;
     onChild = (_spec, child) => child;
     service = start();
   });
@@ -226,6 +234,7 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
       action: 'terminal_install',
       environmentId: listed?.id,
       source: { kind: 'git', url: `${ROOT}@main`, ...source },
+      ...(told ? { privateGit: true } : {}),
       confirmed: true,
     });
   };
@@ -297,6 +306,25 @@ describe.skipIf(process.platform === 'win32')('Git sources Studio checks out for
     // the private one of that Git: it is gone by then, with all a credential helper left there.
     for (const { env } of [builds()[0], installs()[0]]) expect([home, clone?.env.HOME]).not.toContain(env.HOME);
     expect(builds()[0].env.GIT_SSH_COMMAND).toContain('IdentityAgent=none');
+  });
+
+  it.each([
+    { what: 'on', now: true, asked: false },
+    { what: 'off', now: false, asked: true },
+  ])('uses nothing of the user’s where private Git was turned $what after the question', async ({ now, asked }) => {
+    await save({ privateGit: now });
+    told = asked;
+    expect(await install({ subdirectory: 'packages/demo' })).toMatchObject({
+      phase: 'completed',
+      terminal: { commit },
+    });
+    expect(calls.filter((call) => call.command === 'git' && call.args[0] === 'clone')).toHaveLength(1);
+    // A root goes to native, as with private Git off.
+    calls = [];
+    await install();
+    expect(nativeOf(installs()[0])[2]).toBe(`${ROOT}@main`);
+    expect(calls.some((call) => call.command === 'git')).toBe(false);
+    expect(gitAccess).toBe(false);
   });
 
   it('has removed all that private Git had for itself before it builds', async () => {

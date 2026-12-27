@@ -1483,10 +1483,11 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     site를 읽지 못해 대조할 수 없을 때도 띄우지 않는다(`HEALTH_NOT_CHECKED`).
   - **Git 하위 경로와 비공개 Git.** 하위 경로는 무엇이든 빌드되기 전에 확인해야 하고, 설치 도구에는 사용자의 Git 인증을 넘기지
     않는다(5.10). 그래서 이 둘은 주소를 native에 넘기지 않는다(`needsCheckout`). 비공개 Git을 켜 둔 동안은 공개 저장소의 root
-    설치도 여기에 든다. Studio가 1b와 같은 코드(`fetchGitSource`)로 가져온다: clone, revision, 필요한 submodule, 하위 경로 확인,
-    링크를 따라가지 않는 사본. 사본은 helper 상태 디렉터리에 두므로 이동안 변경 잠금을 잡고, 번들 interpreter가 잠금과 복사를
-    맡는다. 번들이 없으면 시작 전에 `RUNTIME_UNAVAILABLE`이다. Git 의존성도 1b처럼 빌드 전에 판단해
-    `PRIVATE_GIT_DEPENDENCY`로 거절한다.
+    설치도 여기에 든다. Studio의 Git이 사용자의 인증을 쓰는 것은 질문이 그렇다고 말했고(요청의 `privateGit`) 변경을 시작할 때의
+    설정도 켜져 있을 때뿐이다. 묻는 동안 설정이 켜지거나 꺼졌으면 비공개 Git을 끈 것으로 보고 실행한다.
+    Studio가 1b와 같은 코드(`fetchGitSource`)로 가져온다: clone, revision, 필요한 submodule, 하위 경로 확인, 링크를 따라가지 않는
+    사본. 사본은 helper 상태 디렉터리에 두므로 이동안 변경 잠금을 잡고, 번들 interpreter가 잠금과 복사를 맡는다. 번들이 없으면
+    시작 전에 `RUNTIME_UNAVAILABLE`이다. Git 의존성도 1b처럼 빌드 전에 판단해 `PRIVATE_GIT_DEPENDENCY`로 거절한다.
     - 그다음 native가 그 환경에서 쓰는 설치 도구로 wheel 하나를 빌드한다. pip이 있으면 `pip wheel --no-deps`이고, 없으면
       `uv build --wheel`이다. 둘 다 그 환경의 interpreter에 맞춰 빌드한다. 저장소의 빌드 코드가 여기서 실행된다. 설치 도구 실행이므로 사용자의
       Git 인증이 없고, 빌드가 남긴 프로세스는 환경을 잡아 둔다.
@@ -1621,7 +1622,8 @@ launcher는 복사 시 새 interpreter를 가리킨다. 온라인 이름 설치�
     풀리지 않고, 화면이 그렇다고 말한다. 확장이 남긴 프로세스는 결과에 알리기만 한다.
   - Studio가 저장소를 먼저 가져오는 설치(하위 경로, 비공개 Git)의 질문은 Studio의 Git과 빌드가 먼저 돈다고 말하고, 하위 경로도
     함께 적는다. 비공개 Git이 켜져 있으면 그 Git이 SSH agent·키와 credential helper를 쓸 수 있고 빌드와 설치에는 넘기지 않는다는
-    것도 적는다. 켜져 있는지는 묻기 직전에 설정을 다시 읽어 정한다. 결과에는 빌드한 커밋이 나온다.
+    것도 적는다. 켜져 있는지는 묻기 직전에 설정을 다시 읽어 정하고, 그렇게 물었는지를 요청에 적는다
+    (`privateGit`). 결과에는 빌드한 커밋이 나온다.
   - 안 되는 것은 누르기 전에 이유를 보여 준다: 가상 환경이 아닌 설치, 전역 디렉터리 항목의 제거. Windows의 Git 설치는 Studio 설치와
     같이 탭이 꺼져 있다.
 - **실제 CLI 확인.** `packages/web-host/tests/terminalCliQualification.ts`가 redirect한 HOME의 throwaway CLI로 다음을 실행하고,

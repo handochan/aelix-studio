@@ -158,14 +158,20 @@ export type ExtensionCommand =
  * Installs take the sources and settings of Studio installs: online ones the proxy and its
  * credentials (`proxyCredentials`, as for `install`) and private Git; a file import runs
  * offline, and writes only wheels the installer named beforehand in a dry run and Studio checked.
- * A Git subdirectory, and any Git source while private Git is on, is checked out by Studio and
- * installed as the wheel built from it, which needs the bundled runtime.
+ * A Git subdirectory, and any Git source with `privateGit`, is checked out by Studio and installed
+ * as the wheel built from it, which needs the bundled runtime.
  */
 export type TerminalCommand =
   | {
       action: 'terminal_install';
       environmentId: string;
       source: ExtensionSource;
+      /**
+       * From Git: the user was told that private Git is on, so that Git may use their access. It
+       * may only where the setting says so too when the change starts: turned on or off since the
+       * question, the change runs as with private Git off.
+       */
+      privateGit?: boolean;
       proxyCredentials?: ProxyCredentials;
       confirmed: true;
     }
