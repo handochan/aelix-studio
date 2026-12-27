@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWheel } from '../../../tests/fixtures/extensionWheels';
 import { redactUrlCredentials, runToExit, spawnChild } from '../process';
 import { baseEnvironment, loadEnvironment, managementEnvironment } from './environment';
+import { gitCredentialEntries } from './online/credentials';
 import { startProxyRelay } from './online/proxy/relay';
 
 /**
@@ -161,6 +162,15 @@ describe('the environment of helper children', () => {
   const online = { indexUrl: 'https://mirror.invalid/simple/', home: '/data/installer-home', work: '/data/work' };
   const proxy = 'http://proxy.corp.example:3128';
 
+  it('keeps Git’s words English in online runs, whatever the locale is, since Studio reads them', () => {
+    const base = baseEnvironment({ ...SHELL, LANG: 'de_DE.UTF-8', LANGUAGE: 'de' }, 'linux');
+    expect(managementEnvironment(base, 'linux', { ...management, online })).toMatchObject({
+      LANG: 'de_DE.UTF-8',
+      LANGUAGE: 'en',
+    });
+    expect(managementEnvironment(base, 'linux', management)).not.toHaveProperty('LANGUAGE');
+  });
+
   it('sends every request of pip and Git through the proxy the user typed, and through no other', () => {
     const environment = managementEnvironment(baseEnvironment(SHELL, 'darwin'), 'darwin', {
       ...management,
@@ -248,7 +258,7 @@ describe('the environment of helper children', () => {
       GIT_CONFIG_KEY_4: 'protocol.ssh.allow',
       GIT_CONFIG_VALUE_4: 'always',
       GIT_CONFIG_KEY_7: 'credential.helper',
-      GIT_CONFIG_VALUE_7: 'osxkeychain',
+      GIT_CONFIG_VALUE_7: gitCredentialEntries([['credential.helper', 'osxkeychain']])[0][1],
       GIT_CONFIG_KEY_8: 'credential.https://git.example.com.username',
       GIT_CONFIG_VALUE_8: 'someone',
       HOME: online.home,

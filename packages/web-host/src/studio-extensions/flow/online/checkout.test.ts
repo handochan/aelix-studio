@@ -5,12 +5,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { directWriter, scriptedSpawn } from '../../../../tests/fixtures/extensionRuntime';
+import { directWriter, scriptedSpawn, tomlPython } from '../../../../tests/fixtures/extensionRuntime';
 import { spawnChild, type Spawn } from '../../process';
 import { layoutOf, type Bundle, type Layout } from '../../store/layout';
 import { ExtensionFailure } from '../../types';
 import { baseEnvironment, managementEnvironment } from '../environment';
-import { checkSubdirectory, fetchGitSource, COPY_SOURCE, copyWithoutLinks } from './checkout';
+import { checkSubdirectory, fetchGitSource, COPY_SOURCE, copyWithoutLinks, readBuildDeclarations } from './checkout';
 
 const run = promisify(execFile);
 /** The no-follow copy is plain Python; the system interpreter runs it as the bundled one would. */
@@ -76,6 +76,19 @@ describe.skipIf(process.platform === 'win32' || !PYTHON)('fetching a git source 
     for (const entry of await readdir(layout.artifacts))
       await rm(path.join(layout.artifacts, entry), { recursive: true });
   };
+
+  it('resolves the revision from what Git answered, whatever the output masks hide (Studio #173)', async () => {
+    const head = await git(repository, 'rev-parse', 'HEAD');
+    // A mask that happens to be part of the commit: what is shown is masked, what is read is not.
+    const { commit } = await fetchGitSource(
+      { ...context(), secrets: [head.slice(8, 14)] },
+      directWriter(layout.root),
+      environment(),
+      { kind: 'git', url: 'git+' + pathToFileURL(repository).href },
+      30_000
+    );
+    expect(commit).toBe(head);
+  });
 
   beforeAll(async () => {
     scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'studio-checkout-')));
@@ -353,6 +366,120 @@ except namespace['Refused'] as error:
     expect(await staged()).toEqual([]);
   });
 
+  it('names the Git step a private run failed at, and nothing of what Git said (Studio #173)', async () => {
+    await clearStaging();
+    const privateRun = (revision: string, url?: string) =>
+      refusal(
+        fetchGitSource(
+          context(),
+          directWriter(layout.root),
+          environment(),
+          source('packages/demo', revision, url),
+          30_000,
+          undefined,
+          environment()
+        )
+      );
+    const cloned = await privateRun('', pathToFileURL(path.join(scratch, 'none')).href);
+    expect([cloned.code, cloned.gitDiagnostic, cloned.gitStep, cloned.output]).toEqual([
+      'GIT_FETCH_FAILED',
+      'withheld',
+      'clone',
+      undefined,
+    ]);
+    const fetched = await privateRun('@' + 'a'.repeat(40));
+    expect([fetched.code, fetched.gitDiagnostic, fetched.gitStep, fetched.output]).toEqual([
+      'GIT_FETCH_FAILED',
+      'revision',
+      'fetch',
+      undefined,
+    ]);
+    expect(await staged()).toEqual([]);
+  });
+
+  it('refuses a root private checkout past the copy limits with a code that names no subdirectory', async () => {
+    const deep = path.join(scratch, 'deep');
+    const leaf = path.join(deep, ...Array.from({ length: 130 }, () => 'd'));
+    await mkdir(leaf, { recursive: true });
+    await writeFile(path.join(leaf, 'file'), 'deep\n');
+    await git(scratch, 'init', '--quiet', '--initial-branch=main', deep);
+    await git(deep, 'add', '-A');
+    await git(deep, 'commit', '--quiet', '-m', 'deep');
+    const failure = await refusal(
+      fetchGitSource(
+        context(),
+        directWriter(layout.root),
+        environment(),
+        { kind: 'git', url: 'git+' + pathToFileURL(deep).href },
+        30_000,
+        undefined,
+        environment()
+      )
+    );
+    expect([failure.code, failure.detail]).toEqual(['CHECKOUT_COPY_REFUSED', ['the repository is nested too deeply']]);
+    expect(await staged()).toEqual([]);
+  });
+
+  describe('what a checked project declares for pip, read without build code (Studio #173)', () => {
+    const reader = () => ({
+      ...context(),
+      bundle: { python: tomlPython() } as Bundle,
+      timeouts: { lockMs: 20_000, environmentMs: 20_000, installerMs: 20_000, verifyMs: 20_000 },
+    });
+    const project = async (text?: string): Promise<string> => {
+      const directory = await mkdtemp(path.join(scratch, 'declarations-'));
+      if (text !== undefined) await writeFile(path.join(directory, 'pyproject.toml'), text);
+      return directory;
+    };
+
+    it.each([
+      [
+        'static requirements',
+        '[project]\nname = "x"\ndependencies = ["a>=1", "b @ git+ssh://git@h/b.git"]\n[build-system]\nrequires = ["setuptools>=61"]\n',
+        { dependencies: ['a>=1', 'b @ git+ssh://git@h/b.git'], build: ['setuptools>=61'] },
+      ],
+      [
+        'a multi-line array with comments',
+        '[project]\nname = "x"\ndependencies = [\n  # a fork\n  "b @ git+ssh://git@h/b.git",  # pinned\n]\n',
+        { dependencies: ['b @ git+ssh://git@h/b.git'], build: [] },
+      ],
+      ['no [build-system] table, so pip’s default', '[project]\nname = "x"\n', { dependencies: [], build: [] }],
+      [
+        'dependencies the build backend computes',
+        '[project]\nname = "x"\ndynamic = ["dependencies"]\n[build-system]\nrequires = ["setuptools"]\n',
+        { build: ['setuptools'] },
+      ],
+      ['no [project] table', '[build-system]\nrequires = []\n', { build: [] }],
+      ['requirements that are not text', '[project]\nname = "x"\ndependencies = [1]\n', { build: [] }],
+      ['what is not TOML', '[project\n', {}],
+    ])('reads %s', async (_case, text, expected) => {
+      expect(await readBuildDeclarations(reader(), await project(text))).toEqual(expected);
+    });
+
+    it('knows no runtime requirements without a pyproject.toml', async () => {
+      expect(await readBuildDeclarations(reader(), await project())).toEqual({ build: [] });
+    });
+
+    it('reads nothing through a linked pyproject.toml', async () => {
+      const directory = await project();
+      await symlink(path.join(outside, 'pyproject.toml'), path.join(directory, 'pyproject.toml'));
+      expect(await readBuildDeclarations(reader(), directory)).toEqual({});
+    });
+
+    it('stops when cancelled', async () => {
+      const abort = new AbortController();
+      abort.abort();
+      const failure = await refusal(readBuildDeclarations({ ...reader(), signal: abort.signal }, await project('')));
+      expect(failure.code).toBe('CANCELLED');
+    });
+  });
+
+  it('names no step for public Git, whose transcript is shown instead', async () => {
+    const failure = await refusal(fetch('packages/demo', '', { url: pathToFileURL(path.join(scratch, 'none')).href }));
+    expect([failure.gitDiagnostic, failure.gitStep]).toEqual([undefined, undefined]);
+    expect(failure.output).toMatch(/does not appear to be a git repository/);
+  });
+
   it('hides credentials of addresses in what Git said', async () => {
     const spawn = scriptedSpawn((_spec, child) => {
       child.complain(
@@ -397,6 +524,22 @@ except namespace['Refused'] as error:
       await git(parent, 'add', '-A');
       await git(parent, 'commit', '--quiet', '-m', 'parent');
     }, 60_000);
+
+    it('initializes all submodules for a root private checkout', async () => {
+      const { checkout } = await fetchGitSource(
+        context(),
+        directWriter(layout.root),
+        environment(),
+        { kind: 'git', url: 'git+' + pathToFileURL(parent).href },
+        30000,
+        undefined,
+        allowFile()
+      );
+      if (!checkout) throw new Error('missing root checkout');
+      expect(checkout.directory).toBe(checkout.staging);
+      expect(await readFile(path.join(checkout.directory, 'pkg/vendor/lib/code.py'), 'utf8')).toBe('inner\n');
+      expect(await readFile(path.join(checkout.directory, 'unrelated/readme'), 'utf8')).toBe('other\n');
+    });
 
     it('reports a missing subdirectory as such in a repository with submodules', async () => {
       const failure = await refusal(fetch('missing', '', { env: allowFile(), url: pathToFileURL(parent).href }));
@@ -484,6 +627,31 @@ except namespace['Refused'] as error:
         ]);
         expect(failure.output).toMatch(/transport 'file' not allowed/);
       });
+    });
+
+    it('names the submodule step when a private run fails there', async () => {
+      const policy = managementEnvironment(
+        baseEnvironment({ PATH: '/usr/bin:/bin' }, process.platform),
+        process.platform,
+        {
+          agentDirectory: path.join(scratch, 'agent'),
+          nativeSite: '/bundle/native-site',
+          constraintsUrl: 'file:///constraints.txt',
+          online: { indexUrl: 'https://index.invalid/simple/', home: path.join(scratch, 'home'), work: scratch },
+        }
+      );
+      const failure = await refusal(
+        fetchGitSource(
+          context(),
+          directWriter(layout.root),
+          policy,
+          source('pkg', '', pathToFileURL(parent).href),
+          30_000,
+          undefined,
+          policy
+        )
+      );
+      expect([failure.code, failure.gitStep, failure.output]).toEqual(['GIT_FETCH_FAILED', 'submodule', undefined]);
     });
 
     it('fetches no submodule over a transport the installer policy keeps from submodules', async () => {
