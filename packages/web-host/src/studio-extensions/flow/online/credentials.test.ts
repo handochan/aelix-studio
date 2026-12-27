@@ -787,35 +787,66 @@ describe.skipIf(process.platform === 'win32')('a credential helper under Studio'
     expect(await readFile(file, 'utf8')).toContain('stand-in-7a1');
   });
 
-  it('keeps a credential a helper refreshed during get in a cache with its own socket', async () => {
-    const scratch = path.join(root, 'r');
-    const sockets = path.join(scratch, 's');
-    await Promise.all(['home', 'work', 'cwd'].map((name) => mkdir(path.join(scratch, name), { recursive: true })));
-    await mkdir(sockets, { mode: 0o700 });
-    const socket = path.join(sockets, 'c');
+  /** A `cache` daemon with a socket of its own, and the way to talk to it as Git does outside Studio. */
+  const cacheIn = async (name: string) => {
+    // Short: a socket's path has a length limit.
+    const scratch = path.join(root, name);
+    const socket = path.join(scratch, 's', 'c');
+    await Promise.all(['home', 'work', 'cwd'].map((entry) => mkdir(path.join(scratch, entry), { recursive: true })));
+    await mkdir(path.dirname(socket), { mode: 0o700 });
+    const cache = (operation: string, input: string) =>
+      runToExit(
+        spawnChild,
+        {
+          command: 'git',
+          args: ['credential-cache', '--socket', socket, operation],
+          env: { PATH: '/usr/bin:/bin', HOME: path.join(scratch, 'home') },
+          cwd: scratch,
+        },
+        { timeoutMs: 20_000, input }
+      );
+    return { scratch, cwd: path.join(scratch, 'cwd'), socket, cache };
+  };
+  const HOST = 'protocol=https\nhost=h.example\n';
+
+  it('passes Git’s store to a cache with its own socket, as Git does', async () => {
+    const { scratch, cwd, socket, cache } = await cacheIn('q');
+    const answer = await helper('cached-helper', 'cat > /dev/null\necho username=someone\necho password=stand-in-c4d');
+    try {
+      const env = runEnvironment(scratch, [`cache --socket ${socket}`, answer]);
+      const filled = await credential(env, cwd, 'fill', `${HOST}\n`);
+      await credential(env, cwd, 'approve', filled.stdout);
+      expect((await cache('get', `${HOST}\n`)).stdout).toContain('password=stand-in-c4d');
+    } finally {
+      await cache('exit', '');
+    }
+  });
+
+  it('keeps a credential a helper refreshed during get in a cache with its own socket', async (context) => {
+    const { scratch, cwd, socket, cache } = await cacheIn('r');
+    // Git hands on `password_expiry_utc` since 2.40 and `oauth_refresh_token` since 2.41. Before (Xcode
+    // 16 has 2.39) no helper can refresh through it. A Git that does not run at all is a failure here.
+    const echoed = await credential(
+      runEnvironment(scratch, []),
+      cwd,
+      'fill',
+      `${HOST}username=u\npassword=p\noauth_refresh_token=R\n\n`
+    );
+    expect(echoed).toMatchObject({ code: 0, stdout: expect.stringContaining('password=p') });
+    context.skip(!echoed.stdout.includes('oauth_refresh_token=R'), 'this Git knows no refresh tokens');
     // Like git-credential-oauth: given an expired token's refresh token R1, it answers a new
     // token and a new refresh token, which only Git's store then keeps.
     const refresher = await helper(
       'refreshing-helper',
       `test "$1" = get || exit 0\ninput=$(cat)\ncase "$input" in\n  *oauth_refresh_token=R1*) printf 'password=NEW\\npassword_expiry_utc=9999999999\\noauth_refresh_token=R2\\n' ;;\nesac`
     );
-    const user = { PATH: '/usr/bin:/bin', HOME: path.join(scratch, 'home') };
-    const cache = (operation: string, input: string) =>
-      runToExit(
-        spawnChild,
-        { command: 'git', args: ['credential-cache', '--socket', socket, operation], env: user, cwd: scratch },
-        { timeoutMs: 20_000, input }
-      );
     try {
-      await cache(
-        'store',
-        'protocol=https\nhost=h.example\nusername=u\npassword=OLD\npassword_expiry_utc=1\noauth_refresh_token=R1\n'
-      );
+      await cache('store', `${HOST}username=u\npassword=OLD\npassword_expiry_utc=1\noauth_refresh_token=R1\n`);
       const env = runEnvironment(scratch, [`cache --socket ${socket}`, refresher]);
-      const filled = await credential(env, path.join(scratch, 'cwd'), 'fill', 'protocol=https\nhost=h.example\n\n');
+      const filled = await credential(env, cwd, 'fill', `${HOST}\n`);
       expect(filled.stdout).toContain('password=NEW');
-      await credential(env, path.join(scratch, 'cwd'), 'approve', filled.stdout);
-      const kept = (await cache('get', 'protocol=https\nhost=h.example\n\n')).stdout;
+      await credential(env, cwd, 'approve', filled.stdout);
+      const kept = (await cache('get', `${HOST}\n`)).stdout;
       expect(kept).toContain('password=NEW');
       expect(kept).toContain('oauth_refresh_token=R2');
     } finally {
