@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "에이전트 확장",
     "title": "에이전트 확장",
-    "description": "Aelix 에이전트에 명령·도구·MCP 서버를 더하는 Python 확장입니다. Studio가 자기 공간에 설치하며, 앱과 터미널의 aelix는 바뀌지 않습니다.",
+    "description": "Aelix 에이전트에 명령·도구·MCP 서버를 더하는 Python 확장입니다. Studio가 앱과 따로 자기 공간에 설치합니다. 터미널의 aelix는 아래에서 따로 다룹니다.",
     "appliesAt": "변경은 다음 에이전트 시작부터 적용됩니다. 새 대화이거나 에이전트가 다시 시작될 때입니다. 실행 중인 대화는 시작할 때의 상태를 유지합니다.",
     "empty": "아직 설치한 에이전트 확장이 없습니다.",
     "defaultEnabled": "새 대화에서 기본 사용",

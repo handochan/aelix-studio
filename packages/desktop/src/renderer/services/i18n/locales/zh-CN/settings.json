@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "智能体扩展",
     "title": "智能体扩展",
-    "description": "为 Aelix 智能体添加命令、工具和 MCP 服务器的 Python 扩展。Studio 将其安装在自己的空间中，不会改动应用和终端中的 aelix。",
+    "description": "为 Aelix 智能体添加命令、工具和 MCP 服务器的 Python 扩展。Studio 将其安装在自己的空间中，与应用分开。终端中的 aelix 在下方单独处理。",
     "appliesAt": "更改从下一次智能体启动时生效：新对话，或智能体重新启动时。正在进行的对话保持开始时的状态。",
     "empty": "尚未安装智能体扩展。",
     "defaultEnabled": "在新对话中默认使用",

@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "Extensions d'agent",
     "title": "Extensions d'agent",
-    "description": "Extensions Python qui ajoutent des commandes, des outils et des serveurs MCP aux agents Aelix. Studio les installe dans son propre espace ; l'application et l'aelix de votre terminal ne changent pas.",
+    "description": "Extensions Python qui ajoutent des commandes, des outils et des serveurs MCP aux agents Aelix. Studio les installe dans son propre espace, à part de l'application. L'aelix de votre terminal est géré séparément ci-dessous.",
     "appliesAt": "Les modifications s'appliquent au prochain démarrage d'un agent : nouvelle conversation, ou redémarrage d'un agent. Les conversations en cours gardent leur état de départ.",
     "empty": "Aucune extension d'agent n'est installée pour l'instant.",
     "defaultEnabled": "Utiliser dans les nouvelles conversations",

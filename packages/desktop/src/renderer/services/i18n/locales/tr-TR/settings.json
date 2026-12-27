@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "Ajan uzantıları",
     "title": "Ajan uzantıları",
-    "description": "Aelix ajanlarına komut, araç ve MCP sunucusu ekleyen Python uzantıları. Studio bunları kendi alanına kurar; uygulama ve terminaldeki aelix değişmez.",
+    "description": "Aelix ajanlarına komut, araç ve MCP sunucusu ekleyen Python uzantıları. Studio bunları uygulamadan ayrı olarak kendi alanına kurar. Terminaldeki aelix aşağıda ayrıca ele alınır.",
     "appliesAt": "Değişiklikler bir sonraki ajan başlangıcından itibaren geçerlidir: yeni bir sohbette ya da bir ajan yeniden başladığında. Süren sohbetler başladıkları hâli korur.",
     "empty": "Henüz kurulu ajan uzantısı yok.",
     "defaultEnabled": "Yeni sohbetlerde kullan",

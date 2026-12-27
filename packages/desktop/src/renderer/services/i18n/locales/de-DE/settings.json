@@ -460,7 +460,7 @@
   "agentExtensions": {
     "navLabel": "Agent-Erweiterungen",
     "title": "Agent-Erweiterungen",
-    "description": "Python-Erweiterungen, die Aelix-Agenten Befehle, Werkzeuge und MCP-Server hinzufügen. Studio installiert sie in einem eigenen Bereich; die App und das aelix im Terminal bleiben unverändert.",
+    "description": "Python-Erweiterungen, die Aelix-Agenten Befehle, Werkzeuge und MCP-Server hinzufügen. Studio installiert sie in einem eigenen Bereich, getrennt von der App. Das aelix im Terminal wird unten gesondert behandelt.",
     "appliesAt": "Änderungen gelten ab dem nächsten Agentenstart: in einer neuen Unterhaltung oder wenn ein Agent neu startet. Laufende Unterhaltungen behalten ihren Stand.",
     "empty": "Noch keine Agent-Erweiterungen installiert.",
     "defaultEnabled": "In neuen Unterhaltungen verwenden",

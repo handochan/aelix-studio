@@ -470,7 +470,7 @@
   "agentExtensions": {
     "navLabel": "代理程式擴充",
     "title": "代理程式擴充",
-    "description": "為 Aelix 代理程式加入指令、工具和 MCP 伺服器的 Python 擴充。Studio 將其安裝在自己的空間中，不會更動應用程式和終端機中的 aelix。",
+    "description": "為 Aelix 代理程式加入指令、工具和 MCP 伺服器的 Python 擴充。Studio 將其安裝在自己的空間中，與應用程式分開。終端機中的 aelix 在下方另行處理。",
     "appliesAt": "變更從下一次代理程式啟動時生效：新對話，或代理程式重新啟動時。進行中的對話維持開始時的狀態。",
     "empty": "尚未安裝代理程式擴充。",
     "defaultEnabled": "在新對話中預設使用",
