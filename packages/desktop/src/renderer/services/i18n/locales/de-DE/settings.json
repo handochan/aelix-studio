@@ -695,6 +695,9 @@
           "state": "Dies führt die Terminal-CLI (aelix) und die darin installierten Erweiterungen aus, um den Status zu lesen. Der Code dieser Erweiterungen wird ausgeführt, wie beim Start von aelix im Terminal. Das bloße Öffnen dieser Seite führt nichts aus.",
           "release": "Der Prozess ändert hier womöglich noch Dateien. Wenn Sie jetzt entsperren und etwas anderes ändern, können sich beide Änderungen vermischen, und dieses aelix funktioniert womöglich nicht mehr. Studio beendet den Prozess nicht."
         },
+        "shared": "Die Einstellung ist gemeinsam: Nicht nur dieses, sondern jedes Terminal-aelix mit denselben Einstellungen richtet sich ab dem nächsten Start danach.",
+        "package": "aelix entfernt das ganze Paket {{package}}.",
+        "alsoRemoved": "Diese Erweiterungen gehören zum selben Paket und werden mit entfernt: {{extensions}}",
         "noUndo": "Diese Umgebung gehört nicht Studio: Studio kann die Änderung dort weder prüfen noch rückgängig machen."
       },
       "result": {
@@ -703,6 +706,12 @@
           "terminal_remove": "Entfernt.",
           "terminal_set_enabled": "Gespeichert. Es gilt ab dem nächsten Start von aelix.",
           "terminal_state": "Gelesen. Die Liste unten zeigt, was dieses aelix einschaltet."
+        },
+        "check": {
+          "terminal_install": "Installiert, muss aber geprüft werden: siehe unten.",
+          "terminal_remove": "Entfernt, muss aber geprüft werden: siehe unten.",
+          "terminal_set_enabled": "Gespeichert, muss aber geprüft werden: siehe unten.",
+          "terminal_state": "Gelesen, muss aber geprüft werden: siehe unten."
         },
         "manifestUnbound": "Installiert, aber aelix hat das Plugin-Manifest nicht gebunden oder das Laden abgelehnt: Es lädt vielleicht nur den Code oder gar nichts.",
         "cliBroken": "Dieses aelix startet nach der Änderung nicht mehr. Prüfen Sie die Änderungen unten und reparieren Sie es im Terminal, zum Beispiel mit `uv tool install --reinstall aelix` oder `pipx reinstall aelix`.",
@@ -729,6 +738,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "Es ist nicht sicher, welche Erweiterung aelix entfernen würde, daher wurde nichts entfernt. Entfernen Sie sie im Terminal mit aelix extension remove.",
         "BUNDLE_OVERLAP": "Dieses Paket würde Dateien von aelix selbst ersetzen und wurde deshalb nicht installiert.",
+        "BUNDLE_VERSION_CONFLICT": "Diese Erweiterung braucht eine andere Version von aelix als die in dieser Umgebung und wurde deshalb nicht installiert. Braucht sie eine neuere, aktualisieren Sie aelix im Terminal, zum Beispiel mit `uv tool upgrade aelix` oder `pipx upgrade aelix`.",
         "INVALID_INPUT": "Einige Werte sind ungültig, oder dies ist ein Paket von aelix selbst. Aktualisieren Sie aelix selbst im Terminal.",
         "REQUEST_MISMATCH": "Das Ergebnis entspricht nicht der Anforderung. Was bereits geändert wurde, bleibt in dieser Umgebung.",
         "SHARED_DISTRIBUTION_FILES": "Diese Erweiterung führt Dateien von aelix selbst als ihre eigenen auf. Beim Entfernen gingen auch diese verloren, daher wurde sie nicht entfernt.",
@@ -813,6 +823,7 @@
       "CONFIRMATION_REQUIRED": "Die Änderung wurde nicht bestätigt, daher wurde nichts ausgeführt.",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "Diese Terminal-Umgebung kann jetzt nicht geändert werden: Sie wird nicht mehr wie zuvor gefunden oder gehört zu Studio. Aktualisieren Sie die Liste.",
       "SELECTIONS_UNSUPPORTED": "Dieses aelix kann nicht melden oder ändern, welche Erweiterungen eingeschaltet sind. Aktualisieren Sie aelix (0.1.0 oder neuer) und versuchen Sie es erneut.",
+      "SELECTIONS_NOT_ANSWERED": "Dieses aelix endete, bevor es antwortete; nichts wurde geändert. Vielleicht hat eine seiner Erweiterungen es beendet, oder es ist älter als 0.1.0. Starten Sie aelix im Terminal, um die Ursache zu sehen.",
       "SELECTION_REFUSED": "aelix hat die Änderung dieser Erweiterung abgelehnt.",
       "SELECTION_NOT_CONFIRMED": "Die Änderung wurde gesendet, konnte aber nicht bestätigt werden. Sie ist womöglich gespeichert: Prüfen Sie den Status erneut.",
       "TERMINAL_STILL_RUNNING": "Etwas, das eine frühere Installation oder Entfernung in dieser Umgebung gestartet hat, läuft noch. Warten Sie, bis es beendet ist, oder entsperren Sie die Umgebung in der Liste.",

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { TerminalCliEnvironment, TerminalSelection } from '@aionui/web-host';
+import type { TerminalCliEnvironment, TerminalCliExtension, TerminalSelection } from '@aionui/web-host';
 import { Alert, Button, Switch, Tag } from '@arco-design/web-react';
 import { Delete, Plus, Search } from '@icon-park/react';
 import React from 'react';
@@ -28,7 +28,7 @@ export type TerminalEnvironmentActions = {
   /** No change may start now (another one runs). */
   busy: boolean;
   onInstall: (environment: TerminalCliEnvironment) => void;
-  onRemove: (environment: TerminalCliEnvironment, name: string) => void;
+  onRemove: (environment: TerminalCliEnvironment, extension: TerminalCliExtension) => void;
   onCheckState: (environment: TerminalCliEnvironment) => void;
   onSetEnabled: (environment: TerminalCliEnvironment, row: TerminalSelection, enabled: boolean) => void;
   /** Let an environment take changes again although something still runs there (`heldBy`). */
@@ -60,15 +60,21 @@ const TerminalEnvironment: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const manageable = environment.status === 'listed' && environment.id !== undefined;
-  const { heldBy } = environment;
+  const { heldBy, location } = environment;
   const busy = running || heldBy !== undefined;
+  /** A button's text, and for a screen reader also what it is about: every environment has the same buttons. */
+  const labelled = (key: string, about = location): { 'aria-label': string } => ({
+    'aria-label': `${t(key)}: ${about}`,
+  });
   return (
     <div
       className='flex flex-col gap-8px px-16px py-12px bg-1 rd-8px border border-border-2'
       data-testid='terminal-environment'
     >
       <div className='flex flex-wrap items-center gap-8px'>
-        <span className='text-13px font-mono text-t-primary break-all'>{environment.location}</span>
+        <span dir='ltr' className='text-13px font-mono text-t-primary break-all'>
+          {location}
+        </span>
         <Tag size='small' className={STATUS_CLASS[environment.status]} data-testid='terminal-status'>
           {t(`settings.agentExtensions.terminal.status.${environment.status}`)}
         </Tag>
@@ -89,6 +95,7 @@ const TerminalEnvironment: React.FC<Props> = ({
               icon={<Search theme='outline' size='14' fill='currentColor' />}
               disabled={busy}
               onClick={() => onCheckState(environment)}
+              {...labelled('settings.agentExtensions.terminal.actions.checkState')}
               data-testid='terminal-check-state'
             >
               {t('settings.agentExtensions.terminal.actions.checkState')}
@@ -99,6 +106,7 @@ const TerminalEnvironment: React.FC<Props> = ({
               icon={<Plus theme='outline' size='14' fill='currentColor' />}
               disabled={busy}
               onClick={() => onInstall(environment)}
+              {...labelled('settings.agentExtensions.terminal.actions.install')}
               data-testid='terminal-install'
             >
               {t('settings.agentExtensions.terminal.actions.install')}
@@ -115,13 +123,14 @@ const TerminalEnvironment: React.FC<Props> = ({
         <Alert
           type='warning'
           content={t('settings.agentExtensions.terminal.held', {
-            processes: processNames(heldBy, t('settings.agentExtensions.terminal.unnamedProcess')),
+            processes: processNames(heldBy.processes, t('settings.agentExtensions.terminal.unnamedProcess')),
           })}
           action={
             <Button
               size='small'
               disabled={running}
               onClick={() => onRelease(environment)}
+              {...labelled('settings.agentExtensions.terminal.actions.release')}
               data-testid='terminal-release'
             >
               {t('settings.agentExtensions.terminal.actions.release')}
@@ -130,7 +139,7 @@ const TerminalEnvironment: React.FC<Props> = ({
           data-testid='terminal-held'
         />
       )}
-      {!manageable && environment.status !== 'no_cli' && (
+      {!manageable && environment.status !== 'no_cli' && environment.status !== 'unreadable' && (
         <div className='text-12px text-t-secondary' data-testid='terminal-unmanaged'>
           {t('settings.agentExtensions.terminal.unmanaged')}
         </div>
@@ -157,7 +166,8 @@ const TerminalEnvironment: React.FC<Props> = ({
                     status='danger'
                     icon={<Delete theme='outline' size='12' fill='currentColor' />}
                     disabled={busy}
-                    onClick={() => onRemove(environment, extension.name)}
+                    onClick={() => onRemove(environment, extension)}
+                    {...labelled('settings.agentExtensions.actions.remove', `${extension.name}, ${location}`)}
                     data-testid='terminal-remove'
                   >
                     {t('settings.agentExtensions.actions.remove')}
@@ -176,6 +186,10 @@ const TerminalEnvironment: React.FC<Props> = ({
             <ul className='m-0 flex flex-col gap-6px ps-0 list-none'>
               {selections.map((row) => {
                 const locked = busy || row.refusal !== null;
+                // What a run does now, for a row that cannot be switched: its saved value need not apply.
+                const on = row.refusal === null ? row.on : row.inForce;
+                // The list above names an extension by its entry point, native mostly by its plugin id.
+                const names = row.identities.filter((name) => name !== row.label);
                 return (
                   <li
                     key={row.key}
@@ -185,14 +199,15 @@ const TerminalEnvironment: React.FC<Props> = ({
                     <label className='flex items-center gap-8px text-t-primary'>
                       <Switch
                         size='small'
-                        checked={row.on}
+                        checked={on}
                         disabled={locked}
-                        className={offAndLocked(row.on, locked)}
+                        className={offAndLocked(on, locked)}
                         onChange={(enabled) => onSetEnabled(environment, row, enabled)}
                         data-testid='terminal-selection-switch'
                       />
                       {row.label}
                     </label>
+                    {names.length > 0 && <span className='text-12px text-t-secondary'>{names.join(', ')}</span>}
                     {/* aelix's own words: why it does not change this one, or what is wrong with it. */}
                     {row.refusal && <span className='text-12px text-t-secondary break-words'>{row.refusal}</span>}
                     {row.problem && (

@@ -706,6 +706,13 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           source: { kind: 'file', path: path.join(directory, 'thing-1.0.tar.gz') },
         })
       ).toMatchObject({ phase: 'failed', code: 'NOT_A_WHEEL' });
+      // Judged by the aelix there, and told so: Studio's own version has nothing to do with it.
+      const newer = await writeWheel(directory, { name: 'aelix-newer', version: '1.0.0', requires: ['aelix>=9'] });
+      expect(await run({ action: 'terminal_install', source: { kind: 'file', path: newer } })).toMatchObject({
+        phase: 'failed',
+        code: 'BUNDLE_VERSION_CONFLICT',
+        detail: ['aelix_newer-1.0.0-py3-none-any.whl: requires aelix>=9; that aelix ships aelix 0.1.0b2'],
+      });
       const own = await writeWheel(path.join(scratch, 'own'), { name: 'aelix-ai', version: '9.0.0', entry: 'x' });
       expect(await run({ action: 'terminal_install', source: { kind: 'file', path: own } })).toMatchObject({
         phase: 'failed',
@@ -1774,7 +1781,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       cli.command = 'prompt';
       expect(await run({ action: 'terminal_state' })).toMatchObject({
         phase: 'failed',
-        code: 'SELECTIONS_UNSUPPORTED',
+        code: 'SELECTIONS_NOT_ANSWERED',
       });
       cli.command = undefined;
       // A line with the fixed IDs an earlier version used counts for nothing either.

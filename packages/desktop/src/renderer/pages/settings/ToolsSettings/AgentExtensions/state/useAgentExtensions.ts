@@ -14,6 +14,7 @@ import type {
   StudioExtensionsReply,
   StudioExtensionsRequest,
   TerminalCliEnvironment,
+  TerminalCliExtension,
   TerminalCliListing,
   TerminalSelection,
 } from '@aionui/web-host';
@@ -22,7 +23,7 @@ import type { CredentialsReason } from '../dialogs/CredentialsPrompt';
 import type { TerminalAsk } from '../dialogs/questions';
 import { failureCode, useExtensionsChannel, type SendResult } from './channel';
 import { createFlow, runFlow, type Flow, type Sender } from './flow';
-import { repositoryName } from './secrets';
+import { shownAddress } from './secrets';
 import {
   isCurrent,
   isLatestChange,
@@ -61,7 +62,7 @@ const subjectOf = (source: ExtensionSource): string =>
   source.kind === 'file'
     ? (source.path.split(/[\\/]/).pop() ?? source.path)
     : source.kind === 'git'
-      ? repositoryName(source.url)
+      ? shownAddress(source.url)
       : 'requirement' in source
         ? source.requirement
         : source.version
@@ -84,6 +85,20 @@ const PROXY_REASONS: Record<string, CredentialsReason> = {
   PROXY_CREDENTIALS_REQUIRED: 'required',
   PROXY_CREDENTIALS_REJECTED: 'rejected',
   PROXY_CHANGED: 'changed',
+};
+
+/** The answer to a change was lost: it may have been made all the same. */
+const LOST_ANSWERS = new Set(['CONNECTION_LOST', 'UNAVAILABLE']);
+
+/** How often the terminal list is read while something still runs in one of its environments. */
+export const HELD_INTERVAL_MS = 5000;
+
+/** Whether two terminal lists show the same extensions in the same environments. */
+const sameExtensions = (one: TerminalCliListing, other: TerminalCliListing): boolean => {
+  const [was, is] = [one, other].map(({ environments }) =>
+    JSON.stringify(environments.map(({ id, extensions }) => [id, extensions]))
+  );
+  return was === is;
 };
 
 /** A flow of the screen, and for a change, its request (0 for other flows). */
@@ -109,7 +124,11 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   const [settings, setSettings] = useState<Load<ExtensionSettingsState>>({ loading: true });
   const [terminal, setTerminal] = useState<Load<TerminalCliListing>>({ loading: true });
   const [savingSettings, setSavingSettings] = useState(false);
-  /** Which extensions each terminal environment turns on, as its last completed read or change said. */
+  /**
+   * Which extensions each terminal environment turns on, as its last completed read or change
+   * said. Rows go as soon as something says they may hold no more: a change that ended, an
+   * answer that was lost, another list, or the user reading the list again.
+   */
   const [selections, setSelections] = useState<Record<string, TerminalSelection[]>>({});
   /** The terminal environment of each change this screen started, by operation. */
   const environmentOf = useRef(new Map<string, string>());
@@ -167,16 +186,17 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     [send, showSettings]
   );
 
+  /** Read the terminal list; `quiet` for a read nobody asked for, which shows no progress. The list, if it came. */
   const refreshTerminal = useCallback(
-    async (flow: Flow): Promise<void> => {
-      setTerminal((current) => ({ ...current, loading: true }));
+    async (flow: Flow, quiet = false): Promise<TerminalCliListing | undefined> => {
+      if (!quiet) setTerminal((current) => ({ ...current, loading: true }));
       const reply = await flow.step(send({ action: 'list_terminal' }, flow));
-      if (reply === 'declined') return;
+      if (reply === 'declined') return undefined;
+      const listing = reply.ok ? (reply.data as TerminalCliListing) : undefined;
       setTerminal((current) =>
-        reply.ok
-          ? { data: reply.data as TerminalCliListing, loading: false }
-          : { data: current.data, failure: failureOf(reply), loading: false }
+        listing ? { data: listing, loading: false } : { data: current.data, failure: failureOf(reply), loading: false }
       );
+      return listing;
     },
     [send]
   );
@@ -191,20 +211,37 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     });
   }, [startFlow, refreshSettings, refreshList, refreshTerminal]);
 
+  useEffect(() => {
+    // A held environment unlocks by itself once nothing runs there: the list is read until it says so.
+    const shown = terminal.data;
+    if (!shown?.environments.some(({ heldBy }) => heldBy)) return;
+    const timer = setTimeout(
+      () =>
+        void runFlow(async () => {
+          const now = await refreshTerminal(startFlow(), true);
+          if (now && !sameExtensions(shown, now)) setSelections({});
+        }),
+      HELD_INTERVAL_MS
+    );
+    return () => clearTimeout(timer);
+  }, [terminal, refreshTerminal, startFlow]);
+
   // What sends an operation again is kept with that operation (`retryOf`), never shared.
   const { operation, start, cancel, dismiss, retryOf } = useOperation(
     send,
     (finished) => {
       if (finished.action.startsWith('terminal_')) {
         // What was read before a change says nothing about after it: rows come from a change or a
-        // read that ended well, and any other end takes those of its environment away.
+        // read that ended well, and any other end takes those of its environment away. On and off
+        // are kept once for every terminal aelix, so a change of them takes the others' away too.
         const environment = finished.terminal?.environmentId ?? environmentOf.current.get(finished.operationId);
         const rows = finished.phase === 'completed' ? finished.terminal?.selections : undefined;
-        if (environment !== undefined)
-          setSelections(({ [environment]: _before, ...others }) =>
-            rows ? { ...others, [environment]: rows } : others
-          );
-        void runFlow(() => refreshTerminal(startFlow()));
+        setSelections((known) => {
+          const kept = finished.action === 'terminal_set_enabled' ? {} : { ...known };
+          if (environment !== undefined) delete kept[environment];
+          return environment !== undefined && rows ? { ...kept, [environment]: rows } : kept;
+        });
+        void runFlow(async () => void (await refreshTerminal(startFlow())));
         return;
       }
       void runFlow(() => refreshList(startFlow()));
@@ -316,7 +353,14 @@ export function useAgentExtensions(asks: Asks, owner: string) {
       return;
     }
     asksRef.current.failure(code);
-    if (code === 'TERMINAL_STILL_RUNNING') await refreshTerminal(flow);
+    if (change.action === 'terminal_install') await checkLost(flow, code);
+  };
+
+  /** When the answer to a terminal change was lost, the user is told to check the list: it is read again. */
+  const checkLost = async (flow: Flow, code: string): Promise<void> => {
+    if (!LOST_ANSWERS.has(code)) return;
+    setSelections({});
+    await refreshTerminal(flow);
   };
 
   /** An offline change (update from a file, remove) in `flow`: started, or its code told. */
@@ -326,8 +370,7 @@ export function useAgentExtensions(asks: Asks, owner: string) {
     const code = failureCode(reply);
     if (code !== undefined) {
       asksRef.current.failure(code);
-      // The list says what still runs there, and offers to unlock it.
-      if (code === 'TERMINAL_STILL_RUNNING') await refreshTerminal(flow);
+      if ('environmentId' in command) await checkLost(flow, code);
     } else if (reply.ok && isOperation(reply.data)) {
       if ('environmentId' in command) environmentOf.current.set(reply.data.operationId, command.environmentId);
       start(reply.data, { ...flow.sender, request: flow.request, retried: false });
@@ -349,7 +392,12 @@ export function useAgentExtensions(asks: Asks, owner: string) {
   const confirmTerminal = (flow: Flow, change: TerminalAsk): Promise<boolean> =>
     flow.ask(() => asksRef.current.confirmTerminal(change));
   const confirmTerminalInstall = (flow: Flow, location: string, source: ExtensionSource): Promise<boolean> =>
-    confirmTerminal(flow, { kind: 'install', location, subject: subjectOf(source) });
+    confirmTerminal(flow, {
+      kind: 'install',
+      location,
+      subject: subjectOf(source),
+      ...(source.kind !== 'file' && source.indexUrl ? { index: shownAddress(source.indexUrl) } : {}),
+    });
 
   const actions = {
     install: (source: ExtensionSource) => runFlow(() => sendOnline(startFlow(true), { action: 'install', source })),
@@ -361,13 +409,18 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         if (!id || !(await confirmTerminalInstall(flow, location, source))) return;
         await sendOnline(flow, { action: 'terminal_install', environment: { id, location }, source });
       }),
-    /** Remove an extension from a terminal CLI environment, after the user confirmed it. */
-    terminalRemove: (environment: TerminalCliEnvironment, name: string) =>
+    /** Remove an extension from a terminal CLI environment, after the user confirmed it: aelix removes its package. */
+    terminalRemove: (environment: TerminalCliEnvironment, extension: TerminalCliExtension) =>
       runFlow(async () => {
         const flow = startFlow(true);
-        if (!environment.id) return;
-        if (!(await confirmTerminal(flow, { kind: 'remove', location: environment.location, subject: name }))) return;
-        await sendChange(flow, { action: 'terminal_remove', environmentId: environment.id, name, confirmed: true });
+        const { id, location } = environment;
+        const { name, distribution } = extension;
+        const others = environment.extensions
+          .filter((other) => other.distribution === distribution && other.name !== name)
+          .map((other) => other.name);
+        const removes = { package: distribution, others };
+        if (!id || !(await confirmTerminal(flow, { kind: 'remove', location, subject: name, removes }))) return;
+        await sendChange(flow, { action: 'terminal_remove', environmentId: id, name, confirmed: true });
       }),
     /**
      * Read which extensions a terminal CLI turns on: only when the user asks, after confirming,
@@ -396,15 +449,18 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         });
       }),
     /**
-     * Let a held environment take changes again: `processes` names what still runs there, for
-     * the confirmation. The answer is the list as it is then.
+     * Let a held environment take changes again. What runs there may have ended since the list
+     * was read: it is read again first, and without anything left there is nothing to ask. Only
+     * the lock the user is shown is released, and the answer is the list as it is then.
      */
-    terminalRelease: (environment: TerminalCliEnvironment, processes: string) =>
+    terminalRelease: ({ location }: TerminalCliEnvironment) =>
       runFlow(async () => {
         const flow = startFlow(true);
-        const { id, location } = environment;
-        if (!id || !(await confirmTerminal(flow, { kind: 'release', location, subject: processes }))) return;
-        const reply = await flow.answer(send({ action: 'terminal_release', environmentId: id, confirmed: true }, flow));
+        const listing = await refreshTerminal(flow);
+        const held = listing?.environments.find((environment) => environment.location === location)?.heldBy;
+        if (!held) return;
+        if (!(await confirmTerminal(flow, { kind: 'release', location, processes: held.processes }))) return;
+        const reply = await flow.answer(send({ action: 'terminal_release', lock: held.lock, confirmed: true }, flow));
         if (reply === 'declined') return;
         if (reply.ok) setTerminal({ data: reply.data as TerminalCliListing, loading: false });
         else asksRef.current.failure(failureCode(reply) ?? 'UNKNOWN');
@@ -509,7 +565,12 @@ export function useAgentExtensions(asks: Asks, owner: string) {
         const flow = startFlow();
         applySettings(await flow.answer(send({ action: 'clear_proxy_credentials' }, flow)));
       }),
-    refreshTerminal: () => runFlow(() => refreshTerminal(startFlow())),
+    /** The user reads the terminal list again: what was read of on and off before goes with the old list. */
+    refreshTerminal: () =>
+      runFlow(async () => {
+        setSelections({});
+        await refreshTerminal(startFlow());
+      }),
     cancel,
     dismiss,
   };

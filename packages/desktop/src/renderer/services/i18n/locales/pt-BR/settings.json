@@ -705,6 +705,9 @@
           "state": "Isso executa a CLI do terminal (aelix) e as extensões instaladas nela para ler o estado. O código dessas extensões é executado, como ao iniciar o aelix no seu terminal. Apenas abrir esta tela nunca executa nada.",
           "release": "Ele ainda pode estar alterando arquivos aqui. Se você desbloquear e fizer outra alteração agora, as duas podem se misturar, e este aelix pode parar de funcionar. O Studio não encerra o processo."
         },
+        "shared": "O ajuste é compartilhado: a partir do próximo início, vale para todo aelix do terminal que usa as mesmas configurações, não só para este.",
+        "package": "O aelix remove o pacote {{package}} inteiro.",
+        "alsoRemoved": "Estas extensões estão no mesmo pacote e são removidas com ele: {{extensions}}",
         "noUndo": "Este ambiente não pertence ao Studio: ele não pode verificar nem desfazer a alteração ali."
       },
       "result": {
@@ -713,6 +716,12 @@
           "terminal_remove": "Removido.",
           "terminal_set_enabled": "Salvo. Vale a partir do próximo início do aelix.",
           "terminal_state": "Lido. A lista abaixo mostra o que este aelix ativa."
+        },
+        "check": {
+          "terminal_install": "Instalado, mas precisa ser verificado: veja abaixo.",
+          "terminal_remove": "Removido, mas precisa ser verificado: veja abaixo.",
+          "terminal_set_enabled": "Salvo, mas precisa ser verificado: veja abaixo.",
+          "terminal_state": "Lido, mas precisa ser verificado: veja abaixo."
         },
         "manifestUnbound": "Instalado, mas o aelix não vinculou o manifesto do plugin ou recusou carregá-lo: pode carregar apenas o código, ou nada.",
         "cliBroken": "Este aelix não inicia mais após a alteração. Confira as mudanças abaixo e corrija no terminal, por exemplo com `uv tool install --reinstall aelix` ou `pipx reinstall aelix`.",
@@ -739,6 +748,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "Não dá para ter certeza de qual extensão o aelix removeria, então nada foi removido. Remova-a no terminal com aelix extension remove.",
         "BUNDLE_OVERLAP": "Este pacote substituiria arquivos do próprio aelix, então não foi instalado.",
+        "BUNDLE_VERSION_CONFLICT": "Esta extensão precisa de uma versão do aelix diferente da que está neste ambiente, então não foi instalada. Se precisar de uma mais recente, atualize o aelix no terminal, por exemplo com `uv tool upgrade aelix` ou `pipx upgrade aelix`.",
         "INVALID_INPUT": "Alguns valores não são válidos, ou este é um pacote do próprio aelix. Atualize o próprio aelix no terminal.",
         "REQUEST_MISMATCH": "O resultado não é o que foi pedido. O que já mudou permanece neste ambiente.",
         "SHARED_DISTRIBUTION_FILES": "Esta extensão registra como seus arquivos do próprio aelix. Removê-la também os apagaria, então ela não foi removida.",
@@ -823,6 +833,7 @@
       "CONFIRMATION_REQUIRED": "A alteração não foi confirmada, então nada foi executado.",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "Este ambiente do terminal não pode ser alterado agora: ele não é mais encontrado como antes ou pertence ao Studio. Atualize a lista.",
       "SELECTIONS_UNSUPPORTED": "Este aelix não consegue informar nem alterar quais extensões estão ativadas. Atualize o aelix (0.1.0 ou mais recente) e tente novamente.",
+      "SELECTIONS_NOT_ANSWERED": "Este aelix terminou antes de responder; nada foi alterado. Uma das extensões dele pode ser a causa, ou ele é anterior à versão 0.1.0. Inicie o aelix no terminal para ver o motivo.",
       "SELECTION_REFUSED": "O aelix recusou alterar esta extensão.",
       "SELECTION_NOT_CONFIRMED": "A alteração foi enviada, mas não pôde ser confirmada. Pode estar salva: veja o estado novamente.",
       "TERMINAL_STILL_RUNNING": "Algo que uma instalação ou remoção anterior iniciou neste ambiente ainda está em execução. Espere terminar ou desbloqueie o ambiente na lista.",

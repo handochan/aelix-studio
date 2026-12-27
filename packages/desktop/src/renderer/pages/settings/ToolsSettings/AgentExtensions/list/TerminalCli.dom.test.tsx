@@ -51,7 +51,8 @@ import OperationView from '../dialogs/OperationView';
 import AgentExtensionsSettings from '../index';
 import { failureKey, operationFailureKey, TERMINAL_TEXTS } from '../messages';
 import { resetShownOperation } from '../state/operation';
-import { repositoryName } from '../state/secrets';
+import { shownAddress } from '../state/secrets';
+import { HELD_INTERVAL_MS } from '../state/useAgentExtensions';
 
 // The screen answers through several async steps and dialog animations: room for a loaded runner.
 configure({ asyncUtilTimeout: 8000 });
@@ -60,6 +61,7 @@ const LONG = process.env.CI ? 60_000 : 30_000;
 const T = 'settings.agentExtensions.terminal';
 const ID = 'e'.repeat(32);
 const LOCATION = '~/.local/share/uv/tools/aelix';
+const LOCK = 'lock-1';
 
 const environment = (extra: Partial<TerminalCliEnvironment> = {}): TerminalCliEnvironment => ({
   status: 'listed',
@@ -84,6 +86,11 @@ const row = (key: string, label: string, extra: Partial<TerminalSelection> = {})
   ...extra,
 });
 
+/** Another aelix of the same user, which can be changed as well: the second one listed. */
+const OTHER = { id: 'f'.repeat(32), location: '~/Library/Application Support/pipx/venvs/aelix' };
+const other = (extra: Partial<TerminalCliEnvironment> = {}): TerminalCliEnvironment =>
+  environment({ ...OTHER, foundBy: ['pipx'], launchers: [], ...extra });
+
 /** How a change ends: its last phase (with a code after a colon) and what else the operation says then. */
 type End = { phase: string; terminal?: TerminalChangeResult } & Partial<Pick<ExtensionOperation, 'detail' | 'output'>>;
 
@@ -93,6 +100,8 @@ let host: {
   extensions: ExtensionEntry[];
   /** How the changes asked for end, in order; or a code that refuses one at once. */
   ends: (End | { code: string })[];
+  /** A change goes on until this is called. */
+  hold?: Promise<void>;
   requests: StudioExtensionsRequest[];
 };
 
@@ -130,10 +139,15 @@ function fakeHelper(): void {
         });
       if (action === 'list_terminal') return reply({ ok: true, data: host.listing });
       if (action === 'terminal_release') {
-        host.listing = { ...host.listing, environments: [environment()] };
+        // As the helper does it: only the lock that is named goes.
+        const environments = host.listing.environments.map(({ heldBy, ...rest }) =>
+          heldBy && heldBy.lock !== command.lock ? { ...rest, heldBy } : rest
+        );
+        host.listing = { ...host.listing, environments };
         return reply({ ok: true, data: host.listing });
       }
       if (action === 'poll') {
+        await host.hold;
         const { end, action: started } = running.get(command.operationId)!;
         const [phase, code] = end.phase.split(':');
         return reply({
@@ -183,14 +197,17 @@ const close = async (): Promise<void> => {
   fireEvent.click(await screen.findByTestId('operation-close'));
   await waitFor(() => expect(screen.queryByTestId('operation-close')).toBeNull());
 };
-/** Read the state of the first environment, which turns the given rows on or off. */
-const readState = async (selections: TerminalSelection[]): Promise<void> => {
-  host.ends.push({ phase: 'completed', terminal: { environmentId: ID, changes: [], selections } });
-  fireEvent.click(screen.getAllByTestId('terminal-check-state')[0]);
+/** Read the state of an environment, the first one unless told, which turns the given rows on or off. */
+const readState = async (selections: TerminalSelection[], index = 0): Promise<void> => {
+  const environmentId = host.listing.environments[index].id ?? '';
+  host.ends.push({ phase: 'completed', terminal: { environmentId, changes: [], selections } });
+  fireEvent.click(screen.getAllByTestId('terminal-check-state')[index]);
   await answer(true);
   await ended();
   await close();
 };
+/** The part of the screen for the environment at `index`. */
+const listed = (index: number): HTMLElement => screen.getAllByTestId('terminal-environment')[index];
 
 beforeEach(() => {
   resetShownOperation();
@@ -220,10 +237,11 @@ describe('opening the screen', () => {
   it('runs nothing of the terminal CLI, and offers changes only where Studio can make them', async () => {
     host.listing.environments.push(
       environment({ status: 'not_a_venv', id: undefined, location: '/usr/bin/python3', extensions: [] }),
-      environment({ status: 'no_cli', id: undefined, location: '~/.local/pipx/venvs/other', extensions: [] })
+      environment({ status: 'no_cli', id: undefined, location: '~/.local/pipx/venvs/other', extensions: [] }),
+      environment({ status: 'unreadable', id: undefined, location: '~/.local/share/uv/tools/x', extensions: [] })
     );
     await open();
-    const [listed, outside, without] = screen.getAllByTestId('terminal-environment');
+    const [listed, outside, without, unreadable] = screen.getAllByTestId('terminal-environment');
     for (const action of ['terminal-check-state', 'terminal-install', 'terminal-remove']) {
       expect(within(listed).getByTestId(action)).toBeEnabled();
       expect(within(outside).queryByTestId(action)).toBeNull();
@@ -232,6 +250,8 @@ describe('opening the screen', () => {
     expect(within(listed).queryByTestId('terminal-unmanaged')).toBeNull();
     expect(within(outside).getByTestId('terminal-unmanaged')).toHaveTextContent(`${T}.unmanaged`);
     expect(within(without).queryByTestId('terminal-unmanaged')).toBeNull();
+    // This one has an environment of its own: that is not why it cannot be changed.
+    expect(within(unreadable).queryByTestId('terminal-unmanaged')).toBeNull();
     await settle();
     expect(sent()).toEqual([]);
   });
@@ -263,12 +283,23 @@ describe('the state, and turning extensions off and on', () => {
       await settle();
       expect(sent()).toEqual([]);
 
-      await readState([row('k1', 'memory'), row('k2', 'guardrail', { refusal: 'built-in: stays on' })]);
+      await readState([
+        row('k1', 'memory', { identities: ['memory', 'aelix-memory'], problem: 'manifest: no such hook' }),
+        row('k2', 'guardrail', { refusal: 'built-in: stays on' }),
+        // Off by default, although nothing saved says so: what a run does counts, not the saved value.
+        row('k3', 'agents', { refusal: 'built-in: off', on: true, inForce: false }),
+      ]);
       expect(sent()).toEqual([{ action: 'terminal_state', environmentId: ID, confirmed: true }]);
-      const [memory, builtIn] = await screen.findAllByTestId('terminal-selection');
+      const [memory, builtIn, agents] = await screen.findAllByTestId('terminal-selection');
       expect(within(memory).getByRole('switch')).toBeEnabled();
+      // Its package, by which the list above names it, and the problem aelix reports.
+      expect(memory).toHaveTextContent('aelix-memory');
+      expect(memory).toHaveTextContent('manifest: no such hook');
       expect(within(builtIn).getByRole('switch')).toBeDisabled();
+      expect(within(builtIn).getByRole('switch')).toBeChecked();
       expect(builtIn).toHaveTextContent('built-in: stays on');
+      expect(within(agents).getByRole('switch')).toBeDisabled();
+      expect(within(agents).getByRole('switch')).not.toBeChecked();
     },
     LONG
   );
@@ -286,6 +317,8 @@ describe('the state, and turning extensions off and on', () => {
       const dialog = await asking();
       expect(dialog).toHaveTextContent(`${T}.confirm.body.${enabled ? 'enable' : 'disable'}`);
       expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.change`);
+      // aelix keeps on and off once for all of the user's environments.
+      expect(within(dialog).getByTestId('terminal-confirm-shared')).toHaveTextContent(`${T}.confirm.shared`);
       expect(within(dialog).getByText(`${T}.confirm.noUndo`)).toBeInTheDocument();
       expect(sent()).toHaveLength(1);
       await answer(true);
@@ -336,15 +369,64 @@ describe('the state, and turning extensions off and on', () => {
     },
     LONG
   );
+
+  it(
+    'shows no state another environment was read in once an extension was turned off: they share the setting',
+    async () => {
+      host.listing.environments.push(other());
+      await open();
+      await readState([row('k1', 'memory')], 1);
+      await readState([row('k1', 'memory')]);
+      expect(screen.getAllByTestId('terminal-selections')).toHaveLength(2);
+      const selections = [row('k1', 'memory', { on: false })];
+      host.ends.push({ phase: 'completed', terminal: { environmentId: ID, changes: [], selections } });
+      fireEvent.click(within(listed(0)).getByRole('switch', { name: 'memory' }));
+      await answer(true);
+      await ended();
+      await waitFor(() => expect(within(listed(1)).queryByTestId('terminal-selections')).toBeNull());
+      expect(within(listed(0)).getByRole('switch', { name: 'memory' })).not.toBeChecked();
+    },
+    LONG
+  );
+
+  it(
+    'shows no state from before the user read the list again',
+    async () => {
+      await open();
+      await readState([row('k1', 'memory')]);
+      // Removed in the terminal meanwhile.
+      host.listing = { ...host.listing, environments: [environment({ extensions: [] })] };
+      fireEvent.click(screen.getByTestId('terminal-refresh'));
+      await waitFor(() => expect(screen.queryByTestId('terminal-extension')).toBeNull());
+      expect(screen.queryByTestId('terminal-selections')).toBeNull();
+    },
+    LONG
+  );
+
+  it.each(['CONNECTION_LOST', 'UNAVAILABLE'])(
+    'reads the list again, and drops the state, when the answer to a change was lost (%s)',
+    async (code) => {
+      await open();
+      await readState([row('k1', 'memory')]);
+      const lists = () => host.requests.filter((request) => request.action === 'list_terminal').length;
+      const before = lists();
+      host.ends.push({ code });
+      fireEvent.click(screen.getByRole('switch', { name: 'memory' }));
+      await answer(true);
+      await waitFor(() => expect(screen.queryByTestId('terminal-selections')).toBeNull());
+      expect(Message.error).toHaveBeenCalledWith(failureKey(code));
+      expect(lists()).toBe(before + 1);
+    },
+    LONG
+  );
 });
 
 describe('an environment something still runs in', () => {
-  const held = {
-    heldBy: [
-      { pid: 4242, name: 'python' },
-      { pid: 4243, name: '' },
-    ],
-  };
+  const processes = [
+    { pid: 4242, name: 'python' },
+    { pid: 4243, name: '' },
+  ];
+  const held = { heldBy: { lock: LOCK, processes } };
 
   it(
     'names what runs, takes no change, and is unlocked only after a confirmation that names it too',
@@ -369,10 +451,61 @@ describe('an environment something still runs in', () => {
 
       fireEvent.click(within(listed).getByTestId('terminal-release'));
       await answer(true);
-      // The answer is the list as it is then.
+      // The answer is the list as it is then. Only the lock that was shown is released.
       await waitFor(() => expect(screen.queryByTestId('terminal-held')).toBeNull());
-      expect(sent()).toEqual([{ action: 'terminal_release', environmentId: ID, confirmed: true }]);
+      expect(sent()).toEqual([{ action: 'terminal_release', lock: LOCK, confirmed: true }]);
       expect(screen.getByTestId('terminal-install')).toBeEnabled();
+    },
+    LONG
+  );
+
+  it(
+    'asks about what runs there now, not about what the list said before',
+    async () => {
+      host.listing.environments = [environment(held)];
+      await open();
+      const later = { lock: 'lock-2', processes: [{ pid: 5151, name: 'uv' }] };
+      host.listing = { ...host.listing, environments: [environment({ heldBy: later })] };
+      fireEvent.click(screen.getByTestId('terminal-release'));
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent('uv (5151)');
+      expect(dialog).not.toHaveTextContent('python (4242)');
+      await answer(true);
+      await waitFor(() => expect(screen.queryByTestId('terminal-held')).toBeNull());
+      expect(sent()).toEqual([{ action: 'terminal_release', lock: 'lock-2', confirmed: true }]);
+    },
+    LONG
+  );
+
+  it(
+    'asks nothing when all of it has ended meanwhile, and shows the environment unlocked',
+    async () => {
+      host.listing.environments = [environment(held)];
+      await open();
+      host.listing = { ...host.listing, environments: [environment()] };
+      fireEvent.click(screen.getByTestId('terminal-release'));
+      await waitFor(() => expect(screen.queryByTestId('terminal-held')).toBeNull());
+      await settle();
+      expect(document.querySelector('[data-testid="terminal-confirm"][data-open="true"]')).toBeNull();
+      expect(sent()).toEqual([]);
+    },
+    LONG
+  );
+
+  it(
+    'shows it unlocked by itself once nothing runs there any more, and then reads no more',
+    async () => {
+      host.listing.environments = [environment(held)];
+      await open();
+      const lists = () => host.requests.filter((request) => request.action === 'list_terminal').length;
+      const before = lists();
+      host.listing = { ...host.listing, environments: [environment()] };
+      await waitFor(() => expect(screen.queryByTestId('terminal-held')).toBeNull(), {
+        timeout: HELD_INTERVAL_MS + 8000,
+      });
+      expect(screen.getByTestId('terminal-install')).toBeEnabled();
+      await act(() => new Promise((resolve) => setTimeout(resolve, HELD_INTERVAL_MS + 500)));
+      expect(lists()).toBe(before + 1);
     },
     LONG
   );
@@ -381,12 +514,33 @@ describe('an environment something still runs in', () => {
     'shows what holds it when a change is refused for that',
     async () => {
       await open();
-      host.ends.push({ code: 'TERMINAL_STILL_RUNNING' });
+      host.ends.push({ phase: 'failed:TERMINAL_STILL_RUNNING' });
       host.listing = { ...host.listing, environments: [environment(held)] };
       fireEvent.click(screen.getByTestId('terminal-remove'));
       await answer(true);
+      expect(within(await ended()).getByTestId('operation-failure')).toHaveTextContent(
+        failureKey('TERMINAL_STILL_RUNNING')
+      );
       expect(await screen.findByTestId('terminal-held')).toBeInTheDocument();
-      expect(Message.error).toHaveBeenCalledWith(failureKey('TERMINAL_STILL_RUNNING'));
+    },
+    LONG
+  );
+
+  it(
+    'takes no change in any environment while one runs',
+    async () => {
+      let end = () => {};
+      host.hold = new Promise((resolve) => (end = resolve));
+      host.listing.environments.push(other());
+      await open();
+      fireEvent.click(within(listed(0)).getByTestId('terminal-check-state'));
+      await answer(true);
+      await screen.findByTestId('operation-cancel');
+      for (const action of ['terminal-check-state', 'terminal-install', 'terminal-remove'])
+        for (const button of screen.getAllByTestId(action)) expect(button).toBeDisabled();
+      end();
+      await ended();
+      expect(within(listed(1)).getByTestId('terminal-install')).toBeEnabled();
     },
     LONG
   );
@@ -397,6 +551,153 @@ describe('installing and removing', () => {
     fireEvent.change(await screen.findByTestId('install-name'), { target: { value: name } });
     fireEvent.click(screen.getByTestId('install-submit'));
   };
+  /** Choose the wheel on the file tab, and install it. */
+  const chooseWheel = async (): Promise<void> => {
+    fireEvent.click(await screen.findByText('settings.agentExtensions.install.tabs.file'));
+    fireEvent.click(await screen.findByTestId('install-pick-wheel'));
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('install-submit'));
+  };
+  const WHEEL = 'aelix_notes-1.0-py3-none-any.whl';
+
+  it.each<{
+    what: string;
+    press: (there: HTMLElement) => void | Promise<void>;
+    body: string;
+    subject?: string;
+    sends: Record<string, unknown>;
+  }>([
+    {
+      what: 'a state read',
+      press: (there) => void fireEvent.click(within(there).getByTestId('terminal-check-state')),
+      body: 'state',
+      sends: { action: 'terminal_state' },
+    },
+    {
+      what: 'turning an extension off',
+      press: (there) => void fireEvent.click(within(there).getByRole('switch', { name: 'calendar' })),
+      body: 'disable',
+      subject: 'calendar',
+      sends: { action: 'terminal_set_enabled', key: 'k9', enabled: false },
+    },
+    {
+      what: 'a removal',
+      press: (there) => void fireEvent.click(within(there).getByTestId('terminal-remove')),
+      body: 'remove',
+      subject: 'calendar',
+      sends: { action: 'terminal_remove', name: 'calendar' },
+    },
+    {
+      what: 'an install of a wheel',
+      press: async (there) => {
+        fireEvent.click(within(there).getByTestId('terminal-install'));
+        expect(await screen.findByTestId('install-terminal-location')).toHaveTextContent(OTHER.location);
+        await chooseWheel();
+      },
+      body: 'install',
+      subject: WHEEL,
+      sends: { action: 'terminal_install', source: { kind: 'file', path: `/host/wheels/${WHEEL}` } },
+    },
+  ])(
+    'asks about $what where it was pressed, by name and place, and sends it there',
+    async ({ press, body, subject, sends }) => {
+      const calendar = { name: 'calendar', distribution: 'aelix-calendar', version: '2.0', reference: 'c:setup' };
+      host.listing.environments.push(other({ extensions: [calendar] }));
+      await open();
+      if (body === 'disable') await readState([row('k9', 'calendar')], 1);
+      const before = sent().length;
+      await press(listed(1));
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent(`${T}.confirm.title.${body}`);
+      expect(dialog).toHaveTextContent(`${T}.confirm.body.${body} ${JSON.stringify({ subject: subject ?? '' })}`);
+      expect(within(dialog).getByTestId('terminal-confirm-location').textContent).toBe(OTHER.location);
+      // Studio cannot undo what changes something there; reading changes nothing.
+      expect(within(dialog).queryByText(`${T}.confirm.noUndo`) !== null).toBe(body !== 'state');
+      expect(sent()).toHaveLength(before);
+      await answer(true);
+      await waitFor(() => expect(sent()).toHaveLength(before + 1));
+      expect(sent().at(-1)).toEqual({ ...sends, environmentId: OTHER.id, confirmed: true });
+    },
+    LONG
+  );
+
+  it(
+    'takes the second click of a double click for no answer, on a button and beside the dialog',
+    async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await chooseWheel();
+      const dialog = await asking();
+      const go = within(dialog).getByText(`${T}.confirm.ok.install`, { selector: 'button span' });
+      // A browser counts the clicks: this one belongs to the press that opened the question.
+      fireEvent.click(go, { detail: 2 });
+      fireEvent.mouseDown(dialog, { detail: 2 });
+      fireEvent.click(dialog, { detail: 2 });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+      expect(dialog.dataset.open).toBe('true');
+      expect(sent()).toEqual([]);
+      fireEvent.click(go, { detail: 1 });
+      // Nor does a double click on that answer stop what it started.
+      fireEvent.click(await screen.findByTestId('operation-cancel'), { detail: 2 });
+      await ended();
+      expect(sent()).toHaveLength(1);
+      expect(host.requests.some((request) => request.action === 'cancel')).toBe(false);
+    },
+    LONG
+  );
+
+  it(
+    'names the package a removal takes away, and the other extensions that go with it',
+    async () => {
+      const [memory] = environment().extensions;
+      host.listing.environments = [
+        environment({
+          extensions: [memory, { ...memory, name: 'notes' }, { ...memory, name: 'web', distribution: 'aelix-web' }],
+        }),
+      ];
+      await open();
+      fireEvent.click(screen.getAllByTestId('terminal-remove')[0]);
+      const removes = within(await asking()).getByTestId('terminal-confirm-removes');
+      expect(removes).toHaveTextContent(`${T}.confirm.package {"package":"aelix-memory"}`);
+      expect(removes).toHaveTextContent(`${T}.confirm.alsoRemoved {"extensions":"notes"}`);
+      await answer(false);
+      await settle();
+      // Alone in its package: nothing else goes.
+      fireEvent.click(screen.getAllByTestId('terminal-remove')[2]);
+      await waitFor(() => expect(screen.getByTestId('terminal-confirm-removes')).toHaveTextContent('aelix-web'));
+      expect(screen.getByTestId('terminal-confirm-removes')).not.toHaveTextContent('alsoRemoved');
+    },
+    LONG
+  );
+
+  it(
+    'names the package index that was typed, without a user part',
+    async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      fireEvent.change(await screen.findByLabelText('settings.agentExtensions.install.indexUrl'), {
+        target: { value: 'https://ops:s3cret@pkgs.example/simple' },
+      });
+      await typeName('aelix-notes');
+      const dialog = await asking();
+      expect(within(dialog).getByTestId('terminal-confirm-index')).toHaveTextContent('https://pkgs.example/simple');
+      expect(document.body.textContent).not.toContain('s3cret');
+    },
+    LONG
+  );
+
+  it(
+    'keeps what was asked on the dialog while it closes',
+    async () => {
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-remove'));
+      const dialog = await asking();
+      await answer(false);
+      expect(dialog).toHaveTextContent(`${T}.confirm.title.remove`);
+      expect(dialog).not.toHaveTextContent(`${T}.confirm.title.install`);
+    },
+    LONG
+  );
 
   it(
     'installs into the environment chosen, after naming it, the package and what runs',
@@ -576,13 +877,23 @@ describe('how a terminal change is told', () => {
   const show = (extra: Partial<ExtensionOperation>) =>
     render(<OperationView operation={operation(extra)} onCancel={vi.fn()} onClose={vi.fn()} />);
 
-  it('is no plain success while something of it is in doubt', () => {
-    show({
-      phase: 'completed',
-      terminal: { environmentId: ID, exitCode: 0, changes: [], unverified: ['PROCESSES_REMAINING'] },
-    });
-    expect(screen.getByTestId('terminal-result-done')).not.toHaveClass('arco-alert-success');
-    expect(screen.getByTestId('terminal-result-unverified')).toHaveClass('arco-alert-warning');
+  it('is a success, with every stage done, when nothing of it is in doubt', () => {
+    show({ phase: 'completed', terminal: { environmentId: ID, exitCode: 0, changes: [], cliStarts: true } });
+    expect(screen.getByTestId('terminal-result-done')).toHaveClass('arco-alert-success');
+    expect(screen.getByTestId('terminal-result-done')).toHaveTextContent(`${T}.result.done.terminal_install`);
+    expect(screen.getByTestId('operation-steps')).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<TerminalChangeResult>, string]>([
+    ['something could not be established', { unverified: ['HEALTH_NOT_CHECKED'] }, 'terminal-result-unverified'],
+    ['aelix may not load it (exit code 3)', { exitCode: 3, cliStarts: true }, 'terminal-result-unbound'],
+    ['aelix does not start any more', { exitCode: 0, cliStarts: false }, 'terminal-result-broken'],
+  ])('is told as something to check, with no stages done, when %s', (_what, extra, why) => {
+    show({ phase: 'completed', terminal: { environmentId: ID, changes: [], ...extra } });
+    expect(screen.getByTestId('terminal-result-done')).toHaveClass('arco-alert-warning');
+    expect(screen.getByTestId('terminal-result-done')).toHaveTextContent(`${T}.result.check.terminal_install`);
+    expect(screen.getByTestId(why)).toBeInTheDocument();
+    expect(screen.queryByTestId('operation-steps')).toBeNull();
   });
 
   it('says what an installer left holds the environment, and what an extension left does not', () => {
@@ -597,7 +908,7 @@ describe('how a terminal change is told', () => {
     expect(screen.getByTestId('terminal-result-unverified')).toHaveTextContent('node (4242)');
     cleanup();
     // One that left its process group shows no name.
-    show({ phase: 'completed', action: 'terminal_install', terminal: { ...terminal, processes: [] } });
+    show({ phase: 'completed', action: 'terminal_install', terminal: { ...terminal, processes: [], held: true } });
     expect(screen.getByTestId('terminal-result-unverified')).toHaveTextContent(
       `${T}.result.unverified.PROCESSES_REMAINING`
     );
@@ -619,12 +930,39 @@ describe('how a terminal change is told', () => {
     expect(screen.queryByText('settings.agentExtensions.progress.cancelled')).toBeNull();
   });
 
+  it.each<[string, Partial<ExtensionOperation>]>([
+    ['an install before its installer ran', {}],
+    ['a state read', { action: 'terminal_state' }],
+    // What an extension left running is told, and still nothing was changed.
+    [
+      'a switch before it was sent',
+      {
+        action: 'terminal_set_enabled',
+        terminal: { environmentId: ID, changes: [], processes: [], unverified: ['PROCESSES_REMAINING'] },
+      },
+    ],
+  ])('says that nothing was changed when %s was stopped', (_what, extra) => {
+    show({ phase: 'cancelled', code: 'CANCELLED', ...extra });
+    expect(screen.getByText('settings.agentExtensions.progress.cancelled')).toBeInTheDocument();
+    expect(screen.queryByText(`${T}.result.cancelled`)).toBeNull();
+  });
+
   it('uses its own text where the general one speaks of Studio’s runtime', () => {
     const terminal: TerminalChangeResult = { environmentId: ID, changes: [] };
     const result = { terminal };
     expect(operationFailureKey(operation({ code: 'REQUEST_MISMATCH', ...result }))).toBe(
       `${T}.errors.REQUEST_MISMATCH`
     );
+    // It is the aelix there that is too old, not a library of Studio.
+    expect(operationFailureKey(operation({ code: 'BUNDLE_VERSION_CONFLICT' }))).toBe(
+      `${T}.errors.BUNDLE_VERSION_CONFLICT`
+    );
+    // Gone, as the helper says with a reason; or a change Studio no longer knows.
+    const gone = { action: 'terminal_set_enabled' as const, code: 'NOT_FOUND' as const };
+    expect(operationFailureKey(operation({ ...gone, detail: ['the extension is no longer in that CLI'] }))).toBe(
+      `${T}.errors.EXTENSION_GONE`
+    );
+    expect(operationFailureKey(operation(gone))).toBe(failureKey('NOT_FOUND'));
     // Refused before the install, startup code is told as for Studio; found after it, it is there.
     expect(operationFailureKey(operation({ code: 'STARTUP_CODE' }))).toBe(failureKey('STARTUP_CODE'));
     expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...result }))).toBe(`${T}.errors.STARTUP_CODE`);
@@ -658,7 +996,7 @@ describe('how a terminal change is told', () => {
   });
 });
 
-describe('naming a repository in a confirmation', () => {
+describe('naming a repository or an index in a confirmation', () => {
   it.each([
     ['https://git.example/owner/pack.git', 'https://git.example/owner/pack.git'],
     ['https://git.example/owner/pack.git@v1.2', 'https://git.example/owner/pack.git@v1.2'],
@@ -667,8 +1005,9 @@ describe('naming a repository in a confirmation', () => {
     ['git@git.example:owner/pack.git', 'pack.git'],
     ['https://ops@s3cret@git.example/pack.git', 'https://git.example/pack.git'],
     ['https://git.example/x@s3cret@v1', 'v1'],
+    ['https://pkgs.example/simple/?token=s3cret', 'https://pkgs.example/simple/'],
   ])('shows %s as %s', (url, shown) => {
-    expect(repositoryName(url)).toBe(shown);
-    expect(repositoryName(url)).not.toContain('s3cret');
+    expect(shownAddress(url)).toBe(shown);
+    expect(shownAddress(url)).not.toContain('s3cret');
   });
 });

@@ -26,11 +26,15 @@ export const withoutUserPart = (url: string): string => {
 };
 
 /**
- * A repository as a confirmation names it, without a user part. An `@ref` after its path stays
- * (`https://host/owner/repo.git@v1`); an address written another way shows its last name only.
+ * A repository or a package index as a confirmation names it, without a user part, a query or a
+ * fragment. An `@ref` after its path stays (`https://host/owner/repo.git@v1`); an address written
+ * another way shows its last name only.
  */
-export const repositoryName = (url: string): string => {
-  const stripped = url.trim().replace(USER_PART, '$1');
+export const shownAddress = (url: string): string => {
+  const stripped = url
+    .trim()
+    .replace(USER_PART, '$1')
+    .replace(/[?#][\s\S]*$/, '');
   return /^[^:/?#@]*:\/\/[^/?#@]+\/[^@]*(?:@[^@]*)?$/.test(stripped)
     ? stripped
     : (stripped.split(/[/:@]/).findLast((part) => part !== '') ?? '');

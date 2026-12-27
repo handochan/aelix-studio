@@ -4,11 +4,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ExtensionEntry, StudioExtensionsReply, StudioExtensionsRequest } from '@aionui/web-host';
+import type {
+  ExtensionEntry,
+  ExtensionListing,
+  StudioExtensionsReply,
+  StudioExtensionsRequest,
+  TerminalCliListing,
+} from '@aionui/web-host';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetShownOperation } from './operation';
 import { useAgentExtensions, type Asks } from './useAgentExtensions';
+
+/** What both lists answer here: Studio's extensions, and the terminal's environments. */
+const LISTS: Partial<ExtensionListing & TerminalCliListing> = {
+  current: 'g1',
+  previous: null,
+  revision: 1,
+  extensions: [],
+  rollbackAvailable: false,
+  environments: [],
+};
 
 afterEach(() => {
   resetShownOperation();
@@ -32,7 +48,7 @@ describe('flows of the screen', () => {
               }
             : command.action === 'install'
               ? { operationId: 'op-1', action: 'install', phase: 'switched' }
-              : { current: 'g1', previous: null, revision: 1, extensions: [], rollbackAvailable: false };
+              : LISTS;
         return { ok: true, data, transport: 'insecure' } as unknown as StudioExtensionsReply;
       }),
     };
@@ -85,7 +101,7 @@ describe('flows of the screen', () => {
                 unreadable: false,
                 onlineInstallLocked: false,
               }
-            : { current: 'g1', previous: null, revision: 1, extensions: [], rollbackAvailable: false };
+            : LISTS;
         return { ok: true, data, transport: 'secure' } as unknown as StudioExtensionsReply;
       }),
     };
@@ -131,7 +147,7 @@ describe('flows of the screen', () => {
       window.__studioExtensions = {
         request: vi.fn(async (command: StudioExtensionsRequest): Promise<StudioExtensionsReply> => {
           requests.push(command);
-          let data: unknown = { current: 'g1', previous: null, revision: 1, extensions: [], rollbackAvailable: false };
+          let data: unknown = LISTS;
           if (command.action === 'get_settings')
             data = {
               settings: { onlineInstall: true, proxy: null, proxyAuthentication: false, privateGit: false },

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ExtensionOperation, TerminalProcess } from '@aionui/web-host';
+import type { ExtensionOperation, TerminalChangeResult, TerminalProcess } from '@aionui/web-host';
 
 /**
  * Every code the helper or its channel answers, mapped to the screen's own text. The helper's
@@ -71,6 +71,7 @@ const CODES = [
   'TERMINAL_GIT_SUBDIRECTORY',
   'TERMINAL_PRIVATE_GIT',
   'SELECTIONS_UNSUPPORTED',
+  'SELECTIONS_NOT_ANSWERED',
   'SELECTION_REFUSED',
   'SELECTION_NOT_CONFIRMED',
   // The channel's own answers.
@@ -107,25 +108,28 @@ export const KNOWN_CODES: readonly string[] = CODES;
 /**
  * The codes whose text above speaks of Studio's own runtime, where a change that fails leaves
  * nothing. In the user's terminal CLI (Studio #165) what a change did before it failed is
- * there, and what overlaps is a file of `aelix`: these have a text of their own there.
+ * there, and what overlaps, or has another version, is `aelix` itself: these have a text of
+ * their own there.
  */
 const TERMINAL_CODES = new Set([
   'AMBIGUOUS_NAME',
   'BUNDLE_OVERLAP',
+  'BUNDLE_VERSION_CONFLICT',
   'INVALID_INPUT',
   'REQUEST_MISMATCH',
   'SHARED_DISTRIBUTION_FILES',
 ]);
 
 /** The key of a terminal change's text, in place of the general one, by code and by action. */
-function terminalText({ action, code, terminal }: ExtensionOperation): string | undefined {
+function terminalText({ action, code, detail, terminal }: ExtensionOperation): string | undefined {
   if (!code) return undefined;
   if (TERMINAL_CODES.has(code)) return code;
   // Refused before the install, startup code is told as for Studio; found after it, it is there.
   if (code === 'STARTUP_CODE') return terminal ? code : undefined;
   // Reading the state saves nothing: only that the answer cannot be relied on.
   if (code === 'SELECTION_NOT_CONFIRMED') return action === 'terminal_state' ? 'STATE_NOT_CONFIRMED' : undefined;
-  if (code === 'NOT_FOUND') return action === 'terminal_set_enabled' ? 'EXTENSION_GONE' : undefined;
+  // The helper says so with a reason; without one it no longer knows the change (`useOperation`).
+  if (code === 'NOT_FOUND') return action === 'terminal_set_enabled' && detail ? 'EXTENSION_GONE' : undefined;
   return undefined;
 }
 
@@ -136,6 +140,14 @@ export const TERMINAL_TEXTS: readonly string[] = [
   'STATE_NOT_CONFIRMED',
   'EXTENSION_GONE',
 ];
+
+/**
+ * Whether something of a terminal change that ended well still needs a look: aelix did not load
+ * what was installed as it should (exit code 3), it no longer starts, or something could not be
+ * established. Such a change is not told as a success.
+ */
+export const needsChecking = (result: TerminalChangeResult | undefined): boolean =>
+  result?.exitCode === 3 || result?.cliStarts === false || (result?.unverified?.length ?? 0) > 0;
 
 /** Processes as a text names them: `python (1234)`; `unnamed` for those that show no name. */
 export const processNames = (processes: TerminalProcess[] | undefined, unnamed: string): string =>

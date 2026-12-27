@@ -77,8 +77,16 @@ test.describe('Agent Extensions: terminal CLI', () => {
     const install = page.locator('.arco-modal').filter({ has: page.getByTestId('install-submit') });
     await install.locator('.arco-tabs-header-title').last().click();
     await page.getByTestId('install-pick-wheel').click();
-    await expect(page.getByTestId('install-submit')).toBeEnabled();
-    await page.getByTestId('install-submit').click();
+    const submit = page.getByTestId('install-submit');
+    await expect(submit).toBeEnabled();
+    // A double click: the question opens under the pointer, and its second click must not answer it.
+    const { x, y, width, height } = (await submit.boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 4);
+    await expect(confirm).toBeVisible();
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(1000);
+    await expect(page.getByTestId('operation-view')).toHaveCount(0);
     await expect(confirm.getByTestId('terminal-confirm-location')).toHaveText('~/.local/share/uv/tools/aelix');
     await expect(confirm.getByTestId('terminal-confirm-runs')).toBeVisible();
     await takeScreenshot(page, 'agent-extensions/tc-aext-04/01-confirm-install.png');

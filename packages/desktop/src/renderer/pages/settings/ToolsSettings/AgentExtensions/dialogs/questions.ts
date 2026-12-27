@@ -4,9 +4,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ExtensionEntry, ProxyCredentials } from '@aionui/web-host';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ExtensionEntry, ProxyCredentials, TerminalProcess } from '@aionui/web-host';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { CredentialsReason } from './CredentialsPrompt';
+
+/**
+ * Given to every dialog that opens under the pointer of whoever pressed what led to it (spread on
+ * its `Modal`): the second click of a double click there answers nothing, on a button or on the
+ * mask around it. The dialog stays, and its next click counts. `detail` is the browser's count.
+ */
+export const firstClicksOnly = {
+  onClickCapture: (event: MouseEvent): void => {
+    if (event.detail > 1) event.stopPropagation();
+  },
+};
 
 /** What the credentials dialog gives back; undefined when the user stopped. */
 export type CredentialsAnswer = { credentials: ProxyCredentials; save: boolean } | undefined;
@@ -29,8 +40,14 @@ export type EntryQuestion = { id: number; entry: ExtensionEntry; answer: (yes: b
 export type TerminalAsk = {
   kind: 'install' | 'remove' | 'disable' | 'enable' | 'state' | 'release';
   location: string;
-  /** The extension, what is installed (a package, a wheel, a repository), or what still runs. */
+  /** The extension, or what is installed (a package, a wheel, a repository). */
   subject?: string;
+  /** Installing: the package index the user named, without a user part. */
+  index?: string;
+  /** Removing: the package aelix removes, and the other extensions in it, which go too. */
+  removes?: { package: string; others: string[] };
+  /** Unlocking: what still runs there. */
+  processes?: TerminalProcess[];
 };
 export type TerminalQuestion = { id: number; change: TerminalAsk; answer: (yes: boolean) => void };
 

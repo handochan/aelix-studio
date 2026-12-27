@@ -799,6 +799,55 @@ describe('the agent extensions screen', () => {
     expect(screen.getByTestId('settings-save').className).toContain('arco-btn-loading');
   });
 
+  it(
+    'takes the second click of a double click for no answer in any of its questions',
+    async () => {
+      host.transport = 'insecure';
+      (host.listing as ExtensionListing).extensions = [
+        { ...entry('pinned-one'), upgrade: 'pinned' } as ExtensionEntry,
+        { ...entry('legacy-one'), upgrade: 'confirmation_required' } as ExtensionEntry,
+      ];
+      render(<AgentExtensionsSettings />);
+      const upgrade = async (name: string): Promise<void> => {
+        const row = await screen.findByTestId(`agent-extension-${name}`);
+        fireEvent.click(within(row).getByTestId('agent-extension-upgrade'));
+      };
+      /** The button that answers the open question, after a second click on it and one beside its dialog. */
+      const twice = async (text: string): Promise<HTMLElement> => {
+        const button = await screen.findByText(`settings.agentExtensions.${text}`, { selector: 'button span' });
+        const beside = button.closest('.arco-modal-wrapper')!;
+        fireEvent.click(button, { detail: 2 });
+        fireEvent.mouseDown(beside, { detail: 2 });
+        fireEvent.click(beside, { detail: 2 });
+        await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+        return button;
+      };
+
+      await upgrade('pinned-one');
+      const other = await twice('upgrade.installOther');
+      expect(screen.queryByTestId('install-name')).toBeNull();
+      fireEvent.click(other);
+      expect(await screen.findByTestId('install-name')).toHaveValue('pinned-one');
+      fireEvent.click(screen.getByText('settings.agentExtensions.actions.cancel', { selector: 'button span' }));
+      await waitFor(() => expect(screen.queryByTestId('install-name')).toBeNull());
+
+      await upgrade('legacy-one');
+      const unpin = await twice('upgrade.unpinConfirm');
+      expect(sent('upgrade')).toEqual([]);
+      fireEvent.click(unpin);
+      await waitFor(() => expect(sent('upgrade')).toHaveLength(1));
+      fireEvent.click(await screen.findByTestId('operation-close'));
+
+      await typeProxyWithPassword();
+      fireEvent.click(screen.getByTestId('settings-save'));
+      const send = await twice('insecure.confirm');
+      expect(sent('set_settings')).toEqual([]);
+      fireEvent.click(send);
+      await waitFor(() => expect(sent('set_settings')).toHaveLength(1));
+    },
+    LONG
+  );
+
   it('warns about the channel until the first reply says it is secure', async () => {
     render(<AgentExtensionsSettings />);
     expect(screen.getByTestId('agent-extensions-insecure')).toBeInTheDocument();

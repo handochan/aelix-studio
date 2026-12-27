@@ -401,7 +401,8 @@ async function keepWheels(
   const check = await checkImport(
     target,
     files.map((name) => path.join(staged, name)),
-    cli
+    cli,
+    'that aelix'
   );
   if (check.target && CLI_DISTRIBUTIONS.has(check.target.name))
     throw new ExtensionFailure('INVALID_INPUT', ['the CLI itself is not installed or changed through this path']);

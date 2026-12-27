@@ -705,6 +705,9 @@
           "state": "Cela exécute la CLI du terminal (aelix) et les extensions qui y sont installées pour lire l'état. Le code de ces extensions s'exécute, comme au démarrage d'aelix dans votre terminal. Ouvrir cet écran seul n'exécute jamais rien.",
           "release": "Il modifie peut-être encore des fichiers ici. Si vous déverrouillez et modifiez autre chose maintenant, les deux peuvent se mélanger et cet aelix peut cesser de fonctionner. Studio n'arrête pas le processus."
         },
+        "shared": "Ce réglage est partagé : dès le prochain démarrage, il s'applique à tous les aelix du terminal qui utilisent les mêmes paramètres, pas seulement à celui-ci.",
+        "package": "aelix supprime le paquet {{package}} en entier.",
+        "alsoRemoved": "Ces extensions font partie du même paquet et disparaissent avec lui : {{extensions}}",
         "noUndo": "Cet environnement n'appartient pas à Studio : il ne peut ni vérifier ni annuler la modification."
       },
       "result": {
@@ -713,6 +716,12 @@
           "terminal_remove": "Supprimé.",
           "terminal_set_enabled": "Enregistré. Cela s'applique au prochain démarrage d'aelix.",
           "terminal_state": "Lu. La liste ci-dessous montre ce que cet aelix active."
+        },
+        "check": {
+          "terminal_install": "Installé, mais à vérifier : voir ci-dessous.",
+          "terminal_remove": "Supprimé, mais à vérifier : voir ci-dessous.",
+          "terminal_set_enabled": "Enregistré, mais à vérifier : voir ci-dessous.",
+          "terminal_state": "Lu, mais à vérifier : voir ci-dessous."
         },
         "manifestUnbound": "Installé, mais aelix n'a pas lié son manifeste de plugin ou a refusé de le charger : il peut ne charger que le code, ou rien.",
         "cliBroken": "Cet aelix ne démarre plus après la modification. Vérifiez les changements ci-dessous et réparez-le dans le terminal, par exemple avec `uv tool install --reinstall aelix` ou `pipx reinstall aelix`.",
@@ -739,6 +748,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "Impossible de savoir avec certitude quelle extension aelix supprimerait : rien n'a été supprimé. Supprimez-la dans le terminal avec aelix extension remove.",
         "BUNDLE_OVERLAP": "Ce paquet remplacerait des fichiers d'aelix lui-même : il n'a pas été installé.",
+        "BUNDLE_VERSION_CONFLICT": "Cette extension a besoin d'une autre version d'aelix que celle de cet environnement : elle n'a pas été installée. S'il en faut une plus récente, mettez à jour aelix dans le terminal, par exemple avec `uv tool upgrade aelix` ou `pipx upgrade aelix`.",
         "INVALID_INPUT": "Certaines valeurs ne sont pas valides, ou il s'agit d'un paquet d'aelix lui-même. Mettez à jour aelix lui-même dans le terminal.",
         "REQUEST_MISMATCH": "Le résultat n'est pas celui demandé. Ce qui a déjà changé reste dans cet environnement.",
         "SHARED_DISTRIBUTION_FILES": "Cette extension déclare comme siens des fichiers d'aelix lui-même. La supprimer les effacerait aussi : elle n'a pas été supprimée.",
@@ -823,6 +833,7 @@
       "CONFIRMATION_REQUIRED": "La modification n'a pas été confirmée, rien n'a donc été exécuté.",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "Cet environnement du terminal ne peut pas être modifié maintenant : il n'est plus trouvé tel qu'il était, ou il appartient à Studio. Actualisez la liste.",
       "SELECTIONS_UNSUPPORTED": "Cet aelix ne peut ni indiquer ni modifier quelles extensions sont activées. Mettez à jour aelix (0.1.0 ou plus récent) et réessayez.",
+      "SELECTIONS_NOT_ANSWERED": "Cet aelix s'est arrêté avant de répondre ; rien n'a été modifié. L'une de ses extensions en est peut-être la cause, ou il est antérieur à la version 0.1.0. Démarrez aelix dans le terminal pour voir pourquoi.",
       "SELECTION_REFUSED": "aelix a refusé de modifier cette extension.",
       "SELECTION_NOT_CONFIRMED": "La modification a été envoyée, mais n'a pas pu être confirmée. Elle est peut-être enregistrée : vérifiez à nouveau l'état.",
       "TERMINAL_STILL_RUNNING": "Quelque chose qu'une installation ou une suppression précédente a lancé dans cet environnement s'exécute encore. Attendez la fin, ou déverrouillez l'environnement dans la liste.",

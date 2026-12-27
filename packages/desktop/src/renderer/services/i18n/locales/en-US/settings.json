@@ -705,6 +705,9 @@
           "state": "This runs the terminal CLI (aelix) and the extensions installed in it to read the state. The code of those extensions runs, as when you start aelix in your terminal. Opening this screen alone never runs anything.",
           "release": "It may still be changing files here. If you unlock and change something else now, the two can mix, and this aelix may stop working. Studio does not stop the process."
         },
+        "shared": "The setting is shared: every terminal aelix that uses the same settings follows it from its next start, not only this one.",
+        "package": "aelix removes the whole package {{package}}.",
+        "alsoRemoved": "These extensions are in the same package and go with it: {{extensions}}",
         "noUndo": "Studio does not own this environment: it cannot check or undo the change there."
       },
       "result": {
@@ -713,6 +716,12 @@
           "terminal_remove": "Removed.",
           "terminal_set_enabled": "Saved. It applies the next time aelix starts.",
           "terminal_state": "Read. The list below shows what this aelix turns on."
+        },
+        "check": {
+          "terminal_install": "Installed, but it needs checking: see below.",
+          "terminal_remove": "Removed, but it needs checking: see below.",
+          "terminal_set_enabled": "Saved, but it needs checking: see below.",
+          "terminal_state": "Read, but it needs checking: see below."
         },
         "manifestUnbound": "Installed, but aelix did not bind its plugin manifest or refused to load it: it may load by code only, or not at all.",
         "cliBroken": "This aelix no longer starts after the change. Check the changes below and repair it in the terminal, for example with `uv tool install --reinstall aelix` or `pipx reinstall aelix`.",
@@ -739,6 +748,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "Studio cannot be sure which extension aelix would remove, so nothing was removed. Remove it in the terminal with aelix extension remove.",
         "BUNDLE_OVERLAP": "This package would replace files of aelix itself, so it was not installed.",
+        "BUNDLE_VERSION_CONFLICT": "This extension needs another version of aelix than the one in this environment, so it was not installed. If it needs a newer one, update aelix in the terminal, for example with `uv tool upgrade aelix` or `pipx upgrade aelix`.",
         "INVALID_INPUT": "Some values are not valid, or this is a package of aelix itself. Update aelix itself in the terminal.",
         "REQUEST_MISMATCH": "The result is not what was asked for. What was already changed stays in this environment.",
         "SHARED_DISTRIBUTION_FILES": "This extension lists files of aelix itself. Removing it would remove those too, so it was not removed.",
@@ -823,6 +833,7 @@
       "CONFIRMATION_REQUIRED": "The change was not confirmed, so nothing was run.",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "This terminal environment cannot be changed now: it is no longer found as it was, or it belongs to Studio. Refresh the list.",
       "SELECTIONS_UNSUPPORTED": "This aelix cannot report or change which extensions are on. Update aelix (0.1.0 or later) and try again.",
+      "SELECTIONS_NOT_ANSWERED": "This aelix ended before it answered; nothing was changed. One of its extensions may have stopped it, or it is older than 0.1.0. Start aelix in the terminal to see why.",
       "SELECTION_REFUSED": "aelix refused to change this extension.",
       "SELECTION_NOT_CONFIRMED": "The change was sent but could not be confirmed. It may be saved: check the state again.",
       "TERMINAL_STILL_RUNNING": "Something an earlier install or removal started in this environment is still running. Wait until it has ended, or unlock the environment in the list.",

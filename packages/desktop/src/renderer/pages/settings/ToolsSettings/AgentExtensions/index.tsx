@@ -23,11 +23,11 @@ import CredentialsPrompt from './dialogs/CredentialsPrompt';
 import InstallModal, { type InstallPreset } from './dialogs/InstallModal';
 import OperationView from './dialogs/OperationView';
 import TerminalConfirm from './dialogs/TerminalConfirm';
-import { useQuestions } from './dialogs/questions';
+import { firstClicksOnly, useQuestions } from './dialogs/questions';
 import InstallSettings from './InstallSettings';
 import ExtensionList from './list/ExtensionList';
 import TerminalSection from './list/TerminalSection';
-import { failureKey, processNames } from './messages';
+import { failureKey } from './messages';
 import { createFlow, runFlow } from './state/flow';
 import { forgetOwners, isCurrent, isFinished, sessionEpoch } from './state/operation';
 import { useAgentExtensions, type Asks } from './state/useAgentExtensions';
@@ -281,15 +281,10 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
           selections={selections}
           busy={busy}
           onInstall={(into) => setInstall({ tab: onlineAllowed ? 'index' : 'file', into })}
-          onRemove={(environment, name) => void actions.terminalRemove(environment, name)}
+          onRemove={(environment, extension) => void actions.terminalRemove(environment, extension)}
           onCheckState={(environment) => void actions.terminalState(environment)}
           onSetEnabled={(environment, row, enabled) => void actions.terminalSetEnabled(environment, row, enabled)}
-          onRelease={(environment) =>
-            void actions.terminalRelease(
-              environment,
-              processNames(environment.heldBy, t('settings.agentExtensions.terminal.unnamedProcess'))
-            )
-          }
+          onRelease={(environment) => void actions.terminalRelease(environment)}
         />
       </div>
 
@@ -330,6 +325,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         onDone={(result) => open.credentials?.answer(result)}
       />
       <Modal
+        {...firstClicksOnly}
         unmountOnExit
         visible={open.insecure !== undefined}
         title={t('settings.agentExtensions.insecure.title')}
@@ -344,6 +340,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         {t('settings.agentExtensions.insecure.body')}
       </Modal>
       <Modal
+        {...firstClicksOnly}
         unmountOnExit
         visible={open.unpin !== undefined}
         title={t('settings.agentExtensions.upgrade.unpinTitle')}
@@ -355,6 +352,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         {t('settings.agentExtensions.upgrade.unpinBody', { name: open.unpin?.entry.name ?? '' })}
       </Modal>
       <Modal
+        {...firstClicksOnly}
         unmountOnExit
         visible={open.pinned !== undefined}
         title={t('settings.agentExtensions.upgrade.pinnedTitle')}

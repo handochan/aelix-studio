@@ -705,6 +705,9 @@
           "state": "这会运行终端 CLI（aelix）以及其中已安装的扩展来读取状态。与在终端启动 aelix 时一样，这些扩展的代码会运行。仅打开此页面不会运行任何内容。",
           "release": "该进程可能仍在更改此处的文件。如果现在解锁并进行其他更改，两次更改可能混在一起，导致此 aelix 无法工作。Studio 不会结束该进程。"
         },
+        "shared": "此设置是共用的：不仅是此 aelix，使用相同设置的所有终端 aelix 都会从下次启动起生效。",
+        "package": "aelix 会移除整个软件包 {{package}}。",
+        "alsoRemoved": "同一软件包中的以下扩展也会一并移除：{{extensions}}",
         "noUndo": "此环境不属于 Studio：Studio 无法检查或撤销其中的更改。"
       },
       "result": {
@@ -713,6 +716,12 @@
           "terminal_remove": "已移除。",
           "terminal_set_enabled": "已保存。aelix 下次启动时生效。",
           "terminal_state": "已读取。下方列表为此 aelix 开启的扩展。"
+        },
+        "check": {
+          "terminal_install": "已安装，但需要检查：请看下方。",
+          "terminal_remove": "已移除，但需要检查：请看下方。",
+          "terminal_set_enabled": "已保存，但需要检查：请看下方。",
+          "terminal_state": "已读取，但需要检查：请看下方。"
         },
         "manifestUnbound": "已安装，但 aelix 未绑定其插件清单或拒绝加载：它可能只加载代码，也可能完全不加载。",
         "cliBroken": "更改后此 aelix 无法启动。请查看下方的更改并在终端中修复，例如使用 `uv tool install --reinstall aelix` 或 `pipx reinstall aelix`。",
@@ -739,6 +748,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "无法确定 aelix 会移除哪个扩展，因此没有移除任何内容。请在终端中使用 aelix extension remove 移除。",
         "BUNDLE_OVERLAP": "此软件包会覆盖 aelix 自身的文件，因此没有安装。",
+        "BUNDLE_VERSION_CONFLICT": "此扩展需要的 aelix 版本与此环境中的不同，因此没有安装。如果需要更新的版本，请在终端中更新 aelix，例如使用 `uv tool upgrade aelix` 或 `pipx upgrade aelix`。",
         "INVALID_INPUT": "某些值无效，或者这是 aelix 自身的软件包。请在终端中更新 aelix 自身。",
         "REQUEST_MISMATCH": "结果与请求不符。已经发生的更改会保留在此环境中。",
         "SHARED_DISTRIBUTION_FILES": "此扩展把 aelix 自身的文件记为自己的文件。移除它会一并删除这些文件，因此没有移除。",
@@ -823,6 +833,7 @@
       "CONFIRMATION_REQUIRED": "更改未经确认，因此未运行任何内容。",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "现在无法更改此终端环境：它已不再是原来的样子，或属于 Studio。请刷新列表。",
       "SELECTIONS_UNSUPPORTED": "此 aelix 无法报告或更改扩展的开关。请将 aelix 更新到 0.1.0 或更高版本后重试。",
+      "SELECTIONS_NOT_ANSWERED": "此 aelix 在响应前就结束了，没有任何更改。可能是某个扩展导致的，或者 aelix 版本低于 0.1.0。请在终端中启动 aelix 查看原因。",
       "SELECTION_REFUSED": "aelix 拒绝更改此扩展。",
       "SELECTION_NOT_CONFIRMED": "更改已发送，但无法确认。它可能已保存：请再次查看状态。",
       "TERMINAL_STILL_RUNNING": "之前的安装或移除在此环境中启动的进程仍在运行。请等待其结束，或在列表中解锁此环境。",

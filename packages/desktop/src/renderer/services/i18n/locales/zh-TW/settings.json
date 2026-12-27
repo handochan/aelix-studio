@@ -705,6 +705,9 @@
           "state": "這會執行終端機 CLI（aelix）以及其中已安裝的擴充功能來讀取狀態。與在終端機啟動 aelix 時一樣，這些擴充功能的程式碼會執行。僅開啟此頁面不會執行任何內容。",
           "release": "該程序可能仍在變更此處的檔案。如果現在解鎖並進行其他變更，兩次變更可能混在一起，導致此 aelix 無法運作。Studio 不會結束該程序。"
         },
+        "shared": "此設定是共用的：不只此 aelix，使用相同設定的所有終端機 aelix 都會從下次啟動起生效。",
+        "package": "aelix 會移除整個套件 {{package}}。",
+        "alsoRemoved": "同一套件中的以下擴充功能也會一併移除：{{extensions}}",
         "noUndo": "此環境不屬於 Studio：Studio 無法檢查或復原其中的變更。"
       },
       "result": {
@@ -713,6 +716,12 @@
           "terminal_remove": "已移除。",
           "terminal_set_enabled": "已儲存。aelix 下次啟動時生效。",
           "terminal_state": "已讀取。下方清單為此 aelix 開啟的擴充功能。"
+        },
+        "check": {
+          "terminal_install": "已安裝，但需要檢查：請看下方。",
+          "terminal_remove": "已移除，但需要檢查：請看下方。",
+          "terminal_set_enabled": "已儲存，但需要檢查：請看下方。",
+          "terminal_state": "已讀取，但需要檢查：請看下方。"
         },
         "manifestUnbound": "已安裝，但 aelix 未綁定其外掛清單或拒絕載入：它可能只載入程式碼，也可能完全不載入。",
         "cliBroken": "變更後此 aelix 無法啟動。請查看下方的變更並在終端機中修復，例如使用 `uv tool install --reinstall aelix` 或 `pipx reinstall aelix`。",
@@ -739,6 +748,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "無法確定 aelix 會移除哪個擴充功能，因此沒有移除任何內容。請在終端機中使用 aelix extension remove 移除。",
         "BUNDLE_OVERLAP": "此套件會覆寫 aelix 本身的檔案，因此沒有安裝。",
+        "BUNDLE_VERSION_CONFLICT": "此擴充功能需要的 aelix 版本與此環境中的不同，因此沒有安裝。如果需要較新的版本，請在終端機中更新 aelix，例如使用 `uv tool upgrade aelix` 或 `pipx upgrade aelix`。",
         "INVALID_INPUT": "某些值無效，或者這是 aelix 本身的套件。請在終端機中更新 aelix 本身。",
         "REQUEST_MISMATCH": "結果與要求不符。已經發生的變更會保留在此環境中。",
         "SHARED_DISTRIBUTION_FILES": "此擴充功能把 aelix 本身的檔案記為自己的檔案。移除它會一併刪除這些檔案，因此沒有移除。",
@@ -823,6 +833,7 @@
       "CONFIRMATION_REQUIRED": "變更未經確認，因此未執行任何內容。",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "現在無法變更此終端機環境：它已不再是原來的樣子，或屬於 Studio。請重新整理清單。",
       "SELECTIONS_UNSUPPORTED": "此 aelix 無法回報或變更擴充功能的開關。請將 aelix 更新到 0.1.0 或更新版本後重試。",
+      "SELECTIONS_NOT_ANSWERED": "此 aelix 在回應前就結束了，沒有任何變更。可能是某個擴充功能造成的，或者 aelix 版本低於 0.1.0。請在終端機中啟動 aelix 查看原因。",
       "SELECTION_REFUSED": "aelix 拒絕變更此擴充功能。",
       "SELECTION_NOT_CONFIRMED": "變更已送出，但無法確認。它可能已儲存：請再次查看狀態。",
       "TERMINAL_STILL_RUNNING": "先前的安裝或移除在此環境中啟動的程序仍在執行。請等待其結束，或在清單中解鎖此環境。",

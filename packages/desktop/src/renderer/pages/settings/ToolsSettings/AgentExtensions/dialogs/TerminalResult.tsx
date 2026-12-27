@@ -8,7 +8,7 @@ import type { ExtensionOperation, TerminalChangeResult, TerminalUnverified } fro
 import { Alert } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { processNames } from '../messages';
+import { needsChecking, processNames } from '../messages';
 
 type Props = { operation: ExtensionOperation };
 
@@ -50,29 +50,33 @@ const Changes: React.FC<{ result: TerminalChangeResult; ended: boolean }> = ({ r
  * What a terminal CLI change did (Studio #165), told as it is: Studio cannot check or undo it
  * there, so it shows what changed in that environment (failures included), the exit code of a
  * failed `aelix`, whether that `aelix` still starts, and what could not be established. A change
- * that ended well is shown as a success only when nothing of that is in doubt.
+ * that ended well is told as a success only when nothing of that needs a look (`needsChecking`).
  */
 const TerminalResult: React.FC<Props> = ({ operation }) => {
   const { t } = useTranslation();
   const { action, phase, terminal: result } = operation;
   const ended = phase === 'completed';
-  const doubtful = result?.cliStarts === false || (result?.unverified?.length ?? 0) > 0;
+  const doubtful = needsChecking(result);
   const installs = action === 'terminal_install' || action === 'terminal_remove';
   // What an installer left holds the environment; what an extension left is only told.
   const unverifiedKey = (code: TerminalUnverified): string =>
-    code === 'PROCESSES_REMAINING' && !installs ? 'extensionProcesses' : `unverified.${code}`;
+    code === 'PROCESSES_REMAINING' && !result?.held ? 'extensionProcesses' : `unverified.${code}`;
   const processes = processNames(result?.processes, t('settings.agentExtensions.terminal.unnamedProcess'));
   return (
     <div className='flex flex-col gap-8px' data-testid='terminal-result'>
       {result && ended && (
         <Alert
-          type={doubtful ? 'info' : 'success'}
-          content={t(`settings.agentExtensions.terminal.result.done.${action}`)}
+          type={doubtful ? 'warning' : 'success'}
+          content={t(`settings.agentExtensions.terminal.result.${doubtful ? 'check' : 'done'}.${action}`)}
           data-testid='terminal-result-done'
         />
       )}
       {result?.exitCode === 3 && (
-        <Alert type='info' content={t('settings.agentExtensions.terminal.result.manifestUnbound')} />
+        <Alert
+          type='warning'
+          content={t('settings.agentExtensions.terminal.result.manifestUnbound')}
+          data-testid='terminal-result-unbound'
+        />
       )}
       {result?.cliStarts === false && (
         <Alert

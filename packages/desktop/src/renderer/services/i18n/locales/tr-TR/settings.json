@@ -705,6 +705,9 @@
           "state": "Bu, durumu okumak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır. Yalnızca bu ekranı açmak hiçbir şey çalıştırmaz.",
           "release": "Buradaki dosyaları hâlâ değiştiriyor olabilir. Şimdi kilidi açıp başka bir değişiklik yaparsanız ikisi karışabilir ve bu aelix çalışmaz hâle gelebilir. Studio süreci sonlandırmaz."
         },
+        "shared": "Ayar ortaktır: yalnızca bu aelix'te değil, aynı ayarları kullanan tüm terminal aelix'lerinde bir sonraki başlangıçtan itibaren geçerli olur.",
+        "package": "aelix, {{package}} paketinin tamamını kaldırır.",
+        "alsoRemoved": "Şu uzantılar aynı pakettedir ve onunla birlikte kaldırılır: {{extensions}}",
         "noUndo": "Bu ortam Studio’ya ait değil: Studio oradaki değişikliği denetleyemez ya da geri alamaz."
       },
       "result": {
@@ -713,6 +716,12 @@
           "terminal_remove": "Kaldırıldı.",
           "terminal_set_enabled": "Kaydedildi. aelix bir sonraki başladığında uygulanır.",
           "terminal_state": "Okundu. Aşağıdaki liste bu aelix'in neleri açtığını gösterir."
+        },
+        "check": {
+          "terminal_install": "Kuruldu, ancak denetlenmesi gerekiyor: aşağıya bakın.",
+          "terminal_remove": "Kaldırıldı, ancak denetlenmesi gerekiyor: aşağıya bakın.",
+          "terminal_set_enabled": "Kaydedildi, ancak denetlenmesi gerekiyor: aşağıya bakın.",
+          "terminal_state": "Okundu, ancak denetlenmesi gerekiyor: aşağıya bakın."
         },
         "manifestUnbound": "Kuruldu, ancak aelix eklenti bildirimini bağlamadı ya da yüklemeyi reddetti: yalnızca kodu yükleyebilir ya da hiç yüklemeyebilir.",
         "cliBroken": "Değişiklikten sonra bu aelix artık başlamıyor. Aşağıdaki değişiklikleri kontrol edin ve terminalde onarın; örneğin `uv tool install --reinstall aelix` veya `pipx reinstall aelix` ile.",
@@ -726,7 +735,7 @@
         "unverified": {
           "METADATA_PROBLEMS": "Oradaki bazı paket meta verileri okunamadı ya da yineleniyor: değişiklik listesi eksik olabilir.",
           "AFTER_UNREADABLE": "Değişiklikten sonra ortam okunamadı: neyin değiştiği bilinmiyor.",
-          "HEALTH_NOT_CHECKED": "Bu aelix in hâlâ başlayıp başlamadığı denetlenmedi.",
+          "HEALTH_NOT_CHECKED": "Bu aelix'in hâlâ başlayıp başlamadığı denetlenmedi.",
           "CLEANUP_FAILED": "Değişikliğin geçici klasörü geride kaldı.",
           "PROCESSES_REMAINING": "Bu değişikliğin başlattığı bir şey hâlâ çalışıyor ({{processes}}), bu yüzden sonuç daha da değişebilir. Bitene kadar bu ortam kilitli kalır; kilidi listeden de açabilirsiniz.",
           "ABNORMAL_EXIT": "Bu aelix yanıt verdi, ardından hatayla sona erdi: söyledikleri geçerli olmayabilir."
@@ -739,6 +748,7 @@
       "errors": {
         "AMBIGUOUS_NAME": "aelix'in hangi uzantıyı kaldıracağı kesin olmadığından hiçbir şey kaldırılmadı. Terminalde aelix extension remove ile kaldırın.",
         "BUNDLE_OVERLAP": "Bu paket aelix'in kendi dosyalarını değiştireceği için kurulmadı.",
+        "BUNDLE_VERSION_CONFLICT": "Bu uzantı, bu ortamdakinden farklı bir aelix sürümüne ihtiyaç duyduğu için kurulmadı. Daha yeni bir sürüm gerekiyorsa aelix'i terminalde güncelleyin; örneğin `uv tool upgrade aelix` veya `pipx upgrade aelix` ile.",
         "INVALID_INPUT": "Bazı değerler geçersiz ya da bu, aelix'in kendi paketi. aelix'in kendisini terminalde güncelleyin.",
         "REQUEST_MISMATCH": "Sonuç istenenden farklı. Şimdiye kadar değişenler bu ortamda kalır.",
         "SHARED_DISTRIBUTION_FILES": "Bu uzantı aelix'in kendi dosyalarını kendisininmiş gibi kaydediyor. Kaldırılırsa onlar da silineceği için kaldırılmadı.",
@@ -823,6 +833,7 @@
       "CONFIRMATION_REQUIRED": "Değişiklik onaylanmadı, bu yüzden hiçbir şey çalıştırılmadı.",
       "TERMINAL_ENVIRONMENT_UNAVAILABLE": "Bu terminal ortamı şu anda değiştirilemez: artık eskisi gibi bulunamıyor ya da Studio'ya ait. Listeyi yenileyin.",
       "SELECTIONS_UNSUPPORTED": "Bu aelix hangi uzantıların açık olduğunu bildiremiyor ya da değiştiremiyor. aelix'i (0.1.0 veya üstü) güncelleyip yeniden deneyin.",
+      "SELECTIONS_NOT_ANSWERED": "Bu aelix yanıt vermeden sonlandı; hiçbir şey değişmedi. Uzantılarından biri onu durdurmuş olabilir ya da sürümü 0.1.0'dan eski olabilir. Nedenini görmek için aelix'i terminalde başlatın.",
       "SELECTION_REFUSED": "aelix bu uzantıyı değiştirmeyi reddetti.",
       "SELECTION_NOT_CONFIRMED": "Değişiklik gönderildi ancak doğrulanamadı. Kaydedilmiş olabilir: durumu yeniden görün.",
       "TERMINAL_STILL_RUNNING": "Önceki bir kurulum veya kaldırmanın bu ortamda başlattığı bir şey hâlâ çalışıyor. Bitmesini bekleyin ya da listeden ortamın kilidini açın.",

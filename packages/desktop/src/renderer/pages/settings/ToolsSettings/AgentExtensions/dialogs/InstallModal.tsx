@@ -156,6 +156,7 @@ const InstallModal: React.FC<Props> = ({
   return (
     <Modal
       visible={visible}
+      style={{ maxWidth: '92vw' }}
       title={t(terminal ? 'settings.agentExtensions.terminal.installTitle' : 'settings.agentExtensions.install.title')}
       onCancel={close}
       unmountOnExit
@@ -178,7 +179,11 @@ const InstallModal: React.FC<Props> = ({
       }
     >
       {terminal && (
-        <div className='pb-8px text-12px font-mono text-t-secondary break-all' data-testid='install-terminal-location'>
+        <div
+          dir='ltr'
+          className='pb-8px text-12px font-mono text-t-secondary break-all'
+          data-testid='install-terminal-location'
+        >
           {terminal.location}
         </div>
       )}

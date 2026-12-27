@@ -8,8 +8,9 @@ import type { ExtensionOperation } from '@aionui/web-host';
 import { Alert, Button, Collapse, Modal, Steps } from '@arco-design/web-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { detailNamesPackage, operationFailureKey } from '../messages';
+import { detailNamesPackage, needsChecking, operationFailureKey } from '../messages';
 import { isFinished } from '../state/operation';
+import { firstClicksOnly } from './questions';
 import TerminalResult from './TerminalResult';
 
 /** The stages a change goes through, in order; progress shows the stage only (no R8, A10). */
@@ -53,11 +54,18 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
   const succeeded = phase === 'switched' || phase === 'already_latest' || phase === 'completed';
   const terminal = operation.action.startsWith('terminal_');
   const stages = stagesOf(operation.action);
+  // A change that needs a look is not one whose stages all went well.
+  const staged = !finished || (succeeded && !needsChecking(operation.terminal));
+  // Stopped before that, or while it only asked that CLI something, a change left nothing.
+  const installerRan =
+    operation.terminal && (operation.action === 'terminal_install' || operation.action === 'terminal_remove');
   // Arco counts steps from 1: the stage in progress, or one past the last when all are done.
   const step = succeeded ? stages.length + 1 : stages.indexOf(operation.phase) + 1;
   return (
     <Modal
+      {...firstClicksOnly}
       visible
+      style={{ maxWidth: '92vw' }}
       title={t(`settings.agentExtensions.progress.title.${operation.action}`)}
       closable={finished}
       maskClosable={false}
@@ -78,7 +86,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
       }
     >
       <div className='flex flex-col gap-16px' data-testid='operation-view'>
-        {(!finished || succeeded) && (
+        {staged && (
           <Steps size='small' current={Math.max(step, 1)} data-testid='operation-steps'>
             {stages.map((stage) => (
               <Steps.Step key={stage} title={t(`settings.agentExtensions.progress.phases.${stage}`)} />
@@ -95,7 +103,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
           <Alert
             type='info'
             content={t(
-              terminal
+              installerRan
                 ? 'settings.agentExtensions.terminal.result.cancelled'
                 : 'settings.agentExtensions.progress.cancelled'
             )}
