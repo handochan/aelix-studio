@@ -1,5 +1,10 @@
+import { spawnSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scriptedSpawn, type ScriptedChild } from '../../../tests/fixtures/extensionRuntime';
+import { spawnChild } from '../process';
 import { ExtensionFailure } from '../types';
 import type { Bundle } from './layout';
 import { layoutOf } from './layout';
@@ -161,6 +166,43 @@ describe('changing shared state through the lock holder', () => {
     await lock.release();
     expect(code(await caught(lock.remove('generations/g00000001-aaaa')))).toBe('CONFLICT');
     expect(spawn.children[0].written).toEqual([]);
+  });
+});
+
+const PYTHON = ['python3', 'python'].find((name) => spawnSync(name, ['-c', '']).status === 0);
+
+describe.skipIf(process.platform === 'win32' || !PYTHON)('removing with a real lock holder', () => {
+  it('removes a tree with directories a build left read-only or closed, and touches nothing a link leads to', async () => {
+    const scratch = await realpath(await mkdtemp(path.join(os.tmpdir(), 'studio-lock-')));
+    const outside = path.join(scratch, 'outside');
+    const own = layoutOf(path.join(scratch, 'state'));
+    const copy = path.join(own.artifacts, '.staging-source-0123456789ab');
+    try {
+      for (const directory of [outside, path.join(copy, 'read-only', 'deeper'), path.join(copy, 'closed', 'deeper')]) {
+        await mkdir(directory, { recursive: true });
+        await writeFile(path.join(directory, 'file'), '');
+      }
+      await symlink(outside, path.join(copy, 'read-only', 'link'));
+      await chmod(outside, 0o555);
+      await chmod(path.join(copy, 'read-only', 'deeper'), 0o555);
+      await chmod(path.join(copy, 'read-only'), 0o555);
+      await chmod(path.join(copy, 'closed'), 0o000);
+      const lock = await acquireMutationLock({
+        bundle: { python: PYTHON } as Bundle,
+        layout: own,
+        spawn: spawnChild,
+        env: { PATH: '/usr/bin:/bin' },
+        waitMs: 2500,
+      });
+      await removeFromState(own, lock, copy);
+      await lock.release();
+      expect(await readdir(own.artifacts)).toEqual([]);
+      expect(await readdir(outside)).toEqual(['file']);
+      expect((await stat(outside)).mode & 0o777).toBe(0o555);
+    } finally {
+      spawnSync('chmod', ['-R', 'u+rwx', scratch]);
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
 });
 

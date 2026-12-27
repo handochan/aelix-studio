@@ -296,12 +296,7 @@ const AgentExtensionsScreen: React.FC<{ owner: string }> = ({ owner }) => {
         windows={windows}
         proxy={state?.settings.proxy ?? null}
         pickWheel={pickWheel}
-        terminal={
-          install?.into && {
-            location: install.into.location,
-            privateGit: state?.settings.privateGit ?? false,
-          }
-        }
+        terminal={install?.into && { location: install.into.location }}
         onCancel={() => setInstall(undefined)}
         onSubmit={(source) => {
           setInstall(undefined);

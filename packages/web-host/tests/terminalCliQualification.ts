@@ -25,41 +25,66 @@
  *
  * Then, from the repository root:
  *
- *   HOME=<work>/home bun packages/web-host/tests/terminalCliQualification.ts <work> [<place>]
+ *   HOME=<work>/home bun packages/web-host/tests/terminalCliQualification.ts <work> [<place> [<runtime>]]
  *
- * The service gets only `PATH=/usr/bin:/bin`, `HOME` and `TMPDIR`: nothing else of the shell
- * running it (`UV_*`, `PIP_*`, `AELIX_*`) reaches the listing or the changes.
+ * With `<runtime>`, a prepared runtime bundle for this machine (`resources/studio-preview` of a
+ * packaged Studio), it also installs from Git what Studio checks out and builds itself: a
+ * subdirectory, whose dependency comes from a package index, and a whole repository with private Git
+ * on. The repository is made for the run in `<work>`, and the index is served by it on this machine,
+ * so this goes nowhere else either.
+ *
+ * The service gets only `PATH=/usr/bin:/bin`, `HOME`, `TMPDIR` and an `SSH_AUTH_SOCK` that leads
+ * nowhere: nothing else of the shell running it (`UV_*`, `PIP_*`, `AELIX_*`) reaches the listing or
+ * the changes.
  *
  * It prints one JSON line per step, with only what the step is judged by, and exits 1 when what
  * the CLI shows differs from what the step should have done, or when a look at the CLI itself
  * failed: a list or an RPC run that did not end with exit code 0, or an answer that was not a
  * success. What is changed and what is looked at is one environment: the only one listed, checked
  * to be the scratch one before anything changes. It also checks that a refused import, and a
- * removal of what the user was not shown, change nothing, and that the screen-facing reply never
- * names the scratch home.
+ * removal of what the user was not shown, change nothing, that a build that changes the CLI is told
+ * and installs nothing, and that the screen-facing reply never names the scratch home.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ExtensionService } from '../src/studio-extensions/host/service';
-import type { ExtensionOperation, ExtensionReply, TerminalCliListing } from '../src/studio-extensions/types';
+import type {
+  ExtensionOperation,
+  ExtensionReply,
+  ExtensionSettings,
+  TerminalCliListing,
+} from '../src/studio-extensions/types';
 import { writeWheel } from './fixtures/extensionWheels';
 
 const work = path.resolve(process.argv[2] ?? '');
 const home = path.join(work, 'home');
 /** Where the installer put the environment of `aelix`, from the home directory. */
 const place = process.argv[3] ?? '.local/share/uv/tools/aelix';
+/** The runtime bundle for the Git steps, if any: its interpreter holds Studio's state lock and copies a checkout. */
+const runtime = process.argv[4];
 // The marker says this home was made for the run: nothing else is ever changed.
 if (!process.argv[2] || process.env.HOME !== home || !existsSync(path.join(home, '.aelix-qualification-scratch'))) {
-  console.error('usage: HOME=<work>/home bun terminalCliQualification.ts <work> [<place>], with a marked scratch home');
+  console.error(
+    'usage: HOME=<work>/home bun terminalCliQualification.ts <work> [<place> [<runtime>]], with a marked scratch home'
+  );
   process.exit(2);
 }
-const env = { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: os.tmpdir() };
+const env = {
+  PATH: '/usr/bin:/bin',
+  HOME: home,
+  TMPDIR: os.tmpdir(),
+  SSH_AUTH_SOCK: path.join(work, 'no-agent.sock'),
+};
+const stateRoot = path.join(work, 'userdata', 'aelix-runtime');
 const service = new ExtensionService({
-  runtime: path.join(work, 'no-runtime'),
-  root: path.join(work, 'userdata', 'aelix-runtime'),
+  runtime: runtime ?? path.join(work, 'no-runtime'),
+  root: stateRoot,
   env,
   timeouts: { installerMs: 1_500_000, verifyMs: 1_500_000 },
   terminal: { env, home, deadlineMs: 60_000 },
@@ -266,11 +291,11 @@ report(
 );
 report('replies name no scratch home', {}, !JSON.stringify(installed).includes(home));
 
-const state = (await settle(
+const read = (await settle(
   await service.request('qualification', { action: 'terminal_state', environmentId, confirmed: true })
 )) as ExtensionOperation;
-const row = state.terminal?.selections?.find((entry) => entry.identities.includes('q-hello'));
-report('state', { phase: state.phase, row }, state.phase === 'completed' && row?.on === true);
+const row = read.terminal?.selections?.find((entry) => entry.identities.includes('q-hello'));
+report('state', { phase: read.phase, row }, read.phase === 'completed' && row?.on === true);
 
 for (const enabled of [false, true]) {
   // oxlint-disable-next-line no-await-in-loop -- one change after another
@@ -368,6 +393,197 @@ report(
   both.phase === 'completed' && taken.code === 'NOT_INSTALLED' && everyFile() === present
 );
 await removal(await shown(suite.name));
+
+/** Git sources Studio checks out and builds itself (`needsCheckout`), from a repository on this machine. */
+async function gitSteps(): Promise<void> {
+  const repository = path.join(work, 'qualification-repository');
+  const git = (...args: string[]): string => {
+    const own = ['-c', 'user.name=Qualification', '-c', 'user.email=qualification@studio.invalid'];
+    const run = spawnSync('git', [...own, '-C', repository, ...args], { env, encoding: 'utf8' });
+    if (run.status !== 0) throw new Error(`git ${args[0]} failed: ${run.stderr}`);
+    return run.stdout.trim();
+  };
+  const saw = path.join(work, 'build-environment.json');
+  /** A project whose build needs nothing: it hands out the wheel next to it, and notes what it was given. */
+  const project = async (directory: string, distribution: string, marker: string, requires: string[] = []) => {
+    const ready = await writeWheel(path.join(work, 'qualification-git-wheels', marker), {
+      name: distribution,
+      version: '1.0.0',
+      requires,
+      prelude: `MARKER = ${JSON.stringify(marker)}`,
+    });
+    await mkdir(directory, { recursive: true });
+    await copyFile(ready, path.join(directory, path.basename(ready)));
+    await writeFile(
+      path.join(directory, 'pyproject.toml'),
+      `[project]\nname = "${distribution}"\nversion = "1.0.0"\n\n[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n`
+    );
+    await writeFile(
+      path.join(directory, 'backend.py'),
+      [
+        'import json, os, pathlib, shutil',
+        'here = pathlib.Path(__file__).parent',
+        'def build_wheel(directory, config_settings=None, metadata_directory=None):',
+        `    pathlib.Path(${JSON.stringify(saw)}).write_text(json.dumps(dict(os.environ)))`,
+        `    shutil.copy(here / ${JSON.stringify(path.basename(ready))}, directory)`,
+        `    return ${JSON.stringify(path.basename(ready))}`,
+        '',
+      ].join('\n')
+    );
+  };
+  const commit = (message: string): string => {
+    git('add', '-A');
+    git('commit', '--quiet', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  // What the subdirectory needs lies on this index alone. A removal leaves it there, so each run needs a new version.
+  const version = `3.${String(Date.now())}`;
+  const needed = await writeWheel(path.join(work, 'qualification-index'), {
+    name: 'aelix-qualification-indexed',
+    version,
+    extension: false,
+  });
+  const index = createServer((request, response) => {
+    if (request.url === '/simple/aelix-qualification-indexed/')
+      response
+        .setHeader('content-type', 'text/html')
+        .end(`<a href="/${path.basename(needed)}">${path.basename(needed)}</a>`);
+    else if (request.url === `/${path.basename(needed)}`)
+      void readFile(needed).then((content) => response.end(content));
+    else response.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => index.listen(0, '127.0.0.1', resolve));
+  const indexUrl = `http://127.0.0.1:${String((index.address() as AddressInfo).port)}/simple/`;
+  const install = async (what: { subdirectory: string } | { privateGit: true }): Promise<ExtensionOperation> =>
+    (await settle(
+      await service.request('qualification', {
+        action: 'terminal_install',
+        environmentId,
+        source: {
+          kind: 'git',
+          url: `git+${pathToFileURL(repository).href}@main`,
+          indexUrl,
+          ...('subdirectory' in what ? what : {}),
+        },
+        ...('privateGit' in what ? what : {}),
+        confirmed: true,
+      })
+    )) as ExtensionOperation;
+  const markerOf = (distribution: string): string => {
+    const module = distribution.replaceAll('-', '_');
+    const program = `import importlib.util as u; print(open(u.find_spec("${module}").origin).read().split("MARKER = ")[1].split("\\n")[0])`;
+    const looked = spawnSync(path.join(venv, 'bin', 'python'), ['-I', '-B', '-c', program], { env, encoding: 'utf8' });
+    return looked.status === 0 ? looked.stdout.trim() : `failed: ${looked.stderr}`;
+  };
+  /** What of a checkout is still there: staged copies in Studio's state, and directories of finished changes. */
+  const leftBehind = (): string[] => [
+    ...(existsSync(path.join(stateRoot, 'artifacts')) ? readdirSync(path.join(stateRoot, 'artifacts')) : []),
+    ...readdirSync(os.tmpdir()).filter((entry) => entry.startsWith('aelix-studio-terminal-')),
+  ];
+
+  await mkdir(repository, { recursive: true });
+  git('init', '--quiet', '--initial-branch=main');
+  const [sub, root] = ['aelix-qualification-sub', 'aelix-qualification-root'];
+  await project(path.join(repository, 'packages', 'sub'), sub, 'first', [`aelix-qualification-indexed==${version}`]);
+  await project(repository, root, 'root');
+  const first = commit('first');
+
+  let done = await install({ subdirectory: 'packages/sub' });
+  report(
+    'Git subdirectory, with a dependency from the index',
+    { phase: done.phase, code: done.code, output: done.output, terminal: done.terminal, settings: await settings() },
+    done.phase === 'completed' &&
+      done.terminal?.commit === first &&
+      done.terminal.cliStarts === true &&
+      done.terminal.changes.some(
+        (change) => change.name === 'aelix-qualification-indexed' && change.after === version
+      ) &&
+      observe().loaded.includes(sub) &&
+      markerOf(sub) === '"first"' &&
+      leftBehind().length === 0
+  );
+  await project(path.join(repository, 'packages', 'sub'), sub, 'second', [`aelix-qualification-indexed==${version}`]);
+  const second = commit('second');
+  done = await install({ subdirectory: 'packages/sub' });
+  report(
+    'a new commit of the same version replaces the code',
+    { phase: done.phase, code: done.code, output: done.output, terminal: done.terminal, marker: markerOf(sub) },
+    done.phase === 'completed' && done.terminal?.commit === second && markerOf(sub) === '"second"'
+  );
+
+  // A helper that would give itself away, for a Git that is not Studio's own.
+  await writeFile(path.join(home, '.gitconfig'), '[credential]\n\thelper =\n\thelper = qualification-helper\n');
+  const settingsNow: ExtensionSettings = {
+    onlineInstall: true,
+    proxy: null,
+    proxyAuthentication: false,
+    privateGit: true,
+  };
+  const saved = await service.request('qualification', { action: 'set_settings', settings: settingsNow });
+  done = await install({ privateGit: true });
+  const given = JSON.parse(await readFile(saw, 'utf8')) as Record<string, string>;
+  const values = Object.values(given).join('\n');
+  report(
+    'a whole repository with private Git on, whose build gets nothing of the user’s Git access',
+    {
+      saved: saved.ok,
+      phase: done.phase,
+      code: done.code,
+      output: done.output,
+      terminal: done.terminal,
+      HOME: given.HOME,
+    },
+    saved.ok &&
+      done.phase === 'completed' &&
+      done.terminal?.commit === second &&
+      observe().loaded.includes(root) &&
+      given.SSH_AUTH_SOCK === undefined &&
+      !values.includes('qualification-helper') &&
+      given.HOME !== home &&
+      !existsSync(given.HOME) &&
+      leftBehind().length === 0
+  );
+  // A build that changes the CLI itself: told before anything is installed, and that CLI is not started. The
+  // launcher is put back after it.
+  const launcher = path.join(venv, 'bin', 'aelix');
+  const own = await readFile(launcher);
+  const harm = path.join(repository, 'packages', 'harm');
+  await project(harm, 'aelix-qualification-harm', 'harm');
+  const backend = await readFile(path.join(harm, 'backend.py'), 'utf8');
+  await writeFile(
+    path.join(harm, 'backend.py'),
+    `${backend}open(${JSON.stringify(launcher)}, 'a').write('# changed\\n')\n`
+  );
+  commit('third');
+  done = await install({ subdirectory: 'packages/harm' });
+  const changed = !(await readFile(launcher)).equals(own);
+  await writeFile(launcher, own);
+  report(
+    'a build that changes the launcher of the CLI ends before the install',
+    { changed, phase: done.phase, code: done.code, detail: done.detail, terminal: done.terminal },
+    changed &&
+      done.code === 'REQUEST_MISMATCH' &&
+      done.detail?.some((line) => line.endsWith('bin/aelix')) === true &&
+      done.terminal?.changes.length === 0 &&
+      done.terminal.exitCode === undefined &&
+      done.terminal.cliStarts === undefined &&
+      !observe().loaded.includes('aelix-qualification-harm') &&
+      leftBehind().length === 0
+  );
+  const gone = [await removal(await shown(sub)), await removal(await shown(root))];
+  report(
+    'remove what came from Git, and the wheels kept for it',
+    {
+      phases: gone.map(({ phase, code }) => [phase, code]),
+      kept: readdirSync(path.join(stateRoot, 'terminal-imports')),
+    },
+    gone.every(({ phase }) => phase === 'completed') &&
+      !observe().loaded.some((entry) => [sub, root].includes(entry)) &&
+      readdirSync(path.join(stateRoot, 'terminal-imports')).length === 0
+  );
+  index.close();
+}
+if (runtime) await gitSteps();
 
 await service.dispose();
 process.exit(failed ? 1 : 0);

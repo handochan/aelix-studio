@@ -937,35 +937,76 @@ describe('installing and removing', () => {
     LONG
   );
 
+  /** Type a repository on the Git tab, and a subdirectory of it, if any, and install it. */
+  const typeRepository = async (url: string, subdirectory?: string): Promise<void> => {
+    fireEvent.click(await screen.findByTestId('install-git-tab'));
+    fireEvent.change(await screen.findByTestId('install-git-url'), { target: { value: url } });
+    if (subdirectory) fireEvent.change(screen.getByTestId('install-subdirectory'), { target: { value: subdirectory } });
+    fireEvent.click(screen.getByTestId('install-submit'));
+  };
+
   it(
-    'says on the Git tab what is not offered there yet, and names the revision to confirm',
+    'names the repository and revision it leaves to aelix and its installer',
     async () => {
-      const listed = await open();
-      fireEvent.click(within(listed).getByTestId('terminal-install'));
-      fireEvent.click(await screen.findByTestId('install-git-tab'));
-      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(
-        failureKey('TERMINAL_GIT_SUBDIRECTORY')
-      );
-      expect(screen.getByLabelText('settings.agentExtensions.install.subdirectory')).toBeDisabled();
-      fireEvent.change(screen.getByTestId('install-git-url'), {
-        target: { value: 'https://git.example/pack.git@v1' },
-      });
-      fireEvent.click(screen.getByTestId('install-submit'));
-      expect(await asking()).toHaveTextContent('"subject":"https://git.example/pack.git@v1"');
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await typeRepository('https://git.example/pack.git@v1');
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent('"subject":"https://git.example/pack.git@v1"');
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.install`);
+      expect(within(dialog).queryByTestId('terminal-confirm-private-git')).toBeNull();
     },
     LONG
   );
 
   it(
-    'offers no Git install into the terminal CLI while private Git is on',
+    'says that Studio fetches and builds a subdirectory first, sends it, and tells the commit it was built from',
     async () => {
+      host.ends.push({
+        phase: 'completed',
+        terminal: { environmentId: ID, exitCode: 0, changes: [], cliStarts: true, commit: 'c0ffee' },
+      });
+      await open();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await typeRepository('https://git.example/pack.git@v1', 'packages/demo');
+      const dialog = await asking();
+      expect(dialog).toHaveTextContent('"subject":"https://git.example/pack.git@v1 (packages/demo)"');
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.checkout`);
+      // Without private Git, that Git has nothing of the user's.
+      expect(within(dialog).queryByTestId('terminal-confirm-private-git')).toBeNull();
+      await answer(true);
+      expect(within(await ended()).getByTestId('terminal-result-commit')).toHaveTextContent('"commit":"c0ffee"');
+      expect(sent()).toEqual([
+        {
+          action: 'terminal_install',
+          environmentId: ID,
+          source: { kind: 'git', url: 'https://git.example/pack.git@v1', subdirectory: 'packages/demo' },
+          confirmed: true,
+        },
+      ]);
+    },
+    LONG
+  );
+
+  it(
+    'says that Git may use the user’s access once private Git is on, as the settings are when it asks',
+    async () => {
+      await open();
+      // Turned on in another window, after this screen read the settings.
       host.settings = { ...host.settings, privateGit: true };
-      const listed = await open();
-      fireEvent.click(within(listed).getByTestId('terminal-install'));
-      fireEvent.click(await screen.findByTestId('install-git-tab'));
-      expect(await screen.findByTestId('install-terminal-git')).toHaveTextContent(failureKey('TERMINAL_PRIVATE_GIT'));
-      expect(screen.getByTestId('install-git-url')).toBeDisabled();
-      expect(screen.getByTestId('install-submit')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('terminal-install'));
+      await typeRepository('https://git.example/pack.git');
+      const dialog = await asking();
+      expect(within(dialog).getByTestId('terminal-confirm-private-git')).toHaveTextContent(`${T}.confirm.privateGit`);
+      expect(within(dialog).getByTestId('terminal-confirm-runs')).toHaveTextContent(`${T}.confirm.runs.checkout`);
+      expect(sent()).toEqual([]);
+      // The helper is told that this was asked: without it, it uses nothing of the user's.
+      await answer(true);
+      await ended();
+      const source = { kind: 'git', url: 'https://git.example/pack.git' };
+      expect(sent()).toEqual([
+        { action: 'terminal_install', environmentId: ID, source, privateGit: true, confirmed: true },
+      ]);
     },
     LONG
   );
@@ -1102,9 +1143,24 @@ describe('how a terminal change is told', () => {
   });
 
   it('says what stopping leaves, which is not "nothing changed"', () => {
-    show({ phase: 'cancelled', code: 'CANCELLED', terminal: { environmentId: ID, changes: [] } });
+    const detail = ['the change installed startup code: brought.pth'];
+    show({ phase: 'cancelled', code: 'CANCELLED', detail, terminal: { environmentId: ID, changes: [] } });
     expect(screen.getByText(`${T}.result.cancelled`)).toBeInTheDocument();
     expect(screen.queryByText('settings.agentExtensions.progress.cancelled')).toBeNull();
+    // Also what no list of packages shows.
+    expect(screen.getByText('settings.agentExtensions.runtime.details')).toBeInTheDocument();
+  });
+
+  it('says once that a change brought startup code, which no list of packages shows', () => {
+    const terminal: TerminalChangeResult = { environmentId: ID, changes: [], startup: ['brought.pth'] };
+    show({ phase: 'cancelled', code: 'CANCELLED', terminal });
+    expect(screen.getByTestId('terminal-result-startup')).toHaveTextContent(`${T}.errors.STARTUP_CODE`);
+    cleanup();
+    show({ code: 'INSTALLER_FAILED', terminal });
+    expect(screen.getByTestId('terminal-result-startup')).toBeInTheDocument();
+    cleanup();
+    show({ code: 'STARTUP_CODE', terminal });
+    expect(screen.getAllByText(`${T}.errors.STARTUP_CODE`)).toHaveLength(1);
   });
 
   it.each<[string, Partial<ExtensionOperation>]>([
@@ -1144,9 +1200,11 @@ describe('how a terminal change is told', () => {
       `${T}.errors.EXTENSION_GONE`
     );
     expect(operationFailureKey(operation(gone))).toBe(failureKey('NOT_FOUND'));
-    // Refused before the install, startup code is told as for Studio; found after it, it is there.
+    // A package refused for its startup code is told as for Studio, also after a build that ran there.
     expect(operationFailureKey(operation({ code: 'STARTUP_CODE' }))).toBe(failureKey('STARTUP_CODE'));
-    expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...result }))).toBe(`${T}.errors.STARTUP_CODE`);
+    expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...result }))).toBe(failureKey('STARTUP_CODE'));
+    const brought = { terminal: { ...terminal, startup: ['brought.pth'] } };
+    expect(operationFailureKey(operation({ code: 'STARTUP_CODE', ...brought }))).toBe(`${T}.errors.STARTUP_CODE`);
     // Nothing is saved by reading the state.
     const unconfirmed = { code: 'SELECTION_NOT_CONFIRMED' as const, ...result };
     expect(operationFailureKey(operation({ action: 'terminal_state', ...unconfirmed }))).toBe(

@@ -688,11 +688,13 @@
         },
         "runs": {
           "install": "Esto ejecuta la CLI del terminal (aelix) y su instalador (pip o uv). El instalador instala el paquete y lo que necesita; un paquete de código fuente también ejecuta su código de compilación.",
+          "checkout": "Studio obtiene el repositorio con Git y hace que el instalador de este entorno (pip o uv) compile el paquete, lo que ejecuta su código de compilación. Después ejecuta la CLI del terminal (aelix), cuyo instalador instala el paquete compilado y lo que necesita.",
           "remove": "Esto ejecuta la CLI del terminal (aelix) y su instalador (pip o uv) para quitar el paquete. Las dependencias que se instalaron con él se quedan.",
           "change": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para aplicar el cambio. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal.",
           "state": "Esto ejecuta la CLI del terminal (aelix) y las extensiones instaladas en ella para leer el estado. El código de esas extensiones se ejecuta, como al iniciar aelix en tu terminal. Abrir esta pantalla por sí solo nunca ejecuta nada.",
           "release": "Puede que todavía esté cambiando archivos aquí. Si desbloqueas y haces otro cambio ahora, ambos pueden mezclarse y este aelix puede dejar de funcionar. Studio no detiene el proceso."
         },
+        "privateGit": "El Git privado está activado: para obtener el repositorio, Git puede usar tu agente SSH, tus claves y los asistentes de credenciales de Git. La compilación y la instalación no los reciben.",
         "shared": "El ajuste es compartido: desde el próximo inicio se aplica a todos los aelix del terminal que usan la misma configuración, no solo a este.",
         "alsoInstalls": "Todos los aelix del terminal comparten un registro de las extensiones instaladas. Estos, instalados con uv tool, también pueden instalar la extensión la próxima vez que se inicien: {{locations}}",
         "package": "aelix quita el paquete {{package}} completo.",
@@ -719,6 +721,7 @@
         "added": "añadido ({{version}})",
         "removed": "quitado ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Compilado desde el commit {{commit}}.",
         "noRollback": "Estos cambios se mantienen: Studio no deshace cambios en el aelix del terminal.",
         "cancelled": "Detenido. Lo que el instalador ya cambió se mantiene; consulta la lista de abajo.",
         "unverified": {
@@ -828,9 +831,7 @@
       "SELECTION_NOT_CONFIRMED": "El cambio se envió, pero no se pudo confirmar. Puede estar guardado: vuelve a ver el estado.",
       "TERMINAL_STILL_RUNNING": "Algo que inició una instalación o eliminación anterior en este entorno sigue en ejecución. Espera a que termine o desbloquea el entorno en la lista.",
       "TERMINAL_LOCK_CHANGED": "Mientras se te preguntaba, se inició otra cosa en este entorno, así que sigue bloqueado. La lista muestra lo que está en ejecución ahora.",
-      "TERMINAL_PACKAGE_CHANGED": "Este paquete ha cambiado desde que se leyó la lista: ahora tiene otras extensiones que las que se te mostraron. No se quitó nada. Revisa la lista e inténtalo de nuevo.",
-      "TERMINAL_GIT_SUBDIRECTORY": "Aún no se puede instalar un subdirectorio de Git en el aelix del terminal. Instala el repositorio sin subdirectorio o un wheel.",
-      "TERMINAL_PRIVATE_GIT": "Mientras el Git privado esté activado, aún no se puede instalar nada desde Git en el aelix del terminal. Desactívalo en los ajustes de instalación para instalar un repositorio público, o instala un wheel."
+      "TERMINAL_PACKAGE_CHANGED": "Este paquete ha cambiado desde que se leyó la lista: ahora tiene otras extensiones que las que se te mostraron. No se quitó nada. Revisa la lista e inténtalo de nuevo."
     }
   },
   "modelDescription": "Configura proveedores de LLM y claves de API para usar en todos los asistentes. Solo Aion CLI admite modelos personalizados; los demás agentes usan sus modelos integrados.",

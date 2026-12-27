@@ -35,8 +35,16 @@ export const isOperation = (data: ExtensionData): data is ExtensionOperation =>
 export type Change =
   | { action: 'install'; source: ExtensionSource; replaceIncompatible?: boolean }
   | { action: 'upgrade'; entry: ExtensionEntry; allowUnpin?: boolean }
-  /** An install into an environment of the user's terminal CLI, by its id and masked location (Studio #165). */
-  | { action: 'terminal_install'; environment: { id: string; location: string }; source: ExtensionSource };
+  /**
+   * An install into an environment of the user's terminal CLI, by its id and masked location
+   * (Studio #165), as the user confirmed it: `privateGit`, that Git may use their access.
+   */
+  | {
+      action: 'terminal_install';
+      environment: { id: string; location: string };
+      source: ExtensionSource;
+      privateGit: boolean;
+    };
 
 /** What the screen keeps of the change it started, across visits. */
 export type Kept = {

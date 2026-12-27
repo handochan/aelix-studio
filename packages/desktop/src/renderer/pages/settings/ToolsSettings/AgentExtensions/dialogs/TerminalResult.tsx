@@ -85,6 +85,14 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
           data-testid='terminal-result-broken'
         />
       )}
+      {/* No list of packages shows it. A change that failed for it says so already. */}
+      {result?.startup && operation.code !== 'STARTUP_CODE' && (
+        <Alert
+          type='warning'
+          content={t('settings.agentExtensions.terminal.errors.STARTUP_CODE')}
+          data-testid='terminal-result-startup'
+        />
+      )}
       {result?.unverified?.map((code) => (
         <Alert
           key={code}
@@ -94,6 +102,11 @@ const TerminalResult: React.FC<Props> = ({ operation }) => {
         />
       ))}
       {result && installs && <Changes result={result} ended={ended} />}
+      {result?.commit && (
+        <span className='text-12px text-t-secondary break-all' data-testid='terminal-result-commit'>
+          {t('settings.agentExtensions.terminal.result.commit', { commit: result.commit })}
+        </span>
+      )}
       {phase === 'failed' && result?.exitCode !== undefined && (
         <span className='text-12px text-t-secondary' data-testid='terminal-result-exit'>
           {t('settings.agentExtensions.terminal.result.exitCode', { code: result.exitCode })}

@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "Bu, terminal CLI'sini (aelix) ve kurulum aracını (pip veya uv) çalıştırır. Araç paketi ve gerekenleri kurar; kaynak paketi ise derleme kodunu da çalıştırır.",
+          "checkout": "Studio depoyu Git ile alır ve paketi bu ortamın kurulum aracıyla (pip veya uv) derler; bu sırada paketin derleme kodu çalışır. Ardından terminal CLI'sini (aelix) çalıştırır; onun kurulum aracı da derlenen paketi ve gerekenleri kurar.",
           "remove": "Bu, paketi kaldırmak için terminal CLI'sini (aelix) ve kurulum aracını (pip veya uv) çalıştırır. Onunla kurulan bağımlılıklar kalır.",
           "change": "Bu, değişikliği uygulamak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır.",
           "state": "Bu, durumu okumak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır. Yalnızca bu ekranı açmak hiçbir şey çalıştırmaz.",
           "release": "Buradaki dosyaları hâlâ değiştiriyor olabilir. Şimdi kilidi açıp başka bir değişiklik yaparsanız ikisi karışabilir ve bu aelix çalışmaz hâle gelebilir. Studio süreci sonlandırmaz."
         },
+        "privateGit": "Özel Git açık: depoyu almak için Git, SSH ajanınızı, anahtarlarınızı ve Git kimlik bilgisi yardımcılarını kullanabilir. Derleme ve kurulum bunları almaz.",
         "shared": "Ayar ortaktır: yalnızca bu aelix'te değil, aynı ayarları kullanan tüm terminal aelix'lerinde bir sonraki başlangıçtan itibaren geçerli olur.",
         "alsoInstalls": "Tüm terminal aelix'leri kurulu uzantıların ortak bir kaydını kullanır. uv tool ile kurulan şunlar da bir sonraki başlangıçta bu uzantıyı kurabilir: {{locations}}",
         "package": "aelix, {{package}} paketinin tamamını kaldırır.",
@@ -731,6 +733,7 @@
         "added": "eklendi ({{version}})",
         "removed": "kaldırıldı ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Derlenen commit: {{commit}}",
         "noRollback": "Bu değişiklikler kalır: Studio terminaldeki aelix'teki değişiklikleri geri almaz.",
         "cancelled": "Durduruldu. Kurulum aracının zaten değiştirdikleri kalır; aşağıdaki listeye bakın.",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "Değişiklik gönderildi ancak doğrulanamadı. Kaydedilmiş olabilir: durumu yeniden görün.",
       "TERMINAL_STILL_RUNNING": "Önceki bir kurulum veya kaldırmanın bu ortamda başlattığı bir şey hâlâ çalışıyor. Bitmesini bekleyin ya da listeden ortamın kilidini açın.",
       "TERMINAL_LOCK_CHANGED": "Siz yanıtlarken bu ortamda başka bir şey başladı, bu yüzden kilitli kalıyor. Şu anda çalışanlar listede görünür.",
-      "TERMINAL_PACKAGE_CHANGED": "Bu paket, liste okunduktan sonra değişti: artık size gösterilenlerden farklı uzantılar içeriyor. Hiçbir şey kaldırılmadı. Listeyi kontrol edip yeniden deneyin.",
-      "TERMINAL_GIT_SUBDIRECTORY": "Bir Git alt dizini henüz terminaldeki aelix'e kurulamaz. Depoyu alt dizin olmadan ya da bir wheel kurun.",
-      "TERMINAL_PRIVATE_GIT": "Özel Git açıkken terminaldeki aelix'e henüz Git'ten bir şey kurulamaz. Herkese açık bir depo kurmak için kurulum ayarlarından kapatın ya da bir wheel kurun."
+      "TERMINAL_PACKAGE_CHANGED": "Bu paket, liste okunduktan sonra değişti: artık size gösterilenlerden farklı uzantılar içeriyor. Hiçbir şey kaldırılmadı. Listeyi kontrol edip yeniden deneyin."
     }
   },
   "modelDescription": "Tüm asistanlarda kullanmak için LLM sağlayıcılarını ve API anahtarlarını yapılandırın. Özel modelleri yalnızca Aion CLI destekler; diğer aracılar kendi yerleşik modellerini kullanır.",

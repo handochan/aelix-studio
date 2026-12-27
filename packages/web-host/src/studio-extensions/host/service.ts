@@ -38,7 +38,13 @@ import {
   type Masks,
   type TerminalListingOptions,
 } from '../terminal/list.js';
-import { changeTerminal, stillRunning, type TerminalHeld, type TerminalRequest } from '../terminal/manage/index.js';
+import {
+  changeTerminal,
+  needsCheckout,
+  stillRunning,
+  type TerminalHeld,
+  type TerminalRequest,
+} from '../terminal/manage/index.js';
 import { isManagedId } from '../launch/managedCatalog.js';
 import {
   ExtensionFailure,
@@ -401,8 +407,10 @@ export class ExtensionService {
 
   /**
    * A change to the user's terminal CLI (D04 stage 2): checked here, then run as an operation
-   * like an install. It needs neither the runtime nor the change lock: it changes no Studio
-   * state. It shares the one-change-at-a-time rule of this process with Studio changes.
+   * like an install. It changes no Studio state, so it needs neither the runtime nor the change
+   * lock, except to install from a repository Studio checks out: the copy lies in the state
+   * directory (`buildFromCheckout`). It shares the one-change-at-a-time rule of this process with
+   * Studio changes.
    */
   private async terminal(owner: string, command: TerminalCommand): Promise<ExtensionReply> {
     const change = parseTerminal(command);
@@ -413,7 +421,11 @@ export class ExtensionService {
     const entry = { owner, abort, online };
     this.starting.add(entry);
     try {
-      const stored = await this.storedSettings();
+      const read = await this.storedSettings();
+      // The user's Git access is used only where the question named it, and the setting is still on.
+      const privateGit =
+        read.settings.privateGit && command.action === 'terminal_install' && command.privateGit === true;
+      const stored = { ...read, settings: { ...read.settings, privateGit } };
       if (change.action === 'terminal_install') {
         if (online) {
           if (!this.onlineAllowed()) return fail('ONLINE_INSTALL_DISABLED');
@@ -437,6 +449,13 @@ export class ExtensionService {
       const layout = await locateLayout(this.options.root);
       const spawn = await this.terminalSpawn();
       if (!spawn) return fail('RUNTIME_UNAVAILABLE', [RUNTIME_HINT]);
+      // Only a repository Studio checks out itself needs the bundled runtime (`TerminalContext`).
+      const checksOut =
+        change.action === 'terminal_install' && needsCheckout(change.source, stored.settings.privateGit);
+      const bundle = checksOut
+        ? await resolveBundle(this.options.runtime, this.platform, this.options.arch ?? process.arch)
+        : undefined;
+      if (checksOut && !bundle) return fail('RUNTIME_UNAVAILABLE', [RUNTIME_HINT]);
       const masks = this.terminalMasks();
       const base = baseEnvironment(env, this.platform);
       await this.releaseEnded();
@@ -457,6 +476,8 @@ export class ExtensionService {
         base,
         timeouts: { ...TIMEOUTS, ...this.options.timeouts },
         signal: abort.signal,
+        user: privateGitEnvironment(env, this.platform),
+        bundle,
         layout,
         vault: this.vault,
         settings: stored,
@@ -567,28 +588,11 @@ export class ExtensionService {
       if (held) this.terminalHeld.set(held.root, { ...held, lock: randomUUID() });
       if (error !== undefined) this.unexpected(error);
       tracked.state = failure
-        ? {
-            operationId: tracked.state.operationId,
-            action: tracked.state.action,
-            phase: failure.code === 'CANCELLED' ? 'cancelled' : 'failed',
-            code: failure.code,
-            ...(failure.detail.length > 0 ? { detail: failure.detail.map(redactUrlCredentials) } : {}),
-            ...(failure.output ? { output: redactUrlCredentials(failure.output) } : {}),
-            terminal: result,
-          }
+        ? { ...failed(tracked, failure), terminal: result }
         : { ...tracked.state, phase: 'completed', terminal: result };
     } catch (error) {
-      const failure = error instanceof ExtensionFailure ? error : undefined;
-      if (!failure) this.unexpected(error);
-      const code = failure?.code ?? 'INTERNAL';
-      tracked.state = {
-        operationId: tracked.state.operationId,
-        action: tracked.state.action,
-        phase: code === 'CANCELLED' ? 'cancelled' : 'failed',
-        code,
-        ...(failure && failure.detail.length > 0 ? { detail: failure.detail.map(redactUrlCredentials) } : {}),
-        ...(failure?.output ? { output: redactUrlCredentials(failure.output) } : {}),
-      };
+      if (!(error instanceof ExtensionFailure)) this.unexpected(error);
+      tracked.state = failed(tracked, error instanceof ExtensionFailure ? error : new ExtensionFailure('INTERNAL'));
     } finally {
       this.changing = false;
     }
@@ -681,6 +685,21 @@ export class ExtensionService {
   }
 }
 
+/** How a terminal change that failed is told; what it did, if anything ran, is added to it. */
+function failed(tracked: Tracked, failure: ExtensionFailure): ExtensionOperation {
+  const { code, detail, output, gitDiagnostic, gitStep } = failure;
+  return {
+    operationId: tracked.state.operationId,
+    action: tracked.state.action,
+    phase: code === 'CANCELLED' ? 'cancelled' : 'failed',
+    code,
+    ...(detail.length > 0 ? { detail: detail.map(redactUrlCredentials) } : {}),
+    ...(output ? { output: redactUrlCredentials(output) } : {}),
+    ...(gitDiagnostic ? { gitDiagnostic } : {}),
+    ...(gitDiagnostic && gitStep ? { gitStep } : {}),
+  };
+}
+
 function parseChange(command: ExtensionCommand): MutationRequest | undefined {
   if (command.action === 'remove') return isName(command.name) ? { action: 'remove', name: command.name } : undefined;
   if (command.action === 'upgrade') {
@@ -729,6 +748,8 @@ function parseTerminal(command: TerminalCommand): TerminalRequest | undefined {
   }
   const source = parseSource(command.source);
   if (!source) return undefined;
+  const { privateGit } = command;
+  if (privateGit !== undefined && (typeof privateGit !== 'boolean' || source.kind !== 'git')) return undefined;
   const proxyCredentials =
     command.proxyCredentials === undefined ? undefined : parseProxyCredentials(command.proxyCredentials);
   return { action: 'terminal_install', environmentId, source, ...(proxyCredentials ? { proxyCredentials } : {}) };

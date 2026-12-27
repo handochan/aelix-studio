@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）。安装工具会安装软件包及其依赖；源码包还会运行其构建代码。",
+          "checkout": "Studio 会用 Git 获取仓库，并用此环境的安装工具（pip 或 uv）构建软件包，这会运行软件包的构建代码。然后运行终端 CLI（aelix），由其安装工具安装构建好的软件包及其依赖。",
           "remove": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）来移除软件包。随之安装的依赖会保留。",
           "change": "这会运行终端 CLI（aelix）以及其中已安装的扩展来应用更改。与在终端启动 aelix 时一样，这些扩展的代码会运行。",
           "state": "这会运行终端 CLI（aelix）以及其中已安装的扩展来读取状态。与在终端启动 aelix 时一样，这些扩展的代码会运行。仅打开此页面不会运行任何内容。",
           "release": "该进程可能仍在更改此处的文件。如果现在解锁并进行其他更改，两次更改可能混在一起，导致此 aelix 无法工作。Studio 不会结束该进程。"
         },
+        "privateGit": "私有 Git 已开启：获取仓库时，Git 可能会使用你的 SSH agent、密钥和 Git 凭据助手。构建和安装不会得到它们。",
         "shared": "此设置是共用的：不仅是此 aelix，使用相同设置的所有终端 aelix 都会从下次启动起生效。",
         "alsoInstalls": "所有终端 aelix 共用一份安装记录。以下由 uv tool 安装的 aelix 下次启动时也可能安装此扩展：{{locations}}",
         "package": "aelix 会移除整个软件包 {{package}}。",
@@ -731,6 +733,7 @@
         "added": "已添加（{{version}}）",
         "removed": "已移除（{{version}}）",
         "changed": "{{before}} → {{after}}",
+        "commit": "构建所用的提交：{{commit}}",
         "noRollback": "这些更改会保留：Studio 不会撤销终端 aelix 中的更改。",
         "cancelled": "已停止。安装工具已做的更改会保留，请查看下方列表。",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "更改已发送，但无法确认。它可能已保存：请再次查看状态。",
       "TERMINAL_STILL_RUNNING": "之前的安装或移除在此环境中启动的进程仍在运行。请等待其结束，或在列表中解锁此环境。",
       "TERMINAL_LOCK_CHANGED": "在询问期间，此环境中启动了其他进程，因此仍保持锁定。列表显示了当前正在运行的内容。",
-      "TERMINAL_PACKAGE_CHANGED": "读取列表后，此软件包发生了变化：它现在包含的扩展与向你显示的不同。没有移除任何内容。请查看列表后重试。",
-      "TERMINAL_GIT_SUBDIRECTORY": "暂时无法将 Git 子目录安装到终端 aelix。请不带子目录安装仓库，或使用 wheel。",
-      "TERMINAL_PRIVATE_GIT": "私有 Git 开启时，暂时无法从 Git 安装到终端 aelix。请在安装设置中关闭私有 Git 后安装公开仓库，或使用 wheel。"
+      "TERMINAL_PACKAGE_CHANGED": "读取列表后，此软件包发生了变化：它现在包含的扩展与向你显示的不同。没有移除任何内容。请查看列表后重试。"
     }
   },
   "modelDescription": "配置大模型服务商与 API Key，供所有助手使用。目前仅 Aion CLI 支持自定义模型，其它 Agent 使用各自内置的模型。",

@@ -1581,7 +1581,7 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
       });
     });
 
-    it('runs nothing for a Git install while private Git is on: no installer gets that access (round 3, B4)', async () => {
+    it('installs by name while private Git is on without the bundled runtime: that uses no Git', async () => {
       await mkdir(root, { recursive: true });
       await writeFile(
         path.join(root, 'settings.json'),
@@ -1592,11 +1592,6 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
           privateGit: true,
         })
       );
-      const state = await run({ action: 'terminal_install', source: { kind: 'git', url: repository } });
-      expect(state).toMatchObject({ phase: 'failed', code: 'TERMINAL_PRIVATE_GIT' });
-      // Not even Git is asked for the user's credential configuration, nor the interpreter for its prefix.
-      expect(cli.calls).toEqual([]);
-      // A name install does not use Git: private Git changes nothing for it.
       expect(await run({ action: 'terminal_install', source: { kind: 'index', name: 'aelix-web' } })).toMatchObject({
         phase: 'completed',
       });
@@ -1622,16 +1617,6 @@ describe.skipIf(process.platform === 'win32')('terminal CLI changes', () => {
         expect(spec?.env[helper.replace('KEY', 'VALUE')]).toBe('');
         expect(entries.filter(([, value]) => value.startsWith('credential.'))).toHaveLength(1);
       }
-    });
-
-    it('answers a Git subdirectory clearly as not offered yet', async () => {
-      expect(
-        await run({
-          action: 'terminal_install',
-          source: { kind: 'git', url: 'https://example.invalid/repo.git', subdirectory: 'pack' },
-        })
-      ).toMatchObject({ phase: 'failed', code: 'TERMINAL_GIT_SUBDIRECTORY' });
-      expect(cli.calls).toEqual([]);
     });
   });
 
