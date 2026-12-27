@@ -20,6 +20,10 @@ export type SiderMenuItem = {
 export type SiderItemProps = {
   icon: React.ReactNode;
   name: string;
+  /** Muted text behind the name. */
+  detail?: string;
+  /** Shown instead of the name on hover. */
+  tooltip?: React.ReactNode;
   selected?: boolean;
   pinned?: boolean;
   menuItems?: SiderMenuItem[];
@@ -31,6 +35,8 @@ export type SiderItemProps = {
 const SiderItem: React.FC<SiderItemProps> = ({
   icon,
   name,
+  detail,
+  tooltip = name,
   selected,
   pinned,
   menuItems,
@@ -46,7 +52,7 @@ const SiderItem: React.FC<SiderItemProps> = ({
 
   return (
     <Tooltip
-      content={name}
+      content={tooltip}
       disabled={!name}
       trigger='hover'
       popupVisible={name ? undefined : false}
@@ -85,10 +91,19 @@ const SiderItem: React.FC<SiderItemProps> = ({
         </span>
 
         {/* Name with truncation — reserve room for the hover three-dot menu */}
-        <div className='h-24px min-w-0 flex-1 overflow-hidden pe-12px'>
-          <div className='overflow-hidden text-ellipsis block w-full text-14px font-[500] lh-24px whitespace-nowrap min-w-0 text-t-primary'>
+        <div
+          className={classNames('h-24px min-w-0 flex-1 overflow-hidden flex items-baseline gap-8px', {
+            'pe-12px': !detail,
+          })}
+        >
+          <div className='overflow-hidden text-ellipsis block flex-1 text-14px font-[500] lh-24px whitespace-nowrap min-w-0 text-t-primary'>
             <span className='block overflow-hidden text-ellipsis whitespace-nowrap'>{name}</span>
           </div>
+          {detail && (
+            <span className='max-w-40% shrink-0 overflow-hidden text-ellipsis whitespace-nowrap text-12px lh-24px text-t-tertiary'>
+              {detail}
+            </span>
+          )}
         </div>
 
         {/* Hover/active actions: three-dot menu */}

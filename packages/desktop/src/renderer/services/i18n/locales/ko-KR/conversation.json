@@ -91,7 +91,15 @@
     "archiveProject": "Archive project",
     "archiveProjectTitle": "Archive project",
     "archiveProjectConfirm": "Archive project \"{{name}}\"? Its {{count}} conversation(s) will be archived too. You can restore or delete them from Archived in Settings.",
-    "archiving": "Archiving..."
+    "archiving": "Archiving...",
+    "cliSessions": {
+      "title": "Aelix CLI 세션",
+      "untitled": "제목 없는 세션",
+      "refresh": "새로고침",
+      "showMore": "더 보기",
+      "openFailed": "세션을 열지 못했습니다. 다시 시도하세요.",
+      "gone": "이 세션은 더 이상 없습니다."
+    }
   },
   "historySearch": {
     "tooltip": "메시지 검색",

@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import WorkspaceCollapse from '../components/WorkspaceCollapse';
+import CliSessions from './CliSessions';
 import ConversationRow from './ConversationRow';
 import SortableConversationRow from './SortableConversationRow';
 import { useBatchSelection } from './hooks/useBatchSelection';
@@ -250,6 +251,14 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
     [timelineSections]
   );
 
+  const cliSessions = !collapsed && !batchMode && (
+    <CliSessions
+      isCollapsed={collapsedSections.has('cli-sessions')}
+      renderLabel={(label, action) => <SectionLabel sectionKey='cli-sessions' label={label} trailing={action} />}
+      onSessionClick={onSessionClick}
+    />
+  );
+
   if (timelineSections.length === 0 && pinnedConversations.length === 0) {
     return (
       <>
@@ -257,6 +266,7 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
         <div className='py-48px flex-center'>
           <Empty description={t('conversation.history.noHistory')} />
         </div>
+        {cliSessions}
       </>
     );
   }
@@ -526,6 +536,9 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
               ))}
           </div>
         )}
+
+        {/* L1: sessions of the Aelix CLI, last because they are not conversations yet */}
+        {cliSessions}
       </div>
     </>
   );

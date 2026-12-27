@@ -91,7 +91,15 @@
     "archiveProject": "歸檔專案",
     "archiveProjectTitle": "歸檔專案",
     "archiveProjectConfirm": "確定歸檔專案「{{name}}」嗎？專案下的 {{count}} 個對話也會一起歸檔。歸檔後可在設定的歸檔頁恢復或刪除。",
-    "archiving": "歸檔中..."
+    "archiving": "歸檔中...",
+    "cliSessions": {
+      "title": "Aelix CLI 工作階段",
+      "untitled": "未命名的工作階段",
+      "refresh": "重新整理",
+      "showMore": "顯示更多",
+      "openFailed": "無法開啟此工作階段。請再試一次。",
+      "gone": "此工作階段已不存在。"
+    }
   },
   "historySearch": {
     "tooltip": "搜尋訊息",

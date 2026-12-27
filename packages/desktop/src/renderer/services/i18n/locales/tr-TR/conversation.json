@@ -91,7 +91,15 @@
     "archiveProject": "Archive project",
     "archiveProjectTitle": "Archive project",
     "archiveProjectConfirm": "Archive project \"{{name}}\"? Its {{count}} conversation(s) will be archived too. You can restore or delete them from Archived in Settings.",
-    "archiving": "Archiving..."
+    "archiving": "Archiving...",
+    "cliSessions": {
+      "title": "Aelix CLI oturumları",
+      "untitled": "Başlıksız oturum",
+      "refresh": "Yenile",
+      "showMore": "Daha fazla göster",
+      "openFailed": "Oturum açılamadı. Yeniden deneyin.",
+      "gone": "Bu oturum artık mevcut değil."
+    }
   },
   "historySearch": {
     "tooltip": "Mesajları ara",
