@@ -57,8 +57,8 @@ The fixture starts the source-built host, ACP and native with disposable state
 and a loopback provider. It checks that:
 
 - the first leading `/compact` enters compaction;
-- every model request has the assistant's rules and skills once, in its system
-  prompt, also after runtime restarts;
+- in a new session, every model request has the assistant's rules and skills
+  once, in its system prompt, also after runtime restarts;
 - native stores only the prompts that the user sent, the CLI's session pickers
   show the first of them, and a transcript replay shows them unchanged;
 - a pasted rules block followed by a `/compact` example stays ordinary text;

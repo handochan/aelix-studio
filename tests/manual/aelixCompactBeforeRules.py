@@ -19,6 +19,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/studio-preview'))
 from localHome import guard_studio_home, isolated_environment
+ASSISTANT_RULES = "Always answer as the quarterly report assistant."
 # While the marker file exists, the adapter hides that it takes the rules beside
 # the conversation. The host then puts them in front of the first prompt, as it
 # did for every session before Studio #182.
@@ -211,13 +212,12 @@ def verify_cases(api, runtime, adapter, sandbox, requests, contract):
     })
     assistant = next(item for item in api("/api/assistants") if item["name"] == name)
 
-    def conversation(label, excluded_skills=()):
+    def conversation(label, **extra):
         workspace = sandbox / label
         workspace.mkdir()
         return api("/api/conversations", "POST", {
             "name": label, "assistant": {"id": assistant["id"]},
-            "extra": {"workspace": str(workspace), "custom_workspace": True,
-                      "exclude_auto_inject_skills": list(excluded_skills)},
+            "extra": {"workspace": str(workspace), "custom_workspace": True, **extra},
         })
 
     def acp_session(label, column="id"):
@@ -248,7 +248,7 @@ def verify_cases(api, runtime, adapter, sandbox, requests, contract):
         return system.partition(contract["rulesOpening"])[2].partition(contract["rulesClosing"])[0]
 
     for label, restart in (("leading-command", False), ("restart-after-command", True)):
-        leading = conversation(label)
+        leading = conversation(label, preset_context=ASSISTANT_RULES)
         skills = leading["extra"]["skills"]
         assert skills, "The leading command case needs pending host-generated rules"
         conversation_id = leading["id"]
@@ -267,6 +267,7 @@ def verify_cases(api, runtime, adapter, sandbox, requests, contract):
         assert len(requests) == before + 1
         system, prompts = model_input(requests[-1])
         rules = rules_in(system)
+        assert rules.startswith(ASSISTANT_RULES + "\n"), "The rules of the assistant are missing"
         assert all(f"- **{skill}**: " in rules for skill in skills), "The rules lack a skill of the conversation"
         assert prompts == [contract["nextPrompt"]]
         if restart:
@@ -285,7 +286,7 @@ def verify_cases(api, runtime, adapter, sandbox, requests, contract):
         shown = sorted(shown_prompts(reopen(conversation_id)))
         assert shown == sorted([contract["command"], contract["nextPrompt"], followup])
 
-    pasted = conversation("pasted-example", skills)
+    pasted = conversation("pasted-example", exclude_auto_inject_skills=skills)
     assert not pasted["extra"]["skills"], "The pasted input should carry only the user's rules-shaped text"
     before = len(requests)
     messages = send_and_wait(api, pasted["id"], contract["pasted"])
@@ -299,12 +300,13 @@ def verify_cases(api, runtime, adapter, sandbox, requests, contract):
     # A session whose first prompt still has the rules in front.
     label, first = "earlier-release", "Compare the two quarterly reports"
     earlier_release.touch()
-    earlier = conversation(label)
+    earlier = conversation(label, preset_context=ASSISTANT_RULES)
     send_and_wait(api, earlier["id"], first)
     stored, = stored_prompts(label)
     assert stored.startswith(contract["rulesOpening"]) and stored.endswith(contract["rulesClosing"] + "\n\n" + first), (
         "The earlier release should have put the rules in front of the first prompt"
     )
+    assert cli_label(label).startswith(contract["rulesOpening"].strip())
     # The user asks about that text, which an earlier display showed.
     question = stored + "\n\nWhy did you show me this?"
     send_and_wait(api, earlier["id"], question)
