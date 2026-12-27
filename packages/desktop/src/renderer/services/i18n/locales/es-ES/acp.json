@@ -74,6 +74,42 @@
       "missing": "No se devolvió ningún informe de lo que hicieron los agentes detenidos.",
       "unreadable": "No se pudo asociar el informe a cada tarea. El texto completo está en la salida de la herramienta.",
       "loadFailed": "No se pudo cargar el informe completo."
+    },
+    "records": {
+      "show": "Mostrar registros",
+      "hide": "Ocultar registros",
+      "title": "Registros de {{id}}",
+      "empty": "Aún no hay registros.",
+      "lastConfirmed": "Última confirmación",
+      "unavailable": "Los registros de este subagente ya no están disponibles.",
+      "trimmed": "Los registros anteriores no se conservan aquí.",
+      "gap": "Los registros {{from}}–{{through}} ya no están disponibles.",
+      "tool": "{{name}}: {{status}}",
+      "toolStatus": {
+        "running": "en ejecución",
+        "ok": "completado",
+        "error": "fallido",
+        "noResult": "sin resultado",
+        "other": "finalizado"
+      },
+      "state": "Estado: {{state}}",
+      "stateEnded": "Estado: {{state}} ({{end}})",
+      "ends": {
+        "completed": "completado",
+        "wrappedUp": "cerrado",
+        "stopped": "detenido",
+        "cancelled": "cancelado",
+        "failed": "fallido"
+      },
+      "wrapUpRequested": "Se pidió cerrar",
+      "wrapUpCleared": "Se retiró la petición de cierre",
+      "approvalAsked": "Esperando aprobación: {{name}}",
+      "approvalClosed": "Solicitud de aprobación cerrada: {{name}}",
+      "stuck": "Posiblemente atascado: {{value}}",
+      "loading": "Cargando registros…",
+      "retrying": "No se pudieron cargar los registros. Reintentando…",
+      "failed": "No se pudieron cargar algunos registros.",
+      "retry": "Reintentar"
     }
   },
   "runningInput": {

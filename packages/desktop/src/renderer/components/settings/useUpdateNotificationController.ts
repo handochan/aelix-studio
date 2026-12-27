@@ -25,10 +25,14 @@ import { getIncludePrerelease, runUpdateCheck, type CheckUpdateOutcome } from '.
 import { setUpdateReadyState } from './updateReadyState';
 import { IS_DISCONTINUED_BUILD } from '@/renderer/utils/discontinuedBuild';
 import { OPEN_MIGRATION_DIALOG_EVENT } from './UpdateMigrationDialog';
+import { studioUpdatesEnabled } from '@/common/update/updatePolicy';
 
 type AvailableOutcome = Extract<CheckUpdateOutcome, { kind: 'available' }>;
 
 export const UPDATE_AVAILABLE_EVENT = 'aionui-update-available';
+
+/** Layout navigates to About on this window event, the same one the tray "About" entry forwards. */
+export const OPEN_ABOUT_EVENT = 'tray:open-about';
 
 declare const __APP_VERSION__: string;
 
@@ -224,6 +228,12 @@ export const useUpdateNotificationController = () => {
 
   const openUpdateNotification = useCallback(
     (source: UpdateNotificationOpenSource, userInitiated: boolean) => {
+      // A build whose updater is closed never checks. Every manual entry point
+      // (Help menu, tray) opens About, which explains how to update manually.
+      if (!IS_DISCONTINUED_BUILD && !studioUpdatesEnabled(__APP_VERSION__)) {
+        window.dispatchEvent(new CustomEvent(OPEN_ABOUT_EVENT));
+        return;
+      }
       if (offline === true) return;
       // Discontinued build: every manual entry point (tray / menu / IPC-open)
       // opens the migration card instead of checking. Flag is compile-time, so

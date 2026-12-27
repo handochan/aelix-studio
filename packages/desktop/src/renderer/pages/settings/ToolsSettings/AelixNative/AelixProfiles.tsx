@@ -41,7 +41,7 @@ const listValue = (values: readonly string[] | null, inherit: string, none: stri
  */
 const AelixProfiles: React.FC<AelixProfilesProps> = ({ defaultExpanded = false, focusProfile }) => {
   const { t } = useTranslation();
-  const client = useNativeClient();
+  const client = useNativeClient({ observeRuntime: false });
   const [expanded, setExpanded] = useState(defaultExpanded || Boolean(focusProfile));
   const [catalog, setCatalog] = useState<GlobalProfiles>();
   const [failure, setFailure] = useState<ResourceFailure>();

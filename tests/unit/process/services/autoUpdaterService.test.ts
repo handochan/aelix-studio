@@ -81,6 +81,9 @@ const setPlatform = (platform: NodeJS.Platform): void => {
   });
 };
 
+beforeEach(() => vi.stubGlobal('__STUDIO_UPDATES_APPROVED__', true));
+afterEach(() => vi.unstubAllGlobals());
+
 describe('AutoUpdaterService', () => {
   const originalPlatform = process.platform;
 

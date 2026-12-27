@@ -1795,6 +1795,7 @@
       "other": "{{code}}"
     },
     "saved": {
+      "partial": "Some project changes may have been saved. Missing from the selection list: {{keys}}. Review the current values before saving again.",
       "applied": "Saved and applied. It takes effect from the next request.",
       "deferred": "Saved. Pending until the next request.",
       "notApplied": "Saved, but the running conversation has not applied it.",

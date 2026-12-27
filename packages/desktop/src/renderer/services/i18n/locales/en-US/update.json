@@ -1,6 +1,8 @@
 {
   "modalTitle": "Update Ready",
   "checking": "Checking for updates...",
+  "inAppUpdatesDisabled": "In-app updates are disabled for this version. Download and run a newer installer to update.",
+  "downloadInstaller": "Download an installer",
   "checkFailed": "Failed to check for updates",
   "upToDateTitle": "You're up to date",
   "alreadyLatest": "You are already on the latest version",

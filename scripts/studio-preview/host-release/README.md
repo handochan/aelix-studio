@@ -4,7 +4,7 @@ Managed runtime entrypoints force `PYTHONDONTWRITEBYTECODE=1` to protect the ins
 Agent shell tools and the user-project `python`/`pytest` commands they launch inherit this setting too: implicit `.pyc` caches are not written, so cold imports may be slower.
 This performance tradeoff is intentional; the Windows module-path bootstrap remains scoped separately to the owned native interpreter.
 
-`default.json` pins `host-v0.2.2-aelix.4`, its source commit/tree, five archive
+`default.json` pins `host-v0.2.2-aelix.14`, its source commit/tree, five archive
 SHA-256 values and release provenance. `provenance.json` is the byte-preserved
 published release asset. The release also publishes `aelix-studio-host-checksums.txt`;
 its archive digests are pinned in `default.json`. The source archive/build/patch flow is retired.
@@ -198,7 +198,7 @@ remain unchanged. Only the executable and release-archive identity have changed.
 With dependencies installed and an authenticated `gh`, run:
 
 ```sh
-node scripts/studio-preview/host-release/pin.cjs host-v0.2.2-aelix.4
+node scripts/studio-preview/host-release/pin.cjs host-v0.2.2-aelix.14
 ```
 
 The generator requires an exact published immutable stable release, verifies asset
@@ -210,9 +210,11 @@ outputs before replacing files. Normal runtime preparation still verifies archiv
 binary and receipt bytes. A pin change requires fresh resource/runtime preparation,
 installer builds, and all acceptance tests; old `.local` outputs must not be reused.
 
-Phase two initially tested aelix.3 and now pins the final aelix.4 release from
-host #7 / PR #19. Native and ACP exact pins are unchanged. Every pin change is
-qualified with fresh owned outputs; previous runtime/payload/resources are archived.
+The current pin is `host-v0.2.2-aelix.14`. It adds bound manual approval cards and
+idle Stop cancellation (host #87), RustSec updates including SQLite 3.54.1 (host #88)
+and one admission path for ACP peer input (host #89). The native v0.1.1 wheels and
+ACP `2fca8d21` are pinned in `baseline.json`. Every pin change is qualified with fresh
+owned outputs; previous runtime/payload/resources are archived.
 The Linux acceptance gate is zero external attempts and zero unparsed records
 inside the host and installed-native descendant trees, with detected direct/child
 positive controls. The whole app is reported separately for Studio #15; Chromium

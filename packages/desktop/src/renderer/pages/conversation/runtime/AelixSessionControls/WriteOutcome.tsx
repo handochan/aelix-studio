@@ -17,7 +17,8 @@ import type { AelixSessionControls } from './useAelixSessionControls';
 const WriteOutcome: React.FC<{ controls: AelixSessionControls }> = ({ controls }) => {
   const { t } = useTranslation();
   const blocked = writeBlockedText(t, controls);
-  const { conflict, recovery } = controls;
+  const { conflict, recovery, availability } = controls;
+  const bindingId = availability.kind === 'ready' ? availability.capabilities.bindingId : undefined;
   return (
     <>
       {controls.writing && (
@@ -27,22 +28,22 @@ const WriteOutcome: React.FC<{ controls: AelixSessionControls }> = ({ controls }
         </div>
       )}
       <WriteNotice notice={controls.notice} onClose={controls.dismissNotice} />
-      {conflict && (
+      {conflict && bindingId && (
         <ProfileChangeCard
           conflict={conflict}
           blocked={blocked}
-          onReselect={() => void controls.reselect()}
-          onKeepCurrent={controls.keepCurrent}
+          onReselect={() => void controls.reselect(bindingId)}
+          onKeepCurrent={() => controls.keepCurrent(bindingId)}
         />
       )}
-      {recovery && (
+      {recovery && bindingId && (
         <RecoveryCard
           recovery={recovery}
           profiles={controls.profiles}
           tools={controls.tools}
           blocked={blocked}
           restoring={controls.writing === 'restore'}
-          onRestore={(choice) => void controls.restore(choice)}
+          onRestore={(choice) => void controls.restore(choice, bindingId)}
           onClose={controls.dismissRecovery}
         />
       )}

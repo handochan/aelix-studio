@@ -165,10 +165,118 @@ Use the Rust MSVC toolchain and install Microsoft C++ Build Tools. After install
 | `bun run build-mac:arm64` | Build macOS distributable for Apple Silicon only        |
 | `bun run build-mac:x64`   | Build macOS distributable for Intel only                |
 | `bun run build-win`       | Build Windows distributable                             |
-| `bun run build-win:arm64` | Build Windows distributable for ARM64                   |
 | `bun run build-win:x64`   | Build Windows distributable for x64                     |
 | `bun run build-deb`       | Build Linux (.deb) distributable                        |
 | `bun run build`           | Alias for `bun run build-mac`                           |
+
+### Studio Beta release builds
+
+`bun run build-win:arm64` is a local development command for an unsupported Studio target.
+The qualified Windows recipe uses the x64 NSIS installer with Start menu and desktop shortcuts
+and a launch checkbox on the finish page. CI installs those same bytes in silent mode and
+launches the installed app explicitly.
+
+Select the branch in **Actions → Manual Build**, set `dry_run` to true, and run the workflow for
+internal verification. The five targets are `darwin-arm64`, `darwin-x64`, `linux-arm64`,
+`linux-x64`, and `win32-x64`. The installer artifacts contain per-target SHA-256 manifests that
+record the source commit, signing status and installed-byte qualification. macOS internal builds
+use ad-hoc signing. Windows and Linux internal installers are unsigned. The same run uploads the
+five standalone WebUI tarballs and their checksums. These tarballs contain the WebUI and Host.
+Standalone WebUI needs a separately supplied native runtime for native sessions.
+
+PR Checks, Manual Build and the tag workflow share the installer recipe and qualification in
+`_build-reusable.yml`. Local `dist` and `build-*` commands are developer packaging commands.
+Keep the first Beta's public release on hold until its signing credentials and #9 release
+approval are in place. The tag workflow requires an existing product-version tag and the
+`PUBLISH_RELEASE` repository variable set to `true`. It stages the qualified desktop assets after
+checking their signing receipts and the WebUI build. Standalone WebUI tarballs remain Actions
+artifacts pending a public signing path for their macOS and Windows binaries. GitHub's built-in
+token stages the draft with job-scoped write access. The staging job also saves the five
+signing and qualification manifests as workflow evidence for the exact tag commit.
+
+The signed tag build needs these secrets. Do not add them as repository secrets. They wait until
+[#178](https://github.com/handochan/aelix-studio/issues/178) moves them into a protected
+environment bound to the release-mode build (see the owner checklist below):
+
+| Secret                     | Value                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `BUILD_CERTIFICATE_BASE64` | Base64-encoded Developer ID Application PKCS#12 containing the certificate and private key |
+| `P12_PASSWORD`             | Password protecting the PKCS#12                                                            |
+| `APPLE_ID`                 | Apple Developer account authorized to submit for notarization                              |
+| `APPLE_ID_PASSWORD`        | App-specific password for that Apple account                                               |
+| `AZURE_TENANT_ID`          | Microsoft Entra tenant ID for Artifact Signing                                             |
+| `AZURE_CLIENT_ID`          | Entra application client ID with signing permission on the public-trust profile            |
+| `AZURE_CLIENT_SECRET`      | Secret value for that Entra application                                                    |
+
+Configure these repository Actions variables:
+
+| Variable                         | Value                                                                         |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `APPLE_TEAM_ID`                  | Ten-character Apple Developer Team ID that owns the signing identity          |
+| `WINDOWS_SIGNING_ENDPOINT`       | HTTPS regional Microsoft Artifact Signing endpoint                            |
+| `WINDOWS_SIGNING_ACCOUNT`        | Microsoft Artifact Signing account name                                       |
+| `WINDOWS_SIGNING_PROFILE`        | Public-trust code-signing certificate profile name                            |
+| `WINDOWS_SIGNING_PUBLISHER`      | Publisher common name from that certificate profile                           |
+| `PUBLISH_RELEASE`                | Set to `true` when the owner authorizes the signed tag workflow               |
+| `STUDIO_APPROVED_UPDATE_VERSION` | Exact product version approved for in-app updates and feed promotion under #9 |
+
+The first Beta disables in-app release discovery, downloads and installation by product version.
+About links to the standalone desktop installer on Studio Releases. **Help → Check for Updates…**
+and the tray entry open that About notice without a network request. After the signed
+second-version update and rollback verification is approved in #9, set the repository variable
+`STUDIO_APPROVED_UPDATE_VERSION` to the exact approved product version before building its tag.
+A different version or an unset value keeps the in-app updater closed.
+
+The S3 mirror requires `PUBLISH_RELEASE=true`, a published eligible tag, and the original
+evidence artifact from its successful **Build and Release** tag run. It checks the release’s
+complete file set and hashes against that artifact before requesting AWS credentials. Expired
+evidence blocks mirroring. The first Beta is excluded from the S3 workflow. Shared updater
+metadata requires both the exact approved version variable and approval recorded by the builds.
+
+The S3 job runs in the `studio-release-distribution` environment. Store its AWS values as secrets
+of that environment, not as repository secrets:
+
+| Environment secret | Value                                                                   |
+| ------------------ | ----------------------------------------------------------------------- |
+| `AWS_ROLE_ARN`     | ARN of the IAM role that the S3 job assumes through GitHub OIDC         |
+| `AWS_REGION`       | AWS region of the distribution bucket                                   |
+| `AWS_S3_BUCKET`    | Name of the bucket that serves the `releases/` prefix to external users |
+
+The role's trust policy accepts only the GitHub OIDC provider
+`token.actions.githubusercontent.com` with these conditions:
+
+| Claim | Condition      | Value                                                                 |
+| ----- | -------------- | --------------------------------------------------------------------- |
+| `aud` | `StringEquals` | `sts.amazonaws.com`                                                   |
+| `sub` | `StringEquals` | `repo:handochan/aelix-studio:environment:studio-release-distribution` |
+
+Do not trust branch, tag or wildcard subjects. A job that names an environment receives that
+environment's `sub` instead of its ref. Grant the role only `s3:ListBucket` on the bucket with a
+`releases/` prefix condition and `s3:PutObject` on `releases/*`. Do not grant `s3:DeleteObject`.
+
+#### Owner checklist before adding any AWS or signing secret
+
+Only the repository owner performs these steps. Agents must not change these settings.
+
+1. Remove or neutralize the `dev` branch. Its upstream `release-distribute.yml` mirrors assets
+   without the `PUBLISH_RELEASE` gate. Its `build-and-release.yml` runs on pushes to `dev` and on
+   any tag, and passes all secrets to the signing build.
+2. Add a tag ruleset for all tags (`~ALL`) that restricts creation, update and deletion to the
+   owner. Workflows from before #168 can create source-only drafts for any pushed tag. A
+   tag on an old commit runs that commit's workflows.
+3. Protect `main` with a ruleset that requires pull requests and blocks force pushes.
+4. Create the `studio-release-distribution` environment with the owner as required reviewer.
+   Limit its deployment branches and tags to `main` and `v*` tags. Add the three AWS secrets
+   there.
+5. Configure the AWS role trust policy and permissions above.
+6. Do not add the signing secrets as repository secrets. Steps 1–3 do not protect them: a
+   push, same-repository pull request or dispatch on any branch runs that branch's workflows
+   with every repository secret, and most non-Studio branches carry upstream workflows. Add the
+   signing secrets only after
+   [#178](https://github.com/handochan/aelix-studio/issues/178) moves them into a protected
+   environment bound to the release-mode build, and only when the owner authorizes the signed
+   tag build.
+7. Set `PUBLISH_RELEASE=true` last.
 
 ### Standalone Server (non-Electron)
 

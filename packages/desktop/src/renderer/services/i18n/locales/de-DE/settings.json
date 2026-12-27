@@ -1795,6 +1795,7 @@
       "other": "{{code}}"
     },
     "saved": {
+      "partial": "Einige Projektänderungen wurden möglicherweise gespeichert. In der Auswahlliste fehlt: {{keys}}. Prüfen Sie die aktuellen Werte, bevor Sie erneut speichern.",
       "applied": "Gespeichert und angewendet. Wirksam ab der nächsten Anfrage.",
       "deferred": "Gespeichert. Ausstehend bis zur nächsten Anfrage.",
       "notApplied": "Gespeichert, aber die laufende Unterhaltung hat es noch nicht angewendet.",

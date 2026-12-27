@@ -4,6 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export function studioManualIntent(value: string) {
+  if (value === 'allow-once') return 'allow-once';
+  if (value === 'reject-once') return 'reject-once';
+  return undefined;
+}
+
 export type PermissionIntent = 'allow-once' | 'allow-always' | 'reject-once' | 'reject-always' | 'neutral';
 
 export type PermissionOperationKind = 'execute' | 'edit' | 'read' | 'fetch' | 'tool';

@@ -75,6 +75,7 @@ import { Brain, Lightning, MagicHat, Shield } from '@icon-park/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { classifyConversationBusyError } from '../conversationBusyError';
+import { getHttpAelixRefusalBody } from '../../Messages/acp/aelixErrorGuidance';
 import { buildSendFailureError } from './buildSendFailureError';
 import { useAcpInitialMessage } from './useAcpInitialMessage';
 import { useAcpCompactionGuard } from './useAcpCompactionGuard';
@@ -493,7 +494,10 @@ const AcpSendBox: React.FC<{
           throw error;
         }
         const errorMsg =
-          getConversationRuntimeWorkspaceErrorMessage(error, t) || parseError(error) || t('common.unknownError');
+          getHttpAelixRefusalBody(error, t) ||
+          getConversationRuntimeWorkspaceErrorMessage(error, t) ||
+          parseError(error) ||
+          t('common.unknownError');
         const busyError = classifyConversationBusyError(error);
         if (busyError) {
           markSendFailed({

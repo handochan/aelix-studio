@@ -5,7 +5,15 @@
  */
 
 import { ipcBridge } from '@/common';
-import type { IConfirmation, IMessageAsk, IMessagePermission, TMessage } from '@/common/chat/chatLib';
+import { wsEmitter } from '@/common/adapter/httpBridge';
+import {
+  isStudioManualCallId,
+  type IConfirmation,
+  type IMessageAsk,
+  type IMessagePermission,
+  type TMessage,
+} from '@/common/chat/chatLib';
+import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
 import { useEffect } from 'react';
 import { useUpdateMessageList } from './hooks';
 
@@ -69,38 +77,99 @@ export function removePermissionMessage(list: TMessage[], target: { id?: string;
   });
 }
 
+type ConfirmationEvents = {
+  list: (confirmations: IConfirmation<unknown>[], arrived: ReadonlySet<string>) => void;
+  remove: (id: string) => void;
+  arrive: (confirmation: IConfirmation<unknown>) => void;
+};
+
+/** Reconcile pending cards with the Host after mount and WebSocket reconnect. */
+export function watchPendingConfirmations(conversationId: string, events: ConfirmationEvents): () => void {
+  let disposed = false;
+  let pending: Map<string, 'arrived' | 'removed'> | undefined;
+
+  const stream = ipcBridge.conversation.responseStream.on((event) => {
+    if (
+      event.conversation_id !== conversationId ||
+      event.type !== 'permission' ||
+      !isStudioManualCallId(event.msg_id) ||
+      !isRecord(event.data) ||
+      event.data.id !== event.msg_id ||
+      event.data.call_id !== event.msg_id
+    )
+      return;
+    pending?.set(event.msg_id, 'arrived');
+    events.arrive(event.data as unknown as IConfirmation<unknown>);
+  });
+  const remove = ipcBridge.conversation.confirmation.remove.on((event) => {
+    if (event.conversation_id !== conversationId) return;
+    pending?.set(event.id, 'removed');
+    events.remove(event.id);
+  });
+
+  const refresh = () => {
+    const changes = new Map<string, 'arrived' | 'removed'>();
+    pending = changes;
+    void ipcBridge.conversation.confirmation.list
+      .invoke({ conversation_id: conversationId })
+      .then((rows) => {
+        if (disposed || pending !== changes) return;
+        const stillPending = (rows ?? []).filter(
+          ({ id, call_id }) => changes.get(id) !== 'removed' && changes.get(call_id) !== 'removed'
+        );
+        const arrived = new Set<string>();
+        for (const [id, action] of changes) {
+          if (action === 'arrived') arrived.add(id);
+        }
+        events.list(stillPending, arrived);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (pending === changes) pending = undefined;
+      });
+  };
+  const connected = wsEmitter('realtime.connected').on(refresh);
+  const reconnect = wsEmitter('realtime.reconnected').on(refresh);
+  refresh();
+  return () => {
+    disposed = true;
+    reconnect();
+    connected();
+    stream();
+    remove();
+  };
+}
+
 export function usePendingConfirmationsRecovery(conversation_id: string) {
   const updateMessageList = useUpdateMessageList();
 
   useEffect(() => {
     if (!conversation_id) return;
-    let cancelled = false;
-
-    void ipcBridge.conversation.confirmation.list
-      .invoke({ conversation_id })
-      .then((confirmations) => {
-        if (cancelled) return;
-        updateMessageList((list) => {
-          let next = list;
-          for (const confirmation of confirmations ?? []) {
-            if (hasPermissionMessageForCallId(next, confirmation.call_id)) continue;
-            next = next.concat(buildPendingConfirmationMessage(conversation_id, confirmation));
+    return watchPendingConfirmations(conversation_id, {
+      list: (confirmations, arrived) => {
+        const pending = new Set([...arrived, ...confirmations.map(({ call_id }) => call_id)]);
+        updateMessageList((messages) => {
+          const next = messages.filter(
+            (msg) =>
+              msg.type !== 'permission' ||
+              !isStudioManualCallId(msg.content.call_id) ||
+              pending.has(msg.content.call_id)
+          );
+          for (const confirmation of confirmations) {
+            if (!hasPermissionMessageForCallId(next, confirmation.call_id)) {
+              next.push(buildPendingConfirmationMessage(conversation_id, confirmation));
+            }
           }
           return next;
         });
-      })
-      .catch(() => {
-        console.warn('[pending-confirmations] failed to recover pending confirmations');
-      });
-
-    const off = ipcBridge.conversation.confirmation.remove.on((event) => {
-      if (event.conversation_id !== conversation_id) return;
-      updateMessageList((list) => removePermissionMessage(list, { id: event.id, call_id: event.id }));
+      },
+      remove: (id) => updateMessageList((list) => removePermissionMessage(list, { id, call_id: id })),
+      arrive: (confirmation) =>
+        updateMessageList((list) =>
+          hasPermissionMessageForCallId(list, confirmation.call_id)
+            ? list
+            : [...list, buildPendingConfirmationMessage(conversation_id, confirmation)]
+        ),
     });
-
-    return () => {
-      cancelled = true;
-      off();
-    };
   }, [conversation_id, updateMessageList]);
 }

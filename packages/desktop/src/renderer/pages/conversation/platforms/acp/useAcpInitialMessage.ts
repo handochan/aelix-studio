@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { getConversationRuntimeWorkspaceErrorMessage } from '../../utils/conversationCreateError';
 import type { ConversationRuntimeSendFailure } from '../../runtime/conversationRuntimeViewStore';
 import { classifyConversationBusyError } from '../conversationBusyError';
+import { getHttpAelixRefusalBody } from '../../Messages/acp/aelixErrorGuidance';
 import { buildSendFailureError } from './buildSendFailureError';
 import { AelixInitialModelUnconfirmed } from '@/renderer/services/runtime/aelixInitialModel';
 
@@ -110,7 +111,10 @@ export const useAcpInitialMessage = ({
         const errorMessageText =
           error instanceof AelixInitialModelUnconfirmed
             ? t('agent.model.switchFailed')
-            : getConversationRuntimeWorkspaceErrorMessage(error, t) || parseError(error) || t('common.unknownError');
+            : getHttpAelixRefusalBody(error, t) ||
+              getConversationRuntimeWorkspaceErrorMessage(error, t) ||
+              parseError(error) ||
+              t('common.unknownError');
         const busyError = classifyConversationBusyError(error);
         if (busyError) {
           markSendFailed?.({

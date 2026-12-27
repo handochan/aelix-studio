@@ -1795,6 +1795,7 @@
       "other": "{{code}}"
     },
     "saved": {
+      "partial": "Es posible que se hayan guardado algunos cambios del proyecto. Faltan en la lista de selección: {{keys}}. Revisa los valores actuales antes de volver a guardar.",
       "applied": "Guardado y aplicado. Surte efecto a partir de la próxima solicitud.",
       "deferred": "Guardado. Pendiente hasta la próxima solicitud.",
       "notApplied": "Guardado, pero la conversación en curso aún no lo ha aplicado.",

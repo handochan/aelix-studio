@@ -10,6 +10,9 @@ import type { IResponseMessage } from '../adapter/ipcBridge';
 import { uuid } from '../utils';
 import { sanitizeAcpToolCallContent, sanitizeAcpToolUpdate } from './acpToolCallOutput';
 
+// Host-reserved ID for a binding-scoped, explicitly answered approval.
+export const isStudioManualCallId = (id: unknown): boolean => typeof id === 'string' && id.startsWith('studio-manual-');
+
 export { sanitizeAcpToolCallContent } from './acpToolCallOutput';
 
 /**

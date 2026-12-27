@@ -130,6 +130,8 @@ win:
 nsis:
   include: scripts/studio-preview/packaging/windowsInstaller.nsh
   oneClick: false
+  perMachine: false
+  runAfterFinish: true
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true

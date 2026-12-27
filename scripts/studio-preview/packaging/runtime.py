@@ -1,4 +1,4 @@
-"""Audit installed, unmodified source wheels without consulting a package registry."""
+"""Audit installed, unmodified release wheels without consulting a package registry."""
 import hashlib
 import importlib
 import importlib.metadata as metadata
@@ -33,7 +33,7 @@ def verify(manifest, artifacts):
     for spec in manifest['wheels']:
         wheel = Path(artifacts) / spec['filename']
         if digest(wheel) != spec['sha256'] or wheel.stat().st_size != spec['size']:
-            raise ValueError('Source wheel digest/size mismatch')
+            raise ValueError('Native wheel digest/size mismatch')
         distribution = metadata.distribution(spec['distribution'])
         if distribution.version != spec['version']:
             raise ValueError('Unexpected installed native version')
@@ -42,7 +42,7 @@ def verify(manifest, artifacts):
             raise ValueError('Run qualification in a disposable virtual environment')
         direct = json.loads(distribution.read_text('direct_url.json') or '{}')
         if any(key in direct for key in ('dir_info', 'vcs_info')):
-            raise ValueError('Install source wheels, not editable checkouts')
+            raise ValueError('Editable or VCS installs cannot qualify as release wheels')
         results.append(dict(distribution=spec['distribution'], sha256=spec['sha256'],
                             installedMembersVerified=compare_payload(wheel, site)))
     imports = []
