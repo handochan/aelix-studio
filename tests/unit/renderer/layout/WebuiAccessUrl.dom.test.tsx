@@ -1,7 +1,10 @@
+import fs from 'node:fs';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { supportedLanguages } from '@/common/config/i18n-config.json';
 
+type Strings = { [key: string]: string | Strings };
 const mocks = vi.hoisted(() => ({
   getStatus: vi.fn(),
   start: vi.fn(),
@@ -16,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   talkToButler: vi.fn(),
   openExternal: vi.fn(),
   writeText: vi.fn(),
+  /** The settings strings of one language; keys are shown as they are without it. */
+  strings: undefined as Strings | undefined,
 }));
 
 vi.mock('@arco-design/web-react', async (importOriginal) => {
@@ -38,6 +43,7 @@ vi.mock('@/common/adapter/ipcBridge', () => ({
 vi.mock('@/common/config/configService', () => ({
   configService: { get: (key: string) => mocks.preferences[key], set: mocks.savePreference },
 }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@/renderer/utils/platform', () => ({ isElectronDesktop: () => true }));
 vi.mock('@/renderer/hooks/assistant/useTalkToButler', () => ({ useTalkToButler: () => mocks.talkToButler }));
 vi.mock('@/renderer/components/base/AionModal', () => ({
@@ -56,13 +62,27 @@ vi.mock('@/renderer/components/settings/SettingsModal/settingsViewContext', () =
   useSettingsViewMode: () => 'page',
 }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
+  useTranslation: () => ({
+    t: (key: string) => {
+      const [module, ...path] = key.split('.');
+      if (!mocks.strings || module !== 'settings') return key;
+      const flat = mocks.strings[path.join('.')];
+      const nested = path.reduce<Strings | string | undefined>(
+        (node, part) => (typeof node === 'object' ? node[part] : undefined),
+        mocks.strings
+      );
+      return flat ?? nested ?? key;
+    },
+    i18n: { language: 'en-US' },
+  }),
 }));
 
 import WebuiModalContent from '@/renderer/components/settings/SettingsModal/contents/WebuiModalContent';
+import QuickActionButtons from '@/renderer/pages/guid/components/QuickActionButtons';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.strings = undefined;
   mocks.preferences = { 'webui.desktop.allowRemote': false };
   mocks.savePreference.mockResolvedValue(undefined);
   mocks.statusChanged.mockReturnValue(() => {});
@@ -221,5 +241,51 @@ describe('Desktop WebUI network access', () => {
     await waitFor(() => expect(mocks.passwordChanged).toHaveBeenCalledOnce());
     expect(mocks.changePassword).toHaveBeenCalledExactlyOnceWith({ newPassword: 'chosen-by-operator' });
     expect(screen.queryByText('generated-password')).toBeNull();
+  });
+});
+
+it('names the WebUI, not remote access, on the home page', async () => {
+  mocks.getStatus.mockResolvedValue({ running: true, port: 25982, allowRemote: false, localUrl: '' });
+  render(<QuickActionButtons onOpenLink={vi.fn()} onOpenBugReport={vi.fn()} inactiveBorderColor='' activeShadow='' />);
+  expect(await screen.findByText('settings.webui.name · settings.webui.running')).toBeInTheDocument();
+});
+
+describe.each(supportedLanguages)('WebUI wording in %s', (language) => {
+  // "Remote" and "anywhere" in the supported languages: the WebUI serves this computer, a LAN or a VPN.
+  const GENERAL =
+    /remot|anywhere|fernzugriff|distan[ct]|à distance|uzak|удал[её]нн|віддален|ریموت|远程|遠端|遠程|リモート|원격|外网|外網|외부/i;
+
+  beforeEach(() => {
+    const file = `packages/desktop/src/renderer/services/i18n/locales/${language}/settings.json`;
+    mocks.strings = JSON.parse(fs.readFileSync(file, 'utf8')) as Strings;
+    mocks.getStatus.mockResolvedValue({ running: false, port: 25982, allowRemote: false, localUrl: '' });
+  });
+
+  it('offers other devices the LAN and VPN only', async () => {
+    const { container } = render(<WebuiModalContent />);
+    await waitFor(() => expect(mocks.getStatus).toHaveBeenCalled());
+    const strings = mocks.strings!;
+    for (const key of ['webui.description', 'webui.allowRemote', 'webui.allowRemoteDesc', 'webui.featureRemoteDesc']) {
+      expect(strings[key]).toContain('VPN');
+      expect(container.textContent).toContain(strings[key]);
+    }
+    expect(container.textContent).not.toMatch(GENERAL);
+
+    fireEvent.click(screen.getByRole('button', { name: String(strings['webui.letButlerSetup']) }));
+    const { prompt } = mocks.talkToButler.mock.calls[0][0] as { prompt: string };
+    expect(prompt).toContain('VPN');
+    expect(prompt).not.toMatch(GENERAL);
+  });
+
+  it('uses the same terms in feedback and does not advise a public tunnel', () => {
+    const { bugReportModuleWebui, bugReportModuleWebuiDescription, wecom } = mocks.strings as Record<string, string> & {
+      wecom: Record<string, string>;
+    };
+    for (const text of [bugReportModuleWebui, bugReportModuleWebuiDescription, wecom.callbackHint]) {
+      expect(text).toContain('VPN');
+      expect(text).not.toMatch(GENERAL);
+    }
+    expect(mocks.strings!['webui.name']).toBe('WebUI');
+    expect(`${wecom.callbackHint} ${wecom.callbackRecommendation}`).not.toMatch(/ngrok|tunnel|cloudflare/i);
   });
 });

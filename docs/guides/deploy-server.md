@@ -2,6 +2,8 @@
 
 Deploy AionUi WebUI on headless Linux servers — cloud VMs, Kubernetes Pods, and containers — with proxy auto-fallback support.
 
+> **Aelix Studio**: this guide comes from AionUi and keeps its package names, paths and port. Studio's own standalone WebUI needs no virtual display: see [Standalone WebUI installation](../studio-preview/identity.md#standalone-webui-installation). Its WebUI is for one operator on the same computer, LAN or VPN, never on the internet.
+
 **Translations**: [中文版](#中文版--chinese-version) below.
 
 ## Table of Contents
@@ -10,7 +12,7 @@ Deploy AionUi WebUI on headless Linux servers — cloud VMs, Kubernetes Pods, an
 - [Installation](#installation)
 - [Virtual Display (Xvfb)](#virtual-display-xvfb)
 - [Service Management Script](#service-management-script)
-- [Remote Access](#remote-access)
+- [LAN and VPN Access](#lan-and-vpn-access)
 - [Proxy with Auto-Fallback](#proxy-with-auto-fallback)
 - [Troubleshooting](#troubleshooting)
 - [Architecture Overview](#architecture-overview)
@@ -138,31 +140,17 @@ chmod +x /opt/AionUi/start-aionui.sh
 
 ---
 
-## Remote Access
+## LAN and VPN Access
 
-AionUi WebUI listens on port **25808**. Choose a method based on your network setup:
+AionUi WebUI listens on port **25808**. Keep that port off the internet: do not open it in a public security group, forward it on a router or publish it through a tunnel service. Reach it in one of these ways:
 
-### Option A: Direct Access (Public IP)
+### Option A: Same LAN
 
-Open port 25808 in your cloud provider's security group or firewall, then access via `http://YOUR_SERVER_IP:25808`.
+Let the firewall admit only your LAN, then open `http://SERVER_LAN_ADDRESS:25808`.
 
-### Option B: ngrok Tunnel (NAT / K8s / No Public IP)
+### Option B: VPN
 
-```bash
-pip3 install pyngrok
-ngrok config add-authtoken YOUR_TOKEN
-
-# Start tunnel
-nohup ngrok http 25808 --log=stdout > /var/log/ngrok.log 2>&1 &
-
-# Get public URL
-curl -s http://127.0.0.1:4040/api/tunnels | python3 -c "
-import sys, json
-[print(t['public_url']) for t in json.load(sys.stdin)['tunnels']]
-"
-```
-
-> Note: ngrok free tier generates a new URL on each restart. You can claim a free static domain at [ngrok dashboard](https://dashboard.ngrok.com/).
+Connect the server and your device to the same VPN, such as WireGuard or Tailscale. Let the firewall admit only the VPN, then open `http://SERVER_VPN_ADDRESS:25808`.
 
 ### Option C: SSH Tunnel (From Your Local Machine)
 
@@ -269,7 +257,7 @@ For Gemini API calls, configure the proxy inside AionUi WebUI:
 | ----------------------------------------- | ------------------------------------------------------------ |
 | `dpkg` dependency errors in containers    | `dpkg --force-all -i AionUi-linux-amd64.deb`                 |
 | AionUi can only access `/tmp`             | Set `WORKDIR` in the startup script to your workspace path   |
-| WebUI not accessible remotely             | Check firewall rules, or use ngrok / SSH tunnel              |
+| WebUI not accessible from LAN or VPN      | Check firewall rules, or use an SSH tunnel                   |
 | All requests fail when proxy is down      | Use PAC file (`--proxy-pac-url`) instead of `--proxy-server` |
 | `curl` fails after SSH tunnel disconnects | Add `PROMPT_COMMAND` auto-detect to `~/.bashrc` (see Step 3) |
 | Port 25808 already in use                 | `kill $(lsof -t -i:25808)` then restart                      |
@@ -305,7 +293,7 @@ For Gemini API calls, configure the proxy inside AionUi WebUI:
 │  └─────────────────────────┘                     │
 │           │                                      │
 │  ┌────────┴───────┐                              │
-│  │  ngrok tunnel  │ (optional, for public URL)   │
+│  │  LAN / VPN     │ (your own devices)           │
 │  └────────────────┘                              │
 └──────────────────────────────────────────────────┘
 ```
@@ -319,6 +307,8 @@ For Gemini API calls, configure the proxy inside AionUi WebUI:
 # AionUi 无头服务器部署指南
 
 在无图形界面的 Linux 服务器（云主机、K8s Pod、容器）上部署 AionUi WebUI，支持代理自动回退。
+
+> **Aelix Studio**：本指南来自 AionUi，保留其软件包名称、路径和端口。Studio 的独立 WebUI 无需虚拟显示，参见 [Standalone WebUI installation](../studio-preview/identity.md#standalone-webui-installation)。其 WebUI 仅供一位操作者在本机、局域网或 VPN 内使用，不面向公网。
 
 ## 前置条件
 
@@ -418,15 +408,15 @@ case "${1:-start}" in
 esac
 ```
 
-## 远程访问
+## 局域网与 VPN 访问
 
-AionUi WebUI 监听端口 **25808**，根据网络环境选择访问方式：
+AionUi WebUI 监听端口 **25808**。请勿将该端口暴露到公网：不要在公网安全组中开放，不要做路由器端口转发，也不要通过穿透服务发布。请使用以下方式访问：
 
-| 方式       | 适用场景              | 命令                                       |
-| ---------- | --------------------- | ------------------------------------------ |
-| 直接访问   | 有公网 IP             | 安全组开放 25808 端口                      |
-| ngrok 穿透 | NAT / K8s / 无公网 IP | `ngrok http 25808`                         |
-| SSH 隧道   | 仅个人使用            | `ssh -L 25808:127.0.0.1:25808 user@server` |
+| 方式     | 适用场景                    | 做法                                                     |
+| -------- | --------------------------- | -------------------------------------------------------- |
+| 局域网   | 设备与服务器在同一局域网    | 防火墙仅允许局域网，访问 `http://服务器局域网地址:25808` |
+| VPN      | WireGuard、Tailscale 等 VPN | 防火墙仅允许 VPN，访问 `http://服务器 VPN 地址:25808`    |
+| SSH 隧道 | 仅个人使用                  | `ssh -L 25808:127.0.0.1:25808 user@server`               |
 
 ## 代理自动回退
 
@@ -498,7 +488,7 @@ PROMPT_COMMAND="_auto_proxy;${PROMPT_COMMAND}"
 | ---------------------- | ------------------------------------- |
 | 容器内 dpkg 依赖报错   | `dpkg --force-all -i` 强制安装        |
 | AionUi 只能访问 /tmp   | 修改启动脚本中的 `WORKDIR`            |
-| 远程无法访问 WebUI     | 检查防火墙/安全组，或使用 ngrok       |
+| 局域网/VPN 无法访问    | 检查防火墙/安全组，或使用 SSH 隧道    |
 | 代理断开后所有请求失败 | 用 PAC 文件替代 `--proxy-server`      |
 | SSH 断开后 curl 失败   | bashrc 添加 `PROMPT_COMMAND` 自动检测 |
 | 端口 25808 被占用      | `kill $(lsof -t -i:25808)` 后重启     |

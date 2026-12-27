@@ -3457,6 +3457,7 @@ export type I18nKey =
   | 'settings.webui.letButlerSetup'
   | 'settings.webui.localUrl'
   | 'settings.webui.loginInfo'
+  | 'settings.webui.name'
   | 'settings.webui.networkUrl'
   | 'settings.webui.newPassword'
   | 'settings.webui.newPasswordPlaceholder'

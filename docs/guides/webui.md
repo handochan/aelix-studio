@@ -9,7 +9,7 @@ AionUi supports WebUI mode, allowing you to access the application through a web
 - [macOS](#macos)
 - [Linux](#linux)
 - [Android (Termux)](#android-termux)
-- [Remote Access](#remote-access)
+- [LAN and VPN Access](#lan-and-vpn-access)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -19,7 +19,7 @@ AionUi supports WebUI mode, allowing you to access the application through a web
 WebUI mode starts AionUi with an embedded web server, allowing you to:
 
 - Access the application through any modern web browser
-- Use AionUi from remote devices on the same network (with `--remote` flag)
+- Use AionUi from your own devices on the same LAN or VPN (with `--remote` flag)
 - Run the application headless on servers
 
 Default access URL: `http://localhost:3000` (port may vary, check the application output)
@@ -376,7 +376,7 @@ AionUi requires sufficient RAM. Close other apps if you encounter memory issues.
 
 1. **Use a lightweight browser** - Chrome or Firefox Focus recommended
 2. **Close background apps** - Free up RAM for better performance
-3. **Use WiFi** - More stable than mobile data for remote access
+3. **Use WiFi** - Other devices on the same network can then connect
 4. **Keep device charged** - Running AionUi consumes battery
 
 ### Tested Environment
@@ -423,9 +423,9 @@ If you encounter issues or have suggestions for improving Android support:
 
 ---
 
-## Remote Access
+## LAN and VPN Access
 
-To allow access from other devices on your network, use the `--remote` flag:
+By default the WebUI opens on this computer only. To use it from your own devices on the same LAN or VPN, turn on **Allow LAN/VPN Access** in the desktop settings or use the `--remote` flag:
 
 ### Windows
 
@@ -445,7 +445,9 @@ AionUi.exe --webui --remote
 aionui --webui --remote
 ```
 
-**Security Note**: Remote mode allows network access. Use only on trusted networks. Consider setting up authentication and firewall rules for production use.
+The operator account gets its password before other devices can connect. If it has none yet, one is generated: the desktop settings show it, and `--webui` prints it once in the terminal. If that fails, the WebUI does not open. Each device then signs in with this password, or with the QR code from the desktop settings.
+
+**Security Note**: `--remote` listens on every IPv4 interface of this computer. Use it only on a LAN you trust or over a VPN, and do not expose the port to the internet. On a machine with a public address, block the port with a firewall.
 
 ### Finding Your Local IP Address
 
@@ -467,7 +469,7 @@ ip addr show
 
 Look for `inet` address (e.g., `192.168.1.100`).
 
-Access from other devices: `http://YOUR_IP_ADDRESS:3000`
+Access from other devices: `http://YOUR_IP_ADDRESS:3000`. Over a VPN, use this computer's VPN address.
 
 ---
 
@@ -554,7 +556,7 @@ You can customize WebUI behavior with environment variables:
 # Override the listening port
 export AIONUI_PORT=8080
 
-# Allow remote access without passing --remote
+# Allow LAN/VPN access without passing --remote
 export AIONUI_ALLOW_REMOTE=true
 
 # Optional host hint (0.0.0.0 behaves the same as AIONUI_ALLOW_REMOTE=true)
@@ -594,11 +596,11 @@ Settings from CLI flags take priority, followed by environment variables, then t
 
 ## Command Line Options Summary
 
-| Option             | Description                 |
-| ------------------ | --------------------------- |
-| `--webui`          | Start in WebUI mode         |
-| `--remote`         | Allow remote network access |
-| `--webui --remote` | Combine both flags          |
+| Option             | Description                        |
+| ------------------ | ---------------------------------- |
+| `--webui`          | Start in WebUI mode                |
+| `--remote`         | Allow access from your LAN and VPN |
+| `--webui --remote` | Combine both flags                 |
 
 ---
 

@@ -187,7 +187,7 @@ const QuickActionButtons: React.FC<QuickActionButtonsProps> = ({
             </div>
           </div>
           <span className='opacity-0 max-w-0 overflow-hidden text-14px text-[var(--color-text-2)] group-hover:opacity-100 group-hover:max-w-160px transition-all duration-360 ease-in-out'>
-            {t('settings.webui', { defaultValue: 'WebUI' })} · {webuiStatusLabel}
+            {t('settings.webui.name', { defaultValue: 'WebUI' })} · {webuiStatusLabel}
           </span>
         </div>
       </div>
