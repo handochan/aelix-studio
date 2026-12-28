@@ -24,6 +24,7 @@ vi.mock('@/renderer/hooks/context/AuthContext', () => ({ onUserChange: () => () 
 
 import { AelixProfilePreview } from '@/renderer/pages/settings/ToolsSettings/AelixNative';
 import { installProfileHelper, REVIEWER, type ProfileChanges } from './helper';
+import { TEAM_TOOL_PREFIX } from '@/renderer/hooks/assistant/useAelixProfiles';
 
 const settingsText = async (changes: ProfileChanges): Promise<string> => {
   installProfileHelper([REVIEWER]).state.changes = changes;
@@ -75,7 +76,9 @@ describe('the settings of a profile version', () => {
     ['a tool list', ['read'], true],
     ['an empty tool list', [], true],
     ['a list with a tool of a similar name', ['steam_search'], true],
-    ['a list that names the Team tools', ['read', 'aionui-team__team_send_message'], false],
+    ['a list that names the Team tools', ['read', `${TEAM_TOOL_PREFIX}team_send_message`], false],
+    // Native refuses this name, so such a profile does not have the Team tools either.
+    ['a list with the Team tools but without the prefix acp_', ['read', 'aionui-team__team_send_message'], true],
     ['no tool list', null, false],
   ])('say for %s whether the Team tools are left out', async (_case, tools, leftOut) => {
     const shown = await settingsText({ profile: { tools } });

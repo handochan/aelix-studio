@@ -39,6 +39,7 @@ import SessionHolderGate from '@/renderer/pages/conversation/platforms/acp/Sessi
 import type { SessionLockView } from '@/renderer/pages/conversation/platforms/acp/SessionHolder/useSessionLockView';
 import vectors from '../../../fixtures/studio-146-session-profile-v1.json';
 import { aelixAssistant, installProfileHelper, REVIEWER, REVIEWER_EDITED, WRITER } from './helper';
+import { TEAM_TOOL_PREFIX } from '@/renderer/hooks/assistant/useAelixProfiles';
 
 const P = 'settings.aelixNative.assistantProfile';
 const REFUSED = 'conversation.agentError.codes.USER_AGENT_OPERATION_REFUSED';
@@ -119,7 +120,7 @@ describe('a chat Aelix refuses to open because of its profile', () => {
   });
 
   it.each([
-    ['it names the Team tools', { profile: { tools: ['aionui-team__team_send_message'] } }, 'teamOnly'],
+    ['it names the Team tools', { profile: { tools: [`${TEAM_TOOL_PREFIX}team_send_message`] } }, 'teamOnly'],
     ['it loads its own extensions', { policy: { extensions: ['reviewer.py'] } }, 'extensions'],
   ])('says why Aelix does not load the unchanged profile when %s', async (_case, changes, cause) => {
     helper.state.changes = changes;
