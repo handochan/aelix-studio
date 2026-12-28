@@ -7,7 +7,7 @@
     "selectModel": "選擇模型",
     "useCliModel": "選擇模型",
     "selectModelToSend": "傳送前請先選擇模型。",
-    "addModelToSend": "傳送前請在「設定 → 模型」中新增模型。",
+    "addModelToSend": "傳送前請在「設定 → 模型」中選擇供應商，並登入或儲存 API 金鑰。",
     "modelSwitchNotSupported": "首次連接後將顯示可用模型列表。請先發送訊息以連接並載入可用模型。",
     "specifyWorkspace": "選擇專案",
     "currentWorkspace": "目前專案",
@@ -427,8 +427,8 @@
         "modelSelectionRequired": {
           "title": "請先選擇模型",
           "body": "尚未選擇模型，因此訊息未傳送。請選擇模型後再次傳送。",
-          "noModelsTitle": "請先新增模型",
-          "noModelsBody": "目前沒有可用的模型，因此訊息未傳送。請在「設定 → 模型」中新增模型，選擇後再次傳送。"
+          "noModelsTitle": "請先設定模型供應商",
+          "noModelsBody": "目前沒有可用的模型，因此訊息未傳送。請在「設定 → 模型」中選擇供應商，並登入或儲存 API 金鑰，然後選擇模型再次傳送。"
         }
       }
     }

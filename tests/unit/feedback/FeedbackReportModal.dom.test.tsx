@@ -48,6 +48,11 @@ vi.mock('@/renderer/hooks/context/AuthContext', () => ({
   useAuth: () => ({ user: authMock.user }),
 }));
 
+const butler = vi.hoisted(() => ({ canAnswer: true }));
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({
+  useButlerCanAnswer: () => butler.canAnswer,
+}));
+
 const downloadMock = vi.hoisted(() => vi.fn());
 vi.mock('@/renderer/utils/file/download', () => ({ downloadTextContent: downloadMock }));
 
@@ -69,6 +74,7 @@ describe('FeedbackReportModal — prefill', () => {
     (window as unknown as { electronAPI?: unknown }).electronAPI = undefined;
     window.location.hash = '';
     authMock.user = null;
+    butler.canAnswer = true;
     downloadMock.mockClear();
   });
 
@@ -79,6 +85,19 @@ describe('FeedbackReportModal — prefill', () => {
   it('does not render form content when visible=false', () => {
     renderModal(<FeedbackReportModal visible={false} onCancel={vi.fn()} />);
     expect(screen.queryByTestId('feedback-report-scroll-body')).not.toBeInTheDocument();
+  });
+
+  it('offers to solve the problem in a chat only while the Butler can answer', () => {
+    const { rerender } = renderModal(<FeedbackReportModal visible={true} onCancel={vi.fn()} />);
+    expect(screen.getByTestId('btn-feedback-diagnose')).toBeInTheDocument();
+    butler.canAnswer = false;
+    rerender(
+      <ConfigProvider>
+        <FeedbackReportModal visible={true} onCancel={vi.fn()} defaultModule='mcp-tools' />
+      </ConfigProvider>
+    );
+    expect(screen.queryByTestId('btn-feedback-diagnose')).not.toBeInTheDocument();
+    expect(screen.getByText('settings.bugReportSubmit')).toBeInTheDocument();
   });
 
   it('renders the form body when visible=true', () => {

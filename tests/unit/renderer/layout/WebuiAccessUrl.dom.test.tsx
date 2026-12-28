@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   preferences: {} as Record<string, unknown>,
   message: { success: vi.fn(), error: vi.fn() },
   talkToButler: vi.fn(),
+  butlerCanAnswer: true,
   openExternal: vi.fn(),
   writeText: vi.fn(),
   /** The settings strings of one language; keys are shown as they are without it. */
@@ -50,6 +51,9 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('qrcode.react', () => ({ QRCodeSVG: ({ value }: { value: string }) => <span>{value}</span> }));
 vi.mock('@/renderer/utils/platform', () => ({ isElectronDesktop: () => true }));
 vi.mock('@/renderer/hooks/assistant/useTalkToButler', () => ({ useTalkToButler: () => mocks.talkToButler }));
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({
+  useButlerCanAnswer: () => mocks.butlerCanAnswer,
+}));
 vi.mock('@/renderer/components/base/AionModal', () => ({
   default: ({ visible, onOk, children }: React.PropsWithChildren<{ visible: boolean; onOk: () => void }>) =>
     visible ? (
@@ -589,6 +593,15 @@ describe.each(supportedLanguages)('WebUI wording in %s', (language) => {
     const { prompt } = mocks.talkToButler.mock.calls[0][0] as { prompt: string };
     expect(prompt).toContain('VPN');
     expect(prompt).not.toMatch(GENERAL);
+  });
+
+  it('does not send the user to a Butler that cannot answer', async () => {
+    mocks.butlerCanAnswer = false;
+    const { container } = render(<WebuiModalContent />);
+    await screen.findByRole('alert');
+    expect(container.textContent).toContain(mocks.strings!['webui.allowRemoteDesc']);
+    expect(container.textContent).not.toContain(mocks.strings!['webui.letButlerSetup']);
+    mocks.butlerCanAnswer = true;
   });
 
   it('uses the same terms in feedback and does not advise a public tunnel', () => {

@@ -185,7 +185,7 @@
   "officialAssistantsHint": "Os assistentes oficiais são mantidos pela Aelix Studio e atualizados a cada versão. Ative um para usá-lo em suas listas; para personalizar sua própria versão, duplique-o como seu assistente.",
   "officialAssistantsHintShort": "Assistentes oficiais integrados ao Aelix Studio, mantidos oficialmente e atualizados a cada versão; duplique como \"Meu assistente\" para personalizar livremente.",
   "customEmptyTitle": "Ainda não há assistentes personalizados",
-  "customEmptyBody": "Crie um por meio do chat ou duplique um assistente oficial.",
+  "customEmptyBody": "Crie o seu ou duplique um assistente oficial.",
   "customEmptyCreate": "Criar via chat",
   "customEmptyBrowseOfficial": "Ver oficiais",
   "reorderCoachTitle": "Arraste para reordenar",
@@ -362,6 +362,7 @@
   "about": "Sobre",
   "advancedSettings": "Configurações Avançadas",
   "addModel": "Adicionar Modelo",
+  "addAionModel": "Adicionar modelo para o Aion CLI",
   "editModel": "Editar Plataforma do Modelo",
   "modelPlatform": "Plataforma do Modelo",
   "modelProvider": "Provedor do Modelo",
@@ -846,7 +847,7 @@
       "TERMINAL_PACKAGE_CHANGED": "Este pacote mudou desde que a lista foi lida: agora ele tem outras extensões que não as mostradas. Nada foi removido. Confira a lista e tente novamente."
     }
   },
-  "modelDescription": "Configure provedores de LLM e chaves de API para uso em todos os assistentes. Apenas o Aion CLI oferece suporte a modelos personalizados; os demais agentes usam seus modelos integrados.",
+  "modelDescription": "Escolha um provedor para o Aelix e entre na conta ou salve uma chave de API. O Aion CLI tem seus próprios modelos mais abaixo; os demais agentes usam seus modelos integrados.",
   "capabilities": "Recursos",
   "capabilitiesTab": {
     "skills": "Habilidades",
@@ -1198,7 +1199,8 @@
   "mcpOAuthLoginFailed": "Falha no login OAuth",
   "mcpLogin": "Login",
   "mcpNeedsLogin": "desconectado · Enter para logar",
-  "noConfiguredModels": "Nenhum modelo configurado",
+  "noConfiguredModels": "O Aion CLI ainda não tem nenhum modelo",
+  "aionModelsOptional": "O Aelix não precisa de um: ele usa o provedor escolhido acima.",
   "needHelpConfigGuide": "Precisa de ajuda? Confira o",
   "configGuide": "guia de configuração",
   "configGuideSuffix": " detalhado.",

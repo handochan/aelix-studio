@@ -183,7 +183,7 @@
   "assistantGroupCreated": "Custom Assistants",
   "myAssistantsEmpty": "No assistants here yet. Enable an official assistant, or connect a local CLI tool.",
   "customEmptyTitle": "No custom assistants yet",
-  "customEmptyBody": "Create one through chat, or duplicate an official assistant.",
+  "customEmptyBody": "Create your own, or duplicate an official assistant.",
   "customEmptyCreate": "Create via chat",
   "customEmptyBrowseOfficial": "Browse official",
   "officialAssistantsHint": "Official assistants are maintained by Aelix Studio and updated with each release. Enable one to use it in your lists; to tailor your own version, duplicate it as your assistant.",
@@ -362,6 +362,7 @@
   "about": "About",
   "advancedSettings": "Advanced Settings",
   "addModel": "Add Model",
+  "addAionModel": "Add a model for Aion CLI",
   "editModel": "Edit Model Platform",
   "modelPlatform": "Model Platform",
   "modelProvider": "Model Provider",
@@ -846,7 +847,7 @@
       "TERMINAL_PACKAGE_CHANGED": "This package has changed since the list was read: it now has other extensions than you were shown. Nothing was removed. Check the list and try again."
     }
   },
-  "modelDescription": "Configure LLM providers and API keys for use across all assistants. Only Aion CLI supports custom models; other agents use their own built-in models.",
+  "modelDescription": "Choose a provider for Aelix, then sign in or save an API key. Aion CLI has its own models further down; other agents use their built-in models.",
   "capabilities": "Capabilities",
   "capabilitiesTab": {
     "skills": "Skills",
@@ -1198,7 +1199,8 @@
   "mcpOAuthLoginFailed": "OAuth login failed",
   "mcpLogin": "Login",
   "mcpNeedsLogin": "Login required",
-  "noConfiguredModels": "No configured models",
+  "noConfiguredModels": "Aion CLI has no model yet",
+  "aionModelsOptional": "Aelix does not need one: it uses the provider chosen above.",
   "needHelpConfigGuide": "Need help? Check out the detailed",
   "configGuide": "configuration guide",
   "configGuideSuffix": ".",

@@ -65,6 +65,7 @@ vi.mock('@/renderer/hooks/agent/useManagedAgents', () => ({
 }));
 vi.mock('@/renderer/hooks/agent/useModelProviderList', () => ({
   useModelProviderList: () => ({ providers: [], getAvailableModels: () => [] }),
+  useProvidersQuery: () => ({ data: [] }),
 }));
 vi.mock('@/renderer/hooks/mcp/catalog', () => ({
   ensureBackendMcpCatalog: vi.fn(async () => ({ allServers: [] })),

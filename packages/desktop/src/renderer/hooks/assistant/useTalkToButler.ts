@@ -5,15 +5,12 @@
  */
 
 import { ipcBridge } from '@/common';
-import type { Assistant } from '@/common/types/agent/assistantTypes';
 import { globalNavigate } from '@/renderer/utils/navigation';
 import { Message } from '@arco-design/web-react';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { mutate as swrMutate } from 'swr';
-
-/** Backend manifest id of the built-in Aelix Studio Butler assistant. */
-const BUTLER_ASSISTANT_ID = 'aionui-assistant';
+import { isButler } from './useButlerAvailability';
 
 export type TalkToButlerArgs = {
   /** Prompt pre-filled into the home chat input. */
@@ -23,21 +20,11 @@ export type TalkToButlerArgs = {
 };
 
 /**
- * Resolve the Butler assistant from the catalog, tolerating the `builtin-`
- * prefix the frontend sometimes carries on built-in ids.
- */
-const findButler = (assistants: Assistant[]): Assistant | undefined => {
-  const candidates = new Set([BUTLER_ASSISTANT_ID, `builtin-${BUTLER_ASSISTANT_ID}`]);
-  return assistants.find(
-    (assistant) => candidates.has(assistant.id) || assistant.id.replace(/^builtin-/, '') === BUTLER_ASSISTANT_ID
-  );
-};
-
-/**
  * Shared entry point behind every "via chat" action: jump to the home page,
  * select the AionUi Butler, and pre-fill the chat input with a ready-made
  * prompt (and optional attachments). Auto-enables the Butler if the user has
  * disabled it, since clicking the action is an explicit intent to use it.
+ * Offer the action only while `useButlerCanAnswer` says so.
  *
  * Reuses the home page's `prefillPrompt` navigation contract (added with the
  * scheduled-tasks "create via chat" entry) and extends it with `prefillFiles`.
@@ -53,7 +40,7 @@ export const useTalkToButler = (): ((args: TalkToButlerArgs) => Promise<void>) =
 
       try {
         const assistants = await ipcBridge.assistants.list.invoke();
-        const butler = findButler(assistants);
+        const butler = assistants.find(isButler);
         if (butler) {
           selectedAssistantId = butler.id;
           if (butler.enabled === false) {

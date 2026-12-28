@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useButlerCanAnswer } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import { Robot } from '@icon-park/react';
 import classNames from 'classnames';
@@ -22,10 +23,12 @@ type ButlerDiagnoseButtonProps = {
  * Instead of filing a report, it routes the user to the home chat with the
  * AionUi Butler selected and a diagnosis prompt (including the error text)
  * pre-filled — the same flow as the report modal's "Solve via chat" action.
+ * Not shown while the Butler cannot answer.
  */
 const ButlerDiagnoseButton: React.FC<ButlerDiagnoseButtonProps> = ({ errorText, className }) => {
   const { t } = useTranslation();
   const talkToButler = useTalkToButler();
+  const butlerCanAnswer = useButlerCanAnswer();
 
   const handleClick = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
@@ -41,6 +44,8 @@ const ButlerDiagnoseButton: React.FC<ButlerDiagnoseButtonProps> = ({ errorText, 
     },
     [errorText, t, talkToButler]
   );
+
+  if (!butlerCanAnswer) return null;
 
   return (
     <button

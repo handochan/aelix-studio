@@ -1,4 +1,5 @@
 import { ipcBridge } from '@/common';
+import { configService } from '@/common/config/configService';
 import type { IMcpServer } from '@/common/config/storage';
 import {
   BUILTIN_AELIX_AGENT_ID,
@@ -16,6 +17,7 @@ import type {
   PendingSkill,
   SkillInfo,
 } from '@/renderer/pages/settings/AssistantSettings/types';
+import { isButler } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 import { getSkillImportErrorMessage } from '@/renderer/pages/settings/SkillsSettings/skillImportMessages';
 import { emitter } from '@/renderer/utils/emitter';
@@ -643,6 +645,11 @@ export const useAssistantEditor = ({
       await setAssistantOrder(nextOrder);
       orderPersisted = true;
       await ipcBridge.assistants.setState.invoke({ id: assistant.id, enabled });
+      if (isButler(assistant)) {
+        void configService.set('assistants.butlerSwitchedOn', enabled).catch((error) => {
+          console.error('Failed to remember the choice for the Butler:', error);
+        });
+      }
       await refreshAssistantCatalog();
       await refreshAssistantDetailCaches(assistant.id);
     } catch (error) {

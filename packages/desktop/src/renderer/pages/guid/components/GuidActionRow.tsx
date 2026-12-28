@@ -285,7 +285,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
         key: 'model',
         icon: <Brain theme='outline' size='16' />,
         label: t('common.model', { defaultValue: 'Model' }),
-        meta: t('settings.addModel'),
+        meta: t('settings.pleaseSelectProvider'),
         onClick: onAddModel,
       });
     } else if (modelOptions.length > 0) {

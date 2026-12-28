@@ -351,21 +351,19 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
     },
   });
 
-  const headerActions = (
-    <>
-      <Button type='text' size='small' onClick={clearAllHealthData} className='!text-t-secondary hover:!text-t-primary'>
-        {t('settings.clearStatus')}
-      </Button>
-      <TalkToButlerButton
-        label={t('settings.addModel')}
-        chatLabel={t('settings.talkToButler.addViaChat', { defaultValue: 'Add via chat' })}
-        onManual={() => addPlatformModalCtrl.open()}
-        manualLabel={t('settings.talkToButler.addManually', { defaultValue: 'Add manually' })}
-        prompt={t('settings.talkToButler.prompt.addModel', {
-          defaultValue: 'Help me add a new LLM provider and API key, then set it as the default model.',
-        })}
-      />
-    </>
+  // For Aion CLI only: a model that is added here is not one for Aelix, whose form stands above.
+  const addAionModel = (
+    <TalkToButlerButton
+      type='secondary'
+      label={t('settings.addAionModel')}
+      chatLabel={t('settings.talkToButler.addViaChat', { defaultValue: 'Add via chat' })}
+      onManual={() => addPlatformModalCtrl.open()}
+      manualLabel={t('settings.talkToButler.addManually', { defaultValue: 'Add manually' })}
+      prompt={t('settings.talkToButler.prompt.addModel', {
+        defaultValue: 'Help me add a new LLM provider and API key, then set it as the default model.',
+      })}
+      data-testid='btn-add-aion-model'
+    />
   );
 
   const supportNote = (
@@ -398,18 +396,12 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
         <SettingsPageHeader
           data-testid='model-header'
           title={t('settings.model')}
-          description={t('settings.modelDescription', {
-            defaultValue: 'Configure LLM providers and API keys for use across all assistants.',
-          })}
-          actions={headerActions}
+          description={t('settings.modelDescription')}
         />
       ) : (
         /* Modal mode keeps its compact self-contained header. */
         <div className='flex-shrink-0 border-b border-[var(--color-border-2)] pb-12px mb-14px flex flex-col gap-10px'>
-          <div className='flex items-center justify-between gap-8px flex-wrap'>
-            <div className='text-20px font-600 text-t-primary leading-34px'>{t('settings.model')}</div>
-            <div className='flex items-center gap-8px flex-wrap'>{headerActions}</div>
-          </div>
+          <div className='text-20px font-600 text-t-primary leading-34px'>{t('settings.model')}</div>
           {supportNote}
         </div>
       )}
@@ -421,7 +413,9 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
           <div className='flex flex-col items-center justify-center py-40px'>
             <Info theme='outline' size='48' className='text-t-secondary mb-16px' />
             <h3 className='text-16px font-500 text-t-primary mb-8px'>{t('settings.noConfiguredModels')}</h3>
-            <p className='text-14px text-t-secondary text-center max-w-400px'>
+            <p className='text-14px text-t-secondary text-center max-w-520px [word-break:keep-all]'>
+              {t('settings.aionModelsOptional')}
+              <br />
               {t('settings.needHelpConfigGuide')}
               <a
                 href={guideUrl}
@@ -437,9 +431,21 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
               </a>
               {t('settings.configGuideSuffix')}
             </p>
+            {addAionModel}
           </div>
         ) : (
           <div className='space-y-16px'>
+            <div className='flex flex-wrap items-center justify-end gap-8px'>
+              <Button
+                type='text'
+                size='small'
+                onClick={clearAllHealthData}
+                className='!text-t-secondary hover:!text-t-primary'
+              >
+                {t('settings.clearStatus')}
+              </Button>
+              {addAionModel}
+            </div>
             {(data || []).map((platform: IProvider) => {
               const key = platform.id;
               const isExpanded = collapseKey[platform.id] ?? false;

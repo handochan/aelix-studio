@@ -8,6 +8,7 @@ import type { AssistantListItem } from '../types';
 import { type AssistantEnabledFilter, filterByEnabled } from '../assistantUtils';
 import AssistantAvatar from '../AssistantAvatar';
 import RuntimeBadge from './RuntimeBadge';
+import { isButler, useButlerOffered } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { Button, Dropdown, Menu, Switch } from '@arco-design/web-react';
 import { AllApplication, Down, MoreOne } from '@icon-park/react';
 import React, { useMemo, useState } from 'react';
@@ -28,7 +29,7 @@ const FILTER_OPTIONS: AssistantEnabledFilter[] = ['all', 'enabled', 'disabled'];
 /**
  * Official (builtin) assistants as a card grid. Official templates cannot be
  * reordered or deleted; each card exposes an enable switch (top-right), a
- * "Chat" primary action when enabled, and a ⋯ menu (Settings / Duplicate).
+ * "Chat" primary action when the first screen offers the assistant, and a ⋯ menu (Settings / Duplicate).
  */
 const OfficialAssistantsGrid: React.FC<OfficialAssistantsGridProps> = ({
   assistants,
@@ -40,6 +41,7 @@ const OfficialAssistantsGrid: React.FC<OfficialAssistantsGridProps> = ({
   searchActive = false,
 }) => {
   const { t } = useTranslation();
+  const butlerOffered = useButlerOffered();
   const [filter, setFilter] = useState<AssistantEnabledFilter>('all');
   const officialAssistants = useMemo(() => {
     const builtins = assistants.filter((a) => a.source === 'builtin').toSorted((a, b) => a.sort_order - b.sort_order);
@@ -157,7 +159,7 @@ const OfficialAssistantsGrid: React.FC<OfficialAssistantsGridProps> = ({
                   <RuntimeBadge assistant={assistant} />
                 </span>
                 <div className='flex items-center gap-8px' onClick={(e) => e.stopPropagation()}>
-                  {enabled ? (
+                  {enabled && (butlerOffered || !isButler(assistant)) ? (
                     <Button
                       type='text'
                       size='small'

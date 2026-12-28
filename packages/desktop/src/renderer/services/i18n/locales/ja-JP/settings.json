@@ -185,7 +185,7 @@
   "officialAssistantsHint": "公式アシスタントはAelix Studioが継続的にメンテナンスし、リリースごとに更新されます。有効にするとリストで使用できます。自分専用の版に調整したい場合は、マイアシスタントとして複製してください。",
   "officialAssistantsHintShort": "Aelix Studio に組み込まれた公式アシスタント。公式が継続的にメンテナンスし、バージョンごとに更新されます。「マイアシスタント」として複製すれば自由に編集できます。",
   "customEmptyTitle": "カスタムアシスタントはまだありません",
-  "customEmptyBody": "チャットから作成するか、公式アシスタントを複製してください。",
+  "customEmptyBody": "自分で作成するか、公式アシスタントを複製してください。",
   "customEmptyCreate": "チャットで作成",
   "customEmptyBrowseOfficial": "公式を見る",
   "reorderCoachTitle": "ドラッグして並べ替え",
@@ -362,6 +362,7 @@
   "about": "情報",
   "advancedSettings": "Advanced Settings",
   "addModel": "モデルを追加",
+  "addAionModel": "Aion CLI 用のモデルを追加",
   "editModel": "モデルプラットフォームを編集",
   "modelPlatform": "モデルプラットフォーム",
   "modelProvider": "モデルプロバイダー",
@@ -846,7 +847,7 @@
       "TERMINAL_PACKAGE_CHANGED": "一覧を読み取った後にこのパッケージが変わり、表示したものとは違う拡張機能が入っています。何も削除していません。一覧を確認してからもう一度お試しください。"
     }
   },
-  "modelDescription": "すべてのアシスタントで使用する LLM プロバイダーと API キーを設定します。カスタムモデルに対応するのは Aion CLI のみで、他のエージェントは各自の組み込みモデルを使用します。",
+  "modelDescription": "Aelix で使うプロバイダーを選び、ログインするか API キーを保存してください。Aion CLI のモデルはこのページの下部で別に追加します。他のエージェントは各自の組み込みモデルを使用します。",
   "capabilities": "能力拡張",
   "capabilitiesTab": {
     "skills": "スキル",
@@ -1186,7 +1187,8 @@
   "mcpOAuthLoginFailed": "OAuth ログイン失敗",
   "mcpLogin": "ログイン",
   "mcpNeedsLogin": "ログインが必要です",
-  "noConfiguredModels": "設定されたモデルがありません",
+  "noConfiguredModels": "Aion CLI にはまだモデルがありません",
+  "aionModelsOptional": "Aelix には不要です。Aelix は上で選んだプロバイダーを使用します。",
   "needHelpConfigGuide": "ヘルプが必要ですか？詳細な",
   "configGuide": "設定ガイド",
   "configGuideSuffix": "をご覧ください。",

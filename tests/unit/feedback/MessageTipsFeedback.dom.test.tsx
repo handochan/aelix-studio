@@ -52,6 +52,7 @@ const render = (node: React.ReactNode) => renderComponent(<I18nextProvider i18n=
 
 const talkToButlerMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock('@/renderer/hooks/assistant/useTalkToButler', () => ({ useTalkToButler: () => talkToButlerMock }));
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({ useButlerCanAnswer: () => true }));
 
 const openFeedbackMock = vi.fn(() => Promise.resolve());
 vi.mock('@/renderer/hooks/context/FeedbackContext', () => ({

@@ -6,6 +6,7 @@
 
 import AionModal from '@renderer/components/base/AionModal';
 import { FEEDBACK_MODULES } from './feedbackModules';
+import { useButlerCanAnswer } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import { uploadFileViaHttp } from '@/renderer/services/FileService';
 import { Button, Input, Select, Message, Upload } from '@arco-design/web-react';
@@ -76,6 +77,7 @@ const FeedbackReportModal: React.FC<FeedbackReportModalProps> = ({
 }) => {
   const { t } = useTranslation();
   const talkToButler = useTalkToButler();
+  const butlerCanAnswer = useButlerCanAnswer();
 
   const [module, setModule] = useState<string | undefined>(defaultModule);
   const [description, setDescription] = useState('');
@@ -335,17 +337,19 @@ const FeedbackReportModal: React.FC<FeedbackReportModalProps> = ({
             {/* "Solve via chat" is an alternative self-service path — kept on the
                 left as a borderless text action so it reads as secondary to the
                 primary submit, not as a competing filled button. */}
-            <Button
-              type='text'
-              loading={diagnosing}
-              disabled={!description.trim() || submitting}
-              onClick={() => void handleDiagnose()}
-              data-testid='btn-feedback-diagnose'
-              className='!text-primary-6 hover:!text-primary-5'
-            >
-              {t('settings.talkToButler.solveViaChat', { defaultValue: 'Solve via chat' })}
-            </Button>
-            <div className='flex items-center gap-8px'>
+            {butlerCanAnswer ? (
+              <Button
+                type='text'
+                loading={diagnosing}
+                disabled={!description.trim() || submitting}
+                onClick={() => void handleDiagnose()}
+                data-testid='btn-feedback-diagnose'
+                className='!text-primary-6 hover:!text-primary-5'
+              >
+                {t('settings.talkToButler.solveViaChat', { defaultValue: 'Solve via chat' })}
+              </Button>
+            ) : null}
+            <div className='ms-auto flex items-center gap-8px'>
               <Button onClick={handleCancel} className='px-20px min-w-80px' style={{ borderRadius: 8 }}>
                 {t('settings.bugReportCancel')}
               </Button>

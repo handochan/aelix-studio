@@ -5,7 +5,8 @@
  * the report modal's "Solve via chat" flow.
  *
  * Uses the ACP E2E stream injector to fabricate an error tip without needing
- * a real broken agent session.
+ * a real broken agent session. The chip is offered only while the Butler can
+ * answer, so Aion CLI gets a model first.
  */
 import os from 'os';
 import type { Page } from '@playwright/test';
@@ -45,6 +46,14 @@ test('error bubble butler chip pre-fills a diagnosis prompt in the home chat', a
     extra: { workspace: os.tmpdir(), custom_workspace: true, session_mode: 'full-access' },
   });
   expect(conversation?.id).toBeTruthy();
+  const provider = await httpPost<{ id: string }>(page, '/api/providers', {
+    platform: 'custom',
+    name: 'E2E butler',
+    base_url: 'http://127.0.0.1:9/v1',
+    api_key: 'synthetic',
+    models: ['one'],
+    enabled: true,
+  });
 
   try {
     // Arm the injector for this conversation, then open it.
@@ -91,5 +100,6 @@ test('error bubble butler chip pre-fills a diagnosis prompt in the home chat', a
     });
   } finally {
     await httpDelete(page, `/api/conversations/${encodeURIComponent(conversation.id)}`).catch(() => {});
+    await httpDelete(page, `/api/providers/${encodeURIComponent(provider.id)}`).catch(() => {});
   }
 });

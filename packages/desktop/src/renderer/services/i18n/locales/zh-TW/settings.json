@@ -185,7 +185,7 @@
   "officialAssistantsHint": "官方助理由 Aelix Studio 持續維護、隨版本更新能力。啟用後即可在你的對話、開團和定時任務裡使用；若想調整成專屬於你的版本，可將它複製為我的助理。",
   "officialAssistantsHintShort": "Aelix Studio 內建的官方助手，由官方持續維護、隨版本更新；可複製為「我的助手」後自由修改。",
   "customEmptyTitle": "還沒有自訂助手",
-  "customEmptyBody": "可以透過對話來建立一個，或從官方助手複製一個。",
+  "customEmptyBody": "可以自己建立一個，或從官方助手複製一個。",
   "customEmptyCreate": "透過對話建立",
   "customEmptyBrowseOfficial": "逛逛官方助手",
   "reorderCoachTitle": "拖曳調整順序",
@@ -362,6 +362,7 @@
   "about": "關於",
   "advancedSettings": "Advanced Settings",
   "addModel": "新增模型",
+  "addAionModel": "為 Aion CLI 新增模型",
   "editModel": "編輯模型平台",
   "modelPlatform": "模型平台",
   "modelProvider": "模型供應商",
@@ -846,7 +847,7 @@
       "TERMINAL_PACKAGE_CHANGED": "讀取清單後，此套件發生了變化：它現在包含的擴充功能與向你顯示的不同。沒有移除任何內容。請查看清單後重試。"
     }
   },
-  "modelDescription": "設定大模型服務商與 API Key，供所有助手使用。目前僅 Aion CLI 支援自訂模型，其它 Agent 使用各自內建的模型。",
+  "modelDescription": "為 Aelix 選擇供應商，然後登入或儲存 API 金鑰。Aion CLI 的模型在下方另外新增；其它 Agent 使用各自內建的模型。",
   "capabilities": "能力擴展",
   "capabilitiesTab": {
     "skills": "技能",
@@ -1198,7 +1199,8 @@
   "mcpOAuthLoginFailed": "OAuth 登入失敗",
   "mcpLogin": "登入",
   "mcpNeedsLogin": "需要登入",
-  "noConfiguredModels": "暫無已配置的模型",
+  "noConfiguredModels": "Aion CLI 還沒有模型",
+  "aionModelsOptional": "Aelix 不需要在此新增：它使用上方選擇的供應商。",
   "needHelpConfigGuide": "需要幫助？查看詳細的",
   "configGuide": "配置指南",
   "configGuideSuffix": "。",

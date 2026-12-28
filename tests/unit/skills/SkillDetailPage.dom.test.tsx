@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   assistantsList: vi.fn(),
   assistantsUpdate: vi.fn(),
   talkToButler: vi.fn(),
+  butlerCanAnswer: true,
   messageError: vi.fn(),
   messageSuccess: vi.fn(),
   navigate: vi.fn(),
@@ -41,6 +42,9 @@ vi.mock('@/common', () => ({
 
 vi.mock('@/renderer/hooks/assistant/useTalkToButler', () => ({
   useTalkToButler: () => mocks.talkToButler,
+}));
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({
+  useButlerCanAnswer: () => mocks.butlerCanAnswer,
 }));
 
 vi.mock('@arco-design/web-react', async (importOriginal) => {
@@ -267,5 +271,14 @@ describe('SkillDetailPage', () => {
       prompt:
         "I'd like to improve this Skill: demo-skill\n\nPlease review its content and help me make improvements. My suggestions are:",
     });
+  });
+
+  it('does not offer to edit in a chat while the Butler cannot answer', async () => {
+    mocks.butlerCanAnswer = false;
+    render(<SkillDetailPage />);
+
+    expect(await screen.findByTestId('skill-detail-files')).toBeInTheDocument();
+    expect(screen.queryByTestId('btn-edit-skill-via-chat')).not.toBeInTheDocument();
+    mocks.butlerCanAnswer = true;
   });
 });

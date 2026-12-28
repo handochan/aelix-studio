@@ -18,6 +18,7 @@
 import { ipcBridge } from '@/common';
 import type { Assistant, UpdateAssistantRequest } from '@/common/types/agent/assistantTypes';
 import { resolveLocaleKey } from '@/common/utils';
+import { useButlerCanAnswer } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import AssistantAvatar from '@/renderer/pages/settings/AssistantSettings/AssistantAvatar';
 import { Button, Dropdown, Menu, Message, Spin, Typography } from '@arco-design/web-react';
@@ -77,6 +78,7 @@ const SkillDetailPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const talkToButler = useTalkToButler();
+  const butlerCanAnswer = useButlerCanAnswer();
   const { skillName = '' } = useParams<{ skillName: string }>();
   const decodedName = decodeURIComponent(skillName);
   const [saving, setSaving] = useState(false);
@@ -326,15 +328,17 @@ const SkillDetailPage: React.FC = () => {
               title={t('settings.skillsHub.detailFilesTitle', { defaultValue: 'Skill files' })}
               data-testid='skill-detail-files'
               extra={
-                <Button
-                  size='mini'
-                  type='text'
-                  data-testid='btn-edit-skill-via-chat'
-                  onClick={editViaChat}
-                  className='!h-24px !px-8px !text-12px !text-t-secondary hover:!text-t-primary'
-                >
-                  {t('settings.skillsHub.editViaChat.buttonLabel', { defaultValue: 'Edit via chat' })}
-                </Button>
+                butlerCanAnswer ? (
+                  <Button
+                    size='mini'
+                    type='text'
+                    data-testid='btn-edit-skill-via-chat'
+                    onClick={editViaChat}
+                    className='!h-24px !px-8px !text-12px !text-t-secondary hover:!text-t-primary'
+                  >
+                    {t('settings.skillsHub.editViaChat.buttonLabel', { defaultValue: 'Edit via chat' })}
+                  </Button>
+                ) : null
               }
             >
               <SkillFileBrowser skill={skill} />

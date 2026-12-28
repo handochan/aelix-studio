@@ -7,7 +7,7 @@
     "selectModel": "Model Seç",
     "useCliModel": "Model Seç",
     "selectModelToSend": "Göndermeden önce bir model seçin.",
-    "addModelToSend": "Göndermeden önce Ayarlar → Model bölümünden bir model ekleyin.",
+    "addModelToSend": "Göndermeden önce Ayarlar → Model bölümünde bir sağlayıcı seçin ve giriş yapın veya bir API anahtarı kaydedin.",
     "modelSwitchNotSupported": "Model listesi ilk bağlantıdan sonra kullanılabilir olacaktır. Bağlanmak ve mevcut modelleri yüklemek için önce bir mesaj gönderin.",
     "specifyWorkspace": "Projede Sohbet Et",
     "currentWorkspace": "Mevcut Proje",
@@ -410,8 +410,8 @@
         "modelSelectionRequired": {
           "title": "Önce bir model seçin",
           "body": "Model seçilmediği için mesajınız gönderilmedi. Bir model seçip mesajınızı yeniden gönderin.",
-          "noModelsTitle": "Önce bir model ekleyin",
-          "noModelsBody": "Kullanılabilir model olmadığı için mesajınız gönderilmedi. Ayarlar → Model bölümünden bir model ekleyip seçin, ardından mesajınızı yeniden gönderin."
+          "noModelsTitle": "Önce bir model sağlayıcısı ayarlayın",
+          "noModelsBody": "Kullanılabilir model olmadığı için mesajınız gönderilmedi. Ayarlar → Model bölümünde bir sağlayıcı seçin ve giriş yapın veya bir API anahtarı kaydedin. Ardından bir model seçip mesajınızı yeniden gönderin."
         }
       }
     }
