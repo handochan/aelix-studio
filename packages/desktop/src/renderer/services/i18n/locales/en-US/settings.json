@@ -199,6 +199,7 @@
   "assistantNoMatch": "No assistants match the current filters.",
   "assistantCreated": "Assistant created",
   "assistantNameRequired": "Name is required",
+  "assistantAgentRequired": "Choose the agent that runs this assistant",
   "assistantPromptRequired": "Prompt is required",
   "assistantPromptHint": "Enter rules for this assistant. Note: Gemini currently only supports rules.",
   "assistantRules": "Rules",

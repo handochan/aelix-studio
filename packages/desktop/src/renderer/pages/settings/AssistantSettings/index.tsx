@@ -108,6 +108,7 @@ const AssistantSettings: React.FC = () => {
   const showEditor = editor.editVisible && (editor.isCreating || activeAssistantId !== null);
   const editorViewModel: AssistantEditorViewModel = {
     isCreating: editor.isCreating,
+    missingFields: editor.missingFields,
     profile: {
       name: editor.editName,
       setName: editor.setEditName,

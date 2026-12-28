@@ -2709,6 +2709,7 @@ export type I18nKey =
   | 'settings.assistant.unknownUser'
   | 'settings.assistant.userRevoked'
   | 'settings.assistantAgentMissing'
+  | 'settings.assistantAgentRequired'
   | 'settings.assistantAgentUnavailable'
   | 'settings.assistantAgentUnchecked'
   | 'settings.assistantAvatarBuiltinTab'

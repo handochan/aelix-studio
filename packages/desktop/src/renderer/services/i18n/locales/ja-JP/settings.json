@@ -199,6 +199,7 @@
   "assistantNoMatch": "現在のフィルター条件に一致するアシスタントはありません。",
   "assistantCreated": "アシスタントを作成しました",
   "assistantNameRequired": "名前は必須です",
+  "assistantAgentRequired": "このアシスタントを実行する Agent を選択してください",
   "assistantPromptRequired": "プロンプトは必須です",
   "assistantPromptHint": "このアシスタントのルールを入力してください。注意：Gemini は現在ルールのみサポートしています。",
   "assistantRules": "ルール",

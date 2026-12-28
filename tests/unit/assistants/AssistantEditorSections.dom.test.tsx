@@ -106,6 +106,7 @@ const renderWithProviders = (ui: React.ReactElement) =>
 const createEditor = (overrides: Partial<AssistantEditorViewModel> = {}): AssistantEditorViewModel => {
   const base: AssistantEditorViewModel = {
     isCreating: true,
+    missingFields: { name: false, agent: false },
     profile: {
       name: 'Writer',
       setName: vi.fn(),
@@ -1079,5 +1080,47 @@ describe('AssistantEditorSections', () => {
     renderWithProviders(sections('agent-droid'));
     expect(screen.getByTestId('assistant-cli-readonly-banner')).toBeInTheDocument();
     expect(screen.queryByTestId('link-aelix-profiles')).not.toBeInTheDocument();
+  });
+
+  describe('after a save that a missing field held back', () => {
+    const both = { name: true, agent: true };
+    const page = (editor: Parameters<typeof createEditor>[0]) => (
+      <MemoryRouter>
+        <ConfigProvider>
+          <AssistantEditorSections editor={createEditor(editor)} activeAssistant={null} />
+        </ConfigProvider>
+      </MemoryRouter>
+    );
+    const empty = { profile: { name: ' ' }, agent: { value: '' } } as Parameters<typeof createEditor>[0];
+
+    it('marks nothing before the user tried to save', () => {
+      render(page(empty));
+      expect(screen.queryAllByRole('alert')).toEqual([]);
+    });
+
+    it('says at each field what is missing', () => {
+      render(page({ ...empty, missingFields: both }));
+      expect(screen.getByTestId('assistant-card-identity')).toContainElement(
+        screen.getByTestId('assistant-name-missing')
+      );
+      expect(screen.getByTestId('assistant-name-missing')).toHaveTextContent('Name is required');
+      expect(screen.getByTestId('assistant-card-engine')).toContainElement(
+        screen.getByTestId('assistant-agent-missing')
+      );
+      expect(screen.getByTestId('assistant-agent-missing')).toHaveTextContent('settings.assistantAgentRequired');
+    });
+
+    it('leads to the first empty field, again after the next try', () => {
+      const { rerender } = render(page({ ...empty, missingFields: both }));
+      expect(screen.getByTestId('input-assistant-name')).toHaveFocus();
+
+      rerender(page({ ...empty, profile: { name: 'Travel' }, missingFields: { name: false, agent: true } } as never));
+      expect(screen.getByTestId('select-assistant-agent')).toContainElement(document.activeElement as HTMLElement);
+    });
+
+    it('takes the mark away once the field is filled', () => {
+      render(page({ missingFields: both }));
+      expect(screen.queryAllByRole('alert')).toEqual([]);
+    });
   });
 });

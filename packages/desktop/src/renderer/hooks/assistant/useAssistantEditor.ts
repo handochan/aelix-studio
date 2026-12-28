@@ -15,11 +15,12 @@ import type { Message } from '@arco-design/web-react';
 import type {
   AssistantListItem,
   BuiltinAutoSkill,
+  MissingAssistantFields,
   PendingSkill,
   SkillInfo,
 } from '@/renderer/pages/settings/AssistantSettings/types';
 import { fetchProviders } from '@/renderer/hooks/agent/useModelProviderList';
-import { aionCliCanAnswer, canMoveToAelix } from '@/renderer/hooks/assistant/useAionCliModel';
+import { aelixCanRun, aionCliCanAnswer, canMoveToAelix } from '@/renderer/hooks/assistant/useAionCliModel';
 import { isButler } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 import { getSkillImportErrorMessage } from '@/renderer/pages/settings/SkillsSettings/skillImportMessages';
@@ -43,6 +44,8 @@ type UseAssistantEditorParams = {
 type AssistantScalarDefaultMode = 'auto' | 'fixed';
 type AssistantSkillsDefaultMode = 'auto' | 'fixed';
 type AssistantMcpDefaultMode = 'auto' | 'fixed';
+
+const NOTHING_MISSING: MissingAssistantFields = { name: false, agent: false };
 
 const isBuiltinAssistant = (assistant: Assistant | null | undefined): boolean => assistant?.source === 'builtin';
 const isGeneratedAssistant = (assistant: Assistant | null | undefined): boolean => assistant?.source === 'generated';
@@ -131,6 +134,7 @@ export const useAssistantEditor = ({
   const [availableMcpServers, setAvailableMcpServers] = useState<IMcpServer[]>([]);
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
   const [isCreating, setIsCreating] = useState(false);
+  const [missingFields, setMissingFields] = useState<MissingAssistantFields>(NOTHING_MISSING);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [promptViewMode, setPromptViewMode] = useState<'edit' | 'preview'>('preview');
 
@@ -306,6 +310,7 @@ export const useAssistantEditor = ({
 
   const handleEdit = async (assistant: AssistantListItem) => {
     setIsCreating(false);
+    setMissingFields(NOTHING_MISSING);
     setActiveAssistantId(assistant.id);
     setEditVisible(true);
     setPromptViewMode(isBuiltinAssistant(assistant) ? 'preview' : 'edit');
@@ -365,6 +370,7 @@ export const useAssistantEditor = ({
 
   const handleCreate = async () => {
     setIsCreating(true);
+    setMissingFields(NOTHING_MISSING);
     setActiveAssistantId(null);
     setEditVisible(true);
     setPromptViewMode('edit');
@@ -373,7 +379,7 @@ export const useAssistantEditor = ({
     setEditContext('');
     setEditAvatar('\u{1F916}');
     setEditAvatarPreview(undefined);
-    setEditAgent('');
+    setEditAgent(aelixCanRun(assistants) ? BUILTIN_AELIX_AGENT_ID : '');
     openAelixProfile(null);
     resetDefaultConfigState();
     resetSkillEditorState();
@@ -396,6 +402,7 @@ export const useAssistantEditor = ({
 
   const handleDuplicate = async (assistant: AssistantListItem) => {
     setIsCreating(true);
+    setMissingFields(NOTHING_MISSING);
     setActiveAssistantId(null);
     setEditVisible(true);
     setPromptViewMode('edit');
@@ -465,8 +472,8 @@ export const useAssistantEditor = ({
 
   const handleSave = async () => {
     try {
-      if (!editName.trim()) {
-        message.error(t('settings.assistantNameRequired', { defaultValue: 'Assistant name is required' }));
+      if (!editName.trim() || !editAgent) {
+        setMissingFields({ name: !editName.trim(), agent: !editAgent });
         return;
       }
 
@@ -630,7 +637,7 @@ export const useAssistantEditor = ({
       setPendingSkills([]);
     } catch (error) {
       console.error('Failed to save assistant:', error);
-      message.error(t('common.failed', { defaultValue: 'Failed' }));
+      message.error(failureText(t('common.saveFailed', { defaultValue: 'Failed to save' }), error));
     }
   };
 
@@ -753,6 +760,7 @@ export const useAssistantEditor = ({
     selectedMcpIds,
     setSelectedMcpIds,
     isCreating,
+    missingFields,
     deleteConfirmVisible,
     setDeleteConfirmVisible,
     promptViewMode,

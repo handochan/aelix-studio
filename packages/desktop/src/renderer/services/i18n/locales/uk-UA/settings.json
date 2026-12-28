@@ -207,6 +207,7 @@
   "assistantNoMatch": "Жоден асистент не відповідає поточним фільтрам.",
   "assistantCreated": "Асистента створено",
   "assistantNameRequired": "Ім'я обов'язкове",
+  "assistantAgentRequired": "Виберіть Agent, на якому працює цей асистент",
   "assistantPromptRequired": "Промпт обов'язковий",
   "assistantPromptHint": "Введіть правила для цього асистента. Примітка: Gemini наразі підтримує лише правила.",
   "assistantRules": "Правила",

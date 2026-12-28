@@ -355,6 +355,7 @@ describe('useAssistantEditor', () => {
 
     act(() => {
       result.current.handleCreate();
+      result.current.setEditAgent('agent-claude');
       result.current.setEditName('NewAssistant');
       result.current.setEditRecommendedPromptsText('Prompt A\n\nPrompt B');
       result.current.setDefaultModelMode('fixed');
@@ -687,6 +688,7 @@ describe('useAssistantEditor', () => {
 
     act(() => {
       result.current.handleCreate();
+      result.current.setEditAgent('agent-claude');
       result.current.setEditName('NewAssistant');
     });
 
@@ -714,6 +716,7 @@ describe('useAssistantEditor', () => {
 
     act(() => {
       result.current.handleCreate();
+      result.current.setEditAgent('agent-claude');
       result.current.setEditName('NewAssistant');
       result.current.setPendingSkills([{ name: 'huge-skill', path: '/tmp/huge-skill' }]);
     });
@@ -840,13 +843,50 @@ describe('useAssistantEditor', () => {
     });
 
     it.each([
+      ['Aelix', [aelix], 'builtin-aelix'],
+      ['no agent when Aelix cannot run', [{ ...aelix, agent_status: 'offline' as const }], ''],
+    ])('starts a new assistant with %s', async (_agent, assistants, agent) => {
+      const editor = renderEditor({ assistants });
+      await act(() => editor.current.handleCreate());
+      expect(editor.current.editAgent).toBe(agent);
+    });
+
+    it.each([
       ['Aelix, with none of the values for Aion CLI, when Aion CLI has no model', [], 'builtin-aelix', 'auto'],
       ['the agent and the values of the original otherwise', [usable], 'aion', 'fixed'],
     ])('gives a copy of an official assistant %s', async (_case, providers, agent, mode) => {
       vi.mocked(listProviders.invoke).mockResolvedValue(providers as never);
       const editor = renderEditor();
+      // An earlier form with Aelix must not get in the way.
+      await act(() => editor.current.handleCreate());
       await act(() => editor.current.handleDuplicate(helper));
       expect(editor.current).toMatchObject({ editAgent: agent, defaultModelMode: mode, defaultPermissionMode: mode });
+    });
+
+    it('names the empty fields instead of saving, until the next form', async () => {
+      const editor = renderEditor({ assistants: [] });
+      await act(() => editor.current.handleCreate());
+      expect(editor.current.missingFields).toEqual({ name: false, agent: false });
+      act(() => editor.current.setEditName('  '));
+      await act(() => editor.current.handleSave());
+      expect(editor.current.missingFields).toEqual({ name: true, agent: true });
+      expect(create.invoke).not.toHaveBeenCalled();
+      expect(mockMessage.error).not.toHaveBeenCalled();
+
+      await act(() => editor.current.handleCreate());
+      expect(editor.current.missingFields).toEqual({ name: false, agent: false });
+    });
+
+    it('shows the reason when the Host refuses a new assistant, and keeps the form open', async () => {
+      vi.mocked(create.invoke).mockRejectedValue(refusal('Id conflicts with built-in assistant'));
+      const editor = renderEditor();
+      await act(() => editor.current.handleCreate());
+      act(() => editor.current.setEditName('Travel'));
+      await act(() => editor.current.handleSave());
+      expect(mockMessage.error).toHaveBeenCalledExactlyOnceWith(
+        'common.saveFailed: Id conflicts with built-in assistant'
+      );
+      expect(editor.current).toMatchObject({ editVisible: true, editName: 'Travel' });
     });
   });
 });

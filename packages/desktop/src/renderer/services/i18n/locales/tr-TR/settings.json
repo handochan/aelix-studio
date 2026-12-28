@@ -199,6 +199,7 @@
   "assistantNoMatch": "Mevcut filtrelere uyan asistan bulunamadı.",
   "assistantCreated": "Asistan oluşturuldu",
   "assistantNameRequired": "İsim zorunludur",
+  "assistantAgentRequired": "Bu asistanı çalıştıracak Agent'ı seçin",
   "assistantPromptRequired": "İstem zorunludur",
   "assistantPromptHint": "Bu asistan için kuralları girin. Not: Gemini şu anda sadece kuralları desteklemektedir.",
   "assistantRules": "Kurallar",
