@@ -86,7 +86,7 @@ class InstalledLicenseTests(unittest.TestCase):
         self.acceptance = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.acceptance)
 
-    def check(self, notices, names=('LICENSE', 'NOTICE'), platform='linux', electron='.'):
+    def check(self, notices, names=('LICENSE', 'NOTICE', 'LICENSE.python.txt'), platform='linux', electron='.'):
         with tempfile.TemporaryDirectory() as temporary, patch.object(sys, 'platform', platform):
             app = Path(temporary)
             resources = app / 'resources'
@@ -103,7 +103,7 @@ class InstalledLicenseTests(unittest.TestCase):
         self.check(notices, platform='darwin', electron='resources')
 
     def test_refuses_an_app_without_its_license_or_with_empty_notices(self):
-        with self.assertRaisesRegex(ValueError, 'missing: NOTICE$'):
+        with self.assertRaisesRegex(ValueError, 'missing: NOTICE, LICENSE.python.txt$'):
             self.check('Notices\n', names=('LICENSE',))
         with self.assertRaisesRegex(ValueError, 'missing: THIRD-PARTY-NOTICES.txt$'):
             self.check('')
@@ -115,6 +115,33 @@ class InstalledLicenseTests(unittest.TestCase):
     def test_refuses_notices_that_miss_a_source(self):
         with self.assertRaisesRegex(ValueError, 'do not name: vite, chrome-devtools-mcp$'):
             self.check('Notices\nbetter-sqlite3 12.0.0\n')
+
+
+class BerkeleyDbTests(unittest.TestCase):
+    """The Linux acceptance looks into installed binaries and tries dbm with the installed Python."""
+
+    def check(self, files, fallback='dbm.dumb\n'):
+        spec = importlib.util.spec_from_file_location('dbm_acceptance', SOURCE.with_name('acceptance.py'))
+        acceptance = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(acceptance)
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(acceptance.subprocess, 'check_output', return_value=fallback):
+            app = Path(temporary)
+            (app / 'lib').mkdir()
+            for name, content in files.items():
+                (app / 'lib' / name).write_bytes(content)
+            acceptance.qualify_without_berkeley_db(app, app / 'python3')
+
+    def test_accepts_text_that_names_it(self):
+        self.check({'__init__.py': b'# Berkeley DB\n', 'host': b'\x7fELF other code'})
+
+    def test_refuses_a_binary_that_contains_it(self):
+        with self.assertRaisesRegex(ValueError, 'contains Berkeley DB: _dbm.so$'):
+            self.check({'_dbm.so': b'\x7fELF code Berkeley DB 6.0.19 code'})
+
+    def test_refuses_a_dbm_that_is_not_the_fallback(self):
+        with self.assertRaisesRegex(ValueError, 'fallback: _dbm$'):
+            self.check({}, fallback='_dbm\n')
 
 
 class ChildQuestionTests(unittest.TestCase):

@@ -12,6 +12,7 @@ const { verifyBundledAioncoreResources } = require('../packages/shared-scripts/s
 const {
   archivedPackages,
   bundledPackages,
+  copyPythonLicenses,
   writeThirdPartyNotices,
 } = require('../packages/shared-scripts/src/third-party-notices');
 
@@ -83,6 +84,7 @@ module.exports = async function afterPack(context) {
       ...archivedPackages(path.join(resourcesDir, 'app.asar')),
     ]);
     console.log(`   ✓ Third-party notices written for ${count} npm packages`);
+    copyPythonLicenses(resourcesDir);
   } else {
     throw new Error(`resources directory not found: ${resourcesDir}`);
   }

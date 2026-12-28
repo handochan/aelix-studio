@@ -251,9 +251,20 @@ class ProviderStageTests(unittest.TestCase):
                         fixture.verify_tools()
 
     def test_provider_budget_is_capped_by_the_remaining_shared_time(self):
-        for elapsed, budget in ((100, 300), (300, 150), (451, 0)):
-            with self.subTest(elapsed=elapsed), patch.object(self.provider.time, 'monotonic', return_value=elapsed):
-                self.assertEqual(self.provider.provider_host_timeout(450), budget)
+        for target, elapsed, budget in (('linux-x64', 50, 360), ('linux-x64', 300, 150), ('linux-x64', 451, 0),
+                                        ('darwin-x64', 100, 480), ('darwin-x64', 300, 330), ('darwin-x64', 631, 0)):
+            with self.subTest(target=target, elapsed=elapsed), \
+                    patch.object(self.provider.time, 'monotonic', return_value=elapsed):
+                deadline = self.provider.qualification_budget(target)
+                self.assertEqual(self.provider.provider_host_timeout(deadline, target), budget)
+
+    def test_a_stopped_ui_flow_names_its_last_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {'PROVIDER_OUTPUT': directory, 'STUDIO_PROVIDER_SCENARIO': 'online-ui'}
+            self.assertIsNone(self.provider.ui_stage(env))
+            Path(directory, 'ui-stage.json').write_text('{"stage": "builtin_team_tools"}\n', encoding='utf-8')
+            self.assertEqual(self.provider.ui_stage(env), 'builtin_team_tools')
+            self.assertIsNone(self.provider.ui_stage(dict(env, STUDIO_PROVIDER_SCENARIO='offline-provider')))
 
     def test_sandbox_cleanup_keeps_timeout_primary(self):
         with patch.object(self.provider.tempfile, 'TemporaryDirectory') as temporary:

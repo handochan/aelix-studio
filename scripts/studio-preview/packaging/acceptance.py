@@ -41,6 +41,9 @@ DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 600
 # 420s before its capture was evaluated (Studio #179). What the audit accepts is unchanged.
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 660
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
+# 30s more than the budget of providerSmoke.py, which gives the Intel Mac runner longer.
+PROVIDER_CAPTURE_TIMEOUT = 480
+DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT = 660
 # This limit stops only node, which would leave the app open. So the check ends itself earlier: after at most 120
 # seconds for the launch, 300 for the check, 30 for the screenshot of a failure and 40 for closing the app.
 SESSION_HOLDER_TIMEOUT = 540
@@ -498,9 +501,9 @@ def qualify_installed_identity(executable, app, kind, package):
 
 
 def qualify_license_files(app, resources):
-    """The installed app must carry the licenses of Studio, Electron and Chromium, and the npm notices."""
+    """The installed app must carry the npm notices and the licenses of Studio, Electron, Chromium and Python's libraries."""
     electron = resources if sys.platform == 'darwin' else app
-    files = [resources / name for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')]
+    files = [resources / name for name in ('LICENSE', 'NOTICE', 'LICENSE.python.txt', 'THIRD-PARTY-NOTICES.txt')]
     files += [electron / name for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html')]
     missing = [file.name for file in files if not file.is_file() or not file.stat().st_size]
     if missing:
@@ -511,6 +514,23 @@ def qualify_license_files(app, resources):
     unnamed = [name for name in ('vite', 'chrome-devtools-mcp', 'better-sqlite3') if f'\n{name} ' not in notices]
     if unnamed:
         raise ValueError('Installed notices do not name: ' + ', '.join(unnamed))
+
+
+def qualify_without_berkeley_db(app, python):
+    """No installed Linux binary may contain Berkeley DB, and dbm must work without it."""
+    for file in app.rglob('*'):
+        if file.is_symlink() or not file.is_file():
+            continue
+        with file.open('rb') as stream:
+            # CPython names Berkeley DB in two text files of its own, so only binaries count.
+            if stream.read(4) == b'\x7fELF' and b'Berkeley DB' in stream.read():
+                raise ValueError('Installed binary contains Berkeley DB: ' + file.name)
+    probe = 'import dbm,sys\nwith dbm.open(sys.argv[1], "c") as store: store[b"key"] = b"value"\nprint(type(store).__module__)'
+    with tempfile.TemporaryDirectory() as directory:
+        fallback = subprocess.check_output([str(python), '-I', '-S', '-B', '-c', probe, str(Path(directory) / 'store')],
+                                           text=True, timeout=30).strip()
+    if fallback != 'dbm.dumb':
+        raise ValueError('Installed dbm does not use its Python fallback: ' + fallback)
 
 
 def remove_install(app, kind, package):
@@ -596,6 +616,8 @@ def main(args):
             core = payload.parent / 'bundled-aioncore' / target / ('aelix-studio-host.exe' if sys.platform == 'win32' else 'aelix-studio-host')
             original_core = runtime / prepared['aioncoreBinary']
             installed_python = payload / ('python/python.exe' if sys.platform == 'win32' else 'python/bin/python3')
+            if sys.platform == 'linux':
+                qualify_without_berkeley_db(app, installed_python)
             audits = AuditedSessions(core, installed_python, output.parent / 'permission')
             identity = dict(expectedOriginalSha256=prepared['aioncoreBinarySha256'],
                             observedOriginalSha256=digest(original_core), installedSha256=digest(core),
@@ -696,7 +718,9 @@ def main(args):
             environment['PATH'] = os.environ['PATH']
             audits.run('provider', [str(venv_path(runtime, 'native')), '-B', str(Path(__file__).parents[1] / 'providerSmoke.py'),
                        '--runtime', str(runtime), '--helper-runtime', str(payload)],
-                       required=(core, installed_python), env=environment, timeout=480, defer_failure=True)
+                       required=(core, installed_python), env=environment, defer_failure=True,
+                       timeout=(DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT if target == 'darwin-x64'
+                                else PROVIDER_CAPTURE_TIMEOUT))
             permission_output = output.parent / 'permission/qualification.json'
             permission_output.parent.mkdir(parents=True, exist_ok=True)
             permission_command = [str(venv_path(runtime, 'native')), '-B', str(Path(__file__).parents[1] / 'host-release/smoke.py'),

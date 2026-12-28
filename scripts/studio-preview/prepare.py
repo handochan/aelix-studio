@@ -48,6 +48,20 @@ def managed_python(directory, system=None):
     return executable
 
 
+def leave_out_dbm(python, system=None):
+    """Leave the unused _dbm module out of the Linux packages.
+
+    It contains Berkeley DB, whose Sleepycat License asks for more than our notices give. Python's own
+    dbm.dumb takes its place.
+    """
+    if (system or sys.platform) != 'linux':
+        return
+    modules = list(python.parents[1].glob('lib/python3.*/lib-dynload/_dbm.*.so'))
+    if len(modules) != 1:
+        raise ValueError('Expected one _dbm module in the standalone Python')
+    modules[0].unlink()
+
+
 def download(url, destination, expected):
     if not destination.exists():
         with urllib.request.urlopen(url, timeout=60) as response:
@@ -183,6 +197,7 @@ def main(output=OUTPUT, expected_target=None):
     for cache in python_root.rglob('__pycache__'):
         shutil.rmtree(cache)
     python = managed_python(python_root)
+    leave_out_dbm(python)
     for name in ('native', 'adapter'):
         run(uv, '--no-config', 'venv', '--python', python, '--no-project', output / name)
     native = venv_path(output, 'native')

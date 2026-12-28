@@ -45,6 +45,7 @@ interface HTMLRendererProps {
 // Electron webview 元素的类型定义 / Type definition for Electron webview element
 interface ElectronWebView extends HTMLElement {
   src: string;
+  getURL: () => string;
   executeJavaScript: (code: string) => Promise<unknown>;
 }
 
@@ -455,21 +456,29 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
     webviewLoadedRef.current = false;
   }, [webviewSrc]);
 
-  // A page too large for an address is written into an empty one. Only then does it count as
+  // A page too large for an address is written into an empty one, every time that one loads:
+  // at first, after a reload and on the way back from another page. Only then does it count as
   // loaded, because the scripts injected on load would be lost with the empty page. This has
   // to stay above every other `did-finish-load` listener to hold that event back from them.
   useEffect(() => {
     const webview = webviewRef.current;
     if (!webview || writtenPage === undefined) return;
 
+    let isWritten = false;
     const writePage = (event: Event) => {
+      // A link within the page has added its name to the address.
+      if (isWritten || webview.getURL().split('#')[0] !== EMPTY_PAGE) return;
       event.stopImmediatePropagation();
       webview
         .executeJavaScript(writePageScript(writtenPage))
-        .then(() => webview.dispatchEvent(new Event('did-finish-load')))
+        .then(() => {
+          isWritten = true;
+          webview.dispatchEvent(new Event('did-finish-load'));
+          isWritten = false;
+        })
         .catch(() => logHtmlPreview('error', 'html_preview_write_failed', { contentLength: writtenPage.length }));
     };
-    webview.addEventListener('did-finish-load', writePage, { once: true });
+    webview.addEventListener('did-finish-load', writePage);
     return () => webview.removeEventListener('did-finish-load', writePage);
   }, [webviewSrc, writtenPage]);
 
