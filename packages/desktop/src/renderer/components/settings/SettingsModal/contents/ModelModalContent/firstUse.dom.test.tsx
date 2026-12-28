@@ -245,9 +245,16 @@ describe('the way of a new user to a first model', () => {
     fireEvent.click(within(form).getByLabelText(t('settings.nativeAuth.provider')));
     fireEvent.click(await screen.findByText('OpenAI'));
     fireEvent.change(within(form).getByLabelText(t('settings.nativeAuth.key')), { target: { value: 'synthetic' } });
+    const save = within(form).getByRole('button', { name: t('settings.nativeAuth.saveKey') });
+    fireEvent.click(save);
+    expect(within(form).getByText(t('settings.nativeAuth.exclusiveFirst'))).toBeInTheDocument();
+    expect(requests.map(({ action }) => action)).not.toContain('setKey');
     fireEvent.click(within(form).getByText(t('settings.nativeAuth.exclusive')));
-    fireEvent.click(within(form).getByRole('button', { name: t('settings.nativeAuth.saveKey') }));
-    await waitFor(() => expect(requests.map(({ action }) => action)).toContain('setKey'));
+    fireEvent.click(save);
+    expect(
+      await within(form).findByText(i18n.t('settings.nativeAuth.keySaved', { provider: 'OpenAI' }))
+    ).toBeInTheDocument();
+    expect(requests.filter(({ action }) => action === 'setKey')).toHaveLength(1);
 
     // Back on the first screen the text is still there, Aelix has the model of the settings, and Enter sends.
     fireEvent.click(screen.getByText('first screen'));

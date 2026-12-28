@@ -131,8 +131,15 @@ describe('native provider settings', () => {
     expect(await screen.findByText('/explicit/cli/auth.json')).toBeVisible();
     await pickProvider('Anthropic');
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sentinel-key' } });
-    expect(screen.getByRole('button', { name: 'Save native API key' })).toBeDisabled();
+    // Without the confirmation the button answers, but nothing is sent and the key stays.
+    expect(screen.queryByText(english.nativeAuth.exclusiveFirst)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save native API key' }));
+    expect(screen.getByText(english.nativeAuth.exclusiveFirst)).toHaveAttribute('role', 'alert');
+    expect(screen.getByRole('checkbox', { name: english.nativeAuth.exclusive })).toHaveFocus();
+    expect(screen.getByLabelText('API key')).toHaveValue('sentinel-key');
+    expect(mocks.request.mock.calls.map(([{ action }]) => action)).toEqual(['catalog']);
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    expect(screen.queryByText(english.nativeAuth.exclusiveFirst)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save native API key' }));
     await waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith({
@@ -144,6 +151,49 @@ describe('native provider settings', () => {
       })
     );
     expect(screen.getByLabelText('API key')).toHaveValue('');
+  });
+
+  it.each([
+    ['login', english.nativeAuth.oauth],
+    ['logout', english.nativeAuth.logout],
+  ])('asks for the confirmation before a %s too', async (action, name) => {
+    mocks.request.mockResolvedValue({ ok: true, data: configured });
+    render(<NativeProviders />);
+    const button = await screen.findByRole('button', { name });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(screen.getByText(english.nativeAuth.exclusiveFirst)).toHaveAttribute('role', 'alert');
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    expect(mocks.request.mock.calls.map(([command]) => command.action)).toEqual(['catalog']);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith({ action, provider: 'anthropic', revision: 'one', exclusive: true })
+    );
+  });
+
+  it('says that a key was saved, and for which provider, until something else is done', async () => {
+    const other = { ...catalog.providers[0], id: 'openai', name: 'OpenAI' };
+    const listing = (first: NativeAuthCatalog) => ({ ...first, providers: [...first.providers, other] });
+    mocks.request.mockImplementation(async (command) =>
+      command.action === 'setKey' && command.key === 'refused'
+        ? { ok: false, code: 'CONFLICT' }
+        : { ok: true, data: listing(command.action === 'setKey' ? configured : catalog) }
+    );
+    const line = english.nativeAuth.keySaved.replace('{{provider}}', 'Anthropic');
+    const save = (key: string) => {
+      fireEvent.change(screen.getByLabelText('API key'), { target: { value: key } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save native API key' }));
+    };
+    render(<NativeProviders />);
+    await pickProvider('Anthropic');
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    save('refused');
+    expect(await screen.findByText(english.nativeAuth.conflict)).toBeVisible();
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+    save('good');
+    expect(await screen.findByText(line)).toBeVisible();
+    await pickProvider('OpenAI');
+    await waitFor(() => expect(screen.queryByText(line)).not.toBeInTheDocument());
   });
 
   it('keeps unconfigured providers from starting a conversation', async () => {
