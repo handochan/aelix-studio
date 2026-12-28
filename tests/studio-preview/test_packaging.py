@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 SOURCE = Path(__file__).resolve().parents[2] / 'scripts/studio-preview/packaging/bundle.py'
@@ -85,22 +86,31 @@ class InstalledLicenseTests(unittest.TestCase):
         self.acceptance = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.acceptance)
 
-    def check(self, notices, names=('LICENSE', 'NOTICE')):
-        with tempfile.TemporaryDirectory() as temporary:
-            resources = Path(temporary)
-            for name in names:
-                (resources / name).write_text('text\n', encoding='utf-8')
+    def check(self, notices, names=('LICENSE', 'NOTICE'), platform='linux', electron='.'):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(sys, 'platform', platform):
+            app = Path(temporary)
+            resources = app / 'resources'
+            resources.mkdir()
+            for file in [resources / name for name in names] + [
+                    app / electron / name for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html')]:
+                file.write_text('text\n', encoding='utf-8')
             (resources / 'THIRD-PARTY-NOTICES.txt').write_text(notices, encoding='utf-8')
-            self.acceptance.qualify_license_files(resources)
+            self.acceptance.qualify_license_files(app, resources)
 
     def test_accepts_notices_that_name_packages_from_every_source(self):
-        self.check('Notices\nbetter-sqlite3 12.0.0\nchrome-devtools-mcp 0.16.0\nvite 6.0.0\n')
+        notices = 'Notices\nbetter-sqlite3 12.0.0\nchrome-devtools-mcp 0.16.0\nvite 6.0.0\n'
+        self.check(notices)
+        self.check(notices, platform='darwin', electron='resources')
 
     def test_refuses_an_app_without_its_license_or_with_empty_notices(self):
         with self.assertRaisesRegex(ValueError, 'missing: NOTICE$'):
             self.check('Notices\n', names=('LICENSE',))
         with self.assertRaisesRegex(ValueError, 'missing: THIRD-PARTY-NOTICES.txt$'):
             self.check('')
+
+    def test_expects_the_electron_licenses_inside_the_app_on_macos(self):
+        with self.assertRaisesRegex(ValueError, 'missing: LICENSE.electron.txt, LICENSES.chromium.html$'):
+            self.check('Notices\n', platform='darwin')
 
     def test_refuses_notices_that_miss_a_source(self):
         with self.assertRaisesRegex(ValueError, 'do not name: vite, chrome-devtools-mcp$'):

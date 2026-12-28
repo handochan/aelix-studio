@@ -66,6 +66,7 @@ describe('release packaging configuration', () => {
     const config = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
       copyright: string;
       linux: { synopsis: string; description: string };
+      mac: { extraResources: { from: string; to: string }[] };
       extraResources: { from: string; to: string }[];
     };
     expect(config.copyright).toMatch(/^Copyright © \d{4} Aelix contributors\. Based on AionUi, /);
@@ -77,6 +78,11 @@ describe('release packaging configuration', () => {
       expect(config.extraResources).toContainEqual({ from: name, to: name });
       expect(readProjectFile(name)).toContain('Copyright 2025 AionUi (aionui.com)');
     }
+    // Windows and Linux packages get these two with the rest of the Electron release.
+    expect(config.mac.extraResources).toEqual([
+      { from: 'node_modules/electron/dist/LICENSE', to: 'LICENSE.electron.txt' },
+      { from: 'node_modules/electron/dist/LICENSES.chromium.html', to: 'LICENSES.chromium.html' },
+    ]);
   });
 
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {

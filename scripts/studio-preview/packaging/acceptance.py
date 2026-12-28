@@ -497,13 +497,15 @@ def qualify_installed_identity(executable, app, kind, package):
     return {'productName': 'Aelix Studio', 'protocol': 'aelix-studio'}
 
 
-def qualify_license_files(resources):
-    """The installed app must carry Studio's own license and the notices of the npm packages in it."""
-    texts = {name: resources / name for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')}
-    missing = [name for name, file in texts.items() if not file.is_file() or not file.stat().st_size]
+def qualify_license_files(app, resources):
+    """The installed app must carry the licenses of Studio, Electron and Chromium, and the npm notices."""
+    electron = resources if sys.platform == 'darwin' else app
+    files = [resources / name for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')]
+    files += [electron / name for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html')]
+    missing = [file.name for file in files if not file.is_file() or not file.stat().st_size]
     if missing:
         raise ValueError('Installed license files are missing: ' + ', '.join(missing))
-    notices = texts['THIRD-PARTY-NOTICES.txt'].read_text(encoding='utf-8')
+    notices = (resources / 'THIRD-PARTY-NOTICES.txt').read_text(encoding='utf-8')
     # Code of Vite itself is only inside the bundles, the browser MCP only comes with the MCP servers,
     # and better-sqlite3 is only copied with the app.
     unnamed = [name for name in ('vite', 'chrome-devtools-mcp', 'better-sqlite3') if f'\n{name} ' not in notices]
@@ -585,7 +587,7 @@ def main(args):
             if not executable.is_file():
                 raise ValueError('Installer did not produce its expected executable')
             installed_identity = qualify_installed_identity(executable, app, kind, package)
-            qualify_license_files(payload.parent)
+            qualify_license_files(app, payload.parent)
             manifest = json.loads((payload / 'manifest.json').read_text(encoding='utf-8'))
             target = host_target()
             if manifest['target'] != target or manifest['nativePatches']:

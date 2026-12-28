@@ -157,6 +157,13 @@ mac:
   gatekeeperAssess: false
   entitlements: entitlements.plist
   entitlementsInherit: entitlements.plist
+  # On macOS electron-builder takes only Electron.app from the Electron release. Windows and Linux
+  # get these two files with the rest of it.
+  extraResources:
+    - from: node_modules/electron/dist/LICENSE
+      to: LICENSE.electron.txt
+    - from: node_modules/electron/dist/LICENSES.chromium.html
+      to: LICENSES.chromium.html
 
 dmg:
   # Use UDZO format which is more reliable on CI
