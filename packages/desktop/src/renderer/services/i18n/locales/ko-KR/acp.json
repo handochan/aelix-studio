@@ -13,7 +13,9 @@
     "remove": "확장 화면에서 제거하세요."
   },
   "sendbox": {
-    "placeholder": "{{backend}}에게 메시지 보내기..."
+    "placeholder": "{{backend}}에게 메시지 보내기...",
+    "stoppedReturned": "보낸 메시지를 입력창에 되돌려 놓았습니다. 에이전트가 알아야 하는 내용이면 다시 보내세요.",
+    "stoppedNotReturned": "에이전트는 답변을 멈춘 메시지의 내용을 모릅니다. 필요하면 다시 보내세요."
   },
   "image": {
     "download": "다운로드",

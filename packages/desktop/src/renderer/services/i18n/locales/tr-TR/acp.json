@@ -13,7 +13,9 @@
     "remove": "Uzantıları Uzantılar ekranından kaldırın."
   },
   "sendbox": {
-    "placeholder": "{{backend}}'a mesaj gönder..."
+    "placeholder": "{{backend}}'a mesaj gönder...",
+    "stoppedReturned": "Mesajınız yeniden mesaj kutusunda. Ajanın bilmesi gerekiyorsa yeniden gönderin.",
+    "stoppedNotReturned": "Ajan, durdurduğunuz mesajı bilmiyor. Hâlâ gerekiyorsa yeniden gönderin."
   },
   "image": {
     "download": "İndir",

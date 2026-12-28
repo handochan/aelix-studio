@@ -13,7 +13,9 @@
     "remove": "請在擴充功能頁面移除擴充功能。"
   },
   "sendbox": {
-    "placeholder": "發送訊息到 {{backend}}..."
+    "placeholder": "發送訊息到 {{backend}}...",
+    "stoppedReturned": "您的訊息已放回輸入框。如需讓智慧體知道其內容，請重新傳送。",
+    "stoppedNotReturned": "智慧體不知道您已停止的那則訊息。如仍需要，請重新傳送。"
   },
   "image": {
     "download": "下載",

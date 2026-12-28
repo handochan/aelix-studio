@@ -13,7 +13,9 @@
     "remove": "拡張機能画面で削除してください。"
   },
   "sendbox": {
-    "placeholder": "{{backend}}にメッセージを送信..."
+    "placeholder": "{{backend}}にメッセージを送信...",
+    "stoppedReturned": "メッセージを入力欄に戻しました。エージェントに伝える必要があれば、もう一度送信してください。",
+    "stoppedNotReturned": "停止したメッセージの内容をエージェントは把握していません。必要であれば、もう一度送信してください。"
   },
   "image": {
     "download": "ダウンロード",

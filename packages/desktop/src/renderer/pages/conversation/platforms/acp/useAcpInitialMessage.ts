@@ -19,6 +19,7 @@ import { classifyConversationBusyError } from '../conversationBusyError';
 import { getHttpAelixRefusalBody } from '../../Messages/acp/aelixErrorGuidance';
 import { buildSendFailureError } from './buildSendFailureError';
 import { AelixInitialModelUnconfirmed } from '@/renderer/services/runtime/aelixInitialModel';
+import type { SentMessage } from './useStoppedMessage';
 
 const isRefusedByHost = (error: unknown): boolean =>
   isBackendHttpError(error) && error.status >= 400 && error.status < 500;
@@ -33,6 +34,7 @@ type UseAcpInitialMessageParams = {
   markSendStarted?: () => void;
   markSendAccepted?: (turn_id: string, runtime: TConversationRuntimeSummary, msg_id?: string) => void;
   markSendFailed?: (failure: ConversationRuntimeSendFailure) => void;
+  rememberSent?: (turn_id: string, message: SentMessage) => void;
   beginCompactionSubmission?: (input: string) => (() => void) | undefined;
   checkAndUpdateTitle: (conversation_id: string, input: string) => void;
   addOrUpdateMessage: (message: TMessage, prepend?: boolean) => void;
@@ -53,6 +55,7 @@ export const useAcpInitialMessage = ({
   markSendStarted,
   markSendAccepted,
   markSendFailed,
+  rememberSent,
   beginCompactionSubmission,
   checkAndUpdateTitle,
   addOrUpdateMessage,
@@ -98,6 +101,7 @@ export const useAcpInitialMessage = ({
           void checkAndUpdateTitle(conversation_id, input);
           const result = await ipcBridge.acpConversation.sendMessage.invoke({ input, conversation_id, files });
           markSendAccepted?.(result.turn_id, result.runtime, result.msg_id);
+          rememberSent?.(result.turn_id, { input, files });
         };
         if (submitPrompt) await submitPrompt(dispatch);
         else await dispatch();
@@ -165,6 +169,7 @@ export const useAcpInitialMessage = ({
     markSendAccepted,
     markSendFailed,
     markSendStarted,
+    rememberSent,
     resetState,
     restoreDraft,
     setAiProcessing,

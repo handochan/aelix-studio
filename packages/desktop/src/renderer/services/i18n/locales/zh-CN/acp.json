@@ -13,7 +13,9 @@
     "remove": "请在扩展页面移除扩展。"
   },
   "sendbox": {
-    "placeholder": "发送消息到 {{backend}}..."
+    "placeholder": "发送消息到 {{backend}}...",
+    "stoppedReturned": "您的消息已放回输入框。如需让智能体知道其内容，请重新发送。",
+    "stoppedNotReturned": "智能体不知道您已停止的那条消息。如仍需要，请重新发送。"
   },
   "image": {
     "download": "下载",
