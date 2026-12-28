@@ -164,8 +164,8 @@ a file. Read the question, then allow it once or refuse it. You can switch a con
 Next steps:
 
 - **Settings → Agent Extensions** adds Python extensions.
-- **Settings → Remote** opens Studio to a browser or a phone on your own network. Do not open it to
-  the internet.
+- **Settings → Remote** opens Studio to [a browser or a phone](webui.md) on your own network. Do not
+  open it to the internet.
 - **Settings → About → Offline mode** stops the app's own requests to the internet.
 - [Known limitations](limitations.md) lists what does not work yet.
 
