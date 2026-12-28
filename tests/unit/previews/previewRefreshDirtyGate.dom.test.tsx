@@ -42,7 +42,8 @@ vi.mock('@/renderer/hooks/context/ThemeContext', () => ({
 // panel → context → IPC chain inside what is under test.
 //
 // `vi.hoisted` because the factory below is lifted above ordinary declarations.
-const { readContent, getContentMetadata } = vi.hoisted(() => ({
+const { readContent, getContentMetadata, openSystem } = vi.hoisted(() => ({
+  openSystem: vi.fn(async (): Promise<void> => undefined),
   readContent: vi.fn(async (_request: { file: ChatFileRef }) => 'disk contents'),
   getContentMetadata: vi.fn(async (): Promise<{ size: number } | null> => null),
 }));
@@ -56,7 +57,7 @@ vi.mock('@/common', () => ({
       writeContent: { invoke: async () => true },
       getContentMetadata: { invoke: getContentMetadata },
       readContent: { invoke: readContent },
-      openSystem: { invoke: async () => undefined },
+      openSystem: { invoke: openSystem },
       writeFile: { invoke: async () => true },
       getFileMetadata: { invoke: async () => null },
       getImageBase64: { invoke: async () => null },
@@ -262,6 +263,7 @@ describe('an HTML page in the panel', () => {
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: {} });
     setCurrentProject('projectA');
     style = 'h1 { color: red }';
+    openSystem.mockClear();
     getContentMetadata.mockResolvedValue({ size: 100 });
     readContent.mockImplementation(async (request) => (chatFileRefPath(request.file).endsWith('.css') ? style : html));
   });
@@ -273,10 +275,13 @@ describe('an HTML page in the panel', () => {
     readContent.mockImplementation(async () => 'disk contents');
   });
 
-  it(
-    'shows its current style after a refresh although the page itself did not change',
-    async () => {
-      const container = openPage();
+  it.each([
+    ['the file list', {}],
+    ['a chat link', { file_path: '/project/site/index.html', workspace: '/project' }],
+  ])(
+    'from %s shows its current style after a refresh although the page itself did not change',
+    async (_place, metadata) => {
+      const container = openPage(metadata);
       // The style is an address inside the address of the page.
       const shown = () =>
         decodeURIComponent(decodeURIComponent(container.querySelector('webview')?.getAttribute('src') ?? ''));
@@ -291,17 +296,16 @@ describe('an HTML page in the panel', () => {
     TIMEOUT_MS
   );
 
-  it(
-    'is loaded from the disk again by a refresh when it came from a chat link',
-    async () => {
-      const container = openPage({ file_path: '/project/site/index.html', workspace: '/project' });
-      const first = container.querySelector('webview');
-      expect(first?.getAttribute('src')).toBe('file:///project/site/index.html');
+  it.each([
+    ['the file list', {}],
+    ['a chat link', { file_path: '/project/site/index.html', workspace: '/project' }],
+  ])(
+    'from %s can be opened in the browser of the system',
+    async (_place, metadata) => {
+      openPage(metadata);
+      fireEvent.click(await screen.findByTitle('preview.openInSystemApp'));
 
-      fireEvent.click(await screen.findByTestId('preview-refresh'));
-
-      await waitFor(() => expect(container.querySelector('webview')).not.toBe(first));
-      expect(container.querySelector('webview')?.getAttribute('src')).toBe('file:///project/site/index.html');
+      await waitFor(() => expect(openSystem).toHaveBeenCalledExactlyOnceWith({ file }));
     },
     TIMEOUT_MS
   );

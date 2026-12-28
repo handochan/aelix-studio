@@ -29,8 +29,9 @@ export interface InspectedElement {
 
 interface HTMLRendererProps {
   content: string;
-  /** Finds the page's own files when there is no `file_path`, as for a file from the file list. */
+  /** Finds the own files of a page that belongs to a project. */
   fileRef?: ChatFileRef;
+  /** Finds the own files of any other page, in a browser only. */
   file_path?: string;
   workspace?: string;
   isDirty?: boolean;
@@ -49,7 +50,6 @@ interface ElectronWebView extends HTMLElement {
   executeJavaScript: (code: string) => Promise<unknown>;
 }
 
-type HtmlPreviewSourceKind = 'file' | 'data';
 type HtmlPreviewLogLevel = 'info' | 'warn' | 'error';
 
 function logHtmlPreview(level: HtmlPreviewLogLevel, message: string, data?: unknown): void {
@@ -315,12 +315,6 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // 判断是否应该直接从文件加载（保留正常 file:// origin 和 Web Storage）- 仅 Electron 环境
-  // Determine if should load directly from file (keeps normal file:// origin and Web Storage) - Electron only
-  const shouldLoadFromFile = useMemo(() => {
-    return isElectron && Boolean(file_path) && !isDirty;
-  }, [file_path, isDirty, isElectron]);
-
   // 检查是否有相对资源（用于 browser inline 处理）
   // Check if has relative resources (for browser inline processing)
   const hasRelativeResources = useMemo(() => {
@@ -335,14 +329,9 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
   // Typing animation: provide streaming experience when rendering via data URL
   const { displayedContent } = useTypingAnimation({
     content,
-    enabled: animated && !shouldLoadFromFile && !hasRelativeResources,
+    enabled: animated && !hasRelativeResources,
     speed: 40,
   });
-
-  const htmlContent = useMemo(
-    () => (shouldLoadFromFile ? content : displayedContent),
-    [shouldLoadFromFile, content, displayedContent]
-  );
 
   // 在 browser 环境下，当有相对资源时进行内联化处理
   // In browser environment, inline relative resources when present
@@ -392,64 +381,26 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
 
   // 计算 webview 的 src
   // Calculate webview src, and the page to write when it is too large for an address
-  const { webviewSrc, writtenPage } = useMemo((): { webviewSrc: string; writtenPage?: string } => {
-    // 如果有文件路径且内容未被编辑，直接用 file:// URL 加载，避免 data: URL 的 opaque origin 限制
-    // If file path exists and content is clean, load via file:// to avoid data: URL opaque origin limits
-    if (shouldLoadFromFile && file_path) {
-      return { webviewSrc: `file://${file_path}` };
-    }
-
-    // 否则使用 data URL（适用于动态生成的 HTML 或没有外部资源的情况）
-    // Otherwise use data URL (for dynamically generated HTML or no external resources)
-    let html = htmlContent;
-
-    // 注入 base 标签支持相对路径 / Inject base tag for relative paths
-    if (file_path) {
-      const fileDir = file_path.substring(0, file_path.lastIndexOf('/') + 1);
-      const base_url = `file://${fileDir}`;
-
-      // 检查是否已有 base 标签 / Check if base tag exists
-      if (!html.match(/<base\s+href=/i)) {
-        if (html.match(/<head>/i)) {
-          html = html.replace(/<head>/i, `<head><base href="${base_url}">`);
-        } else if (html.match(/<html>/i)) {
-          html = html.replace(/<html>/i, `<html><head><base href="${base_url}"></head>`);
-        } else {
-          html = `<head><base href="${base_url}"></head>${html}`;
-        }
-      }
-    }
-
+  const { webviewSrc, writtenPage } = useMemo(() => {
     // Encoding only adds to the length, so a page that is too long already is spared that.
-    const url = EMPTY_PAGE + (html.length > MAX_PAGE_URL_LENGTH ? html : encodeURIComponent(html));
-    return { webviewSrc: url, writtenPage: url.length > MAX_PAGE_URL_LENGTH ? html : undefined };
-  }, [htmlContent, file_path, shouldLoadFromFile]);
-
-  const webviewSourceKind: HtmlPreviewSourceKind = shouldLoadFromFile ? 'file' : 'data';
-  const webviewSourceReason = useMemo(() => {
-    if (shouldLoadFromFile) {
-      return 'clean-local-file';
-    }
-    if (!file_path) return 'inline-content';
-    if (isDirty) return 'dirty-content';
-    return 'memory-preview';
-  }, [file_path, isDirty, shouldLoadFromFile]);
+    const isTooLong = displayedContent.length > MAX_PAGE_URL_LENGTH;
+    const url = EMPTY_PAGE + (isTooLong ? displayedContent : encodeURIComponent(displayedContent));
+    return { webviewSrc: url, writtenPage: url.length > MAX_PAGE_URL_LENGTH ? displayedContent : undefined };
+  }, [displayedContent]);
 
   useEffect(() => {
     if (!isElectron) return;
 
-    const sourceLogKey = `${webviewSourceKind}:${webviewSourceReason}:${file_path ?? ''}:${String(isDirty)}`;
+    const sourceLogKey = `${file_path ?? ''}:${String(isDirty)}`;
     if (lastLoggedSourceRef.current === sourceLogKey) return;
     lastLoggedSourceRef.current = sourceLogKey;
 
     logHtmlPreview('info', 'html_preview_source_selected', {
-      source: webviewSourceKind,
-      reason: webviewSourceReason,
       hasFilePath: Boolean(file_path),
       isDirty: Boolean(isDirty),
       contentLength: content.length,
     });
-  }, [content.length, file_path, isDirty, isElectron, webviewSourceKind, webviewSourceReason, webviewSrc]);
+  }, [content.length, file_path, isDirty, isElectron]);
 
   // 当 webviewSrc 改变时重置加载状态 / Reset loading state when webviewSrc changes
   useEffect(() => {
@@ -832,12 +783,11 @@ function useProjectPage(content: string, file: ProjectFileRef | undefined, isDir
  * HTML 渲染器组件
  * HTML renderer component
  *
- * A page with a `file_path` finds its files from there. A page from the file list has none
- * and gets them through its project reference before it is shown, so its scripts run once
- * and with everything in place.
+ * Every page of a project is shown the same way, wherever it was opened: it gets its files
+ * through its project reference first, so its scripts run once and with everything in place.
  */
 const HTMLRenderer: React.FC<HTMLRendererProps> = ({ fileRef, onElementSelected, ...props }) => {
-  const projectFile = !props.file_path && fileRef?.kind === 'project' ? fileRef : undefined;
+  const projectFile = fileRef?.kind === 'project' ? fileRef : undefined;
   const page = useProjectPage(props.content, projectFile, props.isDirty ?? false);
 
   // A selected element goes into the chat, where it has to read as in the source.
@@ -851,7 +801,15 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({ fileRef, onElementSelected,
   );
 
   if (!page) return <div className='h-full w-full' />;
-  return <HTMLPage {...props} content={page.html} animated={!projectFile} onElementSelected={handleElementSelected} />;
+  return (
+    <HTMLPage
+      {...props}
+      file_path={projectFile ? undefined : props.file_path}
+      content={page.html}
+      animated={!projectFile}
+      onElementSelected={handleElementSelected}
+    />
+  );
 };
 
 export default HTMLRenderer;
