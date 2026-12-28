@@ -48,6 +48,7 @@ echo "2. Verifying directory structure..."
 #   aelix-studio-web/
 #   ├── aelix-studio-web           ← single compiled executable (no bin/, no dist/, no node_modules)
 #   ├── package.json         ← for version lookup
+#   ├── LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt
 #   ├── static/              ← SPA assets
 #   └── bundled-aioncore/<plat-arch>/...
 for dir in static bundled-aioncore; do
@@ -58,11 +59,22 @@ for dir in static bundled-aioncore; do
   echo "✓ Found $dir/"
 done
 
-if [ ! -f "package.json" ]; then
-  echo "❌ Missing package.json"
-  exit 1
-fi
-echo "✓ Found package.json"
+for file in package.json LICENSE NOTICE THIRD-PARTY-NOTICES.txt; do
+  if [ ! -s "$file" ]; then
+    echo "❌ Missing $file"
+    exit 1
+  fi
+  echo "✓ Found $file"
+done
+
+# One npm package from the browser app and one from the executable.
+for name in react serve-handler; do
+  if ! grep -q "^$name [0-9]" THIRD-PARTY-NOTICES.txt; then
+    echo "❌ THIRD-PARTY-NOTICES.txt does not name $name"
+    exit 1
+  fi
+done
+echo "✓ Third-party notices name the npm packages"
 
 # 3. Check executable
 echo ""

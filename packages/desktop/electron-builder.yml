@@ -114,6 +114,7 @@ extraResources:
     to: LICENSE
   - from: NOTICE
     to: NOTICE
+  # scripts/afterPack.js adds THIRD-PARTY-NOTICES.txt, because it names what is in the packed app.
   - from: .local/offline-spellcheck
     to: offline-spellcheck
   - from: public

@@ -14,6 +14,7 @@
 const esbuild = require('esbuild');
 const path = require('path');
 const fs = require('node:fs/promises');
+const { bundledFiles, recordPackages } = require('../packages/shared-scripts/src/third-party-notices.js');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -24,6 +25,7 @@ const SHARED_OPTIONS = {
   external: ['electron'],
   tsconfig: path.join(ROOT, 'tsconfig.json'),
   loader: { '.wasm': 'empty' },
+  metafile: true,
 };
 
 async function main() {
@@ -31,7 +33,7 @@ async function main() {
   const chromePackage = require.resolve('chrome-devtools-mcp/package.json');
   if (require(chromePackage).version !== '0.16.0') throw new Error('Unexpected browser MCP version');
   await fs.cp(path.dirname(chromePackage), path.join(ROOT, 'out/main/chrome-devtools-mcp'), { recursive: true });
-  await Promise.all([
+  const builds = await Promise.all([
     esbuild.build({
       ...SHARED_OPTIONS,
       entryPoints: [path.join(ROOT, 'packages/desktop/src/process/resources/builtinMcp/imageGenServer.ts')],
@@ -43,6 +45,7 @@ async function main() {
       outfile: path.join(ROOT, 'out/main/builtin-mcp-browser.js'),
     }),
   ]);
+  recordPackages('mcp-servers', [chromePackage, ...builds.flatMap(({ metafile }) => bundledFiles(metafile))]);
 }
 
 main().catch((err) => {

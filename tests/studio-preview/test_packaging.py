@@ -77,6 +77,36 @@ class SourceWheelAuditTests(unittest.TestCase):
                 self.audit.compare_payload(wheel, root / 'site')
 
 
+class InstalledLicenseTests(unittest.TestCase):
+    """The acceptance of an installer on every target checks the license files of the installed app."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('license_acceptance', SOURCE.with_name('acceptance.py'))
+        self.acceptance = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.acceptance)
+
+    def check(self, notices, names=('LICENSE', 'NOTICE')):
+        with tempfile.TemporaryDirectory() as temporary:
+            resources = Path(temporary)
+            for name in names:
+                (resources / name).write_text('text\n', encoding='utf-8')
+            (resources / 'THIRD-PARTY-NOTICES.txt').write_text(notices, encoding='utf-8')
+            self.acceptance.qualify_license_files(resources)
+
+    def test_accepts_notices_that_name_packages_from_every_source(self):
+        self.check('Notices\nbetter-sqlite3 12.0.0\nchrome-devtools-mcp 0.16.0\nvite 6.0.0\n')
+
+    def test_refuses_an_app_without_its_license_or_with_empty_notices(self):
+        with self.assertRaisesRegex(ValueError, 'missing: NOTICE$'):
+            self.check('Notices\n', names=('LICENSE',))
+        with self.assertRaisesRegex(ValueError, 'missing: THIRD-PARTY-NOTICES.txt$'):
+            self.check('')
+
+    def test_refuses_notices_that_miss_a_source(self):
+        with self.assertRaisesRegex(ValueError, 'do not name: vite, chrome-devtools-mcp$'):
+            self.check('Notices\nbetter-sqlite3 12.0.0\n')
+
+
 class ChildQuestionTests(unittest.TestCase):
     """The probe's verdict on a native process that speaks the same RPC frames."""
 
