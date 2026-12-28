@@ -17,6 +17,7 @@ import unoConfig from '../../../../../uno.config';
 // so this runs in Chromium.
 const ENTRY = `
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -66,7 +67,8 @@ const turns = Array.from({ length: 8 }, (_, turn) => ({
 // The test shows one step after the other.
 const Live = (actions) => {
   const [shown, show] = React.useState({ notices: [], images: undefined });
-  window.__show = show;
+  // Draw every step, or React may show two of them at once.
+  window.__show = (next) => flushSync(() => show(next));
   return React.createElement(RunningInputNotices, { ...actions, ...shown });
 };
 const notices = React.createElement(location.hash === '#live' ? Live : RunningInputNotices, {
