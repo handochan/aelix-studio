@@ -299,7 +299,7 @@ describe('HTMLRenderer for a page from the file list', () => {
   };
   const show = async (html: string, relative_path?: string): Promise<Document> => {
     const { container } = render(<HTMLRenderer content={html} fileRef={pageFile(relative_path)} />);
-    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument(), { timeout: 8_000 });
     return shownIn(container)!;
   };
 
@@ -517,7 +517,8 @@ describe('HTMLRenderer for a page from the file list', () => {
     const resolve = host.resolveRef.getMockImplementation()!;
     host.resolveRef.mockImplementation(async (request) => {
       most = Math.max(most, ++open);
-      await new Promise((done) => setTimeout(done, 0));
+      // Not a timer: the shortest one takes about 16 ms on Windows, which adds up to seconds here.
+      await new Promise((done) => setImmediate(done));
       open--;
       return resolve(request);
     });
