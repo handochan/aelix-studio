@@ -210,6 +210,6 @@ to lose your sign-ins and sessions there as well.
 ## Only the browser version
 
 There is a package without the desktop app, for a server or another computer that you reach with a
-browser. It runs on macOS and Linux. It does not contain the Aelix agent: you have to point it to the
-agent files of a desktop package. See
+browser. It runs on macOS and Linux. It does not contain the Aelix agent. You also need the desktop app of
+the same version on that computer, and you tell the package where the agent is. See
 [Standalone WebUI installation](../../studio-preview/identity.md#standalone-webui-installation).

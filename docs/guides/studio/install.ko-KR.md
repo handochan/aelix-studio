@@ -202,5 +202,6 @@ Mac에서는 로그가 있는 `~/Library/Logs/Aelix Studio`와 링크 `~/.aelix-
 ## 브라우저 버전만 설치하기
 
 서버처럼 브라우저로만 접속할 컴퓨터를 위해 데스크톱 앱이 없는 패키지도 있습니다. macOS와 Linux에서
-동작합니다. Aelix 에이전트는 들어 있지 않아서, 데스크톱 패키지에 있는 에이전트 파일의 위치를 지정해야 합니다.
+동작합니다. Aelix 에이전트는 들어 있지 않습니다. 같은 버전의 데스크톱 앱도 그 컴퓨터에 설치하고, 에이전트의 위치를
+지정해야 합니다.
 [독립 WebUI 설치 안내(영문)](../../studio-preview/identity.md#standalone-webui-installation)를 보세요.
