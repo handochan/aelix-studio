@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { chromium, expect, test, type Browser, type Locator } from '@playwright/test';
 import { build } from 'esbuild';
 import { createGenerator } from 'unocss';
+import type { RunningInputNotice } from '@/renderer/pages/conversation/runtime/RunningInput/notices';
 import unoConfig from '../../../../../uno.config';
 
 // Renders the real notices and status bar through RunningInputStack, the layout AcpSendBox
@@ -62,7 +63,13 @@ const turns = Array.from({ length: 8 }, (_, turn) => ({
   modes: ['steer'],
   phase: turn === 7 ? 'active' : 'ended',
 }));
-const notices = React.createElement(RunningInputNotices, {
+// The test shows one step after the other.
+const Live = (actions) => {
+  const [shown, show] = React.useState({ notices: [], images: undefined });
+  window.__show = show;
+  return React.createElement(RunningInputNotices, { ...actions, ...shown });
+};
+const notices = React.createElement(location.hash === '#live' ? Live : RunningInputNotices, {
   notices: location.hash === '#turns' ? turns : [],
   images: location.hash === '#turns' ? undefined : images,
   onDismiss: record('dismiss-receipt'),
@@ -200,5 +207,101 @@ test('notices of many turns leave room for the chat, and the current one comes f
   // Without anything to scroll, nothing fades.
   await page.setViewportSize({ width: 760, height: 4000 });
   await expect.poll(fade).toBe('0');
+  await page.close();
+});
+
+test('what the notices have just told is in view', async () => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 664 } });
+  await page.goto(origin + '#live');
+  // Something behind the list that must not move with it.
+  await page.evaluate(() => (document.body.style.minHeight = '3000px'));
+  const show = (notices: RunningInputNotice[], images: object[] = []) =>
+    page.evaluate(
+      ([rows, receipts]) =>
+        (window as unknown as { __show: (shown: object) => void }).__show({
+          notices: rows,
+          images: { modes: [], receipts, preview: () => undefined },
+        }),
+      [notices, images] as const
+    );
+  const queued = (turn: string, count: number, phase: 'active' | 'ended' | 'stopped'): RunningInputNotice => ({
+    kind: 'queued',
+    key: `${turn}:${phase}`,
+    requestIds: Array.from({ length: count }, (_, index) => `${turn}-${index}`),
+    texts: Array.from({ length: count }, (_, index) => ({
+      requestId: `${turn}-${index}`,
+      text: `${turn} ${index} `.repeat(40),
+    })),
+    modes: ['steer'],
+    phase,
+  });
+  const single = (kind: 'pending' | 'unknown', id: string): RunningInputNotice => ({
+    kind,
+    key: id,
+    requestIds: [id],
+    texts: [{ requestId: id, text: id }],
+    mode: 'steer',
+  });
+  const refused: RunningInputNotice = {
+    kind: 'rejected',
+    key: 'refused',
+    requestIds: ['refused'],
+    texts: [],
+    mode: 'steer',
+    reason: 'rate-limited',
+  };
+  /** Completely in the part of the list that is on screen, and not in its faded edge. */
+  const isInView = (part: Locator) =>
+    part.evaluate((element) => {
+      const list = [...document.querySelectorAll('[data-testid=running-input-notices] div')].find(
+        (candidate) => getComputedStyle(candidate).overflowY === 'auto'
+      )!;
+      const area = list.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      const fade = Number(getComputedStyle(list).maskImage.match(/([\d.]+)px/)?.[1]);
+      return box.top >= area.top - 0.5 && box.bottom <= area.bottom - fade + 0.5;
+    });
+  const notice = (kind: string) => page.locator(`[data-testid=running-input-notice][data-kind=${kind}]`);
+  const text = (content: string) => page.getByTestId('running-input-text').filter({ hasText: content });
+
+  for (let count = 1; count <= 9; count += 1) {
+    await show([queued('first', count - 1, 'active'), single('pending', 'on its way')].slice(count === 1 ? 1 : 0));
+    expect(await isInView(notice('pending'))).toBe(true);
+    await show([queued('first', count, 'active')]);
+    expect(await isInView(text(`first ${count - 1}`))).toBe(true);
+  }
+  await show([queued('first', 9, 'active'), refused]);
+  expect(await isInView(notice('rejected'))).toBe(true);
+  await show([queued('first', 9, 'active'), refused, single('unknown', 'lost')]);
+  expect(await isInView(notice('unknown'))).toBe(true);
+  expect(await hitsCenter(page.getByRole('button', { name: 'acp.runningInput.check' }))).toBe(true);
+
+  // A Stop concerns the whole turn, so its first line has to be there.
+  await show([queued('first', 9, 'stopped'), refused, single('unknown', 'lost')]);
+  expect(await isInView(page.getByText('acp.runningInput.queuedStopped'))).toBe(true);
+
+  // The running turn stands above the stopped ones.
+  const stopped = ['first', 'second', 'third'].map((turn) => queued(turn, 2, 'stopped'));
+  await show([...stopped, queued('fourth', 1, 'active')]);
+  await expect(page.getByTestId('running-input-text').first()).toContainText('fourth 0');
+  expect(await isInView(text('fourth 0'))).toBe(true);
+
+  // The end of a turn does not push a refusal away.
+  await show([queued('fifth', 9, 'active')]);
+  await show([queued('fifth', 9, 'active'), refused]);
+  expect(await isInView(notice('rejected'))).toBe(true);
+  await show([queued('fifth', 9, 'ended'), refused]);
+  expect(await isInView(notice('rejected'))).toBe(true);
+
+  const image = { width: 64, height: 1, bytes: 120, sha256: 'a'.repeat(64) };
+  const pixels = {
+    images: [{ original: image, sent: image, downscaled: false, orientationOnly: false }],
+    estimatedLineBytes: 300,
+  };
+  const receipt = { bindingId: 'b', turnId: 't', mode: 'steer', requestId: 'image', status: 'queued', pixels };
+  await show([queued('sixth', 9, 'active')]);
+  await show([queued('sixth', 9, 'active')], [{ receipt, phase: 'active', canLookup: true }]);
+  expect(await isInView(page.locator('[data-testid=running-input-notice][data-images]'))).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.close();
 });

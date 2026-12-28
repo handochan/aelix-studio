@@ -4,7 +4,7 @@
   initial-value: 0px;
 }
 
-/* The app shows scrollbars on hover only. So the lower edge fades as long as more notices follow. */
+/* The app shows scrollbars on hover only. So the lower edge fades as long as more notices follow (see FADE_PX). */
 .list {
   mask-image: linear-gradient(to top, transparent, black var(--running-input-fade));
   animation: more linear;

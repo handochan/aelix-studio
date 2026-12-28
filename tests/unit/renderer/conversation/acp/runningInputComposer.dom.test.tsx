@@ -487,7 +487,8 @@ describe('running input in the composer', () => {
     await expect(first).resolves.toBe('kept');
     expect(notices()[0]).toHaveTextContent('acp.runningInput.queuedStopped');
     expect(await submit('new input')).toBe('sent');
-    expect(notices()[1]).toHaveTextContent('acp.runningInput.queued ');
+    expect(notices()[0]).toHaveTextContent('acp.runningInput.queued ');
+    expect(notices()[1]).toHaveTextContent('acp.runningInput.queuedStopped');
     expect(writes()).toEqual([STEER, STEER]);
   });
 
@@ -1494,26 +1495,33 @@ describe('running input in the composer', () => {
       expect(server.write.mock.calls[0][0].payload.message).toBe(message);
     });
 
-    it('puts the running turn first, and then the turns that have ended, the latest one before the others', async () => {
-      const view = await mount();
-      for (const turn of [1, 2, 3]) {
-        server.turn = { active: true, turnId: `turn-${turn}` };
-        view.rerender(<Harness hostTurnId={`host-turn-${turn}`} />);
-        // eslint-disable-next-line no-await-in-loop -- one turn follows the other
-        await settle();
-        // eslint-disable-next-line no-await-in-loop -- see above
-        await submit(`Turn ${turn}, first`);
-        // eslint-disable-next-line no-await-in-loop -- see above
-        await submit(`Turn ${turn}, second`);
+    it.each([
+      ['have ended', 'queuedEnded'],
+      ['were stopped', 'queuedStopped'],
+    ])(
+      'puts the running turn first, and then the turns that %s, the latest one before the others',
+      async (_name, state) => {
+        const view = await mount();
+        for (const turn of [1, 2, 3]) {
+          server.turn = { active: true, turnId: `turn-${turn}` };
+          view.rerender(<Harness hostTurnId={`host-turn-${turn}`} />);
+          // eslint-disable-next-line no-await-in-loop -- one turn follows the other
+          await settle();
+          // eslint-disable-next-line no-await-in-loop -- see above
+          await submit(`Turn ${turn}, first`);
+          // eslint-disable-next-line no-await-in-loop -- see above
+          await submit(`Turn ${turn}, second`);
+          if (state === 'queuedStopped' && turn < 3) act(() => controller.beginStop()('done'));
+        }
+        const order = [3, 2, 1].flatMap((turn) => [`Turn ${turn}, first`, `Turn ${turn}, second`]);
+        expect(texts()).toEqual(order);
+        expect(notices().map((notice) => notice.textContent?.match(/queued(Ended|Stopped)?/)?.[0])).toEqual([
+          'queued',
+          state,
+          state,
+        ]);
       }
-      const order = [3, 2, 1].flatMap((turn) => [`Turn ${turn}, first`, `Turn ${turn}, second`]);
-      expect(texts()).toEqual(order);
-      expect(notices().map((notice) => notice.textContent?.match(/queued(Ended)?/)?.[0])).toEqual([
-        'queued',
-        'queuedEnded',
-        'queuedEnded',
-      ]);
-    });
+    );
 
     it('names the attachments of a message without text', async () => {
       server.metadata.mockImplementation(() => success({ path: '/host/notes.md', type: 'text/markdown' }));

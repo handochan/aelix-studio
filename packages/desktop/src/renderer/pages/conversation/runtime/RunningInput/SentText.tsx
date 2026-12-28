@@ -10,10 +10,10 @@ import { useTranslation } from 'react-i18next';
 import styles from './SentText.module.css';
 
 /** An input as it was typed, never rendered as Markdown: its first lines, and all of it on hover or on request. */
-const SentText: React.FC<{ text: string; rows: number }> = ({ text, rows }) => {
+const SentText: React.FC<{ text: string; rows: number; news: string }> = ({ text, rows, news }) => {
   const { t } = useTranslation();
   return (
-    <div className={styles.text} data-testid='running-input-text'>
+    <div className={styles.text} data-testid='running-input-text' data-news={news}>
       <Typography.Ellipsis
         rows={rows}
         expandable={{ single: true }}

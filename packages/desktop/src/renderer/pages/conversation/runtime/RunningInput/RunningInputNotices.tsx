@@ -6,7 +6,7 @@
 
 import { Button } from '@arco-design/web-react';
 import { Attention, CheckOne, CloseSmall, Help, Loading } from '@icon-park/react';
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RunningInputNotice, RunningInputRejectReason } from './notices';
 import { RUNNING_INPUT_MODE_KEY } from './RunningInputModeSwitch';
@@ -47,6 +47,32 @@ const NoticeIcon: React.FC<{ kind: RunningInputNotice['kind'] }> = ({ kind }) =>
   if (kind === 'rejected') return <Attention {...props} className={`${props.className} text-warning`} />;
   return <Help {...props} className={`${props.className} text-warning`} />;
 };
+
+/** As high as the faded edge in `RunningInputNotices.module.css`. */
+const FADE_PX = 20;
+
+/**
+ * Scrolls the list to what it tells for the first time. Everything in it that can be news has a `data-news`, which
+ * changes when there is something new to say. Only the list moves: `scrollIntoView` could move the chat, too.
+ */
+function useNewsInView() {
+  const listRef = useRef<HTMLDivElement>(null);
+  const toldRef = useRef(new Set<string | undefined>());
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const items = [...(list?.querySelectorAll<HTMLElement>('[data-news]') ?? [])];
+    const item = items.find(({ dataset }) => !toldRef.current.has(dataset.news));
+    toldRef.current = new Set(items.map(({ dataset }) => dataset.news));
+    if (!list || !item) return;
+    // The first text of a notice comes with the line above it.
+    const notice = [...list.children].find((child) => child.contains(item)) ?? item;
+    const start = notice.querySelector('[data-news]') === item ? notice : item;
+    const area = list.getBoundingClientRect();
+    const down = Math.max(item.getBoundingClientRect().bottom + FADE_PX - area.bottom, 0);
+    list.scrollTop += Math.min(down, start.getBoundingClientRect().top - area.top);
+  });
+  return listRef;
+}
 
 /**
  * Compact, non-blocking receipts for input sent to a running turn. It reports queue
@@ -95,10 +121,17 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
     }
   };
 
-  const isOver = (notice: RunningInputNotice) => notice.kind === 'queued' && notice.phase === 'ended';
-  // The block scrolls, so what is current stands first. Turns that have ended follow, the latest one before the others.
+  const listRef = useNewsInView();
+  const hasEnded = (notice: RunningInputNotice) => notice.kind === 'queued' && notice.phase === 'ended';
+  const isStopped = (notice: RunningInputNotice) =>
+    notice.kind === 'queued' && notice.phase !== 'active' && notice.phase !== 'ended';
+  // The block scrolls, so what is current stands first. Turns that are over follow, the latest one before the others.
+  const isOver = (notice: RunningInputNotice) => hasEnded(notice) || isStopped(notice);
   const current = notices.filter((notice) => !isOver(notice));
   const earlier = notices.filter(isOver).toReversed();
+  /** The end of a turn is no news. After a Stop, the input may be lost. */
+  const newsOf = (notice: RunningInputNotice, requestId: string) =>
+    [requestId, notice.kind, isStopped(notice) && 'stopped'].join();
 
   const renderNotice = (notice: RunningInputNotice) => (
     <div
@@ -106,6 +139,7 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
       className='flex items-start gap-6px min-w-0'
       data-testid='running-input-notice'
       data-kind={notice.kind}
+      data-news={notice.texts.length ? undefined : newsOf(notice, notice.requestIds[0])}
     >
       <NoticeIcon kind={notice.kind} />
       <div className='flex-1 min-w-0'>
@@ -114,7 +148,7 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
           // The user has just typed this, so a screen reader need not announce it.
           <div aria-live='off' className='my-2px flex flex-col gap-4px'>
             {notice.texts.map(({ requestId, text }) => (
-              <SentText key={requestId} text={text} rows={isOver(notice) ? 1 : 2} />
+              <SentText key={requestId} text={text} rows={hasEnded(notice) ? 1 : 2} news={newsOf(notice, requestId)} />
             ))}
           </div>
         )}
@@ -142,7 +176,7 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
     <div role='status' aria-live='polite' aria-atomic='false' data-testid='running-input-notices'>
       {(receiptCount > 0 || submission || providerWindow) && (
         <div className='mb-6px box-border max-h-30vh flex flex-col gap-2px rd-8px px-10px py-6px text-12px leading-18px bg-fill-2 text-t-secondary'>
-          <div className={`${styles.list} min-h-0 overflow-y-auto flex flex-col gap-2px`}>
+          <div ref={listRef} className={`${styles.list} min-h-0 overflow-y-auto flex flex-col gap-2px`}>
             {images && submission && (
               <RunningImageSubmissionNotice
                 submission={submission}
