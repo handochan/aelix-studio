@@ -400,6 +400,53 @@ describe('GuidPage', () => {
     });
   });
 
+  describe('with an assistant on Aion CLI', () => {
+    const { selectedAssistantId, selectedAssistant } = agentSelectionMock;
+    const onAionCli = { ...selectedAssistant, agent_id: 'aion', agent: { type: 'aionrs', source: 'internal' } };
+    const helper = { ...onAionCli, id: 'ppt-creator', source: 'builtin' };
+    const aelix = { ...selectedAssistant, id: 'bare:builtin-aelix', agent_id: 'builtin-aelix' };
+    const provider = { id: 'one', name: 'One', platform: 'custom', models: ['fast'] };
+
+    const open = (assistant: typeof helper, others: unknown[], providers: unknown) => {
+      const lists: Record<string, unknown> = { 'assistants.list': [assistant, ...others], providers };
+      swrMock.useSWRMock.mockImplementation((key: string | null) => ({ data: (key && lists[key]) ?? null }));
+      agentSelectionMock.selectedAssistantId = assistant.id;
+      agentSelectionMock.selectedAssistant = assistant;
+      render(<GuidPage />);
+    };
+
+    afterEach(() => {
+      Object.assign(agentSelectionMock, { selectedAssistantId, selectedAssistant });
+      swrMock.useSWRMock.mockReset();
+    });
+
+    it.each(['builtin', 'user'])(
+      'holds Send while Aion CLI has no model, and leads a %s assistant to its agent',
+      (source) => {
+        open({ ...helper, source }, [aelix], []);
+        const reason = 'guid.assistantWithoutModel';
+        expect(screen.getByTestId('guid-assistant-profile-notice')).toHaveTextContent(reason);
+        // `useGuidSend` keeps the text of a message that it holds back for a hint.
+        expect(capturedGuidSendDeps.at(-1)).toMatchObject({ profileHint: reason });
+        fireEvent.click(screen.getByTestId('guid-open-assistant'));
+        expect(navigateMock).toHaveBeenCalledWith('/assistants', {
+          state: { openAssistantEditor: true, openAssistantId: 'ppt-creator' },
+        });
+      }
+    );
+
+    it.each<[string, typeof helper, unknown[], unknown]>([
+      ['a usable model', helper, [aelix], [provider]],
+      ['models that are not read yet', helper, [aelix], null],
+      ['an Aelix that cannot run', helper, [{ ...aelix, agent_status: 'missing' }], []],
+      ['the entry of Aion CLI itself, whose agent is fixed', { ...onAionCli, source: 'generated' }, [aelix], []],
+    ])('holds nothing back with %s', (_case, assistant, others, providers) => {
+      open(assistant, others, providers);
+      expect(screen.queryByTestId('guid-assistant-profile-notice')).not.toBeInTheDocument();
+      expect(capturedGuidSendDeps.at(-1)).toMatchObject({ profileHint: undefined });
+    });
+  });
+
   it('keeps the existing replace contract for ordinary Guid prefills', () => {
     locationMock.state = { prefillPrompt: 'Replace with this prompt' };
     guidInputMock.setInput.mockClear();

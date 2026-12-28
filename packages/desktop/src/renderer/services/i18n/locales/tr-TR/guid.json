@@ -6,6 +6,7 @@
     "create": "Bana şık bir kişisel ana sayfa yap ve bitince doğrudan açıp göster"
   },
   "selectAssistantHint": "Göreve başlamak için bir asistan seçin",
+  "assistantWithoutModel": "Bu asistanın Agent'ı olan Aion CLI'nin henüz modeli yok. Asistanda Aelix'i seçin veya Aion CLI için bir model ekleyin.",
   "workspace": {
     "workInProject": "Projede çalış",
     "optional": "İsteğe bağlı",

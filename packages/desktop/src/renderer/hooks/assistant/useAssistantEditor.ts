@@ -10,6 +10,7 @@ import {
   type CreateAssistantRequest,
   type UpdateAssistantRequest,
 } from '@/common/types/agent/assistantTypes';
+import { parseError } from '@/common/utils';
 import type { Message } from '@arco-design/web-react';
 import type {
   AssistantListItem,
@@ -17,6 +18,8 @@ import type {
   PendingSkill,
   SkillInfo,
 } from '@/renderer/pages/settings/AssistantSettings/types';
+import { fetchProviders } from '@/renderer/hooks/agent/useModelProviderList';
+import { aionCliCanAnswer, canMoveToAelix } from '@/renderer/hooks/assistant/useAionCliModel';
 import { isButler } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 import { getSkillImportErrorMessage } from '@/renderer/pages/settings/SkillsSettings/skillImportMessages';
@@ -68,6 +71,19 @@ const storedAelixProfile = (assistant: Assistant, detail?: AssistantDetail): Ael
   (detail?.aelix_profile !== undefined ? detail.aelix_profile : assistant.aelix_profile) ?? null;
 
 const copyName = (name: string): string => `${name} (Copy)`;
+
+const agentsChosenByHand = (): string[] => configService.get('assistants.agentChosenByHand') ?? [];
+
+const rememberAgentChosenByHand = (assistantId: string): void => {
+  const chosen = agentsChosenByHand();
+  if (chosen.includes(assistantId)) return;
+  void configService.set('assistants.agentChosenByHand', [...chosen, assistantId]).catch((error) => {
+    console.error('Failed to remember the agent chosen for an assistant:', error);
+  });
+};
+
+/** What failed, and the reason that the Host gives. */
+const failureText = (what: string, error: unknown): string => `${what}: ${parseError(error)}`;
 
 const isAutoInjectedBuiltinSkill = (skill: SkillInfo): boolean => skill.source === 'builtin' && skill.is_auto_inject;
 
@@ -272,6 +288,22 @@ export const useAssistantEditor = ({
     [chooseAelixProfile, editAelixProfile, setEditAgent]
   );
 
+  /**
+   * Whether an official assistant gets Aelix as its agent once the user starts to use it: it comes with
+   * Aion CLI, which cannot answer without a model of its own. An agent that the user chose stays, and so
+   * does the agent when the models cannot be read.
+   */
+  const needsAelix = async (assistant: AssistantListItem): Promise<boolean> => {
+    if (!isBuiltinAssistant(assistant) || !canMoveToAelix(assistant, assistants)) return false;
+    if (agentsChosenByHand().includes(assistant.id)) return false;
+    try {
+      return !aionCliCanAnswer(await fetchProviders());
+    } catch (error) {
+      console.error('Failed to read the models of Aion CLI:', error);
+      return false;
+    }
+  };
+
   const handleEdit = async (assistant: AssistantListItem) => {
     setIsCreating(false);
     setActiveAssistantId(assistant.id);
@@ -377,7 +409,10 @@ export const useAssistantEditor = ({
     resetSkillEditorState();
 
     try {
-      const { detail, skillsList, autoSkills, mcpServers } = await loadEditorResources(assistant.id);
+      const [{ detail, skillsList, autoSkills, mcpServers }, onAelix] = await Promise.all([
+        loadEditorResources(assistant.id),
+        needsAelix(assistant),
+      ]);
       setEditContext(detail.rules.content || '');
       setEditRecommendedPromptsText(resolveLocalizedRecommendedPrompts(detail, localeKey).join('\n'));
       setDefaultModelMode(detail.defaults.model.mode === 'fixed' ? 'fixed' : 'auto');
@@ -386,6 +421,11 @@ export const useAssistantEditor = ({
       setDefaultPermissionValue(detail.defaults.permission.value || '');
       setDefaultThoughtLevelMode(detail.defaults.thought_level.mode === 'fixed' ? 'fixed' : 'auto');
       setDefaultThoughtLevelValue(detail.defaults.thought_level.value || '');
+      if (onAelix) {
+        // The model, the permission and the thought level belong to the agent.
+        resetModelAndPermissionDefaults();
+        setEditAgentState(BUILTIN_AELIX_AGENT_ID);
+      }
       setDefaultSkillsMode(detail.defaults.skills.mode === 'auto' ? 'auto' : 'fixed');
       setDefaultMcpMode(detail.defaults.mcps.mode === 'fixed' ? 'fixed' : 'auto');
       setSelectedMcpIds(detail.defaults.mcps.value ?? []);
@@ -572,6 +612,9 @@ export const useAssistantEditor = ({
           };
         }
         await ipcBridge.assistants.update.invoke(updateRequest);
+        if (isBuiltinAssistant(activeAssistant) && editAgent !== activeAssistant.agent_id) {
+          rememberAgentChosenByHand(activeAssistant.id);
+        }
 
         if (!isBuiltinAssistant(activeAssistant)) {
           await persistAssistantRules(activeAssistant.id, editContext);
@@ -644,6 +687,10 @@ export const useAssistantEditor = ({
       );
       await setAssistantOrder(nextOrder);
       orderPersisted = true;
+      if (enabled && (await needsAelix(assistant))) {
+        // Before the switch, because with a new agent the Host also writes a value of its own for the switch.
+        await ipcBridge.assistants.update.invoke({ id: assistant.id, agent_id: BUILTIN_AELIX_AGENT_ID });
+      }
       await ipcBridge.assistants.setState.invoke({ id: assistant.id, enabled });
       if (isButler(assistant)) {
         void configService.set('assistants.butlerSwitchedOn', enabled).catch((error) => {
@@ -661,8 +708,8 @@ export const useAssistantEditor = ({
           console.error('Failed to restore assistant order after toggle failure:', rollbackError);
         }
       }
-      await swrMutate('assistants.list');
-      message.error(t('common.failed', { defaultValue: 'Failed' }));
+      await refreshAssistantCatalog();
+      message.error(failureText(t('common.failed', { defaultValue: 'Failed' }), error));
     }
   };
 

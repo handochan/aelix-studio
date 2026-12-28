@@ -6,6 +6,7 @@
     "create": "یک صفحه شخصی زیبا برایم بساز و وقتی آماده شد آن را باز کن"
   },
   "selectAssistantHint": "یک دستیار برای شروع کار انتخاب کنید",
+  "assistantWithoutModel": "ایجنت این دستیار، Aion CLI، هنوز مدلی ندارد. دستیار را باز کنید و Aelix را انتخاب کنید، یا مدلی برای Aion CLI اضافه کنید.",
   "workspace": {
     "workInProject": "کار در پروژه",
     "optional": "اختیاری",

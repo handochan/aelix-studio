@@ -7,7 +7,7 @@
  * Tests useAssistantEditor hook: core form state management and save/create/delete flows.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 // Mock @/common
@@ -22,6 +22,9 @@ vi.mock('@/common', () => ({
     },
     mcpService: {
       listServers: { invoke: vi.fn() },
+    },
+    mode: {
+      listProviders: { invoke: vi.fn() },
     },
     fs: {
       readAssistantRule: { invoke: vi.fn() },
@@ -45,6 +48,14 @@ vi.mock('swr', () => ({
   mutate: vi.fn(),
 }));
 
+const config = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('@/common/config/configService', () => ({
+  configService: {
+    get: (key: string) => config.get(key),
+    set: async (key: string, value: unknown) => void config.set(key, value),
+  },
+}));
+
 vi.mock('@/renderer/hooks/mcp/catalog', () => ({
   ensureBackendMcpCatalog: vi.fn(async () => ({
     userServers: [{ id: 'mcp-a', name: 'Server A', enabled: true }],
@@ -55,6 +66,7 @@ vi.mock('@/renderer/hooks/mcp/catalog', () => ({
 
 import { useAssistantEditor } from '@/renderer/hooks/assistant/useAssistantEditor';
 import { ipcBridge } from '@/common';
+import { BackendHttpError } from '@/common/adapter/httpBridge';
 import type { AssistantListItem } from '@/renderer/pages/settings/AssistantSettings/types';
 import { mutate as swrMutate } from 'swr';
 
@@ -127,6 +139,7 @@ describe('useAssistantEditor', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    config.clear();
     (ipcBridge.assistants.get.invoke as any).mockResolvedValue(mockAssistantDetail);
     (ipcBridge.fs.listAvailableSkills.invoke as any).mockResolvedValue([]);
     (ipcBridge.mcpService.listServers.invoke as any).mockResolvedValue([
@@ -713,5 +726,127 @@ describe('useAssistantEditor', () => {
     expect(ipcBridge.assistants.create.invoke).not.toHaveBeenCalled();
 
     consoleErrorSpy.mockRestore();
+  });
+
+  describe('with Aelix and Aion CLI, the two built-in agents', () => {
+    const { create, get, setState, update } = ipcBridge.assistants;
+    const { listProviders } = ipcBridge.mode;
+    const item = (extra: Partial<AssistantListItem>) =>
+      ({ enabled: true, sort_order: 0, agent_status: 'online', name_i18n: {}, ...extra }) as AssistantListItem;
+    const aelix = item({
+      id: 'bare:builtin-aelix',
+      source: 'generated',
+      agent_id: 'builtin-aelix',
+      agent: { type: 'acp', source: 'builtin', acp_backend: 'aelix' },
+    });
+    const onAionCli = { agent_id: 'aion', agent: { type: 'aionrs', source: 'internal' as const } };
+    const helper = item({ id: 'ppt-creator', name: 'PPT Creator', source: 'builtin', enabled: false, ...onAionCli });
+    const usable = { id: 'one', name: 'One', platform: 'custom', models: ['fast'] };
+    const refusal = (error: string) =>
+      new BackendHttpError({ method: 'PUT', path: '/api/assistants', status: 400, body: { error } });
+
+    const renderEditor = (extra: Partial<typeof defaultParams> & { activeAssistant?: AssistantListItem | null } = {}) =>
+      renderHook(() => useAssistantEditor({ ...defaultParams, assistants: [aelix, helper], ...extra } as never)).result;
+    const switchOn = (editor: ReturnType<typeof renderEditor>, assistant = helper) =>
+      act(() => editor.current.handleToggleEnabled(assistant, true));
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(listProviders.invoke).mockResolvedValue([]);
+      vi.mocked(update.invoke).mockReset().mockResolvedValue(helper);
+      vi.mocked(setState.invoke).mockReset().mockResolvedValue(helper);
+      vi.mocked(create.invoke)
+        .mockReset()
+        .mockResolvedValue({ ...helper, id: 'new' });
+      vi.mocked(get.invoke).mockResolvedValue({
+        ...mockAssistantDetail,
+        source: 'builtin',
+        engine: { agent_id: 'aion', agent: onAionCli.agent },
+      } as never);
+    });
+    afterEach(() => vi.mocked(console.error).mockRestore());
+
+    it('moves an official assistant to Aelix when it is switched on and Aion CLI has no model', async () => {
+      await switchOn(renderEditor());
+      expect(update.invoke).toHaveBeenCalledExactlyOnceWith({ id: 'ppt-creator', agent_id: 'builtin-aelix' });
+      expect(setState.invoke).toHaveBeenCalledExactlyOnceWith({ id: 'ppt-creator', enabled: true });
+      // The Host writes its own value for the switch with a new agent, so the switch has to come last.
+      const [updated] = vi.mocked(update.invoke).mock.invocationCallOrder;
+      expect(vi.mocked(setState.invoke).mock.invocationCallOrder[0]).toBeGreaterThan(updated);
+    });
+
+    it.each([
+      ['the only provider is switched off', [{ ...usable, enabled: false }]],
+      ['the only model is switched off', [{ ...usable, model_enabled: { fast: false } }]],
+    ])('moves it also when %s', async (_case, providers) => {
+      vi.mocked(listProviders.invoke).mockResolvedValue(providers as never);
+      await switchOn(renderEditor());
+      expect(update.invoke).toHaveBeenCalledOnce();
+    });
+
+    it('moves it also for a user who switched the entry of Aelix off', async () => {
+      await switchOn(renderEditor({ assistants: [{ ...aelix, enabled: false }, helper] }));
+      expect(update.invoke).toHaveBeenCalledOnce();
+    });
+
+    it.each<[string, () => void, Partial<AssistantListItem>?, AssistantListItem[]?]>([
+      ['Aion CLI has a usable model', () => vi.mocked(listProviders.invoke).mockResolvedValue([usable] as never)],
+      ['the models cannot be read', () => vi.mocked(listProviders.invoke).mockRejectedValue(new Error('unreachable'))],
+      ['the user made the assistant', () => {}, { source: 'user' }],
+      ['it runs on another agent', () => {}, { agent_id: 'claude', agent: { type: 'acp', source: 'builtin' } }],
+      ['Aelix is not installed', () => {}, {}, [{ ...aelix, agent_status: 'missing' }]],
+      ['Aelix cannot be reached', () => {}, {}, [{ ...aelix, agent_status: 'offline' }]],
+      ['the Host has no Aelix', () => {}, {}, []],
+    ])('leaves the agent alone when %s', async (_case, prepare, extra = {}, others = [aelix]) => {
+      prepare();
+      const assistant = { ...helper, ...extra };
+      await switchOn(renderEditor({ assistants: [...others, assistant] }), assistant);
+      expect(update.invoke).not.toHaveBeenCalled();
+      expect(setState.invoke).toHaveBeenCalledExactlyOnceWith({ id: 'ppt-creator', enabled: true });
+    });
+
+    it('leaves the agent alone when an assistant is switched off', async () => {
+      const editor = renderEditor();
+      await act(() => editor.current.handleToggleEnabled({ ...helper, enabled: true }, false));
+      expect(update.invoke).not.toHaveBeenCalled();
+    });
+
+    it('never touches an agent that the user chose in the editor, also when it is Aion CLI', async () => {
+      const moved = { ...helper, agent_id: 'builtin-aelix', agent: aelix.agent };
+      const editor = renderEditor({ activeAssistant: moved });
+      await act(() => editor.current.handleEdit(moved));
+      act(() => editor.current.setEditAgent('aion'));
+      await act(() => editor.current.handleSave());
+      vi.mocked(update.invoke).mockClear();
+
+      await switchOn(editor);
+      expect(update.invoke).not.toHaveBeenCalled();
+      expect(config.get('assistants.agentChosenByHand')).toEqual(['ppt-creator']);
+    });
+
+    it('takes no agent for a choice when the user saves something else', async () => {
+      const editor = renderEditor({ activeAssistant: helper });
+      await act(() => editor.current.handleEdit(helper));
+      await act(() => editor.current.handleSave());
+      expect(update.invoke).toHaveBeenCalledOnce();
+      expect(config.has('assistants.agentChosenByHand')).toBe(false);
+    });
+
+    it('does not switch an assistant on when the Host refuses the agent, and says why', async () => {
+      vi.mocked(update.invoke).mockRejectedValue(refusal("Unknown agent_id 'builtin-aelix'"));
+      await switchOn(renderEditor());
+      expect(setState.invoke).not.toHaveBeenCalled();
+      expect(mockMessage.error).toHaveBeenCalledExactlyOnceWith("common.failed: Unknown agent_id 'builtin-aelix'");
+    });
+
+    it.each([
+      ['Aelix, with none of the values for Aion CLI, when Aion CLI has no model', [], 'builtin-aelix', 'auto'],
+      ['the agent and the values of the original otherwise', [usable], 'aion', 'fixed'],
+    ])('gives a copy of an official assistant %s', async (_case, providers, agent, mode) => {
+      vi.mocked(listProviders.invoke).mockResolvedValue(providers as never);
+      const editor = renderEditor();
+      await act(() => editor.current.handleDuplicate(helper));
+      expect(editor.current).toMatchObject({ editAgent: agent, defaultModelMode: mode, defaultPermissionMode: mode });
+    });
   });
 });
