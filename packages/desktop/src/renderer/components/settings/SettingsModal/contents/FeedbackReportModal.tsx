@@ -66,6 +66,13 @@ type FeedbackReportModalProps = {
   };
 };
 
+/**
+ * Asks about the Butler only while the form is open. The form itself is always mounted, also around the
+ * sign-in page of the WebUI, where the Host refuses every question.
+ */
+const WhileButlerCanAnswer: React.FC<React.PropsWithChildren> = ({ children }) =>
+  useButlerCanAnswer() ? <>{children}</> : null;
+
 const FeedbackReportModal: React.FC<FeedbackReportModalProps> = ({
   visible,
   onCancel,
@@ -77,7 +84,6 @@ const FeedbackReportModal: React.FC<FeedbackReportModalProps> = ({
 }) => {
   const { t } = useTranslation();
   const talkToButler = useTalkToButler();
-  const butlerCanAnswer = useButlerCanAnswer();
 
   const [module, setModule] = useState<string | undefined>(defaultModule);
   const [description, setDescription] = useState('');
@@ -337,7 +343,7 @@ const FeedbackReportModal: React.FC<FeedbackReportModalProps> = ({
             {/* "Solve via chat" is an alternative self-service path — kept on the
                 left as a borderless text action so it reads as secondary to the
                 primary submit, not as a competing filled button. */}
-            {butlerCanAnswer ? (
+            <WhileButlerCanAnswer>
               <Button
                 type='text'
                 loading={diagnosing}
@@ -348,7 +354,7 @@ const FeedbackReportModal: React.FC<FeedbackReportModalProps> = ({
               >
                 {t('settings.talkToButler.solveViaChat', { defaultValue: 'Solve via chat' })}
               </Button>
-            ) : null}
+            </WhileButlerCanAnswer>
             <div className='ms-auto flex items-center gap-8px'>
               <Button onClick={handleCancel} className='px-20px min-w-80px' style={{ borderRadius: 8 }}>
                 {t('settings.bugReportCancel')}
