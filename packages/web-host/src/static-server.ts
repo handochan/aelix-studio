@@ -13,7 +13,7 @@
  */
 
 import http, { type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { networkInterfaces } from 'node:os';
+import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import net, { type Socket } from 'node:net';
 import serveHandler from 'serve-handler';
 import { type fetchStudioBackend, requireOperatorPassword } from './backend-launcher.js';
@@ -80,6 +80,19 @@ export function studioNetworkRelayBlockCode(pathname: string): string | undefine
 //                   on a multi-NIC machine instead of the real LAN IP.
 const isUnreachableLanRange = (addr: string): boolean => addr.startsWith('169.254.') || /^198\.(18|19)\./.test(addr);
 
+// Interfaces of virtual machines, containers and tunnels, by name. Another device in the user's
+// network cannot reach an address there. A name that is not known here counts as a real network,
+// also `br0` and `bridge0`, often a Linux host's own. macOS numbers its VM networks from bridge100.
+const VIRTUAL_INTERFACE =
+  /^bridge\d{3}$|^br-[0-9a-f]{12}$|^(?:vmnet|vnic|vboxnet|virbr|docker|podman|cni|flannel|lxcbr|lxdbr|incusbr|waydroid|utun|tun|tap|ppp|ipsec|wg|zt|feth|nordlynx|proton|cscotun|gpd)[\w.-]*$|VirtualBox|VMware|Tailscale|ZeroTier|WireGuard|CloudflareWARP|VPN/i;
+
+const ipv4Bits = (dotted: string): number => dotted.split('.').reduce((bits, part) => (bits << 8) | Number(part), 0);
+
+// Hyper-V calls every switch "vEthernet (<name>)", also an external one, which takes over the
+// computer's own LAN address. In a network of its own, such as WSL's, the computer has the first address.
+const isVirtualInterface = (name: string, { address, netmask }: NetworkInterfaceInfo): boolean =>
+  /^vEthernet\b/i.test(name) ? (ipv4Bits(address) & ~ipv4Bits(netmask)) === 1 : VIRTUAL_INTERFACE.test(name);
+
 // Rank candidate LAN addresses by how likely they are the network the user
 // actually reaches the desktop on. Lower is better. Private (RFC 1918) home /
 // office ranges win over anything else; 192.168/16 is the most common LAN, then
@@ -94,20 +107,23 @@ const rankLanCandidate = (addr: string): number => {
 // Pick the best LAN IPv4 to advertise. Pure over the interface map so it can be
 // unit-tested against real multi-NIC layouts. Iterating and returning the first
 // non-internal hit (the old behavior) picks whatever the OS lists first, which
-// on a multi-NIC box can be a VPN / benchmark adapter rather than the LAN.
+// on a multi-NIC box can be a VPN / benchmark adapter rather than the LAN. The range alone
+// does not tell either: a VM network on 192.168 can stand next to a home router on 172.30.
 export function pickLanIP(nets: ReturnType<typeof networkInterfaces>): string | null {
-  const candidates: string[] = [];
+  const candidates: { address: string; virtual: boolean }[] = [];
   for (const name of Object.keys(nets)) {
     for (const iface of nets[name] || []) {
       if (iface.family !== 'IPv4' || iface.internal) continue;
       if (isUnreachableLanRange(iface.address)) continue;
-      candidates.push(iface.address);
+      candidates.push({ address: iface.address, virtual: isVirtualInterface(name, iface) });
     }
   }
   // Stable sort keeps OS interface order among equally-ranked addresses (e.g. a
   // physical NIC listed before a VPN when both are 10/8).
-  candidates.sort((a, b) => rankLanCandidate(a) - rankLanCandidate(b));
-  return candidates[0] ?? null;
+  candidates.sort(
+    (a, b) => Number(a.virtual) - Number(b.virtual) || rankLanCandidate(a.address) - rankLanCandidate(b.address)
+  );
+  return candidates[0]?.address ?? null;
 }
 
 function forwardToBackend(
