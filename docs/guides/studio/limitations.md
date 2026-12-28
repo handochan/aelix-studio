@@ -41,8 +41,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   the message box and send it again.
 - An image that you sent while the agent was working is shown only while the agent of that conversation
   runs. Otherwise you see its dimensions and file size.
-- **A message that you stop before the answer begins is not kept.** The agent does not know it either.
-  Send it again if you still need it.
+- **If you stop an answer before it is finished, the agent forgets your message, unless it has already used
+  a tool.** Studio puts the message back into the message box if the box is empty. Send it again if you
+  still need it. Studio cannot do this if you quit the app or reload the window during the answer.
 - **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
   without that tool. If the conversation or the Team is not open, Studio marks it in the list within
   about ten seconds. You get a notification only while you use another app. In a browser, you also have
