@@ -22,6 +22,7 @@ import AssistantSelectionArea from './components/AssistantSelectionArea';
 import GuidActionRow from './components/GuidActionRow';
 import GuidInputCard from './components/GuidInputCard';
 import GuidModelSelector from './components/GuidModelSelector';
+import MissingModelNotice from './components/MissingModelNotice';
 import QuickActionButtons from './components/QuickActionButtons';
 import FeedbackReportModal from '@/renderer/components/settings/SettingsModal/contents/FeedbackReportModal';
 import { useGuidAssistantSelection } from './hooks/useGuidAssistantSelection';
@@ -31,6 +32,7 @@ import { useGuidSend } from './hooks/useGuidSend';
 import { useTypewriterPlaceholder } from './hooks/useTypewriterPlaceholder';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 import { resolveGuidAssistantDefaults } from './utils/assistantDefaults';
+import { keepDraftOnClose, takeWaitingDraft } from './utils/waitingDraft';
 import SpeechInputButton from '@/renderer/components/chat/SpeechInputButton';
 import { chatFileRefPath, uploadFileRef } from '@/common/types/chatFile';
 import { useOpenFileSelector } from '@/renderer/hooks/file/useOpenFileSelector';
@@ -253,6 +255,22 @@ const GuidPage: React.FC = () => {
     : agentSelection.modelSelectionRequired
       ? t('conversation.welcome.selectModelToSend')
       : undefined;
+  const aionModelMissing = agentSelection.selectedAssistantBackend === 'aionrs' && !modelSelection.current_model;
+  const missingModelHint = modelSelectionHint ?? (aionModelMissing ? t('conversation.noModelConfigured') : undefined);
+  // The hint stands at the text once the user tried to send, and goes when there is a model.
+  const [triedWithoutModel, setTriedWithoutModel] = useState(false);
+  useEffect(() => {
+    if (!missingModelHint) setTriedWithoutModel(false);
+  }, [missingModelHint]);
+  const handleModelMissing = useCallback(() => setTriedWithoutModel(true), []);
+  // Without a model nothing was sent, so whatever way the user takes to the settings, the text has to wait.
+  const { input: draftInput, files: draftFiles, dir: draftDir } = guidInput;
+  const unsentDraftRef = useRef<ReturnType<typeof takeWaitingDraft>>(undefined);
+  unsentDraftRef.current =
+    missingModelHint && (draftInput.trim() || draftFiles.length > 0)
+      ? { input: draftInput, files: draftFiles, dir: draftDir }
+      : undefined;
+  useEffect(() => keepDraftOnClose(() => unsentDraftRef.current), []);
   const openModelSettings = useCallback(() => {
     void navigate('/settings/model');
   }, [navigate]);
@@ -277,7 +295,7 @@ const GuidPage: React.FC = () => {
     selectedAssistantAvailable: agentSelection.selectedAssistantAvailable,
     selectedBuiltinAelix: startsBuiltinAelix(agentSelection.selectedAssistant),
     modelSelectionRequired: agentSelection.modelSelectionRequired,
-    modelSelectionHint,
+    onModelMissing: handleModelMissing,
     profileHint,
     selectedAssistantBackend: agentSelection.selectedAssistantBackend,
     selectedMode: agentSelection.selectedMode,
@@ -323,13 +341,11 @@ const GuidPage: React.FC = () => {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         // Empty input is allowed — it creates an empty conversation ("start
-        // chat"). Mirror the send button's gate so Enter and click behave
-        // identically (blocked only while loading or with no assistant).
-        if (send.isButtonDisabled) return;
+        // chat"). The handler has the send button's gate and says why it waits.
         send.sendMessageHandler();
       }
     },
-    [send.isButtonDisabled, send.sendMessageHandler, slashController]
+    [send.sendMessageHandler, slashController]
   );
 
   const handleSelectAssistant = useCallback(
@@ -550,6 +566,7 @@ const GuidPage: React.FC = () => {
   // one such follow-up pass skip the clear, preserving the seeded prompt.
   const skipNextClearRef = useRef(false);
   useLayoutEffect(() => {
+    let folder = '';
     const prefillState = location.state as GuidNavigationState | null;
     const prefillPrompt = prefillState?.prefillPrompt;
     const prefillFiles = prefillState?.prefillFiles;
@@ -571,12 +588,18 @@ const GuidPage: React.FC = () => {
       // the seeded input instead of clearing it.
       skipNextClearRef.current = false;
     } else {
-      guidInput.setInput('');
-      guidInput.setFiles([]);
+      const keptDraft = takeWaitingDraft();
+      guidInput.setInput(keptDraft?.input ?? '');
+      guidInput.setFiles(keptDraft?.files ?? []);
+      folder = keptDraft?.dir ?? '';
+      // "New chat" also ends in such a state-clearing replace().
+      skipNextClearRef.current = Boolean(
+        keptDraft && (prefillState?.resetAssistant || prefillState?.selectedAssistantId)
+      );
     }
     guidInput.setLoading(false);
     if (!preserveCurrentDraft && !(location.state as { workspace?: string } | null)?.workspace) {
-      guidInput.setDir('');
+      guidInput.setDir(folder);
     }
   }, [guidInput.setDir, guidInput.setFiles, guidInput.setInput, guidInput.setLoading, location.key, location.state]);
 
@@ -681,6 +704,7 @@ const GuidPage: React.FC = () => {
       loading={guidInput.loading}
       isButtonDisabled={send.isButtonDisabled}
       sendDisabledHint={profileHint ?? modelSelectionHint}
+      sendHintShown={triedWithoutModel}
       onSend={send.sendMessageHandler}
     />
   );
@@ -738,6 +762,14 @@ const GuidPage: React.FC = () => {
             dragHandlers={guidInput.dragHandlers}
             files={displayFilePaths}
             onRemoveFile={guidInput.handleRemoveFile}
+            notice={
+              triedWithoutModel && missingModelHint ? (
+                <MissingModelNotice
+                  hint={missingModelHint}
+                  onOpenSettings={agentSelection.modelSetupRequired || aionModelMissing ? openModelSettings : undefined}
+                />
+              ) : undefined
+            }
             actionRow={actionRowNode}
             slashCommandMenu={slashCommandMenuNode}
             workspaceDir={guidInput.dir}

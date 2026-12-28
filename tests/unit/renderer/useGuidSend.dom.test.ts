@@ -101,29 +101,41 @@ describe('useGuidSend', () => {
     expect(deps.setInput).not.toHaveBeenCalled();
   });
 
-  it('keeps the draft and sends nothing while builtin Aelix waits for a model pick', async () => {
-    const deps = {
-      ...createDeps(),
-      selectedAssistantId: 'bare:builtin-aelix',
-      selectedAssistantBackend: 'aelix',
-      selectedBuiltinAelix: true,
-      selectedAcpModel: null,
-      modelSelectionRequired: true,
-      modelSelectionHint: 'Pick a model first',
-    };
-    vi.mocked(Message.warning).mockClear();
+  it.each([
+    [
+      'builtin Aelix waits for a model',
+      { selectedAssistantBackend: 'aelix', selectedBuiltinAelix: true, modelSelectionRequired: true },
+      true,
+    ],
+    // The arrow stays active here: while the providers load, a model may still come.
+    ['Aion CLI has no model', { selectedAssistantBackend: 'aionrs', current_model: undefined }, false],
+  ])('keeps the draft, sends nothing and says so while %s', async (_case, extra, disabled) => {
+    const onModelMissing = vi.fn();
+    const deps = { ...createDeps(), selectedAcpModel: null, onModelMissing, ...extra };
     const { result } = renderHook(() => useGuidSend(deps));
-    expect(result.current.isButtonDisabled).toBe(true);
+    expect(result.current.isButtonDisabled).toBe(disabled);
     // Enter reaches the handler even while the button is disabled.
-    act(() => result.current.sendMessageHandler());
-    expect(Message.warning).toHaveBeenCalledExactlyOnceWith('Pick a model first');
+    await act(async () => result.current.sendMessageHandler());
+    expect(onModelMissing).toHaveBeenCalledOnce();
     await act(() => result.current.handleSend());
     expect(createConversationInvokeMock).not.toHaveBeenCalled();
+    expect(deps.setLoading).not.toHaveBeenCalled();
     expect(deps.setInput).not.toHaveBeenCalled();
+    expect(deps.setFiles).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on Enter while a send is under way', () => {
+    const onModelMissing = vi.fn();
+    const { result } = renderHook(() =>
+      useGuidSend({ ...createDeps(), loading: true, modelSelectionRequired: true, onModelMissing })
+    );
+    act(() => result.current.sendMessageHandler());
+    expect(onModelMissing).not.toHaveBeenCalled();
+    expect(createConversationInvokeMock).not.toHaveBeenCalled();
   });
 
   it('keeps the draft and says why while the profile of the assistant changed or is gone', async () => {
-    const deps = { ...createDeps(), modelSelectionHint: 'Pick a model first', profileHint: 'The profile changed' };
+    const deps = { ...createDeps(), modelSelectionRequired: true, profileHint: 'The profile changed' };
     vi.mocked(Message.warning).mockClear();
     const { result } = renderHook(() => useGuidSend(deps));
     expect(result.current.isButtonDisabled).toBe(true);

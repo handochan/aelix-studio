@@ -276,6 +276,12 @@ vi.mock('swr', async () => {
   };
 });
 
+const takeWaitingDraftMock = vi.hoisted(() => vi.fn());
+vi.mock('@/renderer/pages/guid/utils/waitingDraft', () => ({
+  takeWaitingDraft: takeWaitingDraftMock,
+  keepDraftOnClose: () => () => {},
+}));
+
 import GuidPage from '@/renderer/pages/guid/GuidPage';
 
 const guidInputCardProps = {
@@ -398,6 +404,20 @@ describe('GuidPage', () => {
       expect(capturedGuidSendDeps.at(-1)).toMatchObject({ profileHint: undefined, selectedBuiltinAelix: true });
       expect(capturedGuidActionRowProps.at(-1)).toMatchObject({ unpickedModelLabel: `${P}.fromProfile` });
     });
+  });
+
+  it.each([
+    ['a plain visit takes the waiting text with its folder', null, 'waiting', '/folder'],
+    ['a prefilled text comes without the folder of the waiting one', { prefillPrompt: 'prefilled' }, 'prefilled', ''],
+  ])('%s', (_case, state, text, folder) => {
+    takeWaitingDraftMock.mockReturnValue({ input: 'waiting', files: [], dir: '/folder' });
+    locationMock.state = state;
+    guidInputMock.setInput.mockClear();
+    guidInputMock.setDir.mockClear();
+    render(<GuidPage />);
+    expect(guidInputMock.setInput).toHaveBeenLastCalledWith(text);
+    expect(guidInputMock.setDir).toHaveBeenLastCalledWith(folder);
+    takeWaitingDraftMock.mockReturnValue(undefined);
   });
 
   it('keeps the existing replace contract for ordinary Guid prefills', () => {
@@ -763,7 +783,7 @@ describe('GuidPage', () => {
     expect(sendMock.sendMessageHandler).toHaveBeenCalledTimes(1);
   });
 
-  it('does not send on Enter while the send gate is disabled', () => {
+  it('lets the send handler answer Enter while the button is disabled, so that it can say why', () => {
     guidInputMock.input = '';
     sendMock.isButtonDisabled = true;
     sendMock.sendMessageHandler.mockClear();
@@ -773,7 +793,7 @@ describe('GuidPage', () => {
     const onKeyDown = capturedGuidInputCardProps.at(-1)?.onKeyDown as (event: unknown) => void;
     onKeyDown({ key: 'Enter', shiftKey: false, preventDefault: vi.fn() });
 
-    expect(sendMock.sendMessageHandler).not.toHaveBeenCalled();
+    expect(sendMock.sendMessageHandler).toHaveBeenCalledOnce();
 
     // Restore shared mock state for later tests.
     sendMock.isButtonDisabled = false;
