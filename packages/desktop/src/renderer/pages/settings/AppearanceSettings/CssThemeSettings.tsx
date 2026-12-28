@@ -457,7 +457,7 @@ const CssThemeSettings: React.FC = () => {
             fallbackThemePreviewPaletteByMode[currentTheme === 'dark' ? 'dark' : 'light'];
           const cardStyle = theme.cover
             ? {
-                backgroundImage: `url(${theme.cover})`,
+                backgroundImage: `url("${theme.cover}")`,
                 backgroundSize: '100% 100%',
                 backgroundPosition: 'center',
                 backgroundRepeat: 'no-repeat',
@@ -469,7 +469,7 @@ const CssThemeSettings: React.FC = () => {
               key={theme.id}
               data-testid={`theme-card-${theme.id}`}
               data-active={activeThemeId === theme.id}
-              className={`relative cursor-pointer rounded-12px overflow-hidden border-2 transition-all duration-200 h-112px w-200px flex-shrink-0 ${activeThemeId === theme.id ? 'border-[var(--color-primary)]' : 'border-transparent hover:border-border-2'}`}
+              className={`relative cursor-pointer rounded-12px overflow-hidden border-2px border-solid bg-clip-padding transition-all duration-200 h-112px w-200px flex-shrink-0 ${activeThemeId === theme.id ? 'border-primary' : 'border-transparent hover:border-border-2'}`}
               style={cardStyle}
               onClick={() => handleSelectTheme(theme)}
               onMouseEnter={() => setHoveredThemeId(theme.id)}
@@ -498,7 +498,7 @@ const CssThemeSettings: React.FC = () => {
               {/* 选中标记 / Selected indicator */}
               {activeThemeId === theme.id && (
                 <div className='absolute top-8px end-8px'>
-                  <CheckOne theme='filled' size='20' fill='var(--color-primary)' />
+                  <CheckOne theme='filled' size='20' fill='var(--primary)' />
                 </div>
               )}
             </div>
