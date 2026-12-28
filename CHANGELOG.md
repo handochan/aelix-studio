@@ -1,5 +1,7 @@
 # Changelog
 
+> This is the changelog of AionUi up to 2.2.2, the version that Aelix Studio is based on. For Aelix Studio, see the [releases](https://github.com/handochan/aelix-studio/releases).
+
 ## [2.2.2](https://github.com/iOfficeAI/AionUi/compare/v2.2.1...v2.2.2) (2026-09-09)
 
 ### Desktop
