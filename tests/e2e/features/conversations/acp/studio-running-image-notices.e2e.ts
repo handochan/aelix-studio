@@ -51,9 +51,20 @@ const images = {
   cancelPreparation: () => {},
   submitPaths: async () => 'sent',
 };
+const turns = Array.from({ length: 8 }, (_, turn) => ({
+  kind: 'queued',
+  key: 'turn-' + turn,
+  requestIds: ['short-' + turn, 'long-' + turn],
+  texts: [
+    { requestId: 'short-' + turn, text: 'Turn ' + turn },
+    { requestId: 'long-' + turn, text: 'A long message. '.repeat(60) },
+  ],
+  modes: ['steer'],
+  phase: turn === 7 ? 'active' : 'ended',
+}));
 const notices = React.createElement(RunningInputNotices, {
-  notices: [],
-  images,
+  notices: location.hash === '#turns' ? turns : [],
+  images: location.hash === '#turns' ? undefined : images,
   onDismiss: record('dismiss-receipt'),
   onCheck: record('check'),
   onSendPaths: record('send-paths'),
@@ -149,5 +160,33 @@ test('the status bar covers notices placed after it (control for the regression)
   await page.goto(origin + '#legacy');
   await expect(page.getByTestId('running-image-submission')).toBeVisible();
   expect(await hitsCenter(page.getByRole('button', { name: 'acp.runningInput.images.sendPaths' }))).toBe(false);
+  await page.close();
+});
+
+test('notices of many turns leave room for the chat, and the current one comes first', async () => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 664 } });
+  await page.goto(origin + '#turns');
+  const texts = page.getByTestId('running-input-text');
+  await expect(texts).toHaveCount(16);
+  const block = (await page.getByTestId('running-input-notices').boundingBox())!;
+  // 30% of the window, and the margin below.
+  expect(block.height).toBeLessThanOrEqual(0.3 * 664 + 6.5);
+
+  const isInside = (text: Locator) =>
+    text.evaluate((element) => {
+      const area = element.closest('[data-testid=running-input-notices]')!.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      return box.top >= area.top && box.bottom <= area.bottom;
+    });
+  await expect(texts.first()).toContainText('Turn 7');
+  await expect(texts.nth(2)).toContainText('Turn 6');
+  expect(await isInside(texts.first())).toBe(true);
+  // A turn that has ended takes one line for each message. The others are reached by scrolling.
+  expect((await texts.nth(1).boundingBox())!.height).toBe(36);
+  expect((await texts.nth(3).boundingBox())!.height).toBe(18);
+  expect(await isInside(texts.last())).toBe(false);
+  expect(await hitsCenter(page.getByRole('button', { name: 'acp.runningInput.dismissAll' }))).toBe(true);
+  await texts.last().scrollIntoViewIfNeeded();
+  expect(await isInside(texts.last())).toBe(true);
   await page.close();
 });

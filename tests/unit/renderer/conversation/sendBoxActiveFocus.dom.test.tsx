@@ -174,7 +174,11 @@ describe('SendBox active-controlled focus', () => {
     const textarea = screen.getByTestId('sendbox-input');
     fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' });
 
-    expect(onSend).toHaveBeenCalledWith('queued draft', { slashCommand: false, hasQuote: false });
+    expect(onSend).toHaveBeenCalledWith('queued draft', {
+      slashCommand: false,
+      hasQuote: false,
+      typed: 'queued draft',
+    });
   });
 
   it('gives the action slot to Stop despite a draft when the parent asks for it', () => {
@@ -206,7 +210,11 @@ describe('SendBox active-controlled focus', () => {
     const textarea = screen.getByTestId('sendbox-input') as HTMLTextAreaElement;
     fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' });
 
-    expect(onSend).toHaveBeenCalledWith('blocked message', { slashCommand: false, hasQuote: false });
+    expect(onSend).toHaveBeenCalledWith('blocked message', {
+      slashCommand: false,
+      hasQuote: false,
+      typed: 'blocked message',
+    });
     await waitFor(() => expect(textarea.value).toBe('blocked message'));
   });
 
@@ -224,6 +232,7 @@ describe('SendBox active-controlled focus', () => {
     expect(onSend).toHaveBeenCalledWith('> Earlier answer\n\n/compact', {
       slashCommand: true,
       hasQuote: true,
+      typed: '/compact',
       decorationSignal: expect.any(AbortSignal),
     });
   });
@@ -241,7 +250,12 @@ describe('SendBox active-controlled focus', () => {
         });
         expect(onSend).toHaveBeenCalledWith(
           '> First\n> Second\n\n/tmp/report\n\n---\nDOM Snippet (p):\n```html\n<p>Selected</p>\n```',
-          { slashCommand: true, hasQuote: true, ...(deferDraftClear && { decorationSignal: expect.any(AbortSignal) }) }
+          {
+            slashCommand: true,
+            hasQuote: true,
+            typed: '/tmp/report',
+            ...(deferDraftClear && { decorationSignal: expect.any(AbortSignal) }),
+          }
         );
       } finally {
         previewState.snippets = [];
@@ -281,6 +295,7 @@ describe('SendBox active-controlled focus', () => {
     expect(onSend).toHaveBeenCalledWith('', {
       slashCommand: false,
       hasQuote: false,
+      typed: '',
       decorationSignal: expect.any(AbortSignal),
     });
   });

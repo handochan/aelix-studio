@@ -94,79 +94,89 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
     }
   };
 
+  const isOver = (notice: RunningInputNotice) => notice.kind === 'queued' && notice.phase === 'ended';
+  // The block scrolls, so what is current stands first. Turns that have ended follow, the latest one before the others.
+  const current = notices.filter((notice) => !isOver(notice));
+  const earlier = notices.filter(isOver).toReversed();
+
+  const renderNotice = (notice: RunningInputNotice) => (
+    <div
+      key={notice.key}
+      className='flex items-start gap-6px min-w-0'
+      data-testid='running-input-notice'
+      data-kind={notice.kind}
+    >
+      <NoticeIcon kind={notice.kind} />
+      <div className='flex-1 min-w-0'>
+        <span className='break-words'>{describe(notice)}</span>
+        {notice.texts.length > 0 && (
+          // The user has just typed this, so a screen reader need not announce it.
+          <div aria-live='off' className='my-2px flex flex-col gap-4px'>
+            {notice.texts.map(({ requestId, text }) => (
+              <SentText key={requestId} text={text} rows={isOver(notice) ? 1 : 2} />
+            ))}
+          </div>
+        )}
+      </div>
+      {notice.kind === 'unknown' && (
+        <Button size='mini' type='text' className='shrink-0' onClick={() => onCheck(notice.requestIds[0])}>
+          {t('acp.runningInput.check')}
+        </Button>
+      )}
+      {notice.kind !== 'pending' && (
+        <Button
+          size='mini'
+          type='text'
+          className='shrink-0'
+          icon={<CloseSmall theme='outline' size='14' />}
+          aria-label={t('acp.runningInput.dismiss')}
+          onClick={() => onDismiss(notice.requestIds)}
+        />
+      )}
+    </div>
+  );
+
   return (
     // Announce what changes, and not all messages again.
     <div role='status' aria-live='polite' aria-atomic='false' data-testid='running-input-notices'>
       {(receiptCount > 0 || submission || providerWindow) && (
-        <div className='mb-6px flex flex-col gap-2px rd-8px px-10px py-6px text-12px leading-18px bg-fill-2 text-t-secondary'>
-          {images && submission && (
-            <RunningImageSubmissionNotice
-              submission={submission}
-              limits={limits}
-              canSendPaths={!!onSendPaths && submission.status === 'blocked' && submission.allowPathOnly}
-              onSendPaths={() => onSendPaths?.()}
-              onCancel={images.cancelPreparation}
-              onDismiss={() => {
-                images.dismissSubmission();
-                if (hasSuperseded && superseded) onDismiss([superseded]);
-              }}
-            />
-          )}
-          {notices.map((notice) => (
-            <div
-              key={notice.key}
-              className='flex items-start gap-6px min-w-0'
-              data-testid='running-input-notice'
-              data-kind={notice.kind}
-            >
-              <NoticeIcon kind={notice.kind} />
-              <div className='flex-1 min-w-0'>
-                <span className='break-words'>{describe(notice)}</span>
-                {notice.texts.length > 0 && (
-                  // The user has just typed this, so a screen reader need not announce it.
-                  <div aria-live='off' className='my-2px max-h-30vh overflow-y-auto flex flex-col gap-4px'>
-                    {notice.texts.map(({ requestId, text }) => (
-                      <SentText key={requestId} text={text} />
-                    ))}
-                  </div>
-                )}
-              </div>
-              {notice.kind === 'unknown' && (
-                <Button size='mini' type='text' className='shrink-0' onClick={() => onCheck(notice.requestIds[0])}>
-                  {t('acp.runningInput.check')}
-                </Button>
-              )}
-              {notice.kind !== 'pending' && (
-                <Button
-                  size='mini'
-                  type='text'
-                  className='shrink-0'
-                  icon={<CloseSmall theme='outline' size='14' />}
-                  aria-label={t('acp.runningInput.dismiss')}
-                  onClick={() => onDismiss(notice.requestIds)}
-                />
-              )}
-            </div>
-          ))}
-          {images &&
-            imageReceipts.map((entry) => (
-              <RunningImageReceiptNotice
-                key={entry.receipt.requestId}
-                entry={entry}
+        <div className='mb-6px box-border max-h-30vh flex flex-col gap-2px rd-8px px-10px py-6px text-12px leading-18px bg-fill-2 text-t-secondary'>
+          <div className='min-h-0 overflow-y-auto flex flex-col gap-2px'>
+            {images && submission && (
+              <RunningImageSubmissionNotice
+                submission={submission}
                 limits={limits}
-                preview={images.preview}
-                onDismiss={onDismiss}
-                onCheck={onCheck}
+                canSendPaths={!!onSendPaths && submission.status === 'blocked' && submission.allowPathOnly}
+                onSendPaths={() => onSendPaths?.()}
+                onCancel={images.cancelPreparation}
+                onDismiss={() => {
+                  images.dismissSubmission();
+                  if (hasSuperseded && superseded) onDismiss([superseded]);
+                }}
               />
-            ))}
-          {providerWindow && (
-            <RunningImageWindowNotice
-              sample={providerWindow}
-              onDismiss={() => setDismissedWindow(windowSampleKey(providerWindow))}
-            />
-          )}
+            )}
+            {current.map(renderNotice)}
+            {images &&
+              imageReceipts.map((entry) => (
+                <RunningImageReceiptNotice
+                  key={entry.receipt.requestId}
+                  entry={entry}
+                  limits={limits}
+                  preview={images.preview}
+                  onDismiss={onDismiss}
+                  onCheck={onCheck}
+                />
+              ))}
+            {providerWindow && (
+              <RunningImageWindowNotice
+                sample={providerWindow}
+                onDismiss={() => setDismissedWindow(windowSampleKey(providerWindow))}
+              />
+            )}
+            {earlier.map(renderNotice)}
+          </div>
           {receiptCount > 1 && (
-            <Button size='mini' type='text' className='self-end' onClick={() => onDismiss()}>
+            <Button size='mini' type='text' className='shrink-0 self-end' onClick={() => onDismiss()}>
               {t('acp.runningInput.dismissAll')}
             </Button>
           )}

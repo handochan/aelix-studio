@@ -469,7 +469,7 @@ export function useRunningInput({
         const result = await relay.send(chosen, target, prepared.text, {
           requestId,
           hostTurnId: initial.hostTurnId,
-          text: message.trim() || fileNames.join(', '),
+          text: draft.typed?.trim() || fileNames.join(', ') || message.trim(),
         });
         if (result.status === 'skipped') {
           if (result.reason === 'invalid-text') Message.warning(t('acp.runningInput.invalidText'));
