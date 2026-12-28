@@ -458,7 +458,7 @@ async function qualifyHost() {
   await expect(marker(providerReply)).toHaveCount(4, { timeout: 30000 });
   await waitForIdle(page, childEndpoint);
 
-  // A Team is where the Host always gives the agent an MCP server. providerSmoke.py checks that the model
+  // After a first chat with the agent, the Host gives a Team its MCP server. providerSmoke.py checks that the model
   // was offered the tools of that server, and the `agent` tool in the delegation above.
   trace('builtin_team_tools');
   const teamFolder = path.join(sandbox, 'workspace', 'team');
