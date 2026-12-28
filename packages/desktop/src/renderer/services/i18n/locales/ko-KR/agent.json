@@ -47,7 +47,7 @@
     "switchFailed": "사고 강도 전환에 실패했습니다"
   },
   "warmup": {
-    "clickToWake": "클릭하여 이 멤버를 깨우기"
+    "clickToWake": "클릭하여 이 팀원을 깨우기"
   },
   "runtimeRestart": {
     "tooltip": "에이전트 다시 연결",
