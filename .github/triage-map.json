@@ -1,21 +1,23 @@
 {
   "$comment": "Issue module → area label → owner mapping. Single source of truth for .github/workflows/issue-triage.yml. The 'module' key must exactly match the dropdown option text in .github/ISSUE_TEMPLATE/bug_report.yml and question.yml. Edit owners here — no workflow change needed.",
   "modules": [
-    { "module": "Agent Detection & Connection", "label": "area/agent-detection", "owner": "kaizhou-lab" },
-    { "module": "Assistants & Presets", "label": "area/assistant", "owner": "piorpua" },
-    { "module": "Models & Authentication", "label": "area/model-auth", "owner": "jiahe0510" },
-    { "module": "MCP & Tools", "label": "area/mcp", "owner": "piorpua" },
-    { "module": "Skills & Plugins", "label": "area/skills", "owner": "piorpua" },
-    { "module": "Channel Integrations", "label": "area/channel", "owner": "piorpua" },
-    { "module": "Conversation & Sessions", "label": "area/conversation", "owner": "piorpua" },
-    { "module": "Search & History", "label": "area/history", "owner": "tcp404" },
-    { "module": "Project, Files & Preview", "label": "area/workspace", "owner": "tcp404" },
-    { "module": "WebUI & Remote Access", "label": "area/webui", "owner": "kaizhou-lab" },
-    { "module": "Scheduled Tasks", "label": "area/cron", "owner": "kaizhou-lab" },
-    { "module": "Team Collaboration", "label": "area/team", "owner": "piorpua" },
-    { "module": "Interface, Display & Desktop Pet", "label": "area/display", "owner": "IceyLiu" },
-    { "module": "System Settings", "label": "area/settings", "owner": "IceyLiu" },
-    { "module": "Other", "label": "area/other", "owner": "IceyLiu" }
+    { "module": "Installing, Starting & Updating", "label": "area/install", "owner": "handochan" },
+    { "module": "Agent Detection & Connection", "label": "area/agent-detection", "owner": "handochan" },
+    { "module": "Assistants & Presets", "label": "area/assistant", "owner": "handochan" },
+    { "module": "Models & Authentication", "label": "area/model-auth", "owner": "handochan" },
+    { "module": "MCP & Tools", "label": "area/mcp", "owner": "handochan" },
+    { "module": "Skills & Plugins", "label": "area/skills", "owner": "handochan" },
+    { "module": "Agent Extensions", "label": "area/extensions", "owner": "handochan" },
+    { "module": "Channel Integrations", "label": "area/channel", "owner": "handochan" },
+    { "module": "Conversation & Sessions", "label": "area/conversation", "owner": "handochan" },
+    { "module": "Search & History", "label": "area/history", "owner": "handochan" },
+    { "module": "Project, Files & Preview", "label": "area/workspace", "owner": "handochan" },
+    { "module": "WebUI & Remote Access", "label": "area/webui", "owner": "handochan" },
+    { "module": "Scheduled Tasks", "label": "area/cron", "owner": "handochan" },
+    { "module": "Team Collaboration", "label": "area/team", "owner": "handochan" },
+    { "module": "Interface, Display & Desktop Pet", "label": "area/display", "owner": "handochan" },
+    { "module": "System Settings", "label": "area/settings", "owner": "handochan" },
+    { "module": "Other", "label": "area/other", "owner": "handochan" }
   ],
-  "fallback": { "label": "needs-triage", "owner": "IceyLiu" }
+  "fallback": { "label": "needs-triage", "owner": "handochan" }
 }
