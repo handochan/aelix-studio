@@ -288,14 +288,19 @@ async function qualifyHost() {
   });
   if (offlineProvider) {
     trace('offline_provider_turn');
-    await native.getByRole('button', { name: strings.startConversation, exact: true }).click();
-    const input = page.getByTestId('sendbox-input');
-    await expect(input).toBeVisible({ timeout: 30000 });
+    // The way of a new user: back to the start page, which takes the provider and model from here, and Enter.
+    await page.evaluate(() => {
+      window.location.hash = '/guid';
+    });
+    await expect(page.locator('.guid-model-label').filter({ hasText: 'fixture-model' })).toBeVisible({
+      timeout: 30000,
+    });
+    const input = page.getByTestId('guid-input');
     await input.fill('SYNTHETIC_OFFLINE_PROVIDER_RESPONSE');
-    await page.getByTestId('sendbox-send-btn').click();
+    await input.press('Enter');
     await expect(
       page.getByTestId('message-text-content').filter({ hasText: /^NATIVE_PROVIDER_FIRST_RESPONSE$/ })
-    ).toHaveCount(1, { timeout: 30000 });
+    ).toHaveCount(1, { timeout: 60000 });
     await page.screenshot({ path: outputFile('first-response.png') });
     fs.writeFileSync(
       outputFile('host.json'),

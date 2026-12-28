@@ -37,9 +37,9 @@ export function supportsAelixProfiles(assistants: readonly Pick<Assistant, 'aeli
   return assistants.some((assistant) => assistant.aelix_profile !== undefined);
 }
 
-/** Whether an assistant starts the built-in Aelix agent: its own entry, or an assistant that follows a profile. */
-export function startsBuiltinAelix(assistant?: Pick<Assistant, 'source' | 'agent_id' | 'aelix_profile'>): boolean {
-  return isBuiltinAelixAssistant(assistant) || Boolean(assistant?.aelix_profile);
+/** Whether an assistant starts the built-in Aelix agent: its own entry, and every other assistant that runs on it. */
+export function startsBuiltinAelix(assistant?: Pick<Assistant, 'agent_id' | 'aelix_profile'>): boolean {
+  return assistant?.agent_id === BUILTIN_AELIX_AGENT_ID || Boolean(assistant?.aelix_profile);
 }
 
 /** Whether an assistant can be selected to start a conversation. */

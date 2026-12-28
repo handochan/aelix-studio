@@ -5,7 +5,12 @@ import { useNavigate } from 'react-router-dom';
 import type { NativeAuthCatalog, NativeAuthCommand, NativeAuthOperation } from '@aionui/web-host';
 import { ipcBridge } from '@/common';
 import { canStartAssistantConversation, isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
-import { aelixModelId, NATIVE_AUTH_CATALOG_KEY, requestNativeAuth } from '@/renderer/services/runtime/nativeAuth';
+import {
+  aelixModelId,
+  NATIVE_AUTH_CATALOG_KEY,
+  nativeStartProvider,
+  requestNativeAuth,
+} from '@/renderer/services/runtime/nativeAuth';
 import { confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
 import { recheckAelixAfterSessionFailure } from '@/renderer/services/runtime/aelixAvailability';
 import { emitter } from '@/renderer/utils/emitter';
@@ -46,7 +51,7 @@ export default function NativeProviders({
     setCatalog(next);
     void mutate(NATIVE_AUTH_CATALOG_KEY, next, { revalidate: false });
     // Without a sign-in nothing is chosen: a key must not land at a provider that the user never picked.
-    const start = next.providers.find((item) => item.id === next.defaultProvider && (item.configured || item.source));
+    const start = nativeStartProvider(next);
     // Signing out can take a provider off the list.
     setChoice((shown) =>
       next.providers.some(({ id }) => id === shown.provider) ? shown : { provider: start?.id ?? '', picked: '' }

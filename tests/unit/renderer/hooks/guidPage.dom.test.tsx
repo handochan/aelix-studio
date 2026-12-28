@@ -647,10 +647,11 @@ describe('GuidPage', () => {
   });
 
   it.each([
-    ['in the catalog', ['fixture/one', 'fixture/two'], 'fixture/two'],
-    ['missing from the catalog', ['fixture/one'], null],
-    ['offered before the catalog loads', null, null],
-  ])('uses the saved builtin Aelix model as the pick only when it is %s', async (_case, catalog, expected) => {
+    ['the saved model in the catalog', 'fixture/two', ['fixture/one', 'fixture/two'], 'fixture/two'],
+    ['nothing for a saved model that is gone from the catalog', 'fixture/two', ['fixture/one'], null],
+    ['nothing before the catalog loads', 'fixture/two', null, null],
+    ['the model of the settings while none is saved', undefined, ['fixture/one', 'fixture/two'], 'fixture/one'],
+  ])('takes %s for builtin Aelix', async (_case, saved, catalog, expected) => {
     const original = {
       id: agentSelectionMock.selectedAssistantId,
       assistant: agentSelectionMock.selectedAssistant,
@@ -663,6 +664,7 @@ describe('GuidPage', () => {
       source: 'generated',
     };
     agentSelectionMock.selectedAssistantBackend = 'aelix';
+    Object.assign(agentSelectionMock, { startModelId: 'fixture/one' });
     agentSelectionMock.currentAcpCachedModelInfo = catalog && {
       current_model_id: catalog[0],
       current_model_label: catalog[0],
@@ -670,7 +672,7 @@ describe('GuidPage', () => {
     };
     swrMock.useSWRMock.mockReturnValue({ data: assistantDetailFixture });
     resolveGuidAssistantDefaultsMock.mockReturnValue({
-      modelId: 'fixture/two',
+      modelId: saved,
       disabledBuiltinSkillIds: [],
       skillIds: [],
       mcpIds: [],
@@ -680,10 +682,13 @@ describe('GuidPage', () => {
       await vi.waitFor(() =>
         expect(agentSelectionMock.setSelectedAcpModel).toHaveBeenCalledWith(expected, { persistPreference: false })
       );
+      // A saved model that cannot be used is not replaced by another one.
       if (!expected) {
-        expect(agentSelectionMock.setSelectedAcpModel).not.toHaveBeenCalledWith('fixture/two', expect.anything());
+        for (const other of ['fixture/one', 'fixture/two'])
+          expect(agentSelectionMock.setSelectedAcpModel).not.toHaveBeenCalledWith(other, expect.anything());
       }
     } finally {
+      Object.assign(agentSelectionMock, { startModelId: undefined });
       agentSelectionMock.selectedAssistantId = original.id;
       agentSelectionMock.selectedAssistant = original.assistant;
     }

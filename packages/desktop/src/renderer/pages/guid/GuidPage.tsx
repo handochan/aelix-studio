@@ -390,6 +390,11 @@ const GuidPage: React.FC = () => {
       return;
     }
 
+    // A pick holds for its assistant until the user looks at another one.
+    if (manualModelSelectionAssistantRef.current !== selectedAssistantId) {
+      manualModelSelectionAssistantRef.current = null;
+    }
+
     const signature = JSON.stringify({
       assistantId: selectedAssistantId,
       backend: agentSelection.selectedAssistantBackend,
@@ -409,6 +414,7 @@ const GuidPage: React.FC = () => {
       },
       availableModes: agentSelection.currentAgentModeOptions.map((mode) => mode.value),
       availableThoughtLevels: agentSelection.currentThoughtLevelOption?.options.map((option) => option.value) ?? [],
+      startModelId: agentSelection.startModelId,
     });
     if (appliedAssistantDefaultsKeyRef.current === signature) {
       return;
@@ -447,7 +453,8 @@ const GuidPage: React.FC = () => {
           (availableModelIds.size === 0 && !startsBuiltinAelix(agentSelection.selectedAssistant));
         agentSelection.setSelectedAcpModel(usable ? resolvedDefaults.modelId : null, { persistPreference: false });
       } else if (shouldApplyDefaultModel) {
-        agentSelection.setSelectedAcpModel(null, { persistPreference: false });
+        // Nothing is remembered. Aelix starts with the model that Settings → Model shows; other agents choose themselves.
+        agentSelection.setSelectedAcpModel(agentSelection.startModelId, { persistPreference: false });
       }
 
       if (resolvedDefaults.permissionMode) {
@@ -490,6 +497,7 @@ const GuidPage: React.FC = () => {
     agentSelection.setSelectedAcpModel,
     agentSelection.setSelectedMode,
     agentSelection.setSelectedThoughtLevelValue,
+    agentSelection.startModelId,
     modelSelection.modelList,
     modelSelection.resetCurrentModel,
     modelSelection.setCurrentModel,
