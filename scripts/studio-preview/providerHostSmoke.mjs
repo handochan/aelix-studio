@@ -263,11 +263,14 @@ async function qualifyHost() {
   await expect(native).toBeVisible({ timeout: 30000 });
   await expect(native).toContainText('auth.json', { timeout: 15000 });
   const strings = await readNativeAuthStrings(page);
-  // A new user starts with a provider that native can run and with its default model there, not with the first and
-  // often oldest one of the list.
+  // A new user starts without a provider and has to choose one before the page takes a key. It then shows native's
+  // default model there, not the first and often oldest one of the list.
   const { data: fresh } = await page.evaluate(() => window.__studioNativeAuth.request({ action: 'catalog' }));
   const shownProvider = fresh.providers.find(({ id }) => id === fresh.defaultProvider);
   const preselected = shownProvider.models.find(({ id }) => id === shownProvider.defaultModel);
+  await expect(native.getByLabel(strings.key, { exact: true })).toBeDisabled();
+  await native.getByLabel(strings.provider, { exact: true }).click();
+  await page.getByRole('option', { name: shownProvider.name, exact: true }).click();
   await expect(native.getByText(preselected.name, { exact: true })).toBeVisible();
   await native.getByText(strings.exclusive, { exact: true }).click();
   await native.getByText(strings.customEndpoint, { exact: true }).click();

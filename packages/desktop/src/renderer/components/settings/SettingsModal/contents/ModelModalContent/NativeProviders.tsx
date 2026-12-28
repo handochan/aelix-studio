@@ -45,11 +45,11 @@ export default function NativeProviders({
   const show = useCallback((next: NativeAuthCatalog) => {
     setCatalog(next);
     void mutate(NATIVE_AUTH_CATALOG_KEY, next, { revalidate: false });
+    // Without a sign-in nothing is chosen: a key must not land at a provider that the user never picked.
+    const start = next.providers.find((item) => item.id === next.defaultProvider && (item.configured || item.source));
     // Signing out can take a provider off the list.
     setChoice((shown) =>
-      next.providers.some(({ id }) => id === shown.provider)
-        ? shown
-        : { provider: next.defaultProvider ?? '', picked: '' }
+      next.providers.some(({ id }) => id === shown.provider) ? shown : { provider: start?.id ?? '', picked: '' }
     );
   }, []);
 
@@ -223,7 +223,8 @@ export default function NativeProviders({
           </Typography.Text>
           <Select
             aria-label={t('settings.nativeAuth.provider')}
-            value={provider}
+            placeholder={t('settings.pleaseSelectProvider')}
+            value={provider || undefined}
             disabled={disabled}
             onChange={(id: string) => setChoice({ provider: id, picked: '' })}
             options={catalog.providers.map((item) => ({ value: item.id, label: item.name }))}
@@ -245,11 +246,11 @@ export default function NativeProviders({
               placeholder={t('settings.nativeAuth.key')}
               value={key}
               onChange={setKey}
-              disabled={disabled}
+              disabled={disabled || !selected}
               autoComplete='off'
             />
             <Button
-              disabled={disabled || !exclusive || !key.trim()}
+              disabled={disabled || !selected || !exclusive || !key.trim()}
               onClick={() => {
                 const secret = key;
                 setKey('');
@@ -354,8 +355,9 @@ export default function NativeProviders({
           )}
           <Select
             aria-label={t('settings.nativeAuth.model')}
-            value={model}
-            disabled={disabled}
+            placeholder={t('settings.nativeAuth.model')}
+            value={model || undefined}
+            disabled={disabled || !selected}
             onChange={(id: string) => setChoice({ provider, picked: id })}
             options={(selected?.models ?? []).map((item) => ({ value: item.id, label: item.name }))}
             showSearch

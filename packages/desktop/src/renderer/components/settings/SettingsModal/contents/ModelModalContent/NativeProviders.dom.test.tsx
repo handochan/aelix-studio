@@ -91,6 +91,11 @@ const offering = (id: string, name: string): NativeAuthCatalog['providers'][numb
     name: `${name} ${model}`,
   })),
 });
+/** Picks a provider as a user does who is signed in nowhere. */
+const pickProvider = async (name: string): Promise<void> => {
+  fireEvent.click(await screen.findByLabelText(english.nativeAuth.provider));
+  fireEvent.click(await screen.findByText(name));
+};
 const modelOption = (current: string) => ({
   id: 'runtime-model',
   category: 'model',
@@ -124,6 +129,7 @@ describe('native provider settings', () => {
   it('shows the CLI store and requires exclusive use before registering a key', async () => {
     render(<NativeProviders />);
     expect(await screen.findByText('/explicit/cli/auth.json')).toBeVisible();
+    await pickProvider('Anthropic');
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sentinel-key' } });
     expect(screen.getByRole('button', { name: 'Save native API key' })).toBeDisabled();
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
@@ -142,8 +148,27 @@ describe('native provider settings', () => {
 
   it('keeps unconfigured providers from starting a conversation', async () => {
     render(<NativeProviders />);
-    await screen.findByText('/explicit/cli/auth.json');
+    await pickProvider('Anthropic');
+    expect(await screen.findByText('Test model')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Start a new Aelix conversation' })).toBeDisabled();
+  });
+
+  it('chooses no provider and takes no key as long as the user is signed in nowhere', async () => {
+    render(<NativeProviders />);
+    expect(await screen.findByPlaceholderText('settings.pleaseSelectProvider')).toBeVisible();
+    const key = screen.getByLabelText(english.nativeAuth.key);
+    const model = screen.getByLabelText(english.nativeAuth.model);
+    expect(key).toBeDisabled();
+    expect(model).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByPlaceholderText(english.nativeAuth.model)).toBeVisible();
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    for (const name of [english.nativeAuth.oauth, english.nativeAuth.startConversation])
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+
+    await pickProvider('Anthropic');
+    expect(await screen.findByText('Test model')).toBeVisible();
+    expect(key).toBeEnabled();
+    expect(model).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('cancels OAuth when settings unmounts and does not send callback input to chat', async () => {
@@ -153,7 +178,7 @@ describe('native provider settings', () => {
         : { ok: true, data: { operationId: 'login-one', phase: 'pending' } }
     );
     const view = render(<NativeProviders />);
-    await screen.findByText('/explicit/cli/auth.json');
+    await pickProvider('Anthropic');
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with OAuth' }));
     await screen.findByText(english.nativeAuth.pending);
@@ -167,7 +192,7 @@ describe('native provider settings', () => {
       command.action === 'setKey' ? { ok: false, code: 'CONFLICT' } : { ok: true, data: catalog }
     );
     render(<NativeProviders />);
-    await screen.findByText('/explicit/cli/auth.json');
+    await pickProvider('Anthropic');
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sentinel-key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save native API key' }));
@@ -224,6 +249,20 @@ describe('native provider settings', () => {
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
     fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.logout }));
     expect(await screen.findByText('Anthropic current')).toBeVisible();
+  });
+
+  it('chooses no provider again when the last one with a sign-in is gone', async () => {
+    const providers = [...catalog.providers, offering('openrouter', 'OpenRouter')];
+    const listed = { ...catalog, defaultProvider: 'openrouter', providers };
+    mocks.request.mockImplementation(async (command) => ({
+      ok: true,
+      data: command.action === 'logout' ? catalog : listed,
+    }));
+    render(<NativeProviders />);
+    expect(await screen.findByText('OpenRouter current')).toBeVisible();
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.logout }));
+    expect(await screen.findByPlaceholderText('settings.pleaseSelectProvider')).toBeVisible();
   });
 
   it('keeps the model that the user picked and a typed key when the default changes meanwhile', async () => {
@@ -439,7 +478,7 @@ describe('native provider settings', () => {
             : pending,
     }));
     render(<NativeProviders />);
-    await screen.findByText(catalog.authPath);
+    await pickProvider('Anthropic');
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
     fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.oauth }));
     await screen.findByText(english.nativeAuth.manualCallback);
@@ -464,7 +503,7 @@ describe('native provider settings', () => {
           : { operationId: 'cancel-login', phase: command.action === 'cancel' ? 'cancelled' : 'pending' },
     }));
     render(<NativeProviders />);
-    await screen.findByText(catalog.authPath);
+    await pickProvider('Anthropic');
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
     fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.oauth }));
     await screen.findByText(english.nativeAuth.pending);
@@ -524,7 +563,7 @@ describe('native provider settings', () => {
             },
     }));
     render(<NativeProviders />);
-    await screen.findByText(catalog.authPath);
+    await pickProvider('Anthropic');
     fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
     fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.oauth }));
     await screen.findByText(english.nativeAuth.failed.replace('{{code}}', 'NATIVE_FAILED'));
