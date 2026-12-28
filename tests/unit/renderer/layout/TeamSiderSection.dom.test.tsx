@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TTeam } from '@/common/types/team/teamTypes';
@@ -175,5 +175,45 @@ describe('TeamSiderSection running state', () => {
 
     expect(screen.getByTestId('collapsed-team-icon-idle-team')).toHaveAttribute('data-mock-icon', 'Peoples');
     expect(screen.queryByTestId('collapsed-team-spinner-idle-team')).not.toBeInTheDocument();
+  });
+});
+
+describe('TeamSiderSection waiting requests', () => {
+  const rowOf = (name: string) => within(screen.getByTestId(`sider-item-${name}`).parentElement!);
+  const title = () => within(screen.getByTestId('team-section-toggle'));
+
+  beforeEach(() => {
+    localStorage.clear();
+    fixtures.teamBadgeCounts.clear();
+    fixtures.teamBadgeCounts.set('running-team', 1);
+    fixtures.teamBadgeCounts.set('idle-team', 2);
+  });
+
+  afterEach(cleanup);
+
+  it('shows the number on the row of a pinned and of an unpinned team', () => {
+    localStorage.setItem('team-section-expanded', 'true');
+    localStorage.setItem('team-pinned-ids', JSON.stringify(['idle-team']));
+    renderSection(false);
+
+    expect(rowOf('Idle team').getByText('2')).toBeInTheDocument();
+    expect(rowOf('Running team').getByText('1')).toBeInTheDocument();
+  });
+
+  it('shows the number of all teams on the title while the section is folded', () => {
+    renderSection(false);
+    expect(title().getByText('3')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('team-section-toggle'));
+    expect(title().queryByText('3')).not.toBeInTheDocument();
+    expect(rowOf('Idle team').getByText('2')).toBeInTheDocument();
+  });
+
+  it('shows no number when no request waits', () => {
+    fixtures.teamBadgeCounts.set('running-team', 0);
+    fixtures.teamBadgeCounts.delete('idle-team');
+    renderSection(false);
+
+    expect(screen.queryByText(/\d/)).not.toBeInTheDocument();
   });
 });
