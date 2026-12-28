@@ -276,6 +276,12 @@ vi.mock('swr', async () => {
   };
 });
 
+const takeWaitingDraftMock = vi.hoisted(() => vi.fn());
+vi.mock('@/renderer/pages/guid/utils/waitingDraft', () => ({
+  takeWaitingDraft: takeWaitingDraftMock,
+  keepDraftOnClose: () => () => {},
+}));
+
 import GuidPage from '@/renderer/pages/guid/GuidPage';
 
 const guidInputCardProps = {
@@ -398,6 +404,20 @@ describe('GuidPage', () => {
       expect(capturedGuidSendDeps.at(-1)).toMatchObject({ profileHint: undefined, selectedBuiltinAelix: true });
       expect(capturedGuidActionRowProps.at(-1)).toMatchObject({ unpickedModelLabel: `${P}.fromProfile` });
     });
+  });
+
+  it.each([
+    ['a plain visit takes the waiting text with its folder', null, 'waiting', '/folder'],
+    ['a prefilled text comes without the folder of the waiting one', { prefillPrompt: 'prefilled' }, 'prefilled', ''],
+  ])('%s', (_case, state, text, folder) => {
+    takeWaitingDraftMock.mockReturnValue({ input: 'waiting', files: [], dir: '/folder' });
+    locationMock.state = state;
+    guidInputMock.setInput.mockClear();
+    guidInputMock.setDir.mockClear();
+    render(<GuidPage />);
+    expect(guidInputMock.setInput).toHaveBeenLastCalledWith(text);
+    expect(guidInputMock.setDir).toHaveBeenLastCalledWith(folder);
+    takeWaitingDraftMock.mockReturnValue(undefined);
   });
 
   it('keeps the existing replace contract for ordinary Guid prefills', () => {
@@ -647,10 +667,11 @@ describe('GuidPage', () => {
   });
 
   it.each([
-    ['in the catalog', ['fixture/one', 'fixture/two'], 'fixture/two'],
-    ['missing from the catalog', ['fixture/one'], null],
-    ['offered before the catalog loads', null, null],
-  ])('uses the saved builtin Aelix model as the pick only when it is %s', async (_case, catalog, expected) => {
+    ['the saved model in the catalog', 'fixture/two', ['fixture/one', 'fixture/two'], 'fixture/two'],
+    ['nothing for a saved model that is gone from the catalog', 'fixture/two', ['fixture/one'], null],
+    ['nothing before the catalog loads', 'fixture/two', null, null],
+    ['the model of the settings while none is saved', undefined, ['fixture/one', 'fixture/two'], 'fixture/one'],
+  ])('takes %s for builtin Aelix', async (_case, saved, catalog, expected) => {
     const original = {
       id: agentSelectionMock.selectedAssistantId,
       assistant: agentSelectionMock.selectedAssistant,
@@ -663,6 +684,7 @@ describe('GuidPage', () => {
       source: 'generated',
     };
     agentSelectionMock.selectedAssistantBackend = 'aelix';
+    Object.assign(agentSelectionMock, { startModelId: 'fixture/one' });
     agentSelectionMock.currentAcpCachedModelInfo = catalog && {
       current_model_id: catalog[0],
       current_model_label: catalog[0],
@@ -670,7 +692,7 @@ describe('GuidPage', () => {
     };
     swrMock.useSWRMock.mockReturnValue({ data: assistantDetailFixture });
     resolveGuidAssistantDefaultsMock.mockReturnValue({
-      modelId: 'fixture/two',
+      modelId: saved,
       disabledBuiltinSkillIds: [],
       skillIds: [],
       mcpIds: [],
@@ -680,10 +702,13 @@ describe('GuidPage', () => {
       await vi.waitFor(() =>
         expect(agentSelectionMock.setSelectedAcpModel).toHaveBeenCalledWith(expected, { persistPreference: false })
       );
+      // A saved model that cannot be used is not replaced by another one.
       if (!expected) {
-        expect(agentSelectionMock.setSelectedAcpModel).not.toHaveBeenCalledWith('fixture/two', expect.anything());
+        for (const other of ['fixture/one', 'fixture/two'])
+          expect(agentSelectionMock.setSelectedAcpModel).not.toHaveBeenCalledWith(other, expect.anything());
       }
     } finally {
+      Object.assign(agentSelectionMock, { startModelId: undefined });
       agentSelectionMock.selectedAssistantId = original.id;
       agentSelectionMock.selectedAssistant = original.assistant;
     }
@@ -758,7 +783,7 @@ describe('GuidPage', () => {
     expect(sendMock.sendMessageHandler).toHaveBeenCalledTimes(1);
   });
 
-  it('does not send on Enter while the send gate is disabled', () => {
+  it('lets the send handler answer Enter while the button is disabled, so that it can say why', () => {
     guidInputMock.input = '';
     sendMock.isButtonDisabled = true;
     sendMock.sendMessageHandler.mockClear();
@@ -768,7 +793,7 @@ describe('GuidPage', () => {
     const onKeyDown = capturedGuidInputCardProps.at(-1)?.onKeyDown as (event: unknown) => void;
     onKeyDown({ key: 'Enter', shiftKey: false, preventDefault: vi.fn() });
 
-    expect(sendMock.sendMessageHandler).not.toHaveBeenCalled();
+    expect(sendMock.sendMessageHandler).toHaveBeenCalledOnce();
 
     // Restore shared mock state for later tests.
     sendMock.isButtonDisabled = false;

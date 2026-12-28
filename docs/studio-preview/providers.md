@@ -43,7 +43,8 @@ In the existing Model settings page or modal:
 4. Start a **new** Aelix conversation and send the first message. This opens the
    built-in Aelix assistant with the chosen Provider and model. Studio supplies
    the runtime and CLI root when starting a host that supports the built-in
-   entry. Existing sessions keep their cached credentials.
+   entry. An open conversation keeps the old credentials as long as they work;
+   after an error it uses the new ones.
 
 `configured/source` comes from native `ModelRegistry`/`AuthStorage`; it means
 credentials are available, not that the remote Provider accepted them. Endpoint,

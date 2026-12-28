@@ -34,6 +34,7 @@ import {
   Shield,
   UploadOne,
 } from '@icon-park/react';
+import classNames from 'classnames';
 import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styles from '../index.module.css';
@@ -123,6 +124,8 @@ type GuidActionRowProps = {
   isButtonDisabled: boolean;
   /** Why Send is disabled, shown on hover. */
   sendDisabledHint?: string;
+  /** The page shows that hint at the text already. */
+  sendHintShown?: boolean;
   speechInputNode?: React.ReactNode;
   onSend: () => void;
 };
@@ -159,6 +162,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
   loading,
   isButtonDisabled,
   sendDisabledHint,
+  sendHintShown = false,
   speechInputNode,
   onSend,
 }) => {
@@ -594,6 +598,31 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
     </Menu>
   );
 
+  // A disabled button receives no pointer events: the wrapper carries the tooltip and answers a click.
+  const sendButton = (
+    <span
+      className='inline-flex'
+      data-testid='guid-send-hint'
+      onClick={isButtonDisabled && sendDisabledHint ? onSend : undefined}
+    >
+      <Button
+        aria-describedby={sendDisabledHint ? sendHintId : undefined}
+        shape='circle'
+        type='primary'
+        loading={loading}
+        disabled={isButtonDisabled}
+        className={classNames('send-button-custom', isButtonDisabled && sendDisabledHint && 'pointer-events-none')}
+        style={{
+          backgroundColor: isButtonDisabled ? undefined : '#000000',
+          borderColor: isButtonDisabled ? undefined : '#000000',
+        }}
+        icon={<ArrowUp theme='filled' size='14' fill='white' strokeWidth={5} />}
+        onClick={onSend}
+        data-testid='guid-send-btn'
+      />
+    </span>
+  );
+
   return (
     <div className={styles.actionRow}>
       <div className={styles.actionTools}>
@@ -687,26 +716,14 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
             {sendDisabledHint}
           </span>
         )}
-        <Tooltip content={sendDisabledHint} disabled={!sendDisabledHint} position='top'>
-          {/* A disabled button receives no hover events; the wrapper carries the tooltip. */}
-          <span className='inline-flex' data-testid='guid-send-hint'>
-            <Button
-              aria-describedby={sendDisabledHint ? sendHintId : undefined}
-              shape='circle'
-              type='primary'
-              loading={loading}
-              disabled={isButtonDisabled}
-              className='send-button-custom'
-              style={{
-                backgroundColor: isButtonDisabled ? undefined : '#000000',
-                borderColor: isButtonDisabled ? undefined : '#000000',
-              }}
-              icon={<ArrowUp theme='filled' size='14' fill='white' strokeWidth={5} />}
-              onClick={onSend}
-              data-testid='guid-send-btn'
-            />
-          </span>
-        </Tooltip>
+        {/* Once the hint stands at the text, a tooltip would cover it. */}
+        {sendDisabledHint && !sendHintShown ? (
+          <Tooltip content={sendDisabledHint} position='top'>
+            {sendButton}
+          </Tooltip>
+        ) : (
+          sendButton
+        )}
       </div>
     </div>
   );

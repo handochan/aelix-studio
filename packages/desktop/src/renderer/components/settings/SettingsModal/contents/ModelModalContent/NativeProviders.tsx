@@ -5,13 +5,20 @@ import { useNavigate } from 'react-router-dom';
 import type { NativeAuthCatalog, NativeAuthCommand, NativeAuthOperation } from '@aionui/web-host';
 import { ipcBridge } from '@/common';
 import { canStartAssistantConversation, isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
-import { aelixModelId, NATIVE_AUTH_CATALOG_KEY, requestNativeAuth } from '@/renderer/services/runtime/nativeAuth';
+import {
+  aelixModelId,
+  NATIVE_AUTH_CATALOG_KEY,
+  nativeStartProvider,
+  requestNativeAuth,
+} from '@/renderer/services/runtime/nativeAuth';
 import { confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
 import { recheckAelixAfterSessionFailure } from '@/renderer/services/runtime/aelixAvailability';
 import { emitter } from '@/renderer/utils/emitter';
+import classNames from 'classnames';
 import { mutate } from 'swr';
 import { ensureConversationRuntime } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { getAelixStartErrorMessage } from './aelixStartError';
+import { matchesOption } from './optionSearch';
 
 /** Reuses Provider settings while keeping native credentials outside Aion's Provider DB. */
 export default function NativeProviders({
@@ -26,6 +33,11 @@ export default function NativeProviders({
   const [{ provider, picked }, setChoice] = useState({ provider: '', picked: '' });
   const [key, setKey] = useState('');
   const [exclusive, setExclusive] = useState(false);
+  /** The user pressed a button that needs the confirmation above it, without giving it. */
+  const [confirmationMissing, setConfirmationMissing] = useState(false);
+  const confirmation = useRef<HTMLDivElement>(null);
+  /** The provider whose key was just saved. */
+  const [savedFor, setSavedFor] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | { startFailure: unknown; startingRuntime: boolean }>('');
   const [operation, setOperation] = useState<NativeAuthOperation>();
@@ -46,7 +58,7 @@ export default function NativeProviders({
     setCatalog(next);
     void mutate(NATIVE_AUTH_CATALOG_KEY, next, { revalidate: false });
     // Without a sign-in nothing is chosen: a key must not land at a provider that the user never picked.
-    const start = next.providers.find((item) => item.id === next.defaultProvider && (item.configured || item.source));
+    const start = nativeStartProvider(next);
     // Signing out can take a provider off the list.
     setChoice((shown) =>
       next.providers.some(({ id }) => id === shown.provider) ? shown : { provider: start?.id ?? '', picked: '' }
@@ -73,6 +85,7 @@ export default function NativeProviders({
   useEffect(() => {
     setKey('');
     setValue('');
+    setSavedFor('');
   }, [provider]);
 
   // A corrected credential must not stay behind the host's earlier session failure.
@@ -80,9 +93,21 @@ export default function NativeProviders({
     void recheckAelixAfterSessionFailure().catch(() => false);
   };
 
+  /**
+   * Native does not protect its store from two writers, so the user confirms that there is no other. Without
+   * that nothing is done and nothing that was typed is lost: the line is marked and says what to do.
+   */
+  const confirmed = (): boolean => {
+    if (exclusive) return true;
+    setConfirmationMissing(true);
+    confirmation.current?.querySelector('input')?.focus();
+    return false;
+  };
+
   const perform = async (command: NativeAuthCommand): Promise<void> => {
     setBusy(true);
     setError('');
+    setSavedFor('');
     const reply = await requestNativeAuth(command);
     if (!mounted.current) {
       if (reply.ok && 'operationId' in reply.data && reply.data.phase === 'pending') {
@@ -95,6 +120,7 @@ export default function NativeProviders({
       await refresh();
     } else if ('providers' in reply.data) {
       show(reply.data);
+      if (command.action === 'setKey') setSavedFor(command.provider);
       if (command.action === 'setKey' || command.action === 'endpoint') recheckAvailability();
       if (command.action === 'endpoint') setChoice({ provider: command.provider, picked: command.model });
     } else if ('operationId' in reply.data) {
@@ -229,6 +255,7 @@ export default function NativeProviders({
             onChange={(id: string) => setChoice({ provider: id, picked: '' })}
             options={catalog.providers.map((item) => ({ value: item.id, label: item.name }))}
             showSearch
+            filterOption={matchesOption}
           />
           <Typography.Text>
             {t('settings.nativeAuth.status', {
@@ -237,9 +264,30 @@ export default function NativeProviders({
             })}
           </Typography.Text>
           <Alert type='info' content={t('settings.nativeAuth.newSession')} />
-          <Checkbox checked={exclusive} onChange={setExclusive} disabled={disabled}>
-            {t('settings.nativeAuth.exclusive')}
-          </Checkbox>
+          <div
+            ref={confirmation}
+            className={classNames(
+              'flex flex-col gap-4px rd-6px border border-solid',
+              confirmationMissing ? 'border-danger-6 px-8px py-6px' : 'border-transparent'
+            )}
+          >
+            <Checkbox
+              checked={exclusive}
+              error={confirmationMissing}
+              onChange={(checked) => {
+                setExclusive(checked);
+                setConfirmationMissing(false);
+              }}
+              disabled={disabled}
+            >
+              {t('settings.nativeAuth.exclusive')}
+            </Checkbox>
+            {confirmationMissing && (
+              <Typography.Text type='error' role='alert'>
+                {t('settings.nativeAuth.exclusiveFirst')}
+              </Typography.Text>
+            )}
+          </div>
           <Space wrap>
             <Input.Password
               aria-label={t('settings.nativeAuth.key')}
@@ -250,8 +298,9 @@ export default function NativeProviders({
               autoComplete='off'
             />
             <Button
-              disabled={disabled || !selected || !exclusive || !key.trim()}
+              disabled={disabled || !selected || !key.trim()}
               onClick={() => {
+                if (!confirmed()) return;
                 const secret = key;
                 setKey('');
                 void perform({ action: 'setKey', provider, key: secret, revision: catalog.revision, exclusive: true });
@@ -260,16 +309,18 @@ export default function NativeProviders({
               {t('settings.nativeAuth.saveKey')}
             </Button>
             <Button
-              disabled={disabled || !exclusive || !selected?.oauth}
+              disabled={disabled || !selected?.oauth}
               onClick={() => {
+                if (!confirmed()) return;
                 void perform({ action: 'login', provider, revision: catalog.revision, exclusive: true });
               }}
             >
               {t('settings.nativeAuth.oauth')}
             </Button>
             <Button
-              disabled={disabled || !exclusive || !selected?.configured}
+              disabled={disabled || !selected?.configured}
               onClick={() => {
+                if (!confirmed()) return;
                 void perform({ action: 'logout', provider, revision: catalog.revision, exclusive: true });
               }}
             >
@@ -285,6 +336,14 @@ export default function NativeProviders({
               {t('settings.nativeAuth.refresh')}
             </Button>
           </Space>
+          {savedFor && (
+            <Alert
+              type='success'
+              content={t('settings.nativeAuth.keySaved', {
+                provider: catalog.providers.find(({ id }) => id === savedFor)?.name ?? savedFor,
+              })}
+            />
+          )}
           {pending && (
             <div className='flex flex-col gap-8px'>
               <Typography.Text>{t('settings.nativeAuth.pending')}</Typography.Text>
@@ -361,6 +420,7 @@ export default function NativeProviders({
             onChange={(id: string) => setChoice({ provider, picked: id })}
             options={(selected?.models ?? []).map((item) => ({ value: item.id, label: item.name }))}
             showSearch
+            filterOption={matchesOption}
           />
           <Typography.Text type='secondary'>
             {selected?.models.find((item) => item.id === model)?.endpoint}
@@ -412,8 +472,9 @@ export default function NativeProviders({
                 ]}
               />
               <Button
-                disabled={disabled || !exclusive || !customProvider || !customModel || !endpoint}
+                disabled={disabled || !customProvider || !customModel || !endpoint}
                 onClick={() => {
+                  if (!confirmed()) return;
                   void perform({
                     action: 'endpoint',
                     provider: customProvider,

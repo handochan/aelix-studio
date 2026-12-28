@@ -291,12 +291,90 @@ describe('useGuidAssistantSelection', () => {
       expect(result.current.modelSelectionRequired).toBe(true);
     });
 
-    it('keeps the existing behaviour when the runtime reports a current model', async () => {
-      mockAssistants = [builtinAelix()];
-      mockManagedAgents = [runtimeReporting('fixture/two')];
-      const { result } = renderSelection();
-      await waitFor(() => expect(result.current.selectedAssistantId).toBe('bare:builtin-aelix'));
-      expect(result.current.modelSelectionRequired).toBe(false);
+    describe('while no model is remembered', () => {
+      const signedIn = (extra: object = {}) => ({
+        defaultProvider: 'fixture',
+        providers: [
+          { ...helperCatalog.providers[0], configured: true, source: 'stored', defaultModel: 'two', ...extra },
+        ],
+      });
+      const signedOut = () => ({
+        ...signedIn({ configured: false, source: null }).providers[0],
+        models: helperCatalog.providers[0].models.map((model) => ({ ...model, available: false })),
+      });
+      const onAelix = (extra: Partial<Assistant> = {}): Assistant => ({ ...builtinAelix(), ...extra });
+
+      it.each([
+        ['the plain one', onAelix()],
+        ['an official one that the user moved there', onAelix({ id: 'ppt', source: 'builtin' })],
+        ['an own one', onAelix({ id: 'mine', source: 'user', aelix_profile: null })],
+      ])(
+        'starts %s with the model that the settings show, not with that of the last session',
+        async (_name, chosen) => {
+          mockAssistants = [chosen];
+          mockManagedAgents = [runtimeReporting('fixture/one')];
+          loadCatalogMock.mockResolvedValue(signedIn());
+          const { result } = renderSelection();
+          await waitFor(() => expect(result.current.startModelId).toBe('fixture/two'));
+          // What an earlier session used is no model of the next one: until one is set here, nothing is sent.
+          expect(result.current.modelSelectionRequired).toBe(true);
+          act(() => result.current.setSelectedAcpModel(result.current.startModelId, { persistPreference: false }));
+          expect(result.current.modelSelectionRequired).toBe(false);
+        }
+      );
+
+      it.each([
+        ['the user is signed in nowhere', signedIn({ configured: false, source: null })],
+        ['native has no default there', signedIn({ defaultModel: null })],
+        ['the default cannot be used', signedIn({ models: [{ id: 'two', name: 'Loopback two', available: false }] })],
+      ])('starts with none when %s', async (_case, catalog) => {
+        mockAssistants = [onAelix()];
+        loadCatalogMock.mockResolvedValue(catalog);
+        const { result } = renderSelection();
+        await waitFor(() => expect(result.current.selectedAssistantId).toBe('bare:builtin-aelix'));
+        await act(async () => {});
+        expect(result.current.startModelId).toBeNull();
+        expect(result.current.modelSelectionRequired).toBe(true);
+      });
+
+      it.each([
+        ['the helper is silent', 'fixture', null],
+        // The helper gets neither extensions nor the login shell of the user, but the agent does. Its own default
+        // would send the text to another provider than the one that native starts with.
+        ['it ran on the provider of an extension', 'extension', signedIn()],
+        ['its key stands only in the shell profile', 'fixture', { providers: [signedOut()], defaultProvider: null }],
+        [
+          'its key stands only in the shell profile and another one is stored',
+          'fixture',
+          { providers: [signedOut(), { ...signedIn().providers[0], id: 'other' }], defaultProvider: 'other' },
+        ],
+      ])('starts with the model of the last session when %s', async (_case, provider, catalog) => {
+        mockAssistants = [onAelix()];
+        const last = runtimeReporting(`${provider}/two`);
+        last.config_options![0].options = [{ value: `${provider}/one` }, { value: `${provider}/two` }];
+        mockManagedAgents = [last];
+        loadCatalogMock.mockResolvedValue(catalog);
+        const { result } = renderSelection();
+        await waitFor(() => expect(result.current.startModelId).toBe(`${provider}/two`));
+        // The other model of that session can still be picked too.
+        expect(result.current.currentAcpCachedModelInfo?.available_models.map(({ id }) => id)).toEqual(
+          expect.arrayContaining([`${provider}/one`, `${provider}/two`])
+        );
+        expect(result.current.modelSetupRequired).toBe(false);
+      });
+
+      it.each([
+        ['follows a profile, which brings its model', { aelix_profile: { name: 'r', scope: 'user', revision: '1' } }],
+        ['runs on another agent', { agent_id: 'agent-claude' }],
+      ] as [string, Partial<Assistant>][])('names none for an assistant that %s', async (_case, extra) => {
+        mockAssistants = [onAelix({ id: 'other', source: 'user', ...extra })];
+        loadCatalogMock.mockResolvedValue(signedIn());
+        const { result } = renderSelection();
+        await waitFor(() => expect(result.current.selectedAssistantId).toBe('other'));
+        await act(async () => {});
+        expect(result.current.startModelId).toBeNull();
+        expect(result.current.modelSelectionRequired).toBe(false);
+      });
     });
 
     it('never requires a pick for other assistants', async () => {
@@ -360,7 +438,13 @@ describe('useGuidAssistantSelection', () => {
 
     it('still lets the user pick a model, also one configured after the last session', async () => {
       loadCatalogMock.mockResolvedValue({
-        providers: [{ id: 'fixture', name: 'Fixture', models: [{ id: 'new', name: 'New', available: true }] }],
+        providers: [
+          {
+            id: 'fixture',
+            name: 'Fixture',
+            models: ['last', 'other', 'new'].map((id) => ({ id, name: id, available: true })),
+          },
+        ],
       });
       const result = await renderReviewer();
       await waitFor(() =>
