@@ -178,6 +178,12 @@ test('notices of many turns leave room for the chat, and the current one comes f
       const box = element.getBoundingClientRect();
       return box.top >= area.top && box.bottom <= area.bottom;
     });
+  /** The lower edge fades while more follows. */
+  const fade = () =>
+    texts.first().evaluate((element) => {
+      const list = element.closest('[data-testid=running-input-notice]')!.parentElement!;
+      return getComputedStyle(list).maskImage.match(/([\d.]+)px/)?.[1];
+    });
   await expect(texts.first()).toContainText('Turn 7');
   await expect(texts.nth(2)).toContainText('Turn 6');
   expect(await isInside(texts.first())).toBe(true);
@@ -185,8 +191,14 @@ test('notices of many turns leave room for the chat, and the current one comes f
   expect((await texts.nth(1).boundingBox())!.height).toBe(36);
   expect((await texts.nth(3).boundingBox())!.height).toBe(18);
   expect(await isInside(texts.last())).toBe(false);
+  expect(await fade()).toBe('20');
   expect(await hitsCenter(page.getByRole('button', { name: 'acp.runningInput.dismissAll' }))).toBe(true);
   await texts.last().scrollIntoViewIfNeeded();
   expect(await isInside(texts.last())).toBe(true);
+  await expect.poll(fade).toBe('0');
+
+  // Without anything to scroll, nothing fades.
+  await page.setViewportSize({ width: 760, height: 4000 });
+  await expect.poll(fade).toBe('0');
   await page.close();
 });

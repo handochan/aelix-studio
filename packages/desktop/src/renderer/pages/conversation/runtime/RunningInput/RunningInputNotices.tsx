@@ -19,6 +19,7 @@ import {
   windowSampleKey,
 } from './RunningImages';
 import type { RunningImageController } from './useRunningInput';
+import styles from './RunningInputNotices.module.css';
 
 const REASON_KEY = {
   'stale-turn': 'staleTurn',
@@ -141,7 +142,7 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
     <div role='status' aria-live='polite' aria-atomic='false' data-testid='running-input-notices'>
       {(receiptCount > 0 || submission || providerWindow) && (
         <div className='mb-6px box-border max-h-30vh flex flex-col gap-2px rd-8px px-10px py-6px text-12px leading-18px bg-fill-2 text-t-secondary'>
-          <div className='min-h-0 overflow-y-auto flex flex-col gap-2px'>
+          <div className={`${styles.list} min-h-0 overflow-y-auto flex flex-col gap-2px`}>
             {images && submission && (
               <RunningImageSubmissionNotice
                 submission={submission}
