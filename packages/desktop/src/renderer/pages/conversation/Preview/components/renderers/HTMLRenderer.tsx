@@ -419,7 +419,8 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
       }
     }
 
-    const url = EMPTY_PAGE + encodeURIComponent(html);
+    // Encoding only adds to the length, so a page that is too long already is spared that.
+    const url = EMPTY_PAGE + (html.length > MAX_PAGE_URL_LENGTH ? html : encodeURIComponent(html));
     return { webviewSrc: url, writtenPage: url.length > MAX_PAGE_URL_LENGTH ? html : undefined };
   }, [htmlContent, file_path, shouldLoadFromFile]);
 
@@ -797,19 +798,19 @@ function useProjectPage(content: string, file: ProjectFileRef | undefined, isDir
   useEffect(() => {
     if (!file || !projectId) return;
 
-    let cancelled = false;
+    const outdated = new AbortController();
     const timer = setTimeout(
       () => {
-        void embedProjectFiles(content, file, projectId)
+        void embedProjectFiles(content, file, projectId, outdated.signal)
           .catch((): EmbeddedPage => ({ html: content, addresses: NO_ADDRESSES }))
           .then((embedded) => {
-            if (!cancelled) setPage({ ...embedded, fileKey: chatFileRefKey(file) });
+            if (!outdated.signal.aborted) setPage({ ...embedded, fileKey: chatFileRefKey(file) });
           });
       },
       isDirty ? EDIT_PAUSE_MS : 0
     );
     return () => {
-      cancelled = true;
+      outdated.abort();
       clearTimeout(timer);
     };
   }, [content, file, projectId, isDirty]);
