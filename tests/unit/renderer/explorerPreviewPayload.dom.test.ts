@@ -281,6 +281,18 @@ describe('buildExplorerPreviewPayload', () => {
     expect(h.readContent).not.toHaveBeenCalled();
   });
 
+  it('opens ordinary HTML by its project reference, without a path on the disk', async () => {
+    vi.stubGlobal('electronAPI', { analyticsPreview: { classify: vi.fn().mockResolvedValue('ordinary') } });
+    h.getContentMetadata.mockReset().mockResolvedValue(meta(40));
+    h.readContent.mockReset().mockResolvedValue('<link rel="stylesheet" href="style.css">');
+
+    const out = await buildExplorerPreviewPayload('peA', '사이트/첫 페이지.html', 'projectA');
+
+    expect(out).toMatchObject({ contentType: 'html', content: '<link rel="stylesheet" href="style.css">' });
+    expect(out.metadata.fileRef).toEqual({ kind: 'project', pe_id: 'peA', relative_path: '사이트/첫 페이지.html' });
+    expect(out.metadata).not.toHaveProperty('file_path');
+  });
+
   it('keeps the editor size gate for non-Analytics HTML in an ordinary workspace folder', async () => {
     vi.stubGlobal('electronAPI', { analyticsPreview: { classify: vi.fn().mockResolvedValue('ordinary') } });
     h.getContentMetadata.mockReset().mockResolvedValue(meta(TEXT_CEILING + 1));

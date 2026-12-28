@@ -5,10 +5,19 @@
  */
 
 import { ipcBridge } from '@/common';
+import { type ChatFileRef, chatFileRefKey } from '@/common/types/chatFile';
 import { useTypingAnimation } from '@/renderer/hooks/chat/useTypingAnimation';
+import { useCurrentProject } from '@/renderer/pages/conversation/explorer/currentProjectStore';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useScrollSyncTarget } from '../../hooks/useScrollSyncHelpers';
+import { embedProjectFiles, type EmbeddedPage, type ProjectFileRef, restoreAddresses } from './embedProjectFiles';
 import { generateInspectScript } from './htmlInspectScript';
+
+const EMPTY_PAGE = 'data:text/html;charset=utf-8,';
+/** Chromium refuses a longer address and leaves the preview empty. */
+const MAX_PAGE_URL_LENGTH = 2 * 1024 * 1024;
+/** While the user types, a page and its files are put together again only after a pause. */
+const EDIT_PAUSE_MS = 300;
 
 /** 选中元素的数据结构 / Selected element data structure */
 export interface InspectedElement {
@@ -20,6 +29,8 @@ export interface InspectedElement {
 
 interface HTMLRendererProps {
   content: string;
+  /** Finds the page's own files when there is no `file_path`, as for a file from the file list. */
+  fileRef?: ChatFileRef;
   file_path?: string;
   workspace?: string;
   isDirty?: boolean;
@@ -241,15 +252,28 @@ async function inlineRelativeResources(html: string, basePath: string, workspace
   return result;
 }
 
+/** Replace the empty page in a webview. Resolves when the new page has loaded. */
+const writePageScript = (html: string): string => `
+  new Promise((resolve) => {
+    document.open();
+    window.addEventListener('load', () => resolve(), { once: true });
+    document.write(${JSON.stringify(html)});
+    document.close();
+  })
+`;
+
+type HTMLPageProps = Omit<HTMLRendererProps, 'fileRef'> & {
+  /** Whether the content can still be growing, so that additions are typed out. */
+  animated: boolean;
+};
+
 /**
- * HTML 渲染器组件
- * HTML renderer component
- *
  * 在 iframe/webview 中渲染 HTML 内容（自动检测环境）
  * Renders HTML content in iframe/webview (auto-detect environment)
  */
-const HTMLRenderer: React.FC<HTMLRendererProps> = ({
+const HTMLPage: React.FC<HTMLPageProps> = ({
   content,
+  animated,
   file_path,
   workspace,
   isDirty = false,
@@ -310,7 +334,7 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({
   // Typing animation: provide streaming experience when rendering via data URL
   const { displayedContent } = useTypingAnimation({
     content,
-    enabled: !shouldLoadFromFile && !hasRelativeResources,
+    enabled: animated && !shouldLoadFromFile && !hasRelativeResources,
     speed: 40,
   });
 
@@ -366,12 +390,12 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({
   }, [hasRelativeResources, file_path, inlinedHtmlContent, content, displayedContent]);
 
   // 计算 webview 的 src
-  // Calculate webview src
-  const webviewSrc = useMemo(() => {
+  // Calculate webview src, and the page to write when it is too large for an address
+  const { webviewSrc, writtenPage } = useMemo((): { webviewSrc: string; writtenPage?: string } => {
     // 如果有文件路径且内容未被编辑，直接用 file:// URL 加载，避免 data: URL 的 opaque origin 限制
     // If file path exists and content is clean, load via file:// to avoid data: URL opaque origin limits
     if (shouldLoadFromFile && file_path) {
-      return `file://${file_path}`;
+      return { webviewSrc: `file://${file_path}` };
     }
 
     // 否则使用 data URL（适用于动态生成的 HTML 或没有外部资源的情况）
@@ -395,8 +419,8 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({
       }
     }
 
-    const encoded = encodeURIComponent(html);
-    return `data:text/html;charset=utf-8,${encoded}`;
+    const url = EMPTY_PAGE + encodeURIComponent(html);
+    return { webviewSrc: url, writtenPage: url.length > MAX_PAGE_URL_LENGTH ? html : undefined };
   }, [htmlContent, file_path, shouldLoadFromFile]);
 
   const webviewSourceKind: HtmlPreviewSourceKind = shouldLoadFromFile ? 'file' : 'data';
@@ -429,6 +453,24 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({
   useEffect(() => {
     webviewLoadedRef.current = false;
   }, [webviewSrc]);
+
+  // A page too large for an address is written into an empty one. Only then does it count as
+  // loaded, because the scripts injected on load would be lost with the empty page. This has
+  // to stay above every other `did-finish-load` listener to hold that event back from them.
+  useEffect(() => {
+    const webview = webviewRef.current;
+    if (!webview || writtenPage === undefined) return;
+
+    const writePage = (event: Event) => {
+      event.stopImmediatePropagation();
+      webview
+        .executeJavaScript(writePageScript(writtenPage))
+        .then(() => webview.dispatchEvent(new Event('did-finish-load')))
+        .catch(() => logHtmlPreview('error', 'html_preview_write_failed', { contentLength: writtenPage.length }));
+    };
+    webview.addEventListener('did-finish-load', writePage, { once: true });
+    return () => webview.removeEventListener('did-finish-load', writePage);
+  }, [webviewSrc, writtenPage]);
 
   // 监听 webview 加载完成
   // 依赖 webviewSrc 确保 webview 重新挂载时重新添加监听器
@@ -714,7 +756,7 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({
           <webview
             key={webviewSrc}
             ref={webviewRef}
-            src={webviewSrc}
+            src={writtenPage === undefined ? webviewSrc : EMPTY_PAGE}
             className='w-full border-0'
             style={{
               display: 'inline-flex',
@@ -743,6 +785,63 @@ const HTMLRenderer: React.FC<HTMLRendererProps> = ({
       )}
     </div>
   );
+};
+
+const NO_ADDRESSES: EmbeddedPage['addresses'] = new Map();
+
+/** The page together with its project files, or undefined until they have been read. */
+function useProjectPage(content: string, file: ProjectFileRef | undefined, isDirty: boolean): EmbeddedPage | undefined {
+  const projectId = useCurrentProject();
+  const [page, setPage] = useState<EmbeddedPage & { fileKey: string }>();
+
+  useEffect(() => {
+    if (!file || !projectId) return;
+
+    let cancelled = false;
+    const timer = setTimeout(
+      () => {
+        void embedProjectFiles(content, file, projectId)
+          .catch((): EmbeddedPage => ({ html: content, addresses: NO_ADDRESSES }))
+          .then((embedded) => {
+            if (!cancelled) setPage({ ...embedded, fileKey: chatFileRefKey(file) });
+          });
+      },
+      isDirty ? EDIT_PAUSE_MS : 0
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [content, file, projectId, isDirty]);
+
+  if (file && page?.fileKey === chatFileRefKey(file)) return page;
+  return file && projectId ? undefined : { html: content, addresses: NO_ADDRESSES };
+}
+
+/**
+ * HTML 渲染器组件
+ * HTML renderer component
+ *
+ * A page with a `file_path` finds its files from there. A page from the file list has none
+ * and gets them through its project reference before it is shown, so its scripts run once
+ * and with everything in place.
+ */
+const HTMLRenderer: React.FC<HTMLRendererProps> = ({ fileRef, onElementSelected, ...props }) => {
+  const projectFile = !props.file_path && fileRef?.kind === 'project' ? fileRef : undefined;
+  const page = useProjectPage(props.content, projectFile, props.isDirty ?? false);
+
+  // A selected element goes into the chat, where it has to read as in the source.
+  const addresses = page?.addresses ?? NO_ADDRESSES;
+  const handleElementSelected = useMemo(
+    () =>
+      onElementSelected &&
+      ((element: InspectedElement) =>
+        onElementSelected({ ...element, html: restoreAddresses(element.html, addresses) })),
+    [onElementSelected, addresses]
+  );
+
+  if (!page) return <div className='h-full w-full' />;
+  return <HTMLPage {...props} content={page.html} animated={!projectFile} onElementSelected={handleElementSelected} />;
 };
 
 export default HTMLRenderer;
