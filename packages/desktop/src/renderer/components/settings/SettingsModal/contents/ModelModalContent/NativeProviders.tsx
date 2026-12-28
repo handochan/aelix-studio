@@ -17,6 +17,7 @@ import { emitter } from '@/renderer/utils/emitter';
 import { mutate } from 'swr';
 import { ensureConversationRuntime } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { getAelixStartErrorMessage } from './aelixStartError';
+import { matchesOption } from './optionSearch';
 
 /** Reuses Provider settings while keeping native credentials outside Aion's Provider DB. */
 export default function NativeProviders({
@@ -234,6 +235,7 @@ export default function NativeProviders({
             onChange={(id: string) => setChoice({ provider: id, picked: '' })}
             options={catalog.providers.map((item) => ({ value: item.id, label: item.name }))}
             showSearch
+            filterOption={matchesOption}
           />
           <Typography.Text>
             {t('settings.nativeAuth.status', {
@@ -366,6 +368,7 @@ export default function NativeProviders({
             onChange={(id: string) => setChoice({ provider, picked: id })}
             options={(selected?.models ?? []).map((item) => ({ value: item.id, label: item.name }))}
             showSearch
+            filterOption={matchesOption}
           />
           <Typography.Text type='secondary'>
             {selected?.models.find((item) => item.id === model)?.endpoint}
