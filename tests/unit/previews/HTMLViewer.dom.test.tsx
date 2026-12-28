@@ -303,6 +303,17 @@ describe('HTMLRenderer for a page from the file list', () => {
     return shownIn(container)!;
   };
 
+  /** The script that writes a page which is too large for an address. */
+  const writingOf = async (html: string): Promise<string> => {
+    const { container } = render(<HTMLRenderer content={html} fileRef={pageFile()} />);
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    const webview = container.querySelector('webview')!;
+    const executeJavaScript = vi.fn((_script: string) => Promise.resolve());
+    Object.defineProperty(webview, 'executeJavaScript', { value: executeJavaScript });
+    webview.dispatchEvent(new Event('did-finish-load'));
+    return executeJavaScript.mock.calls[0][0];
+  };
+
   beforeEach(() => {
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: {} });
     setCurrentProject('projectA');
@@ -431,6 +442,91 @@ describe('HTMLRenderer for a page from the file list', () => {
     expect(load(addressIn(page.querySelector('p')?.getAttribute('style')))).toBe('sky');
   });
 
+  it('starts from the base address that the page declares', async () => {
+    files = { 'site/style.css': 'wrong', 'site/assets/style.css': 'right', 'site/assets/img/a.png': 'picture' };
+    const page = await show(
+      '<base href="assets/"><link rel="stylesheet" href="style.css"><p style="background: url(img/a.png)">',
+      'site/index.html'
+    );
+
+    expect(load(page.querySelector('link')?.getAttribute('href'))).toBe('right');
+    expect(page.querySelector('p')?.getAttribute('style')).toContain('data:image/png');
+  });
+
+  it.each(['https://example.com/', '/', '../../'])('uses no project files for a page based on %s', async (base) => {
+    files = { 'style.css': 'wrong', 'site/style.css': 'wrong' };
+    const html = `<base href="${base}"><link rel="stylesheet" href="style.css">`;
+    const page = await show(html, 'site/index.html');
+
+    expect(page.querySelector('link')?.getAttribute('href')).toBe('style.css');
+    expect(host.readContent).not.toHaveBeenCalled();
+  });
+
+  it('lets a page with a content policy use its own files', async () => {
+    files = { 'style.css': 'p {}' };
+    const page = await show(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' https:"><link rel="stylesheet" href="style.css" integrity="sha256-x">`
+    );
+
+    expect(page.querySelector('meta')?.getAttribute('content')).toBe(
+      "default-src 'none'; style-src 'self' data:; img-src 'self' data: https:"
+    );
+    expect(page.querySelector('link')?.hasAttribute('integrity')).toBe(false);
+  });
+
+  it('reads and encodes no further than the depth limit of a long chain of styles', async () => {
+    const sheets = Array.from({ length: 150 }, (_, i) => [`${i}.css`, `@import "${i + 1}.css"; .level-${i} {}`]);
+    files = Object.fromEntries(sheets);
+    const page = await show('<link rel="stylesheet" href="0.css">');
+
+    let levels = 0;
+    let css = load(page.querySelector('link')?.getAttribute('href'));
+    for (; css.includes('data:text/css'); levels++) css = load(/url\("(.*?)"\)/.exec(css)?.[1]);
+    expect(css).toBe('@import "9.css"; .level-8 {}');
+    expect(levels).toBe(8);
+    expect(requested()).toHaveLength(9);
+  });
+
+  it('stays small when many styles all import each other', async () => {
+    const all = Array.from({ length: 40 }, (_, i) => `@import "${i}.css";`).join('');
+    files = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${i}.css`, `${all} .own-${i} {}`]));
+    const written = await writingOf('<link rel="stylesheet" href="0.css"><h1>Page</h1>');
+
+    expect(written).toContain('.own-0%20%7B%7D');
+    expect(written.length).toBeLessThan(64 * 1024 * 1024);
+    expect(requested()).toHaveLength(40);
+  });
+
+  it('counts a picture every time the page shows it', async () => {
+    files = { 'a.png': 'photo', 'style.css': 'p {}' };
+    host.readContent.mockImplementation(async ({ file, encoding }: Request) =>
+      encoding === 'utf8' ? files[file.relative_path] : `data:image/png;base64,${'A'.repeat(20 * 1024 * 1024)}`
+    );
+    const written = await writingOf(`${'<img src="a.png">'.repeat(9)}<link rel="stylesheet" href="style.css">`);
+
+    expect(written.split('data:image/png').length - 1).toBe(3);
+    expect(written.split('src=\\"a.png').length - 1).toBe(6);
+    expect(written).toContain('data:text/css');
+  });
+
+  it('asks for a few files at a time and for a limited number', async () => {
+    const names = Array.from({ length: 1200 }, (_, i) => `${i}.png`);
+    files = Object.fromEntries(names.map((name) => [name, name]));
+    let open = 0;
+    let most = 0;
+    const resolve = host.resolveRef.getMockImplementation()!;
+    host.resolveRef.mockImplementation(async (request) => {
+      most = Math.max(most, ++open);
+      await new Promise((done) => setTimeout(done, 0));
+      open--;
+      return resolve(request);
+    });
+    const page = await show(names.map((name) => `<img src="${name}">`).join(''));
+
+    expect(most).toBeLessThanOrEqual(4);
+    expect(page.querySelectorAll('img[src^="data:"]')).toHaveLength(1000);
+  });
+
   it('comes to an end when styles import each other', async () => {
     files = { 'a.css': '@import "b.css"; p { color: red }', 'b.css': '@import url(a.css);' };
     const page = await show('<link rel="stylesheet" href="a.css">');
@@ -441,12 +537,12 @@ describe('HTMLRenderer for a page from the file list', () => {
   it('uses the plain picture instead of alternatives the page could not load', async () => {
     files = { 'a.png': 'plain' };
     const page = await show(
-      '<picture><source srcset="wide.webp 2x"><img src="a.png" srcset="a.png 1x, a@2x.png 2x"></picture>'
+      '<picture><source srcset="wide.webp 2x"><img src="a.png" srcset="a.png 1x, a@2x.png 2x"></picture><img srcset="a.png 1x">'
     );
 
     expect(page.querySelector('source')).toBeNull();
-    expect(page.querySelector('img')?.hasAttribute('srcset')).toBe(false);
-    expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('plain');
+    expect(page.querySelector('img[srcset]')).toBeNull();
+    expect([...page.querySelectorAll('img')].map((img) => load(img.getAttribute('src')))).toEqual(['plain', 'plain']);
   });
 
   it('still shows the page when one of its files is missing', async () => {
@@ -480,6 +576,42 @@ describe('HTMLRenderer for a page from the file list', () => {
     expect(shownIn(container)).toBeUndefined();
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(shownIn(container)?.querySelector('h1')?.textContent).toBe('Page');
+  });
+
+  it('shows what it has when the time is up, and asks for nothing more', async () => {
+    vi.useFakeTimers();
+    files = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`${i}.png`, 'picture']));
+    const read = host.readContent.getMockImplementation()!;
+    host.readContent.mockImplementation(async (request: Request) => {
+      await new Promise((done) => setTimeout(done, 3_000));
+      return read(request);
+    });
+    const { container } = render(
+      <HTMLRenderer
+        content={Object.keys(files)
+          .map((name) => `<img src="${name}">`)
+          .join('')}
+        fileRef={pageFile()}
+      />
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10_100));
+    expect(shownIn(container)?.querySelectorAll('img[src^="data:"]')).toHaveLength(12);
+
+    const { length } = host.resolveRef.mock.calls;
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(host.resolveRef.mock.calls).toHaveLength(length);
+  });
+
+  it('stops reading for a page that is no longer shown', async () => {
+    files = { 'a.css': '@import "b.css";', 'b.css': 'p {}' };
+    let answer!: (css: string) => void;
+    host.readContent.mockReturnValueOnce(new Promise<string>((resolve) => (answer = resolve)));
+    const { unmount } = render(<HTMLRenderer content='<link rel="stylesheet" href="a.css">' fileRef={pageFile()} />);
+    await waitFor(() => expect(host.readContent).toHaveBeenCalledOnce());
+
+    unmount();
+    await act(async () => answer(files['a.css']));
+    expect(requested()).toEqual(['a.css']);
   });
 
   it('leaves a page that needs no other file exactly as it is', async () => {
