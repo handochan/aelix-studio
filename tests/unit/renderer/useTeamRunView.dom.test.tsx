@@ -429,6 +429,32 @@ describe('useTeamRunView', () => {
     }
   });
 
+  it('does_not_ask_again_and_again_while_work_waits_at_a_member_that_could_not_start', async () => {
+    const failed = slotWork('worker', { state: 'blocked', blocked_reason: 'runtime_failed' });
+    const { unmount } = renderHook(() => useTeamRunView('team-1'));
+    await waitFor(() => expect(teamEventMocks.invoke.getRunState).toHaveBeenCalledTimes(1));
+    const slotWorkChanged = teamEventMocks.handlers.slotWorkChanged as (event: ITeamSlotWorkChangedEvent) => void;
+    teamEventMocks.invoke.getRunState.mockResolvedValue({
+      session_generation: 'generation-1',
+      active_run: null,
+      slot_work: [failed],
+    });
+    vi.useFakeTimers();
+
+    try {
+      act(() => slotWorkChanged({ team_id: 'team-1', slot_work: failed }));
+      const second = () => act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+      await second();
+      await second();
+      await second();
+
+      expect(teamEventMocks.invoke.getRunState).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('reconciles_orphaned_teammate_work_when_the_final_idle_event_is_missed', async () => {
     const { result, unmount } = renderHook(() => useTeamRunView('team-1'));
     await waitFor(() => expect(teamEventMocks.invoke.getRunState).toHaveBeenCalled());

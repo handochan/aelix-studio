@@ -95,6 +95,8 @@ const hasOrphanedProcessingWork = (state: TeamRunViewState): boolean => {
     (work) =>
       work &&
       work.state !== 'paused' &&
+      // The Host keeps background work at a member that could not start. It moves only after a retry by hand.
+      work.blocked_reason !== 'runtime_failed' &&
       (work.state === 'queued' ||
         work.state === 'starting' ||
         work.state === 'running' ||

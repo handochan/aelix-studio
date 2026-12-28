@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Message } from '@arco-design/web-react';
+import { ipcBridge } from '@/common';
 import { BackendHttpError } from '@/common/adapter/httpBridge';
 import AionrsSendBox from '@/renderer/pages/conversation/platforms/aionrs/AionrsSendBox';
 import type { AionrsModelSelection } from '@/renderer/pages/conversation/platforms/aionrs/useAionrsModelSelection';
@@ -27,6 +28,7 @@ const {
   draftMutateMock,
   draftContentRef,
   runtimeViewIsProcessingRef,
+  slashCommandOptions,
 } = vi.hoisted(() => ({
   ensureConversationRuntimeMock: vi.fn().mockResolvedValue({ recovered: false, config_options: [], runtime: null }),
   sendMessageInvokeMock: vi.fn().mockResolvedValue(undefined),
@@ -45,6 +47,7 @@ const {
   draftMutateMock: vi.fn(),
   draftContentRef: { current: '' },
   runtimeViewIsProcessingRef: { current: false },
+  slashCommandOptions: { current: {} as { agentStatus?: string | null; prepareRuntime?: () => Promise<void> } },
 }));
 
 vi.mock('@/common', () => ({
@@ -185,7 +188,10 @@ vi.mock('@/renderer/hooks/chat/useSendBoxFiles', () => ({
   createSetUploadFile: () => vi.fn(),
 }));
 vi.mock('@/renderer/hooks/chat/useSlashCommands', () => ({
-  useSlashCommands: () => [],
+  useSlashCommands: (_conversationId: string, options: typeof slashCommandOptions.current) => {
+    slashCommandOptions.current = options;
+    return [];
+  },
 }));
 vi.mock('@/renderer/hooks/file/useOpenFileSelector', () => ({
   useOpenFileSelector: () => ({
@@ -410,6 +416,118 @@ describe('AionrsSendBox', () => {
     });
 
     expect(warmupSession).not.toHaveBeenCalled();
+  });
+
+  // As the Host behaves: each start of the session tries a failed member again, and tells every step of it.
+  it('starts the team session once, although each start changes the status of a member that fails', async () => {
+    const ensureSession = vi.mocked(ipcBridge.team.ensureSession.invoke);
+    let tell: ((conversationIds: string[]) => void) | undefined;
+    ensureSession.mockImplementation(async () => {
+      if (ensureSession.mock.calls.length > 20) return;
+      tell?.(['conv-1']);
+      await Promise.resolve();
+      tell?.([]);
+    });
+    const Team = () => {
+      const [starting, setStarting] = React.useState<string[]>([]);
+      tell = setStarting;
+      return (
+        <TeamPermissionProvider
+          team_id='mixed-team'
+          isLeaderAgent={false}
+          leaderConversationId='leader'
+          allConversationIds={['leader', 'conv-1']}
+          runtimeStartingConversationIds={new Set(starting)}
+        >
+          <AionrsSendBox conversation_id='conv-1' modelSelection={modelSelection} />
+        </TeamPermissionProvider>
+      );
+    };
+    render(<Team />);
+    await waitFor(() => expect(ensureSession).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(ensureSession).toHaveBeenCalledTimes(1);
+    ensureSession.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('reads the commands of a member again when it was started by hand, and starts nothing for that', async () => {
+    const ensureSession = vi.mocked(ipcBridge.team.ensureSession.invoke);
+    ensureSession.mockClear().mockRejectedValue(new Error('a member failed'));
+    // As in the real hook, there is a new function to read the options with every new port for them.
+    const reads = new Map<unknown, () => Promise<null>>();
+    useAcpConfigOptionsMock.mockImplementation(({ configOptionsPort }: { configOptionsPort?: unknown }) => {
+      if (!reads.has(configOptionsPort)) reads.set(configOptionsPort, vi.fn().mockResolvedValue(null));
+      return { setStatus: { state: 'idle' }, mode: null, thoughtLevel: null, reload: reads.get(configOptionsPort) };
+    });
+    const view = (starting: string[]) => (
+      <TeamPermissionProvider
+        team_id='mixed-team'
+        isLeaderAgent={false}
+        leaderConversationId='leader'
+        allConversationIds={['leader', 'conv-1']}
+        runtimeStartingConversationIds={new Set(starting)}
+      >
+        <AionrsSendBox conversation_id='conv-1' modelSelection={modelSelection} />
+      </TeamPermissionProvider>
+    );
+    const { rerender } = render(view([]));
+    await waitFor(() => expect(Message.error).toHaveBeenCalled());
+    const afterFailure = slashCommandOptions.current.prepareRuntime;
+
+    // "Retry" starts the member past this text box, which only sees that it is starting and then started.
+    await act(async () => rerender(view(['conv-1'])));
+    await act(async () => rerender(view([])));
+
+    const { agentStatus, prepareRuntime } = slashCommandOptions.current;
+    expect(agentStatus).toBe('starting');
+    expect(prepareRuntime).not.toBe(afterFailure);
+    await prepareRuntime?.();
+    expect([...reads.values()].at(-1)).toHaveBeenCalledTimes(1);
+    expect(ensureSession).toHaveBeenCalledTimes(1);
+    ensureSession.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('reads the commands of a member again when the session has started, also if no status of it was seen', async () => {
+    let started: () => void = () => {};
+    const warmupSession = vi.fn(() => new Promise<void>((resolve) => (started = resolve)));
+    useTeamPermissionMock.mockReturnValue({
+      isTeamMode: true,
+      isLeaderAgent: false,
+      leaderConversationId: 'leader',
+      allConversationIds: ['leader', 'conv-1'],
+      propagateMode: vi.fn(),
+      warmupSession,
+    });
+    render(<AionrsSendBox conversation_id='conv-1' modelSelection={modelSelection} />);
+    expect(slashCommandOptions.current.agentStatus).toBe('starting');
+
+    await act(async () => started());
+    expect(slashCommandOptions.current.agentStatus).toBe('active');
+    expect(warmupSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the options of a member again only when other members are starting', async () => {
+    const view = (starting: string[]) => (
+      <TeamPermissionProvider
+        team_id='mixed-team'
+        isLeaderAgent={false}
+        leaderConversationId='leader'
+        allConversationIds={['leader', 'conv-1']}
+        runtimeStartingConversationIds={new Set(starting)}
+      >
+        <AionrsSendBox conversation_id='conv-1' modelSelection={modelSelection} />
+      </TeamPermissionProvider>
+    );
+    const port = () => useAcpConfigOptionsMock.mock.lastCall?.[0].configOptionsPort;
+    const { rerender } = render(view(['conv-1']));
+    const first = port();
+    await act(async () => rerender(view(['conv-1'])));
+    expect(port()).toBe(first);
+    await act(async () => rerender(view([])));
+    expect(port()).not.toBe(first);
   });
 
   it('still warms up team session before sending', async () => {
