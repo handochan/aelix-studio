@@ -145,7 +145,6 @@
     "mermaid": "^11.13.0",
     "monaco-editor": "0.55.1",
     "multer": "^2.1.1",
-    "officeparser": "^5.2.2",
     "openai": "^5.12.2",
     "postcss": "^8.5.8",
     "pptx2json": "^0.0.10",
