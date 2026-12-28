@@ -41,21 +41,21 @@
     "renamePlaceholder": "새 이름을 입력하세요",
     "renameSuccess": "이름이 변경되었습니다",
     "renameFailed": "이름 변경에 실패했습니다",
-    "batchManage": "Batch Manage",
-    "batchModeExit": "Exit Batch Mode",
-    "selectAll": "Select All",
-    "selectedCount": "{{count}} selected",
+    "batchManage": "일괄 관리",
+    "batchModeExit": "일괄 관리 끝내기",
+    "selectAll": "모두 선택",
+    "selectedCount": "{{count}}개 선택됨",
     "batchExport": "Batch Export",
     "batchExportConfirm": "Export {{count}} selected topics?",
-    "batchDelete": "Batch Delete",
-    "batchDeleteConfirm": "Delete {{count}} selected topics?",
-    "batchDeleteConfirm_one": "Delete {{count}} selected topics?",
-    "batchDeleteConfirm_other": "Delete {{count}} selected topics?",
-    "batchDeleteSuccess": "{{count}} topics deleted",
-    "batchDeleteSuccess_one": "{{count}} topics deleted",
-    "batchDeleteSuccess_other": "{{count}} topics deleted",
-    "batchNoSelection": "Please select topics first",
-    "export": "Export",
+    "batchDelete": "일괄 삭제",
+    "batchDeleteConfirm": "선택한 대화 {{count}}개를 삭제할까요?",
+    "batchDeleteConfirm_one": "선택한 대화 {{count}}개를 삭제할까요?",
+    "batchDeleteConfirm_other": "선택한 대화 {{count}}개를 삭제할까요?",
+    "batchDeleteSuccess": "대화 {{count}}개를 삭제했습니다",
+    "batchDeleteSuccess_one": "대화 {{count}}개를 삭제했습니다",
+    "batchDeleteSuccess_other": "대화 {{count}}개를 삭제했습니다",
+    "batchNoSelection": "먼저 대화를 선택하세요",
+    "export": "내보내기",
     "exportDialogTitle": "Export Topics",
     "exportDialogSingleDescription": "Export current topic conversation records (JSON + Markdown) and project files into a ZIP package.",
     "exportDialogBatchDescription": "Export {{count}} selected topics' conversation records (JSON + Markdown) and project files into one ZIP package.",
@@ -66,13 +66,13 @@
     "exportSuccess": "Export succeeded",
     "exportCanceled": "Export canceled",
     "exportFailed": "Export failed",
-    "pin": "Pin",
-    "unpin": "Unpin",
+    "pin": "고정",
+    "unpin": "고정 해제",
     "markAsUnread": "읽지 않음으로 표시",
     "markAsRead": "읽음으로 표시",
     "pinned": "Pinned",
-    "pinFailed": "Pin operation failed",
-    "pinnedSection": "Pinned",
+    "pinFailed": "고정 상태를 바꾸지 못했습니다",
+    "pinnedSection": "고정됨",
     "deleteSuccess": "삭제되었습니다",
     "deleteFailed": "삭제에 실패했습니다",
     "projectsSection": "프로젝트",
@@ -85,13 +85,13 @@
     "archive": "보관",
     "archiveSuccess": "보관됨",
     "archiveFailed": "보관 실패",
-    "batchArchive": "Batch archive",
-    "batchArchiveConfirm": "Archive {{count}} selected topics? You can restore or delete them from Archived in Settings.",
-    "batchArchiveSuccess": "Archived {{count}} topics",
-    "archiveProject": "Archive project",
-    "archiveProjectTitle": "Archive project",
-    "archiveProjectConfirm": "Archive project \"{{name}}\"? Its {{count}} conversation(s) will be archived too. You can restore or delete them from Archived in Settings.",
-    "archiving": "Archiving...",
+    "batchArchive": "일괄 보관",
+    "batchArchiveConfirm": "선택한 대화 {{count}}개를 보관할까요? 설정 → 보관된 대화에서 복원하거나 삭제할 수 있습니다.",
+    "batchArchiveSuccess": "대화 {{count}}개를 보관했습니다",
+    "archiveProject": "프로젝트 보관",
+    "archiveProjectTitle": "프로젝트 보관",
+    "archiveProjectConfirm": "\"{{name}}\" 프로젝트를 보관할까요? 이 프로젝트의 대화 {{count}}개도 함께 보관됩니다. 설정 → 보관된 대화에서 복원하거나 삭제할 수 있습니다.",
+    "archiving": "보관 중...",
     "cliSessions": {
       "title": "Aelix CLI 세션",
       "untitled": "제목 없는 세션",
@@ -128,9 +128,9 @@
       "WORKSPACE_PATH_UNAVAILABLE": "선택한 작업공간 경로를 사용할 수 없습니다. 작업공간 경로 \"{{workspacePath}}\" 가 실제로 존재하고 접근 가능한지 확인하세요."
     },
     "codes": {
-      "TEAM_ASSISTANT_ID_REQUIRED": "Please select an assistant before creating the team.",
-      "TEAM_ASSISTANT_NOT_FOUND": "Assistant {{assistantId}} is no longer available. Refresh the assistant list and choose another one.",
-      "TEAM_ASSISTANT_FIELD_UNSUPPORTED": "Use assistant_id instead of {{field}}."
+      "TEAM_ASSISTANT_ID_REQUIRED": "팀을 만들기 전에 어시스턴트를 선택하세요.",
+      "TEAM_ASSISTANT_NOT_FOUND": "{{assistantId}} 어시스턴트를 더 이상 사용할 수 없습니다. 어시스턴트 목록을 새로고침한 뒤 다른 어시스턴트를 선택하세요.",
+      "TEAM_ASSISTANT_FIELD_UNSUPPORTED": "{{field}} 대신 assistant_id를 사용하세요."
     }
   },
   "agentError": {
@@ -336,36 +336,36 @@
         "body": "앱이 상위 오류를 받았지만 에이전트, 제공자, 네트워크 또는 로컬 환경 중 어디에서 발생했는지 판단할 수 없었습니다."
       },
       "MCP_HTTP_RESPONSE_READ_FAILED": {
-        "title": "Failed to read the team helper response",
-        "body": "Aelix Studio could not read the local team helper response. Retry once, and if it keeps happening, restart the app."
+        "title": "Team 도우미의 응답을 읽지 못했습니다",
+        "body": "Aelix Studio가 로컬 Team 도우미의 응답을 읽지 못했습니다. 한 번 다시 시도하고, 반복되면 앱을 재시작하세요."
       },
       "MCP_TOOL_REMOTE_ERROR": {
-        "title": "The local team helper rejected the request",
-        "body": "The local team helper returned an error while processing this request. Review the details below and retry after adjusting the team action."
+        "title": "로컬 Team 도우미가 요청을 거부했습니다",
+        "body": "로컬 Team 도우미가 이 요청을 처리하다가 오류를 반환했습니다. 아래 상세 정보를 확인하고 Team 작업을 조정한 뒤 다시 시도하세요."
       },
       "MCP_TOOL_RESPONSE_UNEXPECTED": {
-        "title": "The team helper returned an unexpected response",
-        "body": "Aelix Studio received an unexpected response from the local team helper. Retry once, and report it if the problem persists."
+        "title": "Team 도우미가 예상하지 못한 응답을 보냈습니다",
+        "body": "Aelix Studio가 로컬 Team 도우미에게서 예상하지 못한 응답을 받았습니다. 한 번 다시 시도하고, 문제가 계속되면 알려 주세요."
       },
       "MCP_TCP_READ_FAILED": {
-        "title": "Failed to read from the local team helper",
-        "body": "Aelix Studio could not read the local team helper TCP response. Retry once, and restart the app if it keeps failing."
+        "title": "로컬 Team 도우미에서 응답을 읽지 못했습니다",
+        "body": "Aelix Studio가 로컬 Team 도우미의 TCP 응답을 읽지 못했습니다. 한 번 다시 시도하고, 계속 실패하면 앱을 재시작하세요."
       },
       "TEAM_SERVICE_UNAVAILABLE": {
-        "title": "Team service is not ready yet",
-        "body": "The local team session is still starting or has been interrupted. Wait a moment and retry."
+        "title": "Team 서비스가 아직 준비되지 않았습니다",
+        "body": "로컬 팀 세션이 아직 시작 중이거나 중단되었습니다. 잠시 기다린 뒤 다시 시도하세요."
       },
       "TEAM_ASSISTANT_ID_REQUIRED": {
-        "title": "A teammate assistant must be selected",
-        "body": "Choose a real assistant from the available assistant catalog before creating or spawning a teammate."
+        "title": "팀원으로 쓸 어시스턴트를 선택해야 합니다",
+        "body": "팀원을 만들거나 시작하기 전에 사용 가능한 어시스턴트 목록에 있는 어시스턴트를 선택하세요."
       },
       "TEAM_ASSISTANT_NOT_FOUND": {
-        "title": "The selected assistant is no longer available",
-        "body": "Refresh the assistant catalog, then choose another assistant for this teammate."
+        "title": "선택한 어시스턴트를 더 이상 사용할 수 없습니다",
+        "body": "어시스턴트 목록을 새로고침한 뒤 이 팀원에게 쓸 다른 어시스턴트를 선택하세요."
       },
       "TEAM_ASSISTANT_FIELD_UNSUPPORTED": {
-        "title": "The request used a legacy team identity field",
-        "body": "This team action must use assistant_id instead of legacy backend or agent fields."
+        "title": "요청에 더 이상 쓰지 않는 팀 식별 필드가 있습니다",
+        "body": "이 Team 작업에는 예전 backend나 agent 필드 대신 assistant_id를 써야 합니다."
       },
       "USER_AGENT_PROMPT_OUTCOME_UNKNOWN": {
         "title": "메시지 실행 결과를 확인할 수 없습니다",
@@ -616,7 +616,7 @@
     "actionMode": "Choose send action",
     "midturnBlockedSendHint": "에이전트가 아직 작업 중이라 메시지를 바로 보낼 수 없습니다. Draft box에 추가해 두었다가 나중에 보내세요.",
     "approvalBlocked": "승인 요청이 답을 기다리고 있습니다. 먼저 답하거나, 이 메시지를 Draft box에 추가하세요.",
-    "addToQueueBusyHint": "Save to Draft box and send it later."
+    "addToQueueBusyHint": "Draft box에 추가해 두었다가 나중에 보냅니다."
   },
   "contextUsage": {
     "contextUsed": "사용된 컨텍스트",
@@ -721,15 +721,15 @@
   },
   "notFound": "대화를 찾을 수 없거나 삭제되었습니다",
   "explorer": {
-    "addFolder": "Add folder to project",
+    "addFolder": "프로젝트에 폴더 추가",
     "refreshFiles": "파일 새로 고침",
     "refreshChanges": "변경 새로 고침",
     "collapseAll": "모두 접기",
-    "removeFolder": "Remove from project",
-    "attachDuplicate": "This folder is already in the project",
-    "attachOverlap": "This folder overlaps a folder already in the project",
-    "attachFailed": "Couldn't add the folder",
-    "removeFailed": "Couldn't remove the folder",
+    "removeFolder": "프로젝트에서 제거",
+    "attachDuplicate": "이미 프로젝트에 있는 폴더입니다",
+    "attachOverlap": "프로젝트에 이미 있는 폴더와 겹칩니다",
+    "attachFailed": "폴더를 추가하지 못했습니다",
+    "removeFailed": "폴더를 제거하지 못했습니다",
     "contextMenu": {
       "rename": "이름 바꾸기",
       "addToChat": "채팅에 추가",
