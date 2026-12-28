@@ -61,6 +61,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   after ten minutes.
 - **Delegated agents keep working when you open another conversation.** They end when you quit Studio or
   reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
+- **Chat once before you schedule a task or connect a chat service.** A scheduled task and a channel such as
+  Telegram can use Aelix or an assistant on Aelix only after you had one conversation with it in the app.
+  Then Studio knows its model.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
   member, and it goes on. The tool does not run any more, even if you allow it then.
 - **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** An MCP
