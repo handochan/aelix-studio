@@ -41,6 +41,9 @@ DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 600
 # 420s before its capture was evaluated (Studio #179). What the audit accepts is unchanged.
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 660
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
+# 30s more than the budget of providerSmoke.py, which gives the Intel Mac runner longer.
+PROVIDER_CAPTURE_TIMEOUT = 480
+DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT = 660
 # This limit stops only node, which would leave the app open. So the check ends itself earlier: after at most 120
 # seconds for the launch, 300 for the check, 30 for the screenshot of a failure and 40 for closing the app.
 SESSION_HOLDER_TIMEOUT = 540
@@ -715,7 +718,9 @@ def main(args):
             environment['PATH'] = os.environ['PATH']
             audits.run('provider', [str(venv_path(runtime, 'native')), '-B', str(Path(__file__).parents[1] / 'providerSmoke.py'),
                        '--runtime', str(runtime), '--helper-runtime', str(payload)],
-                       required=(core, installed_python), env=environment, timeout=480, defer_failure=True)
+                       required=(core, installed_python), env=environment, defer_failure=True,
+                       timeout=(DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT if target == 'darwin-x64'
+                                else PROVIDER_CAPTURE_TIMEOUT))
             permission_output = output.parent / 'permission/qualification.json'
             permission_output.parent.mkdir(parents=True, exist_ok=True)
             permission_command = [str(venv_path(runtime, 'native')), '-B', str(Path(__file__).parents[1] / 'host-release/smoke.py'),

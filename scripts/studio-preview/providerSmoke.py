@@ -22,6 +22,7 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from localHome import environment_roots, guard_studio_home, isolated_environment
+from prepare import host_target
 FORK_PARENT = 'SYNTHETIC_HEAD_FORK_PARENT'
 FORK_CHILD = 'SYNTHETIC_HEAD_FORK_CHILD'
 FORK_RESTART = 'SYNTHETIC_HEAD_FORK_RESTART'
@@ -50,11 +51,25 @@ def phase_timeout(deadline, limit):
     return min(limit, max(0, deadline - time.monotonic()))
 
 
-def provider_host_timeout(deadline):
+def qualification_budget(target=None):
+    """Seconds for all phases. packaging/acceptance.py stops the whole qualification 30s later."""
+    return 630 if (target or host_target()) == 'darwin-x64' else 450
+
+
+def provider_host_timeout(deadline, target=None):
     """Bound the desktop and LAN flow within the shared deadline."""
-    # Before the flow also delegated to a subagent, passing runs took up to 225s on
-    # the Intel Mac runner (#107) and 204s on Linux, where the audit slows every process.
-    return phase_timeout(deadline, 300)
+    # With the delegation and the Team, passing runs took 238s on the Intel Mac runner and 228s on Linux, where the
+    # audit slows every process (PR Checks 52311863978). A slower Intel Mac reached the old limit of 300s for all
+    # (52325584347). The shared budget of Linux belongs to its audit and stays.
+    return phase_timeout(deadline, 480 if (target or host_target()) == 'darwin-x64' else 360)
+
+
+def ui_stage(env):
+    """The last step that the UI driver began, to tell a slow run from one that hangs."""
+    name = 'offline-ui-stage.json' if env.get('STUDIO_PROVIDER_SCENARIO') == 'offline-provider' else 'ui-stage.json'
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        return json.loads(Path(env['PROVIDER_OUTPUT'], name).read_text(encoding='utf-8'))['stage']
+    return None
 
 
 @contextlib.contextmanager
@@ -320,7 +335,8 @@ async def run_provider_driver(script, env, timeout, phase):
                     raise RuntimeError(f'Studio qualification failed: {phase}')
         finally:
             print(json.dumps({'wait': phase, 'timeoutSeconds': timeout,
-                              'elapsedSeconds': round(time.monotonic() - start, 3)}), flush=True)
+                              'elapsedSeconds': round(time.monotonic() - start, 3),
+                              **({'stoppedAt': ui_stage(env)} if process.returncode is None else {})}), flush=True)
             if process.returncode is None:
                 if os.name == 'nt':
                     cleanup = await asyncio.create_subprocess_exec('taskkill', '/PID', str(process.pid), '/T', '/F',
@@ -411,8 +427,8 @@ async def main(args):
         env = provider_environment(sandbox, output, fixture.endpoint, helper_runtime, binary, offline_mode=False)
         offline_task = None
         try:
-            # Reserve 30s of the 480s capture for attach/drain and receipt work.
-            qualification_deadline = time.monotonic() + 450
+            # The capture lasts 30s longer, for attach/drain and receipt work.
+            qualification_deadline = time.monotonic() + qualification_budget()
             # The short, separately isolated Desktop turn can run alongside the
             # native helper probes so LAN keeps its existing UI time budget.
             if include_offline:
