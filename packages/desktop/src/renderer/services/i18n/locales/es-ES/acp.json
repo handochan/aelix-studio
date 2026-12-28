@@ -13,7 +13,9 @@
     "remove": "Elimina las extensiones desde la pantalla Extensiones."
   },
   "sendbox": {
-    "placeholder": "Enviar mensaje a {{backend}}..."
+    "placeholder": "Enviar mensaje a {{backend}}...",
+    "stoppedReturned": "Tu mensaje vuelve a estar en el cuadro de mensaje. Envíalo de nuevo si el agente debe conocerlo.",
+    "stoppedNotReturned": "El agente no conoce el mensaje que detuviste. Envíalo de nuevo si todavía lo necesitas."
   },
   "image": {
     "download": "Descargar",

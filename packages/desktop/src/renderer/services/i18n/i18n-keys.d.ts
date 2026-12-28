@@ -127,6 +127,8 @@ export type I18nKey =
   | 'acp.runningInput.unknown'
   | 'acp.send.failed'
   | 'acp.sendbox.placeholder'
+  | 'acp.sendbox.stoppedNotReturned'
+  | 'acp.sendbox.stoppedReturned'
   | 'acp.status.authenticated'
   | 'acp.status.connected'
   | 'acp.status.connecting'
