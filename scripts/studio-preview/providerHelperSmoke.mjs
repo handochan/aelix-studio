@@ -13,6 +13,8 @@ const sandbox = process.env.PROVIDER_SANDBOX;
 assert.ok(runtime && sandbox && process.env.PROVIDER_OUTPUT);
 const root = path.join(sandbox, 'helper-tests');
 const env = { ...process.env, AELIX_CODING_AGENT_DIR: root };
+// The installed run sets this variable, and native would read that file instead of the one below `root`.
+delete env.AELIX_SETTINGS_PATH;
 const service = new NativeAuthService({ runtime, env });
 const resolvedRuntime = resolveNativeRuntime(runtime);
 assert.ok(resolvedRuntime, 'Selected native runtime unavailable');
