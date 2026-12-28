@@ -108,6 +108,25 @@ try {
     false
   );
   record('no_llm_bootstrap_and_explicit_cli_root');
+  // The settings page preselects these. Native's own table is asked, so a later native changes them by itself.
+  const table = JSON.parse(
+    execFileSync(
+      resolvedRuntime.python,
+      [
+        ...resolvedRuntime.helperArgs,
+        '-c',
+        'import json; from aelix_coding_agent.core.model_resolver import DEFAULT_MODEL_PER_PROVIDER as table; print(json.dumps(table))',
+      ],
+      { encoding: 'utf8', env, timeout: 30000 }
+    )
+  );
+  const several = first.providers.filter(({ models }) => models.length > 1);
+  assert.ok(several.length > 1, 'Native offers no provider with several models');
+  for (const { id, models, defaultModel } of several) {
+    const offered = models.some((model) => model.id === table[id]);
+    assert.equal(defaultModel, offered ? table[id] : models[0].id, `Wrong default model for ${id}`);
+  }
+  record('native_default_model_of_every_provider');
   assert.ok((await mutate({ action: 'setKey', provider: 'openai', key: 'synthetic-a' })).ok);
   const previous = await catalog();
   assert.ok((await mutate({ action: 'setKey', provider: 'anthropic', key: 'synthetic-b' })).ok);

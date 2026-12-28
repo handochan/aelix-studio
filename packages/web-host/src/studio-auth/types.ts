@@ -23,12 +23,16 @@ export type NativeAuthCatalog = {
   revision: string;
   concurrentLegacyMutation: false;
   appliesAt: 'new_session';
+  /** The provider of the default model that the user saved in the terminal, if it can be used now. */
+  defaultProvider: string | null;
   providers: {
     id: string;
     name: string;
     configured: boolean;
     source: string | null;
     oauth: boolean;
+    /** What native itself would take: the saved default, else its own default for this provider. */
+    defaultModel: string | null;
     models: { id: string; name: string; endpoint: string; api: string; available: boolean }[];
   }[];
 };

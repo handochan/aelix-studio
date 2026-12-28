@@ -186,12 +186,32 @@ async def main():
     if registry.get_error():
         raise Refused("INVALID_CONFIG")
 
+    def native_choice():
+        # The model the terminal would take: the user's saved default, else native's own default of each provider.
+        # Read from native on every call, because a list kept here would go on offering models that no longer exist.
+        try:
+            from aelix_coding_agent.core.model_resolver import DEFAULT_MODEL_PER_PROVIDER as defaults
+        except ImportError:
+            defaults = {}
+        try:
+            from aelix_ai.settings import SettingsManager
+            settings = SettingsManager.create(root, root, project_trusted=False)
+            provider, model = settings.get_default_provider(), settings.get_default_model()
+        except Exception:
+            provider = model = None
+        if not provider and isinstance(model, str):
+            provider, _, model = model.partition("/")
+        return defaults, provider, model
+
     async def catalog():
         oauth = {p.id: p.name for p in get_oauth_providers()}
         models = registry.get_all()
+        defaults, saved_provider, saved_model = native_choice()
+        removed = getattr(registry, "is_removed", lambda _provider, _model: False)
         available = {(m.provider, m.id) for m in registry.get_available()}
         ids = sorted({m.provider for m in models} | set(storage.list()) | set(oauth))
         result = []
+        default_provider = None
         def model_info(model):
             parsed = urlsplit(model.base_url)
             # Existing operator configs may have URL secrets. Never project them into diagnostics/UI.
@@ -204,11 +224,17 @@ async def main():
                         available=(model.provider, model.id) in available)
         for pid in ids:
             status = await registry.get_provider_auth_status(pid)
+            offered = [m.id for m in models if m.provider == pid and not removed(pid, m.id)]
+            wanted = [saved_model if pid == saved_provider else None, defaults.get(pid)]
+            if wanted[0] in offered and (status.configured or status.source):
+                default_provider = pid
             result.append(dict(id=pid, name=oauth.get(pid, registry.get_provider_display_name(pid)),
                                configured=status.configured, source=status.source, oauth=pid in oauth,
+                               defaultModel=next((m for m in [*wanted, *offered] if m in offered), None),
                                models=[model_info(m) for m in models if m.provider == pid]))
-        return dict(root=str(root), authPath=str(auth_path), modelsPath=str(models_path),
-                    revision=revision(), providers=result, concurrentLegacyMutation=False, appliesAt="new_session")
+        return dict(root=str(root), authPath=str(auth_path), modelsPath=str(models_path), revision=revision(),
+                    providers=result, defaultProvider=default_provider, concurrentLegacyMutation=False,
+                    appliesAt="new_session")
 
     if action == "catalog":
         return await catalog()

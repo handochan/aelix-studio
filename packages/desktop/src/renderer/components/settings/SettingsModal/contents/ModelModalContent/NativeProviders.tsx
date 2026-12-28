@@ -50,7 +50,11 @@ export default function NativeProviders({
       void mutate(NATIVE_AUTH_CATALOG_KEY, next, { revalidate: false });
       setProvider(
         (previous) =>
-          previous || next.providers.find((item) => item.configured || item.source)?.id || next.providers[0]?.id || ''
+          previous ||
+          next.defaultProvider ||
+          next.providers.find((item) => item.configured || item.source)?.id ||
+          next.providers[0]?.id ||
+          ''
       );
     } else if (reply.ok === false) setError(reply.code);
   }, []);
@@ -68,8 +72,8 @@ export default function NativeProviders({
   useEffect(() => {
     setKey('');
     setValue('');
-    setModel(selected?.models[0]?.id ?? '');
-  }, [provider, selected?.models[0]?.id]);
+    setModel(selected?.defaultModel ?? '');
+  }, [provider, selected?.defaultModel]);
 
   // A corrected credential must not stay behind the host's earlier session failure.
   const recheckAvailability = (): void => {

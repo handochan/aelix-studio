@@ -56,6 +56,7 @@ const catalog: NativeAuthCatalog = {
   revision: 'one',
   concurrentLegacyMutation: false,
   appliesAt: 'new_session',
+  defaultProvider: null,
   providers: [
     {
       id: 'anthropic',
@@ -63,6 +64,7 @@ const catalog: NativeAuthCatalog = {
       configured: false,
       source: null,
       oauth: true,
+      defaultModel: 'test-model',
       models: [
         {
           id: 'test-model',
@@ -77,6 +79,18 @@ const catalog: NativeAuthCatalog = {
 };
 
 const configured = { ...catalog, providers: [{ ...catalog.providers[0], configured: true, source: 'stored' }] };
+/** A provider with a key, the oldest model first in its list as in native's catalog, and a newer default. */
+const offering = (id: string, name: string): NativeAuthCatalog['providers'][number] => ({
+  ...configured.providers[0],
+  id,
+  name,
+  defaultModel: 'current',
+  models: ['retired', 'current'].map((model) => ({
+    ...catalog.providers[0].models[0],
+    id: model,
+    name: `${name} ${model}`,
+  })),
+});
 const modelOption = (current: string) => ({
   id: 'runtime-model',
   category: 'model',
@@ -182,6 +196,28 @@ describe('native provider settings', () => {
     });
     expect(mocks.createAgent).not.toHaveBeenCalled();
     expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts with the default model of native, not with the first one of its list', async () => {
+    mocks.request.mockResolvedValue({ ok: true, data: { ...catalog, providers: [offering('openai', 'OpenAI')] } });
+    render(<NativeProviders />);
+    expect(await screen.findByText('OpenAI current')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.startConversation }));
+    await waitFor(() =>
+      expect(mocks.createConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ extra: { studio_initial_model: 'openai/current' } })
+      )
+    );
+  });
+
+  it.each([
+    { saved: 'openrouter', shown: 'OpenRouter current' },
+    { saved: null, shown: 'Anthropic current' },
+  ])('opens on the provider of the saved default ($saved)', async ({ saved, shown }) => {
+    const providers = [offering('anthropic', 'Anthropic'), offering('openrouter', 'OpenRouter')];
+    mocks.request.mockResolvedValue({ ok: true, data: { ...catalog, defaultProvider: saved, providers } });
+    render(<NativeProviders />);
+    expect(await screen.findByText(shown)).toBeVisible();
   });
 
   it.each([
