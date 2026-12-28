@@ -5,6 +5,12 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { prepareAioncore } = require('../packages/shared-scripts/src/prepare-aioncore.js');
 const { verifyDefaultHostBundle } = require('../packages/shared-scripts/src/default-host.js');
+const {
+  bundledFiles,
+  bundledPackages,
+  recordPackages,
+  writeThirdPartyNotices,
+} = require('../packages/shared-scripts/src/third-party-notices.js');
 const { resolveAioncoreVersion } = require('./resolveAioncoreVersion.js');
 
 const projectRoot = path.resolve(__dirname, '..');
@@ -53,10 +59,13 @@ const bunTarget = `bun-${bunTargetPlatform}-${bunTargetArch}`;
 const executableName = platform === 'win32' ? 'aelix-studio-web.exe' : 'aelix-studio-web';
 const executablePath = path.join(tarballContentDir, executableName);
 const webCliEntry = path.join(projectRoot, 'packages/web-cli/src/index.ts');
-execFileSync('bun', ['build', '--compile', `--target=${bunTarget}`, '--outfile', executablePath, webCliEntry], {
-  cwd: projectRoot,
-  stdio: 'inherit',
-});
+const metafile = path.join(stagingDir, 'web-cli.json');
+execFileSync(
+  'bun',
+  ['build', '--compile', `--target=${bunTarget}`, `--metafile=${metafile}`, '--outfile', executablePath, webCliEntry],
+  { cwd: projectRoot, stdio: 'inherit' }
+);
+recordPackages('web-cli', bundledFiles(JSON.parse(fs.readFileSync(metafile, 'utf8'))));
 console.log(`  → ${executablePath}`);
 
 // The standalone CLI reads the version from this file beside the executable.
@@ -89,7 +98,30 @@ fs.mkdirSync(path.dirname(backendDest), { recursive: true });
 fs.cpSync(backendSrc, backendDest, { recursive: true, verbatimSymlinks: true });
 verifyDefaultHostBundle(backendDest, `${platform}-${arch}`);
 
-// 8. Create tarball
+// 8. Add the license files
+console.log('8. Adding license files...');
+const addLicense = (source, name = source) =>
+  fs.copyFileSync(path.join(projectRoot, source), path.join(tarballContentDir, name));
+addLicense('LICENSE');
+addLicense('NOTICE');
+// The executable contains the Bun runtime. Its license document is LICENSE.md of the Bun release in
+// .bun-version, kept in the repository unchanged and under that version.
+const bunVersion = fs.readFileSync(path.join(projectRoot, '.bun-version'), 'utf8').trim();
+addLicense(`packages/shared-scripts/src/licenses/bun-${bunVersion}.txt`, 'LICENSE.bun.md');
+// That document names LGPL parts without the text of their license, which the notices of the Host have.
+const hostNotices = `bundled-aioncore/${platform}-${arch}/THIRD-PARTY-NOTICES.txt`;
+const lgplTitle = /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999/;
+if (!lgplTitle.test(fs.readFileSync(path.join(tarballContentDir, hostNotices), 'utf8'))) {
+  throw new Error(`The text of the LGPL 2.1 is missing in ${hostNotices}`);
+}
+writeThirdPartyNotices(
+  tarballContentDir,
+  bundledPackages(['renderer', 'web-cli']),
+  `The executable contains the Bun runtime with parts under the GNU Lesser General Public License (LGPL).
+LICENSE.bun.md names them. The text of the LGPL 2.1 is in ${hostNotices}.`
+);
+
+// 9. Create tarball
 fs.mkdirSync(distDir, { recursive: true });
 execFileSync('tar', ['-czf', path.basename(tarballPath), '-C', stagingDir, 'aelix-studio-web'], {
   cwd: path.dirname(tarballPath),
@@ -98,7 +130,7 @@ execFileSync('tar', ['-czf', path.basename(tarballPath), '-C', stagingDir, 'aeli
 
 console.log(`✅ Tarball created: ${tarballPath}`);
 
-// 9. Generate SHA256 checksum (cross-platform: use Node's crypto, not `shasum`)
+// 10. Generate SHA256 checksum (cross-platform: use Node's crypto, not `shasum`)
 const checksumPath = `${tarballPath}.sha256`;
 const hash = crypto.createHash('sha256');
 hash.update(fs.readFileSync(tarballPath));
