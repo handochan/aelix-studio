@@ -373,7 +373,9 @@ elif mode == 'acp':
     # Studio marks the launches of its own Aelix, and that agent may delegate to subagents (#216). Without the
     # option ACP starts native with --no-agents, whatever the user's native settings say.
     delegation = ['--enable-agents'] if os.environ.get('AELIX_ACP_STUDIO_MANAGED') == '1' else []
-    sys.argv = ['aelix-acp', *prefix, *delegation, *arguments]
+    # By default ACP ends every turn after ten minutes, with its commands and open questions counted in. An agent may
+    # work longer, as in the terminal, and a person can press Stop. Twelve hours only free a scheduled chat that hangs.
+    sys.argv = ['aelix-acp', *prefix, '--turn-timeout=43200', *delegation, *arguments]
     from aelix_acp.server import main
     main()
 else:
