@@ -2,7 +2,7 @@
 
 AionUi supports WebUI mode, allowing you to access the application through a web browser. This guide covers how to start WebUI mode on all supported platforms.
 
-> **Aelix Studio**: this guide comes from AionUi and keeps its program names, paths and ports. To download and install Studio, follow the [install guide](studio/install.md).
+> **Aelix Studio**: this guide comes from AionUi and keeps its program names, paths and ports. For Studio, read [Use Studio in a browser or on your phone](studio/webui.md) ([한국어](studio/webui.ko-KR.md)).
 
 ## Table of Contents
 
