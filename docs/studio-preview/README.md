@@ -279,7 +279,7 @@ the only source of the prompt, tools and model.
   `extensions:`. Others, such as one that names an unknown tool, are explained when a chat is refused.
 - A `tools:` list leaves out the Team tools. An assistant with such a profile can join or lead a Team,
   but it cannot message or add members. Studio says so and does not block it. A profile that names
-  these tools (`aionui-team__team_send_message` and others) does not start outside a Team, in Studio
+  these tools (`acp_aionui-team__team_send_message` and others) does not start outside a Team, in Studio
   or in the terminal, so a Team needs its own profile. Studio explains that refusal too.
 - Scheduled tasks and channels have no check before they start. Aelix refuses the session.
 

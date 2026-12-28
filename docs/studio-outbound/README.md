@@ -42,10 +42,11 @@ export local diagnostics as described above.
 
 ## Desktop offline mode
 
-**Settings → About → Offline mode** is off by default. In online mode, Studio checks
-for updates automatically, HTML previews can load external assets, and Studio's update
-and document requests use Chromium's platform certificate trust. The automatic-update
-preference continues to apply independently.
+**Settings → About → Offline mode** is off by default. In online mode, HTML previews can
+load external assets, and Studio's own requests use Chromium's platform certificate trust.
+Version 0.1.0-beta.1 never looks for updates. A later version that opens in-app updates
+checks for them automatically in online mode, and the automatic-update preference
+continues to apply independently.
 
 With offline mode on, Studio suppresses automatic and manual update checks, release-note
 fetches and update downloads. Managed renderer requests for external scripts, stylesheets,
