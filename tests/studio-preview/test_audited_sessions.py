@@ -228,6 +228,28 @@ class ProviderStageTests(unittest.TestCase):
                         self.assertEqual(result['status'], 'failed')
                     self.assertEqual(result['acceptedRequests'], accepted)
 
+    def test_the_model_must_be_offered_the_agent_and_team_tools(self):
+        def request(marker, *names):
+            return {'messages': [{'role': 'user', 'content': 'Earlier'}, {'role': 'user', 'content': f'{marker} please'}],
+                    'tools': [{'type': 'function', 'function': {'name': name}} for name in names]}
+
+        smoke, team_tool = self.provider, 'acp_aionui-team__team_send_message'
+        for delegation, team, problem in ((('read', 'agent'), ('read', team_tool), None),
+                                          (('read',), ('read', team_tool), 'agent in the delegation turn'),
+                                          (('read', 'agent'), ('read', 'agent'), f'{team_tool} in the team turn'),
+                                          (('read', 'agent'), None, f'{team_tool} in the team turn, but None')):
+            with self.subTest(problem=problem):
+                fixture = smoke.ProviderFixture()
+                fixture.observe_tools(request(smoke.DELEGATION, *delegation))
+                fixture.observe_tools(request('Another prompt'))
+                if team is not None:
+                    fixture.observe_tools(request(smoke.TEAM, *team))
+                if problem is None:
+                    fixture.verify_tools()
+                else:
+                    with self.assertRaisesRegex(AssertionError, problem):
+                        fixture.verify_tools()
+
     def test_provider_budget_is_capped_by_the_remaining_shared_time(self):
         for elapsed, budget in ((100, 300), (300, 150), (451, 0)):
             with self.subTest(elapsed=elapsed), patch.object(self.provider.time, 'monotonic', return_value=elapsed):
