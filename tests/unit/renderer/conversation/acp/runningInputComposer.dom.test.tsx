@@ -25,6 +25,7 @@ import {
 } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import type { TConversationRuntimeSummary } from '@/common/config/storage';
 import type { UseRunningInputOptions } from '@/renderer/pages/conversation/runtime/RunningInput/useRunningInput';
+import { notifyConversationRuntimeReady } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { emitter } from '@/renderer/utils/emitter';
 import type { RunningInputReferences } from '@/renderer/services/runtime/RunningInput';
 import * as runningImages from '@/renderer/services/runtime/RunningInput/Images';
@@ -32,6 +33,18 @@ import * as imageBudget from '@/renderer/services/runtime/RunningInput/Images/bu
 import * as imageTransfer from '@/renderer/services/runtime/RunningInput/Images/transfer';
 import * as imageWorker from '@/renderer/services/runtime/RunningInput/Images/workerClient';
 import referencesFixture from './runningInputReferences.fixture.json';
+
+// Arco measures shortened texts with it and takes it over when it is loaded.
+vi.hoisted(() => {
+  globalThis.ResizeObserver = class {
+    constructor(private readonly onResize: ResizeObserverCallback) {}
+    observe(target: Element) {
+      this.onResize([{ target } as ResizeObserverEntry], this);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+});
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -1374,6 +1387,152 @@ describe('running input in the composer', () => {
     expect(notices()).toHaveLength(2);
     fireEvent.click(screen.getByText('acp.runningInput.dismissAll'));
     expect(notices()).toHaveLength(0);
+  });
+
+  describe('the text of an input that no history shows yet', () => {
+    const texts = () => screen.queryAllByTestId('running-input-text').map((element) => shownIn(element).textContent);
+    /** The component measures the text in a hidden copy. */
+    const shownIn = (element: HTMLElement) => element.querySelector<HTMLElement>('.arco-ellipsis-content')!;
+    const end = async (view: Awaited<ReturnType<typeof mount>>) => {
+      server.turn = { active: false, turnId: null };
+      view.rerender(<Harness host='idle' hostTurnId={null} />);
+      await settle();
+    };
+
+    beforeEach(() => {
+      server.write.mockImplementation(({ payload }) => accepted(payload.turnId));
+    });
+
+    it('shows one message, and several in the order they were sent', async () => {
+      await mount();
+      await submit('  Use the blue one.\n');
+      expect(notices()[0]).toHaveTextContent('acp.runningInput.queued');
+      expect(texts()).toEqual(['Use the blue one.']);
+
+      act(() => controller.setMode('follow-up'));
+      await submit('Then run the tests.');
+      await submit('Then run the tests.');
+      expect(notices()).toHaveLength(1);
+      expect(texts()).toEqual(['Use the blue one.', 'Then run the tests.', 'Then run the tests.']);
+    });
+
+    it('shows a message while it is on its way and when its result is unknown, but not when it was refused', async () => {
+      const held = hold();
+      server.write
+        .mockReturnValueOnce(held.pending)
+        .mockImplementationOnce(() => failure(502, 'BAD_GATEWAY'))
+        .mockImplementationOnce(() => result({ accepted: false, reason: 'dedup-capacity' }));
+      await mount();
+      let route: Promise<RunningInputRoute> | undefined;
+      act(() => {
+        route = controller.submit('first', NO_REFERENCES, TEXT_DRAFT);
+      });
+      await waitFor(() => expect(notices()[0]).toHaveAttribute('data-kind', 'pending'));
+      expect(texts()).toEqual(['first']);
+      await act(async () => {
+        held.reply(accepted('turn-1'));
+        await route;
+      });
+
+      await submit('second');
+      await submit('third');
+      expect(notices().map((notice) => notice.dataset.kind)).toEqual(['queued', 'unknown', 'rejected']);
+      // The composer still holds the third one.
+      expect(texts()).toEqual(['first', 'second']);
+    });
+
+    it.each([
+      ['Markdown', '# Title\n**bold** [link](https://example.com) `code`'],
+      ['HTML', '<img src=x onerror="alert(1)"><b>bold</b><script>alert(1)</script>'],
+    ])('shows %s as it was typed', async (_name, text) => {
+      await mount();
+      await submit(text);
+      expect(texts()).toEqual([text]);
+      expect(screen.getByTestId('running-input-text').querySelector('img, b, a, script, h1, strong, code')).toBeNull();
+    });
+
+    it('shortens a long message, and shows all of it on hover and on request', async () => {
+      // The hidden copy is two lines high, and its text needs more.
+      const height = vi
+        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.classList.contains('arco-ellipsis-text') ? 540 : 36;
+        });
+      const text = 'A long message. '.repeat(400).trim();
+      await mount();
+      await submit(text);
+      const more = await screen.findByRole('button', { name: 'common.expandMore' });
+      const content = shownIn(screen.getByTestId('running-input-text'));
+      expect(content).toHaveClass('arco-ellipsis-collapsed');
+      expect(content).toHaveAttribute('title', text);
+
+      fireEvent.click(more);
+      expect(shownIn(screen.getByTestId('running-input-text'))).not.toHaveClass('arco-ellipsis-collapsed');
+      fireEvent.click(screen.getByRole('button', { name: 'common.collapse' }));
+      expect(shownIn(screen.getByTestId('running-input-text'))).toHaveClass('arco-ellipsis-collapsed');
+      height.mockRestore();
+    });
+
+    it('does not read the text out to a screen reader', async () => {
+      await mount();
+      await submit('Use the blue one.');
+      expect(screen.getByTestId('running-input-text').closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
+      expect(screen.getByRole('status')).toHaveAttribute('aria-atomic', 'false');
+    });
+
+    it('names the attachments of a message without text', async () => {
+      server.metadata.mockImplementation(() => success({ path: '/host/notes.md', type: 'text/markdown' }));
+      await mount();
+      await submit('', {
+        files: [
+          { kind: 'project', pe_id: 'project-1', relative_path: 'docs/notes.md' },
+          { kind: 'local', path: 'C:\\files\\plan.txt' },
+        ],
+        sessions: [],
+      });
+      expect(texts()).toEqual(['notes.md, plan.txt']);
+    });
+
+    it('keeps the text after a Stop and after the turn, until the notice is dismissed', async () => {
+      const view = await mount();
+      await submit('Use the blue one.');
+      act(() => controller.beginStop()('done'));
+      expect(notices()[0]).toHaveTextContent('acp.runningInput.queuedStopped');
+      expect(texts()).toEqual(['Use the blue one.']);
+      await end(view);
+      expect(texts()).toEqual(['Use the blue one.']);
+
+      fireEvent.click(screen.getByLabelText('acp.runningInput.dismiss'));
+      expect(texts()).toEqual([]);
+    });
+
+    it('drops the text when the agent has loaded its session again, because the history has it then', async () => {
+      const view = await mount();
+      await submit('Use the blue one.');
+      await end(view);
+      expect(notices()[0]).toHaveTextContent('acp.runningInput.queuedEnded');
+      expect(texts()).toEqual(['Use the blue one.']);
+
+      server.discovery = () =>
+        success({ version: 1, bindingId: 'binding-2', notifications: [], requests: ALL_METHODS });
+      act(() => notifyConversationRuntimeReady('conv-1'));
+      await settle();
+      expect(notices()).toHaveLength(0);
+      expect(texts()).toEqual([]);
+    });
+
+    it('stays with its conversation and is stored nowhere', async () => {
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      const view = await mount();
+      await submit('Use the blue one.');
+      view.rerender(<Harness conversationId='conv-2' />);
+      await settle();
+      expect(texts()).toEqual([]);
+      view.rerender(<Harness conversationId='conv-1' />);
+      await settle();
+      expect(texts()).toEqual([]);
+      expect(setItem).not.toHaveBeenCalled();
+    });
   });
 
   it('checks an unknown result on its original key and refreshes history when the result is gone', async () => {

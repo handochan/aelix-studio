@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RunningInputNotice, RunningInputRejectReason } from './notices';
 import { RUNNING_INPUT_MODE_KEY } from './RunningInputModeSwitch';
+import SentText from './SentText';
 import {
   currentLimits,
   RunningImageReceiptNotice,
@@ -48,7 +49,8 @@ const NoticeIcon: React.FC<{ kind: RunningInputNotice['kind'] }> = ({ kind }) =>
 
 /**
  * Compact, non-blocking receipts for input sent to a running turn. It reports queue
- * acceptance only: it neither shows the text as a history row nor claims consumption.
+ * acceptance only and does not claim consumption. The text stands here and not in the
+ * history, because nobody can say yet where in the conversation it belongs.
  */
 const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
   notices,
@@ -93,7 +95,8 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
   };
 
   return (
-    <div role='status' aria-live='polite' data-testid='running-input-notices'>
+    // Announce what changes, and not all messages again.
+    <div role='status' aria-live='polite' aria-atomic='false' data-testid='running-input-notices'>
       {(receiptCount > 0 || submission || providerWindow) && (
         <div className='mb-6px flex flex-col gap-2px rd-8px px-10px py-6px text-12px leading-18px bg-fill-2 text-t-secondary'>
           {images && submission && (
@@ -117,7 +120,17 @@ const RunningInputNotices: React.FC<RunningInputNoticesProps> = ({
               data-kind={notice.kind}
             >
               <NoticeIcon kind={notice.kind} />
-              <span className='flex-1 min-w-0 break-words'>{describe(notice)}</span>
+              <div className='flex-1 min-w-0'>
+                <span className='break-words'>{describe(notice)}</span>
+                {notice.texts.length > 0 && (
+                  // The user has just typed this, so a screen reader need not announce it.
+                  <div aria-live='off' className='my-2px max-h-30vh overflow-y-auto flex flex-col gap-4px'>
+                    {notice.texts.map(({ requestId, text }) => (
+                      <SentText key={requestId} text={text} />
+                    ))}
+                  </div>
+                )}
+              </div>
               {notice.kind === 'unknown' && (
                 <Button size='mini' type='text' className='shrink-0' onClick={() => onCheck(notice.requestIds[0])}>
                   {t('acp.runningInput.check')}

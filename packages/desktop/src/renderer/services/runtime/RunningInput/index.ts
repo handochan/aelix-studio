@@ -324,7 +324,7 @@ export function createRunningInputClient(
     // eslint-disable-next-line no-await-in-loop -- a reconnect may supersede the operation being awaited
     while (discovery) await discovery.done;
 
-    const { requestId, bindingId, turnId, mode, hostTurnId, pixels } = original;
+    const { requestId, bindingId, turnId, mode, hostTurnId, text, pixels } = original;
     const visible = snapshot.receipts.find((entry) => entry.requestId === requestId);
     const inFlight = inFlightReceipt?.requestId === requestId ? inFlightReceipt : undefined;
     // A definitive lookup result survives transport uncertainty and dismissal of the notice.
@@ -332,7 +332,8 @@ export function createRunningInputClient(
     const current = [visible, inFlight, original].find((entry) => entry && isSettled(entry)) ?? original;
     if (isSettled(current)) return current;
 
-    const receipt = { requestId, bindingId, turnId, mode, hostTurnId, ...(pixels && { pixels }), ...outcome };
+    const shown = { ...(text && { text }), ...(pixels && { pixels }) };
+    const receipt = { requestId, bindingId, turnId, mode, hostTurnId, ...shown, ...outcome };
     if (inFlight) inFlightReceipt = receipt;
     if (visible && (pixels || binding === bindingId)) {
       update({ receipts: snapshot.receipts.map((entry) => (entry.requestId === requestId ? receipt : entry)) });
@@ -741,7 +742,7 @@ export function createRunningInputClient(
       mode: RunningInputMode,
       target: RunningInputTarget,
       message: string,
-      { requestId, hostTurnId }: { requestId?: string; hostTurnId?: string | null } = {}
+      { requestId, hostTurnId, text }: { requestId?: string; hostTurnId?: string | null; text?: string } = {}
     ): Promise<RunningInputSendResult> {
       if (snapshot.sending || snapshot.imageSubmission?.status === 'preparing')
         return { status: 'skipped', reason: 'busy', preserveDraft: true };
@@ -767,7 +768,10 @@ export function createRunningInputClient(
       if (new TextEncoder().encode(body).length > MAX_RELAY_BODY_BYTES) {
         return { status: 'skipped', reason: 'too-large', preserveDraft: true };
       }
-      return dispatch({ bindingId, turnId, requestId, mode, hostTurnId, status: 'pending' }, body);
+      return dispatch(
+        { bindingId, turnId, requestId, mode, hostTurnId, ...(text && { text }), status: 'pending' },
+        body
+      );
     },
 
     /** Recheck one receipt on its original binding. A refreshHistory result asks the UI to refresh its existing history. */
