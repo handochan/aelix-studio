@@ -54,7 +54,7 @@ import {
   studioBackendCredential,
   studioNetworkRelayBlockCode,
 } from '@aionui/web-host';
-import { EXTENSION_SETTINGS_PARTITION_PREFIX } from '@/common/config/constants';
+import { BROWSER_SESSION_PARTITION, EXTENSION_SETTINGS_PARTITION_PREFIX } from '@/common/config/constants';
 import { registerDesktopBackendFetcher } from '@/common/adapter/desktopBackendFetch';
 import { getBackendResourcesPath, resolveBinaryPath } from '@process/backend';
 import './process/bridge/feedbackBridge';
@@ -776,8 +776,8 @@ const handleAppReady = async (): Promise<void> => {
   // surfaces the 'local-fonts' permission as 'unknown' and denies it when no
   // request handler is installed. Grant it here; other permissions are granted
   // too so installing this handler preserves Electron's default-grant behaviour
-  // and regresses no capability the app already relies on. Pages in a preview get none
-  // of them. Runs once, before any window is created.
+  // and regresses no capability the app already relies on. Pages in a preview or in the
+  // in-app browser get none of them. Runs once, before any window is created.
   await initializeOfflineSpellcheck();
   await prepareStudioRendererSession(app, session.defaultSession, readOfflineMode, (url) =>
     Boolean(studioNetworkRelayBlockCode(url.pathname) && studioBackendCredential(url))
@@ -787,6 +787,7 @@ const handleAppReady = async (): Promise<void> => {
   // electron-updater uses this separate Chromium session for its feed and assets.
   protectStudioResources(session.fromPartition(STUDIO_UPDATER_PARTITION, { cache: false }), readOfflineMode);
   limitPagePermissions(session.defaultSession);
+  limitPagePermissions(session.fromPartition(BROWSER_SESSION_PARTITION));
 
   try {
     await initializeProcess();

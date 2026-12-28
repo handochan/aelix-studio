@@ -104,7 +104,7 @@ export function applyStudioRendererNetworkPolicy(contents: WebContents): void {
   }
 }
 
-/** What a page may do in a preview. Nothing here reaches a device. */
+/** What a page may do in a preview or in the in-app browser. Nothing here reaches a device. */
 const PAGE_PERMISSIONS = new Set([
   'fullscreen',
   'pointerLock',
@@ -115,8 +115,8 @@ const PAGE_PERMISSIONS = new Set([
 ]);
 
 /**
- * Previews ask for no device permissions. Studio's own window keeps what Electron gives to a
- * session without these handlers.
+ * The in-app browser and previews ask for no device permissions. Studio's own window keeps
+ * what Electron gives to a session without these handlers.
  */
 export function limitPagePermissions(
   session: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'setDevicePermissionHandler'>

@@ -44,7 +44,7 @@ describe('Chromium background network policy', () => {
   });
 });
 
-describe('permissions of pages in previews', () => {
+describe('permissions of pages in previews and in the in-app browser', () => {
   type Handlers = {
     request: Parameters<Session['setPermissionRequestHandler']>[0];
     check: Parameters<Session['setPermissionCheckHandler']>[0];
