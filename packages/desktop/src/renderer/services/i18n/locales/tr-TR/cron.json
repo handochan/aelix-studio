@@ -98,6 +98,7 @@
       "queue": "Kuyruk koruması",
       "queueHint": "Etkinleştirildiğinde, önceki zamanlanmış konuşma hâlâ çalışıyorsa yeni tetikleme atlanır ve asistan kesintiye uğratılmaz.",
       "frequency": "Sıklık",
+      "manualHint": "Yalnızca siz başlattığınızda çalışır",
       "cronExpr": "Cron İfadesi",
       "cronExprRequired": "Cron ifadesi gereklidir",
       "scheduleDesc": "Zamanlama Açıklaması",

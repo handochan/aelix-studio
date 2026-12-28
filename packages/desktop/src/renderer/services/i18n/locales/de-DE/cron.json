@@ -85,6 +85,7 @@
       "queue": "Warteschlangenschutz",
       "queueHint": "Wenn aktiviert, wird eine neue Auslösung übersprungen, solange die vorherige geplante Unterhaltung noch läuft, ohne den Assistenten zu unterbrechen.",
       "frequency": "Häufigkeit",
+      "manualHint": "Läuft nur, wenn Sie sie selbst starten",
       "cronExpr": "Cron-Ausdruck",
       "cronExprRequired": "Cron-Ausdruck ist erforderlich",
       "scheduleDesc": "Zeitplanbeschreibung",
@@ -110,7 +111,7 @@
       "assistantLockedExistingConversation": "Aufgaben mit laufendem Gespräch müssen den ursprünglichen Assistenten behalten. Erstelle eine neue Aufgabe, um einen anderen Assistenten zu verwenden.",
       "teamTaskExecutionModeLockedReason": "Geplante Team-Aufgaben müssen im zugehörigen Team-Gespräch weiterlaufen, deshalb kann der Ausführungsmodus nicht geändert werden.",
       "assistant": "Assistant",
-      "assistantRequired": "Please select an assistant",
+      "assistantRequired": "Bitte wählen Sie einen Assistenten aus",
       "assistantPlaceholder": "Select the assistant to execute this task"
     },
     "freq": {

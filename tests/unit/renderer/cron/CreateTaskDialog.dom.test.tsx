@@ -117,6 +117,7 @@ vi.mock('@renderer/pages/cron/ScheduledTasksPage/resolveCronAgentConfig', () => 
   })),
 }));
 
+import { Message } from '@arco-design/web-react';
 import { ipcBridge } from '@/common';
 import CreateTaskDialog from '@/renderer/pages/cron/ScheduledTasksPage/CreateTaskDialog';
 import { resolveCronAgentConfig } from '@/renderer/pages/cron/ScheduledTasksPage/resolveCronAgentConfig';
@@ -152,6 +153,43 @@ describe('CreateTaskDialog', () => {
 
     expect(await screen.findByText('cron.page.form.name')).toBeInTheDocument();
     expect(screen.queryByText('cron.page.form.description')).not.toBeInTheDocument();
+  });
+
+  it('marks every missing field of an empty form, without a message about the form itself', async () => {
+    const user = userEvent.setup();
+    render(<CreateTaskDialog visible onClose={() => {}} />);
+    await user.click(await screen.findByTestId('modal-ok'));
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('alert').map((mark) => mark.textContent)).toEqual([
+        'cron.page.form.nameRequired',
+        'cron.page.form.assistantRequired',
+        'cron.page.form.promptRequired',
+      ])
+    );
+    expect(Message.error).not.toHaveBeenCalled();
+    expect(ipcBridge.cron.addJob.invoke).not.toHaveBeenCalled();
+  });
+
+  it('still says why the task could not be saved when the Host refuses it', async () => {
+    vi.mocked(ipcBridge.cron.updateJob.invoke).mockRejectedValue(new Error('refused'));
+    const user = userEvent.setup();
+    render(<CreateTaskDialog visible onClose={() => {}} editJob={job()} />);
+    await user.click(await screen.findByTestId('modal-ok'));
+    await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith('error'));
+  });
+
+  it('says that a manual task runs only when the user starts it, and nothing like it for the others', async () => {
+    const user = userEvent.setup();
+    render(<CreateTaskDialog visible onClose={() => {}} />);
+    const frequency = await screen.findByTestId('cron-frequency-select');
+    expect(frequency).toHaveTextContent('cron.page.freq.manual');
+    expect(frequency).toHaveTextContent('cron.page.form.manualHint');
+
+    await user.click(frequency);
+    fireEvent.click(await screen.findByText('cron.page.freq.daily'));
+    expect(frequency).toHaveTextContent('cron.page.freq.daily');
+    expect(frequency).not.toHaveTextContent('cron.page.form.manualHint');
   });
 
   it('offers custom frequency when creating a task', async () => {

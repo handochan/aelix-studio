@@ -85,6 +85,7 @@
       "queue": "Protection de file d'attente",
       "queueHint": "Si activée, un nouveau déclenchement est ignoré tant que la conversation planifiée précédente est encore en cours, sans interrompre l'assistant.",
       "frequency": "Fréquence",
+      "manualHint": "S'exécute seulement quand vous la lancez",
       "cronExpr": "Expression Cron",
       "cronExprRequired": "L'expression cron est requise",
       "scheduleDesc": "Description de la planification",

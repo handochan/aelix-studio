@@ -85,6 +85,7 @@
       "queue": "Proteção de fila",
       "queueHint": "Quando ativada, uma nova execução é ignorada enquanto a conversa agendada anterior ainda estiver em andamento, sem interromper o assistente.",
       "frequency": "Frequência",
+      "manualHint": "Só é executada quando você a inicia",
       "cronExpr": "Expressão Cron",
       "cronExprRequired": "A expressão Cron é obrigatória",
       "scheduleDesc": "Descrição do Agendamento",

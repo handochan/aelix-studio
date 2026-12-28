@@ -86,6 +86,7 @@
       "queue": "대기열 보호",
       "queueHint": "활성화하면 이전 예약 대화가 아직 실행 중일 때 새 트리거를 건너뛰어 어시스턴트를 방해하지 않습니다.",
       "frequency": "빈도",
+      "manualHint": "직접 시작할 때만 실행됩니다",
       "cronExpr": "Cron 표현식",
       "cronExprRequired": "Cron 표현식은 필수입니다",
       "scheduleDesc": "일정 설명",

@@ -88,6 +88,7 @@
       "queue": "佇列保護",
       "queueHint": "開啟後，如果上一次定時任務會話仍在執行，本次觸發將直接跳過，不打擾正在工作的助手。",
       "frequency": "頻率",
+      "manualHint": "只有你啟動時才會執行",
       "cronExpr": "Cron 運算式",
       "cronExprRequired": "請輸入 Cron 運算式",
       "scheduleDesc": "排程描述",

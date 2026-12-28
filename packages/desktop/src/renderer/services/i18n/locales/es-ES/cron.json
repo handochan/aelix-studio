@@ -87,6 +87,7 @@
       "queue": "Protección de cola",
       "queueHint": "Cuando está activada, se omite una nueva ejecución mientras la conversación programada anterior siga en curso, sin interrumpir al asistente.",
       "frequency": "Frecuencia",
+      "manualHint": "Solo se ejecuta cuando tú la inicias",
       "cronExpr": "Expresión Cron",
       "cronExprRequired": "La expresión cron es obligatoria",
       "scheduleDesc": "Descripción de la programación",
@@ -111,7 +112,7 @@
       "aionrsModelRequired": "Por favor selecciona un modelo para Aion CLI",
       "aionrsNoProvider": "No hay modelos disponibles",
       "assistant": "Assistant",
-      "assistantRequired": "Please select an assistant",
+      "assistantRequired": "Selecciona un asistente",
       "assistantPlaceholder": "Select the assistant to execute this task",
       "assistantLockedExistingConversation": "Ongoing conversation tasks must keep their original assistant. Create a new task to use another assistant.",
       "teamTaskExecutionModeLockedReason": "Team scheduled tasks must keep running in the owning team conversation, so the execution mode cannot be changed."
