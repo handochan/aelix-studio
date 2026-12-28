@@ -25,7 +25,7 @@ not out yet.
 | ------------------------------------- | ------------------ |
 | Mac with Apple silicon (M1 or later)  | `-mac-arm64.dmg`   |
 | Mac with an Intel processor           | `-mac-x64.dmg`     |
-| Windows 10 or 11, 64-bit              | `-win-x64.exe`     |
+| Windows 10 or 11, 64-bit Intel or AMD | `-win-x64.exe`     |
 | Ubuntu or Debian, 64-bit Intel or AMD | `-linux-amd64.deb` |
 | Ubuntu or Debian, 64-bit Arm          | `-linux-arm64.deb` |
 
@@ -38,7 +38,8 @@ The Beta is **not code-signed**, so macOS and Windows block it until you allow i
 - Allow or refuse each tool the agent wants to use, or let it run without asking.
 - Send the agent a message or an image while it works.
 - Continue a Studio conversation in the terminal `aelix`, and come back to it.
-- Add Python extensions from a package index, Git or a file.
+- Add extensions, which are Python packages that give the agent more tools, from a package index, Git or a
+  file.
 - Follow the agents that your agent delegates to, or let several agents work as a team.
 - Open Studio from a browser or a phone on your own network.
 - Stop the app's own requests to the internet with Offline mode.

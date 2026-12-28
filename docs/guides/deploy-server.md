@@ -10,15 +10,16 @@ Studio has a standalone WebUI package for servers. It needs no desktop and no vi
 
 ## Start
 
-The first time, start the WebUI in a terminal. It prints the generated operator password once:
+The package does not contain the Aelix agent. Install the desktop `.deb` of the same version on the server too. You do not have to start it. Then start the WebUI in a terminal and tell it where the agent is. The first time, it prints the generated operator password once:
 
 ```bash
+export AELIX_STUDIO_RUNTIME="/opt/Aelix Studio/resources/studio-preview"
 ~/.local/bin/aelix-studio-web start --remote --no-open
 ```
 
 `--remote` lets other devices on the same LAN or VPN connect. Leave it out if you only use an SSH tunnel.
 
-Note the password and stop the WebUI with Ctrl+C. Then run it in the background with the [packaged systemd unit](../studio-preview/identity.md#standalone-webui-installation). The unit opens the WebUI on the server only. For LAN or VPN access, add `--remote` to its `ExecStart`.
+Note the password and stop the WebUI with Ctrl+C. Then run it in the background with the [packaged systemd unit](../studio-preview/identity.md#standalone-webui-installation). The unit has to know where the agent is, too. It opens the WebUI on the server only. For LAN or VPN access, add `--remote` to its `ExecStart`.
 
 ## LAN and VPN Access
 
@@ -41,12 +42,13 @@ ssh -L 25982:127.0.0.1:25982 user@YOUR_SERVER_IP
 
 ## Troubleshooting
 
-| Issue                                | Solution                                                                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------ |
-| WebUI not accessible from LAN or VPN | Check that it runs with `--remote`, check the firewall, or use an SSH tunnel         |
-| Port 25982 already in use            | Start it with another port: `--port <number>`                                        |
-| Forgot the password                  | Stop the WebUI, run `~/.local/bin/aelix-studio-web resetpass`, then start it again   |
-| WebUI closed after you logged out    | Use the systemd unit, and `loginctl enable-linger "$USER"` if your system permits it |
+| Issue                                | Solution                                                                               |
+| ------------------------------------ | -------------------------------------------------------------------------------------- |
+| WebUI not accessible from LAN or VPN | Check that it runs with `--remote`, check the firewall, or use an SSH tunnel           |
+| Aelix is shown as **Unavailable**    | Set `AELIX_STUDIO_RUNTIME` as above, or in the systemd unit, and start the WebUI again |
+| Port 25982 already in use            | Start it with another port: `--port <number>`                                          |
+| Forgot the password                  | Stop the WebUI, run `~/.local/bin/aelix-studio-web resetpass`, then start it again     |
+| WebUI closed after you logged out    | Use the systemd unit, and `loginctl enable-linger "$USER"` if your system permits it   |
 
 ---
 
@@ -62,15 +64,16 @@ Studio 提供面向服务器的独立 WebUI 软件包，无需桌面环境，也
 
 ## 启动
 
-首次请在终端中启动 WebUI。生成的操作者密码只会显示一次：
+软件包不包含 Aelix agent。请在服务器上同时安装同版本的桌面 `.deb`，无需启动它。然后在终端中设置 agent 的位置并启动 WebUI。首次启动时，生成的操作者密码只会显示一次：
 
 ```bash
+export AELIX_STUDIO_RUNTIME="/opt/Aelix Studio/resources/studio-preview"
 ~/.local/bin/aelix-studio-web start --remote --no-open
 ```
 
 `--remote` 允许同一局域网或 VPN 内的其他设备连接。如果只使用 SSH 隧道，请去掉该参数。
 
-记下密码后按 Ctrl+C 停止，再用[软件包自带的 systemd 单元](../studio-preview/identity.md#standalone-webui-installation)在后台运行。该单元默认仅在服务器本机打开 WebUI。如需局域网或 VPN 访问，请在其 `ExecStart` 中添加 `--remote`。
+记下密码后按 Ctrl+C 停止，再用[软件包自带的 systemd 单元](../studio-preview/identity.md#standalone-webui-installation)在后台运行。该单元也需要设置 agent 的位置。它默认仅在服务器本机打开 WebUI。如需局域网或 VPN 访问，请在其 `ExecStart` 中添加 `--remote`。
 
 ## 局域网与 VPN 访问
 
@@ -84,9 +87,10 @@ WebUI 监听端口 **25982**。请勿将该端口暴露到公网：不要在公�
 
 ## 常见问题
 
-| 问题                    | 解决方案                                                               |
-| ----------------------- | ---------------------------------------------------------------------- |
-| 局域网/VPN 无法访问     | 确认启动时带有 `--remote`，检查防火墙，或使用 SSH 隧道                 |
-| 端口 25982 被占用       | 换用其他端口启动：`--port <端口号>`                                    |
-| 忘记密码                | 停止 WebUI，运行 `~/.local/bin/aelix-studio-web resetpass`，再重新启动 |
-| 退出登录后 WebUI 被关闭 | 使用 systemd 单元；系统允许时运行 `loginctl enable-linger "$USER"`     |
+| 问题                         | 解决方案                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------ |
+| 局域网/VPN 无法访问          | 确认启动时带有 `--remote`，检查防火墙，或使用 SSH 隧道                         |
+| Aelix 显示为 **Unavailable** | 按上文设置 `AELIX_STUDIO_RUNTIME`（或在 systemd 单元中设置），再重新启动 WebUI |
+| 端口 25982 被占用            | 换用其他端口启动：`--port <端口号>`                                            |
+| 忘记密码                     | 停止 WebUI，运行 `~/.local/bin/aelix-studio-web resetpass`，再重新启动         |
+| 退出登录后 WebUI 被关闭      | 使用 systemd 单元；系统允许时运行 `loginctl enable-linger "$USER"`             |

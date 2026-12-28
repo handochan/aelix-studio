@@ -62,11 +62,11 @@ Install → File** to import a wheel and, when needed, its local dependency fold
 The switch leaves user-configured model providers, MCP servers, and agent tools enabled,
 including local models. These processes may reach endpoints the user configured.
 
-Beta G12 requires zero app-initiated external attempts with the switch on and a
-successful local extension installation. App-configured CA or proxy support
-([#99](https://github.com/handochan/aelix-studio/issues/99)) and standalone WebUI
-zero-network installation qualification follow Beta.
-[Decision](https://github.com/handochan/aelix-studio/issues/15#issuecomment-7178656457)
+In our tests with the switch on, the app made no request of its own, and an extension
+could be installed from a file. Two things are not covered yet: your own CA or proxy for
+the app ([#99](https://github.com/handochan/aelix-studio/issues/99)), and installing the
+browser-only package without a network
+([decision](https://github.com/handochan/aelix-studio/issues/15#issuecomment-7178656457)).
 
 ## One blocking audit policy
 

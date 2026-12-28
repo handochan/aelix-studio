@@ -9,8 +9,7 @@ Rules for organizing files and directories across the entire Electron project.
 - **README translations** belong in `docs/readme/`, not at root. Only the main `readme.md` stays at root (GitHub convention)
 - **Guide documents** (deployment, testing, WebUI, CDP, etc.) belong in `docs/guides/`
 - **Contributor documentation** (dev setup, code style, file structure, PR workflow) belongs in `docs/contributing/`
-- **Architecture documentation** belongs in `docs/architecture/` (research notes under `docs/architecture/research/`)
-- **Feature specs / PRDs / design drafts** belong in `docs/specs/` (or `docs/prds/` for formal PRDs maintained by the product team)
+- **Formal PRDs** belong in `docs/prds/`, which the product team maintains
 - **Config files** (`tsconfig.json`, `package.json`, etc.) stay at root — Node.js/Electron ecosystem convention
 - **New documentation** should be placed under the appropriate `docs/` subdirectory, not at project root
 

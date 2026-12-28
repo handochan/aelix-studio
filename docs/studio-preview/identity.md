@@ -76,8 +76,7 @@ if their ports differ. This also applies if Studio falls back to IPv4.
 
 ## Standalone WebUI installation
 
-The release asset is `install-aelix-studio-web.sh`. When the Beta assets are
-published, download it from
+The release asset is `install-aelix-studio-web.sh`. Download it from
 `https://github.com/handochan/aelix-studio/releases/download/v<VERSION>/install-aelix-studio-web.sh`.
 Use the complete version from the tag, including any prerelease suffix. The
 installer reads the matching `aelix-studio-web-<VERSION>-<OS>-<ARCH>.tar.gz`
@@ -88,8 +87,34 @@ mirrors that redirect require `curl`. GNU Wget can use direct HTTPS mirrors.
 
 ```bash
 bash install-aelix-studio-web.sh --no-path
+```
+
+The package does not contain the Aelix agent. Take it from the desktop app of the
+same version, for the same system and processor: install that app on this computer
+as the [install guide](../guides/studio/install.md) says. On Linux you do not have to
+start it. On macOS, start it once first. Then tell the WebUI where the agent is, and
+start it in the same terminal. On Linux:
+
+```bash
+export AELIX_STUDIO_RUNTIME="/opt/Aelix Studio/resources/studio-preview"
 ~/.local/bin/aelix-studio-web start --no-open
 ```
+
+On macOS:
+
+```bash
+export AELIX_STUDIO_RUNTIME="/Applications/Aelix Studio.app/Contents/Resources/studio-preview"
+~/.local/bin/aelix-studio-web start --no-open
+```
+
+The first start prints the operator password once, among other lines. We tried the
+WebUI with the agent only on a Mac with Apple silicon, with an app that was built
+there and not downloaded: sign-in, a provider key, conversations, approvals and Agent
+Extensions work there. An extension file must be on the computer that runs the WebUI.
+
+Without the variable, or with a wrong path, the terminal does not warn you. The
+browser then shows Aelix as **Unavailable**, and provider sign-in and Agent
+Extensions say that the runtime is not available.
 
 The installer defaults to `~/.local/share/aelix-studio-web` and links the
 command at `~/.local/bin/aelix-studio-web`. The data and logs default to
@@ -98,13 +123,11 @@ command at `~/.local/bin/aelix-studio-web`. The data and logs default to
 resetting with an alternate data directory, use the same `--data-dir` or
 `AIONUI_DATA_DIR` both times. The flag takes priority over the environment.
 
-The package does not include the Studio runtime that native Provider sign-in
-and Agent Extensions use. Point `AELIX_STUDIO_RUNTIME` at one before you start
-the WebUI. Native Provider sign-in also accepts a prepared runtime
+For developers: native Provider sign-in also accepts a prepared runtime
 ([Providers](providers.md#runtime-and-usage)). Agent Extensions need the
 distributable runtime bundle for the same OS and architecture: a directory with
-`manifest.json` and `native-site`, such as `resources/studio-preview` of an
-installed Studio app. You can build one from a prepared runtime:
+`manifest.json` and `native-site`, like the one in the desktop app. You can build
+one from a prepared runtime:
 
 ```bash
 /path/to/prepared/studio-preview/native/bin/python -B \
@@ -122,19 +145,24 @@ C:\path\to\prepared\studio-preview\native\Scripts\python.exe -B `
 $env:AELIX_STUDIO_RUNTIME = 'C:\path\to\studio-runtime-bundle'
 ```
 
-The bundle serves native Provider sign-in too. Without a runtime, those screens
-report that it is not available here. With only a prepared runtime, Agent
-Extensions report the same and name the bundle they need. Agent Extensions in
-the standalone WebUI never keep proxy credentials: they are asked at each
-install.
+The bundle serves native Provider sign-in too. With only a prepared runtime, Agent
+Extensions report that it is not available here and name the bundle they need.
+Agent Extensions in the standalone WebUI never keep proxy credentials: they are
+asked at each install.
 
 On Linux with a systemd user manager, start the WebUI in a terminal first to
 read the generated operator password. After stopping that instance with
-Ctrl+C, you can run the packaged unit in the background.
+Ctrl+C, you can run the packaged unit in the background. The unit does not see the
+variables of your terminal, so the second file tells it where the agent is. We
+have not tried the unit with the agent yet.
 
 ```bash
-mkdir -p ~/.config/systemd/user
+mkdir -p ~/.config/systemd/user/aelix-studio-web.service.d
 cp ~/.local/share/aelix-studio-web/aelix-studio-web.service ~/.config/systemd/user/
+cat > ~/.config/systemd/user/aelix-studio-web.service.d/agent.conf <<'END'
+[Service]
+Environment="AELIX_STUDIO_RUNTIME=/opt/Aelix Studio/resources/studio-preview"
+END
 systemctl --user daemon-reload
 systemctl --user enable --now aelix-studio-web.service
 ```
@@ -145,10 +173,14 @@ running after logout, enable lingering for the account with
 
 If you installed to a custom directory, adjust the installed unit's
 `ExecStart`. Before upgrading, stop the running WebUI or its systemd unit.
-Run the new installer, then start the WebUI again. To uninstall, stop the foreground process or disable the user
+Run the new installer. Install the desktop app of the same version too, because the
+agent comes from it. Then start the WebUI again.
+
+To uninstall, stop the foreground process or disable the user
 unit with `systemctl --user disable --now aelix-studio-web.service`. If you
-copied the unit, remove `~/.config/systemd/user/aelix-studio-web.service` and
-run `systemctl --user daemon-reload`. Then remove the Studio link and install
+copied the unit, remove `~/.config/systemd/user/aelix-studio-web.service` and the
+folder `~/.config/systemd/user/aelix-studio-web.service.d`, and run
+`systemctl --user daemon-reload`. Then remove the Studio link and install
 root. Any previous Studio version is kept beside the install root in an
 `.backup.*` directory. Keep the Studio data directory if you plan to reinstall.
 

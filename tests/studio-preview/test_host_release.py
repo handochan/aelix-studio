@@ -457,7 +457,8 @@ class ManagedAcpLaunchTests(unittest.TestCase):
                 'def main():\n'
                 '    print(json.dumps([os.environ.get("AELIX_ACP_STUDIO_MANAGED"),\n'
                 '                      os.environ.get("AELIX_STUDIO_EXTENSION_STATE"),\n'
-                '                      sys.argv.count("--enable-agents")]))\n',
+                '                      sys.argv.count("--enable-agents"), sys.argv.index("--turn-timeout=3540")\n'
+                '                      < sys.argv.index("--turn-timeout=5")]))\n',
                 encoding='utf-8',
             )
             environment = dict(os.environ, AELIX_STUDIO_EXTENSION_STATE=str(bundle / 'absent state'))
@@ -467,11 +468,12 @@ class ManagedAcpLaunchTests(unittest.TestCase):
                     if marker is not None:
                         environment['AELIX_ACP_STUDIO_MANAGED'] = marker
                     observed = subprocess.check_output(
-                        [sys.executable, '-I', '-S', '-B', str(launcher), 'acp'],
+                        [sys.executable, '-I', '-S', '-B', str(launcher), 'acp', '--turn-timeout=5'],
                         env=environment, text=True, timeout=30,
                     )
-                    # Only Studio's own Aelix may delegate to subagents (#216).
-                    self.assertEqual(json.loads(observed), [marker, None, 1 if marker else 0])
+                    # Only Studio's own Aelix may delegate to subagents (#216). Every turn may take longer than ACP's
+                    # ten minutes, and an own command can still choose another limit: the last one counts.
+                    self.assertEqual(json.loads(observed), [marker, None, 1 if marker else 0, True])
 
     @unittest.skipIf(os.name == 'nt', 'the stand-in for the adapter interpreter is a shell script')
     def test_the_prepared_launcher_lets_only_studios_own_aelix_delegate(self):
@@ -489,7 +491,8 @@ class ManagedAcpLaunchTests(unittest.TestCase):
                         environment['AELIX_ACP_STUDIO_MANAGED'] = marker
                     observed = subprocess.check_output(['node', str(runtime / 'launch.cjs'), '--profile', 'coding'],
                                                        env=environment, stdin=subprocess.DEVNULL, text=True, timeout=30)
-                    self.assertEqual(observed.splitlines()[-2 - len(options):], [*options, '--profile', 'coding'])
+                    self.assertEqual(observed.splitlines()[-3 - len(options):],
+                                     ['--turn-timeout=3540', *options, '--profile', 'coding'])
                     self.assertEqual(observed.count('--enable-agents'), len(options))
 
 
@@ -498,6 +501,7 @@ class ExtensionGenerationLaunchTests(unittest.TestCase):
     """The bundled launcher adds the current extension generation to new conversations (Studio #32)."""
 
     GENERATION = 'g00000002-abcd'
+    TURN_LIMIT = '--turn-timeout=3540'
     PREVIOUS = 'g00000001-ef01'
 
     def setUp(self):
@@ -586,14 +590,14 @@ class ExtensionGenerationLaunchTests(unittest.TestCase):
 
     def legacy(self, *arguments):
         return ['--aelix', sys.executable, '--aelix-arg=-I', '--aelix-arg=-S', '--aelix-arg=-B', '--aelix-arg=-Xutf8',
-                '--aelix-arg=' + str(self.bundle / 'launch.py'), '--aelix-arg=native', *arguments]
+                '--aelix-arg=' + str(self.bundle / 'launch.py'), '--aelix-arg=native', self.TURN_LIMIT, *arguments]
 
     def extended(self, generation, extensions, *arguments):
         site = self.state / 'generations' / generation / 'venv' / 'lib' / 'python3.12' / 'site-packages'
-        prefix = self.legacy()[:-1] + ['--aelix-arg=native-generation', '--aelix-arg=' + str(site)]
+        prefix = self.legacy()[:-2] + ['--aelix-arg=native-generation', '--aelix-arg=' + str(site)]
         for extension in extensions:
             prefix += ['--extension', extension]
-        return prefix + list(arguments)
+        return prefix + [self.TURN_LIMIT, *arguments]
 
     def test_without_a_state_directory_the_adapter_starts_with_exactly_the_arguments_of_before(self):
         reply, _ = self.started('--profile', 'coding', state=False)
@@ -844,7 +848,7 @@ class ExtensionGenerationLaunchTests(unittest.TestCase):
 
     def test_a_custom_native_executable_gets_neither_the_generation_nor_its_extensions(self):
         reply, _ = self.started('--aelix', '/elsewhere/aelix')
-        self.assertEqual(reply['argv'], ['--aelix', '/elsewhere/aelix'])
+        self.assertEqual(reply['argv'], [self.TURN_LIMIT, '--aelix', '/elsewhere/aelix'])
         self.assertEqual(list((self.state / 'leases').iterdir()), [])
 
     def test_the_worker_form_puts_the_generation_last_on_the_import_path(self):
