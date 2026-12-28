@@ -22,8 +22,8 @@ export default function NativeProviders({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [catalog, setCatalog] = useState<NativeAuthCatalog>();
-  const [provider, setProvider] = useState('');
-  const [model, setModel] = useState('');
+  /** What is shown. The model is empty until the user picks one; it stays while the provider still lists it. */
+  const [{ provider, picked }, setChoice] = useState({ provider: '', picked: '' });
   const [key, setKey] = useState('');
   const [exclusive, setExclusive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,26 +38,27 @@ export default function NativeProviders({
   const mounted = useRef(false);
   const currentOperation = useRef<NativeAuthOperation | undefined>(undefined);
   const selected = catalog?.providers.find((item) => item.id === provider);
+  const model = selected?.models.some(({ id }) => id === picked) ? picked : (selected?.defaultModel ?? '');
   const pending = operation?.phase === 'pending';
   const disabled = busy || pending;
+
+  const show = useCallback((next: NativeAuthCatalog) => {
+    setCatalog(next);
+    void mutate(NATIVE_AUTH_CATALOG_KEY, next, { revalidate: false });
+    // Signing out can take a provider off the list.
+    setChoice((shown) =>
+      next.providers.some(({ id }) => id === shown.provider)
+        ? shown
+        : { provider: next.defaultProvider ?? '', picked: '' }
+    );
+  }, []);
 
   const refresh = useCallback(async () => {
     const reply = await requestNativeAuth({ action: 'catalog' });
     if (!mounted.current) return;
-    if (reply.ok && 'providers' in reply.data) {
-      const next = reply.data;
-      setCatalog(next);
-      void mutate(NATIVE_AUTH_CATALOG_KEY, next, { revalidate: false });
-      setProvider(
-        (previous) =>
-          previous ||
-          next.defaultProvider ||
-          next.providers.find((item) => item.configured || item.source)?.id ||
-          next.providers[0]?.id ||
-          ''
-      );
-    } else if (reply.ok === false) setError(reply.code);
-  }, []);
+    if (reply.ok && 'providers' in reply.data) show(reply.data);
+    else if (reply.ok === false) setError(reply.code);
+  }, [show]);
 
   useEffect(() => {
     mounted.current = true;
@@ -72,8 +73,7 @@ export default function NativeProviders({
   useEffect(() => {
     setKey('');
     setValue('');
-    setModel(selected?.defaultModel ?? '');
-  }, [provider, selected?.defaultModel]);
+  }, [provider]);
 
   // A corrected credential must not stay behind the host's earlier session failure.
   const recheckAvailability = (): void => {
@@ -94,13 +94,9 @@ export default function NativeProviders({
       setError(reply.code);
       await refresh();
     } else if ('providers' in reply.data) {
-      setCatalog(reply.data);
-      void mutate(NATIVE_AUTH_CATALOG_KEY, reply.data, { revalidate: false });
+      show(reply.data);
       if (command.action === 'setKey' || command.action === 'endpoint') recheckAvailability();
-      if (command.action === 'endpoint') {
-        setProvider(command.provider);
-        setModel(command.model);
-      }
+      if (command.action === 'endpoint') setChoice({ provider: command.provider, picked: command.model });
     } else if ('operationId' in reply.data) {
       currentOperation.current = reply.data;
       setOperation(reply.data);
@@ -229,7 +225,7 @@ export default function NativeProviders({
             aria-label={t('settings.nativeAuth.provider')}
             value={provider}
             disabled={disabled}
-            onChange={setProvider}
+            onChange={(id: string) => setChoice({ provider: id, picked: '' })}
             options={catalog.providers.map((item) => ({ value: item.id, label: item.name }))}
             showSearch
           />
@@ -360,7 +356,7 @@ export default function NativeProviders({
             aria-label={t('settings.nativeAuth.model')}
             value={model}
             disabled={disabled}
-            onChange={setModel}
+            onChange={(id: string) => setChoice({ provider, picked: id })}
             options={(selected?.models ?? []).map((item) => ({ value: item.id, label: item.name }))}
             showSearch
           />

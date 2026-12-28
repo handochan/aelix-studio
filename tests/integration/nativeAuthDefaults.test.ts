@@ -11,7 +11,8 @@ type Native = {
   models: Record<string, string[]>;
   /** Its own default per provider. Left out: a native that has no such table. */
   defaults?: Record<string, string>;
-  removed?: string[];
+  /** Why a provider cannot run. Left out: a native that cannot tell. */
+  blocked?: Record<string, 'no-adapter' | 'config-missing'>;
   signedIn?: string[];
   saved?: { provider?: string; model?: string };
 };
@@ -31,7 +32,7 @@ async def status(provider):
 rows = [Fake(provider=provider, id=model, name=model, base_url="https://fixture.invalid/v1", api="openai-completions")
         for provider, models in given["models"].items() for model in models]
 registry = Fake(get_error=lambda: None, get_all=lambda: rows, get_available=list, get_provider_auth_status=status,
-                get_provider_display_name=str, is_removed=lambda _, model: model in given.get("removed", []))
+                get_provider_display_name=str)
 saved = given.get("saved", {})
 settings = Fake(get_default_provider=lambda: saved.get("provider"), get_default_model=lambda: saved.get("model"))
 for name in ("aelix_ai", "aelix_ai.oauth", "aelix_coding_agent", "aelix_coding_agent.cli", "aelix_coding_agent.core"):
@@ -42,7 +43,13 @@ module("aelix_ai.oauth.types", OAuthLoginCallbacks=None)
 module("aelix_ai.settings", SettingsManager=Fake(create=lambda *_, **__: settings))
 module("aelix_coding_agent.cli.config", get_agent_dir=lambda: given["root"])
 module("aelix_coding_agent.model_registry", ModelRegistry=Fake(create=lambda *_: registry))
+module("aelix_coding_agent.cli.runtime_bootstrap", register_providers=lambda: None,
+       resolve_model=lambda model, provider, _: Fake(provider=provider or "", id=model or ""))
 module("aelix_coding_agent.models_json", strip_json_comments=None, validate_models_config=None, validate_config_semantics=None)
+if "blocked" in given:
+    reason = lambda model, apis: given["blocked"].get(model.provider, "")
+    module("aelix_coding_agent.core.runnable_models", BLOCKED_NO_ADAPTER="no-adapter", supported_apis=set,
+           blocked_reason=reason, is_runnable=lambda model, apis: not reason(model, apis))
 module("aelix_coding_agent.core.model_resolver",
        **({"DEFAULT_MODEL_PER_PROVIDER": given["defaults"]} if "defaults" in given else {}))
 `;
@@ -75,33 +82,55 @@ describe('default model of the sign-in helper', () => {
   const defaults = { anthropic: 'opus', openai: 'gpt-new' };
 
   it('is what native takes for each provider, not the first model of the list', () => {
-    expect(readDefaults({ models, defaults })).toEqual({ provider: null, models: defaults });
+    expect(readDefaults({ models, defaults })).toEqual({ provider: 'anthropic', models: defaults });
   });
 
   it.each([
     { reason: 'native has no such table', native: { models: { openai: ['first', 'second'] } } },
     { reason: 'the provider is not in it', native: { models: { openai: ['first', 'second'] }, defaults: {} } },
     {
-      reason: 'the provider no longer offers it',
-      native: { models: { openai: ['withdrawn', 'first'] }, defaults: { openai: 'gone' }, removed: ['withdrawn'] },
+      reason: 'it is no longer listed',
+      native: { models: { openai: ['first', 'second'] }, defaults: { openai: 'gone' } },
     },
-  ])('is the first usable model when $reason', ({ native }) => {
+  ])('is the first model when $reason', ({ native }) => {
     expect(readDefaults(native).models).toEqual({ openai: 'first' });
   });
 
-  it.each([
-    { saved: { provider: 'openai', model: 'gpt-old' } },
-    // Native also reads a default without a provider, up to the first slash.
-    { saved: { model: 'openai/gpt-old' } },
-  ])('is the one that the user saved in the terminal ($saved.model)', ({ saved }) => {
-    const choice = readDefaults({ models, defaults, saved, signedIn: ['anthropic', 'openai'] });
+  it('is the one that the user saved in the terminal, as long as it is listed', () => {
+    const signedIn = ['anthropic', 'openai'];
+    const choice = readDefaults({ models, defaults, saved: { provider: 'openai', model: 'gpt-old' }, signedIn });
     expect(choice).toEqual({ provider: 'openai', models: { anthropic: 'opus', openai: 'gpt-old' } });
+    const gone = readDefaults({ models, defaults, saved: { provider: 'openai', model: 'gone' }, signedIn });
+    expect(gone).toEqual({ provider: 'openai', models: defaults });
   });
 
-  it('does not lead to a provider that is signed out, nor to a saved model that is gone', () => {
+  it('leads to a provider that is signed in rather than to the saved one', () => {
     const saved = { provider: 'openai', model: 'gpt-old' };
-    expect(readDefaults({ models, defaults, saved, signedIn: ['anthropic'] }).provider).toBeNull();
-    const withdrawn = readDefaults({ models, defaults, saved, signedIn: ['openai'], removed: ['gpt-old'] });
-    expect(withdrawn).toEqual({ provider: null, models: defaults });
+    expect(readDefaults({ models, defaults, saved, signedIn: ['anthropic'] }).provider).toBe('anthropic');
+  });
+
+  describe('beside providers that native cannot run', () => {
+    const native: Native = {
+      models: { bedrock: ['nova'], cloudflare: ['kimi'], ...models },
+      defaults: { bedrock: 'nova', cloudflare: 'kimi', ...defaults },
+      blocked: { bedrock: 'no-adapter', cloudflare: 'config-missing' },
+    };
+
+    it('leaves out those without an adapter and starts with one that runs', () => {
+      expect(readDefaults(native)).toEqual({ provider: 'anthropic', models: { cloudflare: 'kimi', ...defaults } });
+    });
+
+    it.each([{ signedIn: ['bedrock'] }, { saved: { provider: 'bedrock', model: 'nova' } }])(
+      'still lists one that the user has set up, without a model (%j)',
+      (setUp) => {
+        const choice = readDefaults({ ...native, ...setUp });
+        expect(choice).toEqual({ provider: 'anthropic', models: { bedrock: null, cloudflare: 'kimi', ...defaults } });
+      }
+    );
+
+    it('starts with a sign-in that runs before one that lacks its settings', () => {
+      expect(readDefaults({ ...native, signedIn: ['cloudflare', 'openai'] }).provider).toBe('openai');
+      expect(readDefaults({ ...native, signedIn: ['cloudflare'] }).provider).toBe('cloudflare');
+    });
   });
 });

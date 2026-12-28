@@ -261,9 +261,10 @@ async function qualifyHost() {
   await expect(native).toBeVisible({ timeout: 30000 });
   await expect(native).toContainText('auth.json', { timeout: 15000 });
   const strings = await readNativeAuthStrings(page);
-  // A new user starts with the default model of native, not with the first and often oldest one of the list.
-  const fresh = await page.evaluate(() => window.__studioNativeAuth.request({ action: 'catalog' }));
-  const [shownProvider] = fresh.data.providers;
+  // A new user starts with a provider that native can run and with its default model there, not with the first and
+  // often oldest one of the list.
+  const { data: fresh } = await page.evaluate(() => window.__studioNativeAuth.request({ action: 'catalog' }));
+  const shownProvider = fresh.providers.find(({ id }) => id === fresh.defaultProvider);
   const preselected = shownProvider.models.find(({ id }) => id === shownProvider.defaultModel);
   await expect(native.getByText(preselected.name, { exact: true })).toBeVisible();
   await native.getByText(strings.exclusive, { exact: true }).click();

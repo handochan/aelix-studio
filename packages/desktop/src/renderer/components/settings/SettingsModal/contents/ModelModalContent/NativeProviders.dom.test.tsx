@@ -56,7 +56,7 @@ const catalog: NativeAuthCatalog = {
   revision: 'one',
   concurrentLegacyMutation: false,
   appliesAt: 'new_session',
-  defaultProvider: null,
+  defaultProvider: 'anthropic',
   providers: [
     {
       id: 'anthropic',
@@ -85,7 +85,7 @@ const offering = (id: string, name: string): NativeAuthCatalog['providers'][numb
   id,
   name,
   defaultModel: 'current',
-  models: ['retired', 'current'].map((model) => ({
+  models: ['retired', 'current', 'newest'].map((model) => ({
     ...catalog.providers[0].models[0],
     id: model,
     name: `${name} ${model}`,
@@ -199,7 +199,8 @@ describe('native provider settings', () => {
   });
 
   it('starts with the default model of native, not with the first one of its list', async () => {
-    mocks.request.mockResolvedValue({ ok: true, data: { ...catalog, providers: [offering('openai', 'OpenAI')] } });
+    const providers = [offering('openai', 'OpenAI')];
+    mocks.request.mockResolvedValue({ ok: true, data: { ...catalog, defaultProvider: 'openai', providers } });
     render(<NativeProviders />);
     expect(await screen.findByText('OpenAI current')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.startConversation }));
@@ -210,14 +211,42 @@ describe('native provider settings', () => {
     );
   });
 
-  it.each([
-    { saved: 'openrouter', shown: 'OpenRouter current' },
-    { saved: null, shown: 'Anthropic current' },
-  ])('opens on the provider of the saved default ($saved)', async ({ saved, shown }) => {
+  it('opens on the provider that the helper names, and goes back to it when the shown one is gone', async () => {
     const providers = [offering('anthropic', 'Anthropic'), offering('openrouter', 'OpenRouter')];
-    mocks.request.mockResolvedValue({ ok: true, data: { ...catalog, defaultProvider: saved, providers } });
+    const listed = { ...catalog, defaultProvider: 'openrouter', providers };
+    mocks.request.mockImplementation(async (command) =>
+      command.action === 'logout'
+        ? { ok: true, data: { ...listed, defaultProvider: 'anthropic', providers: providers.slice(0, 1) } }
+        : { ok: true, data: listed }
+    );
     render(<NativeProviders />);
-    expect(await screen.findByText(shown)).toBeVisible();
+    expect(await screen.findByText('OpenRouter current')).toBeVisible();
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.logout }));
+    expect(await screen.findByText('Anthropic current')).toBeVisible();
+  });
+
+  it('keeps the model that the user picked and a typed key when the default changes meanwhile', async () => {
+    const openai = offering('openai', 'OpenAI');
+    const listed = { ...catalog, defaultProvider: 'openai', providers: [openai] };
+    mocks.request.mockResolvedValueOnce({ ok: true, data: listed });
+    mocks.request.mockResolvedValue({
+      ok: true,
+      data: { ...listed, revision: 'two', providers: [{ ...openai, defaultModel: 'newest', source: 'changed' }] },
+    });
+    render(<NativeProviders />);
+    fireEvent.click(await screen.findByText('OpenAI current'));
+    fireEvent.click(await screen.findByText('OpenAI retired'));
+    fireEvent.change(screen.getByLabelText(english.nativeAuth.key), { target: { value: 'typed-key' } });
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.refresh }));
+    await screen.findByText(/changed/);
+    expect(screen.getByLabelText(english.nativeAuth.key)).toHaveValue('typed-key');
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.startConversation }));
+    await waitFor(() =>
+      expect(mocks.createConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ extra: { studio_initial_model: 'openai/retired' } })
+      )
+    );
   });
 
   it.each([
