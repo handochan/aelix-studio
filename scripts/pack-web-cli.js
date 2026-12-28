@@ -108,7 +108,18 @@ addLicense('NOTICE');
 // .bun-version, kept in the repository unchanged and under that version.
 const bunVersion = fs.readFileSync(path.join(projectRoot, '.bun-version'), 'utf8').trim();
 addLicense(`packages/shared-scripts/src/licenses/bun-${bunVersion}.txt`, 'LICENSE.bun.md');
-writeThirdPartyNotices(tarballContentDir, bundledPackages(['renderer', 'web-cli']));
+// That document names LGPL parts without the text of their license, which the notices of the Host have.
+const hostNotices = `bundled-aioncore/${platform}-${arch}/THIRD-PARTY-NOTICES.txt`;
+const lgplTitle = /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999/;
+if (!lgplTitle.test(fs.readFileSync(path.join(tarballContentDir, hostNotices), 'utf8'))) {
+  throw new Error(`The text of the LGPL 2.1 is missing in ${hostNotices}`);
+}
+writeThirdPartyNotices(
+  tarballContentDir,
+  bundledPackages(['renderer', 'web-cli']),
+  `The executable contains the Bun runtime with parts under the GNU Lesser General Public License (LGPL).
+LICENSE.bun.md names them. The text of the LGPL 2.1 is in ${hostNotices}.`
+);
 
 // 9. Create tarball
 fs.mkdirSync(distDir, { recursive: true });

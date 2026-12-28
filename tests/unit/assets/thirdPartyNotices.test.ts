@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -40,7 +40,8 @@ describe('third-party notices', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'third-party-notices-')));
   });
 
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  // On Windows a file that was just written can stay open for a moment.
+  afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
   it('gives each package its license, source and texts, in the same order every time', () => {
     const folders = ['react', 'monaco-editor', 'katex', 'mermaid', '@arco-design/web-react'].map(installed);
@@ -58,7 +59,16 @@ describe('third-party notices', () => {
     // Parts of a package with a license of their own.
     expect(first).toContain('--- ThirdPartyNotices.txt ---');
     expect(first).toContain('SIL OPEN FONT LICENSE Version 1.1');
+    expect(first).toMatch(/codicon\.ttf has its own license:[\s\S]+Attribution 4\.0 International\n\n=+\n/);
     expect(first).not.toContain(projectRoot);
+  });
+
+  it('puts a note above the packages', () => {
+    const folder = addPackage('noted', { license: 'MIT' });
+    writeThirdPartyNotices(root, [folder], 'See LICENSE.bun.md.');
+    expect(notices()).toMatch(/^Third-party notices [\s\S]+\n\nSee LICENSE\.bun\.md\.\n\n={80}\nnoted 1\.0\.0\n/);
+    writeThirdPartyNotices(root, [folder]);
+    expect(notices()).not.toContain('undefined');
   });
 
   it('uses the standard text and the copyright line of a package without a license file', () => {
@@ -174,13 +184,24 @@ describe('third-party notices', () => {
 
   it('finds the packages that a packed app carries as they are', async () => {
     const builder = createRequire(require.resolve('electron-builder'));
-    const { createPackage } = createRequire(builder.resolve('app-builder-lib'))('@electron/asar') as {
+    const { createPackage, extractFile, listPackage } = createRequire(builder.resolve('app-builder-lib'))(
+      '@electron/asar'
+    ) as {
       createPackage: (source: string, archive: string) => Promise<void>;
+      extractFile: (archive: string, member: string) => Buffer;
+      listPackage: (archive: string) => string[];
     };
-    // The library remembers the contents of an archive by its path.
+    // The library remembers the list of an archive by its path, so every archive gets its own name.
     const pack = async (name: string): Promise<string> => {
-      await createPackage(join(root, 'app'), join(root, name));
-      return join(root, name);
+      const archive = join(root, name);
+      await createPackage(join(root, 'app'), archive);
+      // It also returns before the last bytes are written.
+      const manifests = listPackage(archive).filter((member) => member.endsWith('package.json'));
+      await vi.waitFor(
+        () => manifests.map((member) => JSON.parse(String(extractFile(archive, member.slice(1))))),
+        9000
+      );
+      return archive;
     };
     const carry = (folder: string, name: string, version: string): void =>
       write(`app/node_modules/${folder}/package.json`, JSON.stringify({ name, version }));

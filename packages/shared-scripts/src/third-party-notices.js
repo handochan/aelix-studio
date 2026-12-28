@@ -40,7 +40,7 @@ const REVIEWED_LICENSES = {
 };
 
 /** Texts for parts of a package whose license the package itself does not ship. */
-const ADDED_TEXTS = { katex: 'katex-fonts.txt', pako: 'pako-zlib.txt' };
+const ADDED_TEXTS = { katex: 'katex-fonts.txt', 'monaco-editor': 'monaco-codicons.txt', pako: 'pako-zlib.txt' };
 
 const LICENSE_FILE = /(?:licen[sc]e|copying|copyright|notice)[^/]*$/i;
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/i;
@@ -205,9 +205,10 @@ function sourceAddress({ name, repository, homepage }) {
 
 /**
  * Write THIRD-PARTY-NOTICES.txt for the npm packages in the given folders and return how many it names.
- * Throws when a package has no accepted license or no license text.
+ * The optional note goes to the top of the file. Throws when a package has no accepted license or no
+ * license text.
  */
-function writeThirdPartyNotices(directory, folders) {
+function writeThirdPartyNotices(directory, folders, note) {
   const notices = new Map();
   const problems = [];
   for (const folder of folders) {
@@ -231,7 +232,8 @@ function writeThirdPartyNotices(directory, folders) {
   const entries = [...notices.values()]
     .toSorted((left, right) => compare(left.name, right.name) || compare(left.version, right.version))
     .map(({ text }) => text);
-  fs.writeFileSync(path.join(directory, 'THIRD-PARTY-NOTICES.txt'), `${[HEADER, ...entries].join('\n\n')}\n`);
+  const parts = [HEADER, note, ...entries].filter(Boolean);
+  fs.writeFileSync(path.join(directory, 'THIRD-PARTY-NOTICES.txt'), `${parts.join('\n\n')}\n`);
   return entries.length;
 }
 

@@ -88,8 +88,9 @@ describe('release packaging configuration', () => {
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {
     const { afterPack } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as { afterPack: string };
     expect(readProjectFile(afterPack)).toContain('writeThirdPartyNotices(resourcesDir, [');
-    const webui = "writeThirdPartyNotices(tarballContentDir, bundledPackages(['renderer', 'web-cli']))";
-    expect(readProjectFile('scripts/pack-web-cli.js')).toContain(webui);
+    expect(readProjectFile('scripts/pack-web-cli.js')).toMatch(
+      /writeThirdPartyNotices\(\s*tarballContentDir,\s*bundledPackages\(\['renderer', 'web-cli'\]\)/
+    );
   });
 
   it('uploads mac zip artifacts without a stale Windows zip glob', () => {
