@@ -77,3 +77,5 @@ cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backu
 
 What you did in Studio after the backup is only in the renamed folder. The sessions themselves are still
 in `~/.aelix`, so the terminal `aelix` can open them.
+If you added to a conversation after the copy, the agent still knows it, even where the window of the
+restored Studio does not show it.
