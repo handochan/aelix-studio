@@ -25,7 +25,7 @@ Aelix Studio는 [Aelix](https://github.com/handochan/aelix-ai) 에이전트를 �
 | ------------------------------- | ------------------ |
 | Apple 칩 Mac (M1 이상)          | `-mac-arm64.dmg`   |
 | Intel Mac                       | `-mac-x64.dmg`     |
-| Windows 10·11, 64비트           | `-win-x64.exe`     |
+| Windows 10·11, 64비트 Intel·AMD | `-win-x64.exe`     |
 | Ubuntu·Debian, 64비트 Intel·AMD | `-linux-amd64.deb` |
 | Ubuntu·Debian, 64비트 Arm       | `-linux-arm64.deb` |
 
@@ -38,7 +38,8 @@ Aelix Studio는 [Aelix](https://github.com/handochan/aelix-ai) 에이전트를 �
 - 에이전트가 쓰려는 도구를 하나씩 허용하거나 거절합니다. 묻지 않고 실행하게 할 수도 있습니다.
 - 에이전트가 일하는 동안 메시지나 이미지를 보냅니다.
 - Studio에서 하던 대화를 터미널의 `aelix`에서 이어 하고 다시 돌아옵니다.
-- 패키지 index, Git, 파일에서 Python 확장을 추가합니다.
+- 확장을 추가합니다. 확장은 에이전트에게 도구를 더해 주는 Python 패키지입니다. 패키지 index, Git, 파일에서
+  설치합니다.
 - 에이전트가 일을 맡긴 다른 에이전트를 지켜보거나, 여러 에이전트를 팀으로 일하게 합니다.
 - 내 네트워크의 브라우저나 휴대폰으로 Studio를 엽니다.
 - 오프라인 모드로 앱이 스스로 하는 인터넷 요청을 막습니다.
@@ -58,6 +59,7 @@ Studio와 터미널의 `aelix`는 모델 제공업체 로그인 정보와 세션
 ## 도움말
 
 - [설치, 업데이트, 제거](../guides/studio/install.ko-KR.md)
+- [브라우저와 휴대폰에서 쓰기](../guides/studio/webui.ko-KR.md)
 - [알려진 제한](../guides/studio/limitations.ko-KR.md)
 - [이전 버전으로 되돌리기](../guides/studio/rollback.ko-KR.md)
 - [문제 알리기](https://github.com/handochan/aelix-studio/issues)
