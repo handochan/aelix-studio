@@ -585,7 +585,11 @@ describe('release workflows', () => {
     for (const [, , revision] of tools) expect(revision).toMatch(/^[a-f0-9]{40}$/);
     expect(text).not.toContain('bun-version: latest');
     expect(text.match(/bun-version-file: \.bun-version/g)).toHaveLength(4);
-    expect(readProjectFile('.bun-version').trim()).toMatch(/^\d+\.\d+\.\d+$/);
+    const bun = readProjectFile('.bun-version').trim();
+    expect(bun).toMatch(/^\d+\.\d+\.\d+$/);
+    // The WebUI package contains the Bun runtime and ships LICENSE.md of exactly this Bun release.
+    const licenses = readdirSync(resolve(projectRoot, 'packages/shared-scripts/src/licenses'));
+    expect(licenses).toContain(`bun-${bun}.txt`);
   });
 
   it('links every installer of this version in its release notes', () => {

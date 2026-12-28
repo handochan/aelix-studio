@@ -48,7 +48,7 @@ echo "2. Verifying directory structure..."
 #   aelix-studio-web/
 #   ├── aelix-studio-web           ← single compiled executable (no bin/, no dist/, no node_modules)
 #   ├── package.json         ← for version lookup
-#   ├── LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt
+#   ├── LICENSE, NOTICE, LICENSE.bun.md, THIRD-PARTY-NOTICES.txt
 #   ├── static/              ← SPA assets
 #   └── bundled-aioncore/<plat-arch>/...
 for dir in static bundled-aioncore; do
@@ -59,7 +59,7 @@ for dir in static bundled-aioncore; do
   echo "✓ Found $dir/"
 done
 
-for file in package.json LICENSE NOTICE THIRD-PARTY-NOTICES.txt; do
+for file in package.json LICENSE NOTICE LICENSE.bun.md THIRD-PARTY-NOTICES.txt; do
   if [ ! -s "$file" ]; then
     echo "❌ Missing $file"
     exit 1

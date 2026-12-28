@@ -100,9 +100,14 @@ verifyDefaultHostBundle(backendDest, `${platform}-${arch}`);
 
 // 8. Add the license files
 console.log('8. Adding license files...');
-const addLicense = (name) => fs.copyFileSync(path.join(projectRoot, name), path.join(tarballContentDir, name));
+const addLicense = (source, name = source) =>
+  fs.copyFileSync(path.join(projectRoot, source), path.join(tarballContentDir, name));
 addLicense('LICENSE');
 addLicense('NOTICE');
+// The executable contains the Bun runtime. Its license document is LICENSE.md of the Bun release in
+// .bun-version, kept in the repository unchanged and under that version.
+const bunVersion = fs.readFileSync(path.join(projectRoot, '.bun-version'), 'utf8').trim();
+addLicense(`packages/shared-scripts/src/licenses/bun-${bunVersion}.txt`, 'LICENSE.bun.md');
 writeThirdPartyNotices(tarballContentDir, bundledPackages(['renderer', 'web-cli']));
 
 // 9. Create tarball
