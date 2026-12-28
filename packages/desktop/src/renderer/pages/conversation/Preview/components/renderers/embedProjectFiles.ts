@@ -5,6 +5,7 @@
 
 import { ipcBridge } from '@/common';
 import { type ChatFileRef, localFileRef } from '@/common/types/chatFile';
+import { PROJECT_PAGE_SCRIPT } from './projectPageScript';
 
 export type ProjectFileRef = Extract<ChatFileRef, { kind: 'project' }>;
 
@@ -202,6 +203,23 @@ async function readFiles(
 const encodeStyle = (css: string): string =>
   encodeURIComponent(css).replace(/['()]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
 
+/** Make the data URLs for one page. Each use of a file takes from the room that the page has. */
+function createUrls(files: Map<string, ProjectFile>): (path: string, importers: string[]) => string | undefined {
+  let room = MAX_PAGE_LENGTH;
+  const urlFor = (path: string, importers: string[]): string | undefined => {
+    const file = files.get(path);
+    const isStyle = STYLE.test(path);
+    if (!file || (isStyle && (importers.includes(path) || importers.length > MAX_IMPORT_DEPTH))) return;
+    const length = Math.max(file.length, MIN_USE_LENGTH) * (importers.length + 1);
+    if (length > room) return;
+    room -= length;
+    if (!isStyle) return file.content;
+    const chain = [...importers, path];
+    return `data:text/css;charset=utf-8,${encodeStyle(replaceInCss(file.content, path, (next) => urlFor(next, chain)))}`;
+  };
+  return urlFor;
+}
+
 /**
  * Give a page that was opened from the file list its own styles, pictures, fonts and scripts.
  *
@@ -223,59 +241,51 @@ export async function embedProjectFiles(
   const addresses: EmbeddedPage['addresses'] = new Map();
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   const from = baseOf(parsed, page.relative_path);
-  if (from === undefined) return { html, addresses };
 
-  // The browser would prefer these over the embedded picture and then fail to load them.
-  let changed = false;
-  for (const element of parsed.querySelectorAll('img[srcset], picture > source[srcset]')) {
-    const [address] = (element.getAttribute('srcset') ?? '').trim().split(/[\s,]/);
-    if (!locate(from, address, PICTURE)) continue;
-    changed = true;
-    if (element.localName === 'source') {
-      element.remove();
-    } else {
-      element.removeAttribute('srcset');
-      if (!element.hasAttribute('src')) element.setAttribute('src', address);
+  if (from !== undefined) {
+    // The browser would prefer these over the embedded picture and then fail to load them.
+    for (const element of parsed.querySelectorAll('img[srcset], picture > source[srcset]')) {
+      const [address] = (element.getAttribute('srcset') ?? '').trim().split(/[\s,]/);
+      if (!locate(from, address, PICTURE)) continue;
+      if (element.localName === 'source') {
+        element.remove();
+      } else {
+        element.removeAttribute('srcset');
+        if (!element.hasAttribute('src')) element.setAttribute('src', address);
+      }
     }
+
+    const files = new Map<string, ProjectFile>();
+    const reading = new AbortController();
+    const stop = () => reading.abort();
+    const timer = setTimeout(stop, READ_TIMEOUT_MS);
+    signal.addEventListener('abort', stop);
+    await Promise.race([
+      readFiles(page, projectId, reading.signal, files, (want) => replaceInPage(parsed, from, want)).catch(() => {}),
+      new Promise((resolve) => reading.signal.addEventListener('abort', resolve)),
+    ]);
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
+    stop();
+    if (signal.aborted) return { html, addresses };
+
+    const urlFor = createUrls(files);
+    replaceInPage(parsed, from, (path, address) => {
+      const url = urlFor(path, []);
+      if (url) addresses.set(url, address);
+      return url;
+    });
   }
 
-  const files = new Map<string, ProjectFile>();
-  const reading = new AbortController();
-  const stop = () => reading.abort();
-  const timer = setTimeout(stop, READ_TIMEOUT_MS);
-  signal.addEventListener('abort', stop);
-  await Promise.race([
-    readFiles(page, projectId, reading.signal, files, (want) => replaceInPage(parsed, from, want)).catch(() => {}),
-    new Promise((resolve) => reading.signal.addEventListener('abort', resolve)),
-  ]);
-  clearTimeout(timer);
-  signal.removeEventListener('abort', stop);
-  stop();
-  if (signal.aborted) return { html, addresses };
-
-  let room = MAX_PAGE_LENGTH;
-  const urlFor = (path: string, importers: string[]): string | undefined => {
-    const file = files.get(path);
-    const isStyle = STYLE.test(path);
-    if (!file || (isStyle && (importers.includes(path) || importers.length > MAX_IMPORT_DEPTH))) return;
-    const length = Math.max(file.length, MIN_USE_LENGTH) * (importers.length + 1);
-    if (length > room) return;
-    room -= length;
-    if (!isStyle) return file.content;
-    const chain = [...importers, path];
-    return `data:text/css;charset=utf-8,${encodeStyle(replaceInCss(file.content, path, (next) => urlFor(next, chain)))}`;
-  };
-  replaceInPage(parsed, from, (path, address) => {
-    const url = urlFor(path, []);
-    if (url) addresses.set(url, address);
-    return url;
-  });
-
-  if (!addresses.size && !changed) return { html, addresses };
   // In the policy of a page, 'self' stands for its own files. Those are data URLs here.
   for (const policy of parsed.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]')) {
     policy.setAttribute('content', (policy.getAttribute('content') ?? '').replace(/'self'/gi, "'self' data:"));
   }
+  // At the very start: every script of the page comes later, and so does its policy.
+  const script = parsed.createElement('script');
+  script.textContent = PROJECT_PAGE_SCRIPT;
+  parsed.head.prepend(script);
+
   const doctype = parsed.doctype ? new XMLSerializer().serializeToString(parsed.doctype) : '';
   return { html: doctype + parsed.documentElement.outerHTML, addresses };
 }

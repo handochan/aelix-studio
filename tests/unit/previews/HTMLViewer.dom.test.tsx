@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import React from 'react';
 
 const writeRendererLogInvoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
@@ -364,7 +365,7 @@ describe('HTMLRenderer for a page from the file list', () => {
 
     expect(load(page.querySelector('link')?.getAttribute('href'))).toBe('h1 { color: red }');
     expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('logo');
-    expect(load(page.querySelector('script')?.getAttribute('src'))).toBe('start("한글 $&")');
+    expect(load(page.querySelector('script[src]')?.getAttribute('src'))).toBe('start("한글 $&")');
   });
 
   it('keeps the standards mode of the page and when its files apply', async () => {
@@ -375,7 +376,7 @@ describe('HTMLRenderer for a page from the file list', () => {
 
     expect(page.compatMode).toBe('CSS1Compat');
     expect(page.querySelector('link')?.media).toBe('print');
-    expect(page.querySelector('script')?.hasAttribute('defer')).toBe(true);
+    expect(page.querySelector('script[src]')?.hasAttribute('defer')).toBe(true);
   });
 
   it('finds files in a folder above the page and by names with spaces and Hangul', async () => {
@@ -408,7 +409,7 @@ describe('HTMLRenderer for a page from the file list', () => {
       '<script src="app.js"></script><link rel="stylesheet" href="style.css"><img src="logo.png">'
     );
 
-    expect(page.querySelector('script')?.getAttribute('src')).toBe('app.js');
+    expect(page.querySelector('script[src]')?.getAttribute('src')).toBe('app.js');
     expect(page.querySelector('link')?.getAttribute('href')).toBe('style.css');
     expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('picture');
     expect(host.readContent).toHaveBeenCalledExactlyOnceWith({ file: pageFile('real.png'), encoding: 'dataurl' });
@@ -604,6 +605,116 @@ describe('HTMLRenderer for a page from the file list', () => {
     expect(host.resolveRef.mock.calls).toHaveLength(length);
   });
 
+  describe('the script that runs before those of the page', () => {
+    /** Run a page the way the preview does: with scripts, and without an address of its own. */
+    const run = async (html: string, url?: string) => {
+      const { html: page } = await embedProjectFiles(html, pageFile(), 'projectA', new AbortController().signal);
+      const errors: unknown[] = [];
+      const virtualConsole = new VirtualConsole();
+      virtualConsole.on('jsdomError', (error) => errors.push(error));
+      const { window: opened } = new JSDOM(page, { runScripts: 'dangerously', virtualConsole, url });
+      const scrolledTo: string[] = [];
+      opened.Element.prototype.scrollIntoView = function (this: Element) {
+        scrolledTo.push(this.id || this.localName);
+      };
+      return { document: opened.document, location: opened.location, errors, scrolledTo };
+    };
+
+    it('lets a page remember things while it is open', async () => {
+      const { document: page, errors } = await run(`<body><script>
+        const theme = localStorage.getItem('theme') ?? 'light';
+        localStorage.setItem('count', 1); localStorage.theme = 'dark'; sessionStorage.setItem('gone', 'x'); sessionStorage.clear();
+        localStorage.setItem('old', 'x'); localStorage.removeItem('old');
+        document.cookie = 'seen=1';
+        document.body.textContent = JSON.stringify([theme, localStorage.getItem('count'), localStorage.getItem('theme'), 'theme' in localStorage,
+          localStorage.length, localStorage.key(0), localStorage.getItem('old'), localStorage.getItem('constructor'), sessionStorage.length, document.cookie]);
+      </script></body>`);
+
+      expect(errors).toEqual([]);
+      expect(JSON.parse(page.body.textContent)).toEqual([
+        'light',
+        '1',
+        'dark',
+        true,
+        2,
+        'count',
+        null,
+        null,
+        0,
+        'seen=1',
+      ]);
+    });
+
+    it('stores text like a browser does, with the helpers that a page adds', async () => {
+      const { document: page, errors } = await run(`<body><script>
+        Storage.prototype.setObject = function (key, value) { this.setItem(key, JSON.stringify(value)); };
+        localStorage.dark = true; localStorage.setObject('user', { name: 'Kim' });
+        document.body.textContent = JSON.stringify([localStorage.dark === 'true', localStorage.getItem('user'),
+          localStorage instanceof Storage, Object.keys(localStorage)]);
+      </script></body>`);
+
+      expect(errors).toEqual([]);
+      expect(JSON.parse(page.body.textContent)).toEqual([true, '{"name":"Kim"}', true, ['dark', 'user']]);
+    });
+
+    it.each([
+      ['an address that it may add to', 'https://example.com/'],
+      ['one that only a link may change', undefined],
+    ])('lets a page with %s switch its views by it', async (_kind, url) => {
+      const { document: page, location } = await run(
+        `<a href="#/settings">Settings</a><h1></h1><script>
+          let changes = 0;
+          const show = () => { document.querySelector('h1').textContent = (location.hash || '#/home') + ' ' + changes++; };
+          window.addEventListener('hashchange', show); show();
+        </script>`,
+        url
+      );
+      expect(page.querySelector('h1')?.textContent).toBe('#/home 0');
+
+      page.querySelector('a')?.click();
+      await waitFor(() => expect(page.querySelector('h1')?.textContent).toBe('#/settings 1'));
+      page.querySelector('a')?.click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(page.querySelector('h1')?.textContent).toBe('#/settings 1');
+      expect(location.hash).toBe('#/settings');
+    });
+
+    it('keeps out of the way of names and elements in the page', async () => {
+      const { document: page, errors } = await run(
+        '<script>class PageStorage {} const define = 1, find = 2; document.title = String(document.scripts.length)</script>'
+      );
+
+      expect(errors).toEqual([]);
+      expect(page.title).toBe('1');
+    });
+
+    it.each([
+      ['#about', 'about'],
+      ['#소개', '소개'],
+      ['#%EC%86%8C%EA%B0%9C', '소개'],
+      ['#100%', '100%'],
+      ['#', 'html'],
+      ['#top', 'html'],
+    ])('scrolls to the place of the link %s', async (href, place) => {
+      const { document: page, scrolledTo } = await run(
+        `<a href="${href}"><b>Go</b></a><h2 id="about"></h2><h2 id="소개"></h2><h2 id="100%"></h2>`
+      );
+      page.querySelector('b')?.click();
+
+      expect(scrolledTo).toEqual([place]);
+    });
+
+    it('leaves a link alone that the page handles itself, or that leads elsewhere', async () => {
+      const { document: page, scrolledTo } =
+        await run(`<a id="own" href="#about">Own</a><a id="missing" href="#/route">Route</a>
+        <h2 id="about"></h2><script>document.addEventListener('click', (event) => event.target.id === 'own' && event.preventDefault())</script>`);
+      page.getElementById('own')?.click();
+      page.getElementById('missing')?.click();
+
+      expect(scrolledTo).toEqual([]);
+    });
+  });
+
   it('does not put a page together that is no longer shown', async () => {
     files = { 'a.css': 'p {}', 'b.css': 'p {}' };
     const html = '<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css">';
@@ -628,12 +739,13 @@ describe('HTMLRenderer for a page from the file list', () => {
     expect(requested()).toEqual(['a.css']);
   });
 
-  it('leaves a page that needs no other file exactly as it is', async () => {
-    const html = '<h1>Alone</h1>\n<img src="https://example.com/a.png">';
-    const { container } = render(<HTMLRenderer content={html} fileRef={pageFile()} />);
+  it('adds nothing but its own script to a page that needs no other file', async () => {
+    const page = await show('<title>Alone</title><h1>Alone</h1>\n<img src="https://example.com/a.png">');
 
-    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
-    expect(load(container.querySelector('webview')?.getAttribute('src'))).toBe(html);
+    expect(page.head.querySelectorAll('script')).toHaveLength(1);
+    page.head.querySelector('script')?.remove();
+    expect(page.head.innerHTML).toBe('<title>Alone</title>');
+    expect(page.body.innerHTML).toBe('<h1>Alone</h1>\n<img src="https://example.com/a.png">');
   });
 
   it('shows unsaved edits together with the files, and the earlier page until then', async () => {
