@@ -93,6 +93,25 @@ describe('release packaging configuration', () => {
     );
   });
 
+  it('keeps the licenses of the bundled Python for the pinned Python and uv', () => {
+    // uv has a fixed list of Python builds, so these two versions decide which build is bundled.
+    const { python } = JSON.parse(readProjectFile('scripts/studio-preview/baseline.json')) as { python: string };
+    const workflows = readdirSync(resolve(projectRoot, '.github/workflows')).map((name) =>
+      readProjectFile(`.github/workflows/${name}`)
+    );
+    const uv = workflows.flatMap((text) => [...text.matchAll(/astral-sh\/setup-uv@[\s\S]*?version: '([^']+)'/g)]);
+    expect(uv.length).toBeGreaterThan(0);
+    const files = readdirSync(resolve(projectRoot, 'packages/shared-scripts/src/licenses'));
+    const licenses = files.filter((name) => name.startsWith('python-'));
+    expect(licenses).toHaveLength(1);
+    const text = readProjectFile(`packages/shared-scripts/src/licenses/${licenses[0]}`).replace(/\s+/g, ' ');
+    for (const [, version] of uv) {
+      expect(text).toContain(
+        `CPython ${python} from python-build-standalone, build ${licenses[0].slice(7, -4)}, as uv ${version} installs it.`
+      );
+    }
+  });
+
   it('uploads mac zip artifacts without a stale Windows zip glob', () => {
     const workflow = readProjectFile('.github/workflows/_build-reusable.yml');
 

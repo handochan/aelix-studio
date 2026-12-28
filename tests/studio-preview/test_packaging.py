@@ -86,7 +86,7 @@ class InstalledLicenseTests(unittest.TestCase):
         self.acceptance = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.acceptance)
 
-    def check(self, notices, names=('LICENSE', 'NOTICE'), platform='linux', electron='.'):
+    def check(self, notices, names=('LICENSE', 'NOTICE', 'LICENSE.python.txt'), platform='linux', electron='.'):
         with tempfile.TemporaryDirectory() as temporary, patch.object(sys, 'platform', platform):
             app = Path(temporary)
             resources = app / 'resources'
@@ -103,7 +103,7 @@ class InstalledLicenseTests(unittest.TestCase):
         self.check(notices, platform='darwin', electron='resources')
 
     def test_refuses_an_app_without_its_license_or_with_empty_notices(self):
-        with self.assertRaisesRegex(ValueError, 'missing: NOTICE$'):
+        with self.assertRaisesRegex(ValueError, 'missing: NOTICE, LICENSE.python.txt$'):
             self.check('Notices\n', names=('LICENSE',))
         with self.assertRaisesRegex(ValueError, 'missing: THIRD-PARTY-NOTICES.txt$'):
             self.check('')

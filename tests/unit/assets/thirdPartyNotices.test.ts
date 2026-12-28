@@ -9,6 +9,7 @@ const {
   archivedPackages,
   bundledFiles,
   bundledPackages,
+  copyPythonLicenses,
   recordBundledPackages,
   recordPackages,
   writeThirdPartyNotices,
@@ -180,6 +181,27 @@ describe('third-party notices', () => {
       join(root, 'node_modules/.bun/a@1.0.0/node_modules/a'),
     ]);
     expect(() => bundledPackages(['server', 'other'], root)).toThrow('Build the other bundle again');
+  });
+
+  it('ships the licenses that belong to the bundled Python build, and refuses another build', () => {
+    copyPythonLicenses(root);
+    expect(existsSync(join(root, 'LICENSE.python.txt'))).toBe(false);
+
+    write('studio-preview/python/BUILD', '20261021');
+    copyPythonLicenses(root);
+    const licenses = readFileSync(join(root, 'LICENSE.python.txt'), 'utf8');
+    expect(licenses).toContain('python-build-standalone, build 20261021');
+    // Every library of the table has its text below, apart from the two that the file names as missing.
+    const table = licenses.split('Installers for\n')[1].split('\n\n')[0].split('\n');
+    const libraries = table.map((line) => line.trim().split(/ {2,}/)[0].replace(' (liblzma)', ''));
+    const texts = [...licenses.matchAll(/^={80}\n(.+)\n\n/gm)].map(([, title]) => title);
+    const missing = libraries.filter((library) => !texts.some((title) => title.startsWith(library)));
+    expect(missing).toEqual(['SQLite', 'Tix', 'libX11']);
+    expect(licenses).toContain('SQLite is in the public domain.');
+    expect(licenses).toMatch(/not in this file, LICENSE\.libX11\.txt and LICENSE\.tix\.txt/);
+
+    write('studio-preview/python/BUILD', '20270101\n');
+    expect(() => copyPythonLicenses(root)).toThrow('src/licenses/python-20270101.txt');
   });
 
   it('finds the packages that a packed app carries as they are', async () => {

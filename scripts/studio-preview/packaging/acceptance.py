@@ -498,9 +498,9 @@ def qualify_installed_identity(executable, app, kind, package):
 
 
 def qualify_license_files(app, resources):
-    """The installed app must carry the licenses of Studio, Electron and Chromium, and the npm notices."""
+    """The installed app must carry the npm notices and the licenses of Studio, Electron, Chromium and Python's libraries."""
     electron = resources if sys.platform == 'darwin' else app
-    files = [resources / name for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')]
+    files = [resources / name for name in ('LICENSE', 'NOTICE', 'LICENSE.python.txt', 'THIRD-PARTY-NOTICES.txt')]
     files += [electron / name for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html')]
     missing = [file.name for file in files if not file.is_file() or not file.stat().st_size]
     if missing:
