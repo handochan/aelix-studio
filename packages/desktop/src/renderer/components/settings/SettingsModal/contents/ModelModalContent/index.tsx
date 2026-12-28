@@ -35,7 +35,18 @@ import { useSettingsViewMode } from '../../settingsViewContext';
 import SettingsPageHeader from '@/renderer/pages/settings/components/SettingsPageHeader';
 import { consumePendingDeepLink } from '@/renderer/hooks/system/useDeepLink';
 import '../../model-provider.css';
+import { openExternalUrl } from '@/renderer/utils/platform';
 import NativeProviders from './NativeProviders';
+
+/** The steps from a provider key to the first answer, in Korean for a Korean app and in English otherwise. */
+export const firstConversationGuide = (language = ''): string =>
+  encodeURI(
+    `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${
+      language.toLowerCase().startsWith('ko')
+        ? 'install.ko-KR.md#5-첫-대화-시작'
+        : 'install.md#5-start-your-first-conversation'
+    }`
+  );
 
 /**
  * 获取协议显示标签颜色
@@ -111,6 +122,7 @@ const isModelEnabled = (platform: IProvider, model: string): boolean => {
 
 const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOpenConversation }) => {
   const { t, i18n } = useTranslation();
+  const guideUrl = firstConversationGuide(i18n?.language);
   const viewMode = useSettingsViewMode();
   const isPageMode = viewMode === 'page';
   const [collapseKey, setCollapseKey] = useState<Record<string, boolean>>({});
@@ -412,9 +424,13 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
             <p className='text-14px text-t-secondary text-center max-w-400px'>
               {t('settings.needHelpConfigGuide')}
               <a
-                href='https://github.com/iOfficeAI/AionUi/wiki/LLM-Configuration'
+                href={guideUrl}
                 target='_blank'
                 rel='noopener noreferrer'
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openExternalUrl(guideUrl).catch(console.error);
+                }}
                 className='text-[rgb(var(--primary-6))] hover:text-[rgb(var(--primary-5))] underline ms-4px'
               >
                 {t('settings.configGuide')}
