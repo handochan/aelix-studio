@@ -8,6 +8,9 @@ The icons are licensed under the Creative Commons Attribution 4.0 International
 License. This license is copied below, and is also available at:
 https://creativecommons.org/licenses/by/4.0/
 
+Git Logo by Jason Long (https://bsky.app/profile/jasonlong.me) is licensed under the
+Creative Commons Attribution 3.0 Unported License: https://creativecommons.org/licenses/by/3.0/
+
 Attribution 4.0 International
 
 =======================================================================
