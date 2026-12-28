@@ -4,18 +4,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import React from 'react';
 
 const writeRendererLogInvoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+const host = vi.hoisted(() => ({
+  getContentMetadata: vi.fn(),
+  readContent: vi.fn(),
+  getProject: vi.fn(),
+  resolveRef: vi.fn(),
+}));
 
 vi.mock('@/common', () => ({
   ipcBridge: {
     fs: {
       getImageBase64: { invoke: vi.fn(() => Promise.resolve('')) },
       readFile: { invoke: vi.fn(() => Promise.resolve('')) },
+      getContentMetadata: { invoke: host.getContentMetadata },
+      readContent: { invoke: host.readContent },
     },
+    project: { get: { invoke: host.getProject }, resolveRef: { invoke: host.resolveRef } },
     application: {
       writeRendererLog: { invoke: writeRendererLogInvoke },
     },
@@ -41,6 +50,10 @@ vi.mock('react-i18next', () => ({
 import HTMLViewer from '@/renderer/pages/conversation/Preview/components/viewers/HTMLViewer';
 import HTMLRenderer from '@/renderer/pages/conversation/Preview/components/renderers/HTMLRenderer';
 import WebviewHost from '@/renderer/components/media/WebviewHost';
+import {
+  resetCurrentProjectForTest,
+  setCurrentProject,
+} from '@/renderer/pages/conversation/explorer/currentProjectStore';
 
 function createConsoleMessageEvent({
   level,
@@ -253,5 +266,342 @@ describe('HTMLRenderer', () => {
 
     expect(executeJavaScript).toHaveBeenCalledExactlyOnceWith('window.__aionuiTakeInspectedElement?.(1)');
     await waitFor(() => expect(onElementSelected).toHaveBeenCalledExactlyOnceWith(element));
+  });
+});
+
+describe('HTMLRenderer for a page from the file list', () => {
+  type Request = { file: { kind: string; pe_id: string; relative_path: string }; encoding: 'utf8' | 'dataurl' };
+  const types: Record<string, string> = {
+    css: 'text/css',
+    js: 'text/javascript',
+    png: 'image/png',
+    woff2: 'font/woff2',
+  };
+  let files: Record<string, string>;
+  /** Links on the disk: the place in the project, and the path they really lead to. */
+  let links: Record<string, string>;
+
+  const toDataUrl = (type: string, text: string) =>
+    `data:${type};base64,${btoa(String.fromCharCode(...new TextEncoder().encode(text)))}`;
+  /** What the browser would load from an address: text for a data URL, the address itself otherwise. */
+  const load = (address: string | null | undefined): string => {
+    const [, base64, body] = address?.match(/^data:[^,]*?(;base64)?,(.*)$/s) ?? [];
+    if (body === undefined) return String(address);
+    if (!base64) return decodeURIComponent(body);
+    return new TextDecoder().decode(Uint8Array.from(atob(body), (char) => char.charCodeAt(0)));
+  };
+  const pageFile = (relative_path = 'index.html') => ({ kind: 'project', pe_id: 'peA', relative_path }) as const;
+  const requested = () =>
+    host.getContentMetadata.mock.calls.map(([request]) => (request as Request).file.relative_path);
+  const shownIn = (container: HTMLElement): Document | undefined => {
+    const src = container.querySelector('webview')?.getAttribute('src');
+    return src ? new DOMParser().parseFromString(load(src), 'text/html') : undefined;
+  };
+  const show = async (html: string, relative_path?: string): Promise<Document> => {
+    const { container } = render(<HTMLRenderer content={html} fileRef={pageFile(relative_path)} />);
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    return shownIn(container)!;
+  };
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: {} });
+    setCurrentProject('projectA');
+    files = {};
+    links = {};
+    host.getProject.mockResolvedValue({
+      explorer: {
+        entries: [
+          { pe_id: 'peB', display_path: '/elsewhere' },
+          { pe_id: 'peA', display_path: '/project' },
+        ],
+      },
+    });
+    // Like the Host: a project file for a real path in the project, otherwise the path as it was.
+    host.resolveRef.mockImplementation(async ({ file }: { file: { kind: 'local'; path: string } }) => {
+      const path = links[file.path.replace('/project/', '')] ?? file.path;
+      const relative_path = path.replace('/project/', '');
+      return { file: path.startsWith('/project/') && relative_path in files ? pageFile(relative_path) : file };
+    });
+    const read = async ({ file }: Request): Promise<string> => {
+      const text = file.pe_id === 'peA' ? files[file.relative_path] : undefined;
+      if (text === undefined) throw new Error('FILE_NOT_FOUND');
+      return text;
+    };
+    host.getContentMetadata.mockImplementation(async (request: Request) => ({ size: (await read(request)).length }));
+    host.readContent.mockImplementation(async (request: Request) => {
+      const extension = request.file.relative_path.split('.').pop() ?? '';
+      const text = await read(request);
+      return request.encoding === 'utf8' ? text : toDataUrl(types[extension] ?? 'application/octet-stream', text);
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.resetAllMocks();
+    resetCurrentProjectForTest();
+    Reflect.deleteProperty(window, 'electronAPI');
+  });
+
+  it('shows the page with its own style, picture and script', async () => {
+    files = { 'site/style.css': 'h1 { color: red }', 'site/img/logo.png': 'logo', 'site/app.js': 'start("한글 $&")' };
+    const page = await show(
+      '<!doctype html><link rel="stylesheet" href="style.css"><img src="img/logo.png"><script src="./app.js"></script>',
+      'site/index.html'
+    );
+
+    expect(load(page.querySelector('link')?.getAttribute('href'))).toBe('h1 { color: red }');
+    expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('logo');
+    expect(load(page.querySelector('script')?.getAttribute('src'))).toBe('start("한글 $&")');
+  });
+
+  it('keeps the standards mode of the page and when its files apply', async () => {
+    files = { 'print.css': 'p {}', 'app.js': 'start()' };
+    const page = await show(
+      '<!doctype html><head><link rel="stylesheet" href="print.css" media="print"><script defer src="app.js"></script></head>'
+    );
+
+    expect(page.compatMode).toBe('CSS1Compat');
+    expect(page.querySelector('link')?.media).toBe('print');
+    expect(page.querySelector('script')?.hasAttribute('defer')).toBe(true);
+  });
+
+  it('finds files in a folder above the page and by names with spaces and Hangul', async () => {
+    files = { '공용/기본 모양.css': 'p {}', '사이트/그림/한 장.png': 'picture' };
+    const page = await show(
+      '<link rel="stylesheet" href="../공용/기본 모양.css"><img src="%EA%B7%B8%EB%A6%BC/%ED%95%9C%20%EC%9E%A5.png?v=2">',
+      '사이트/첫 페이지.html'
+    );
+
+    expect(load(page.querySelector('link')?.getAttribute('href'))).toBe('p {}');
+    expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('picture');
+  });
+
+  it.each(['../secret.png', '%2e%2e/secret.png', '/etc/secret.png', 'file:///etc/secret.png'])(
+    'does not ask for %s outside the project folder',
+    async (address) => {
+      const page = await show(`<h1>Page</h1><img src="${address}"><p style="background: url('${address}')">Text</p>`);
+
+      expect(page.querySelector('img')?.getAttribute('src')).toBe(address);
+      expect(page.querySelector('h1')?.textContent).toBe('Page');
+      expect(host.resolveRef).not.toHaveBeenCalled();
+      expect(host.readContent).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not follow a link out of the project folder or to another kind of file', async () => {
+    files = { '.env': 'TOKEN=1', 'real.png': 'picture' };
+    links = { 'app.js': '/home/user/.ssh/id_rsa', 'style.css': '/project/.env', 'logo.png': '/project/real.png' };
+    const page = await show(
+      '<script src="app.js"></script><link rel="stylesheet" href="style.css"><img src="logo.png">'
+    );
+
+    expect(page.querySelector('script')?.getAttribute('src')).toBe('app.js');
+    expect(page.querySelector('link')?.getAttribute('href')).toBe('style.css');
+    expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('picture');
+    expect(host.readContent).toHaveBeenCalledExactlyOnceWith({ file: pageFile('real.png'), encoding: 'dataurl' });
+  });
+
+  it('does not hand the scripts of a page a file that is no picture, style or script', async () => {
+    files = { '.env': 'TOKEN=1', 'notes.txt': 'private', id_rsa: 'key' };
+    await show('<img src=".env"><script src="notes.txt"></script><link rel="stylesheet" href="id_rsa">');
+
+    expect(host.readContent).not.toHaveBeenCalled();
+  });
+
+  it('shows pictures and fonts that styles refer to, wherever the style is', async () => {
+    files = {
+      'css/main.css': '@import "base.css"; body { background: url(../img/sky.png) }',
+      'css/base.css': '@font-face { src: url("../fonts/text.woff2") }',
+      'img/sky.png': 'sky',
+      'fonts/text.woff2': 'font',
+    };
+    const page = await show(
+      `<link rel="stylesheet" href="css/main.css"><style>h1 { background: url('img/sky.png') }</style><p style="background: url(img/sky.png)">`
+    );
+    const addressIn = (css: string | null | undefined, index = 0) => {
+      const [, ...groups] = [...(css ?? '').matchAll(/url\((?:"(.*?)"|'(.*?)'|(.*?))\)/g)][index] ?? [];
+      return groups.find(Boolean);
+    };
+
+    const main = load(page.querySelector('link')?.getAttribute('href'));
+    expect(load(addressIn(main, 1))).toBe('sky');
+    expect(load(addressIn(load(addressIn(main))))).toBe('font');
+    expect(load(addressIn(page.querySelector('style')?.textContent))).toBe('sky');
+    expect(load(addressIn(page.querySelector('p')?.getAttribute('style')))).toBe('sky');
+  });
+
+  it('comes to an end when styles import each other', async () => {
+    files = { 'a.css': '@import "b.css"; p { color: red }', 'b.css': '@import url(a.css);' };
+    const page = await show('<link rel="stylesheet" href="a.css">');
+
+    expect(load(page.querySelector('link')?.getAttribute('href'))).toContain('p { color: red }');
+  });
+
+  it('uses the plain picture instead of alternatives the page could not load', async () => {
+    files = { 'a.png': 'plain' };
+    const page = await show(
+      '<picture><source srcset="wide.webp 2x"><img src="a.png" srcset="a.png 1x, a@2x.png 2x"></picture>'
+    );
+
+    expect(page.querySelector('source')).toBeNull();
+    expect(page.querySelector('img')?.hasAttribute('srcset')).toBe(false);
+    expect(load(page.querySelector('img')?.getAttribute('src'))).toBe('plain');
+  });
+
+  it('still shows the page when one of its files is missing', async () => {
+    files = { 'style.css': 'p {}' };
+    const page = await show('<link rel="stylesheet" href="style.css"><img src="gone.png"><h1>Page</h1>');
+
+    expect(load(page.querySelector('link')?.getAttribute('href'))).toBe('p {}');
+    expect(page.querySelector('img')?.getAttribute('src')).toBe('gone.png');
+  });
+
+  it('does without a file that is too large instead of the whole page', async () => {
+    files = { 'style.css': 'p {}', 'huge.png': 'huge' };
+    host.getContentMetadata.mockImplementation(async ({ file }: Request) => ({
+      size: file.relative_path === 'huge.png' ? 60 * 1024 * 1024 : 4,
+    }));
+    const page = await show('<img src="huge.png"><link rel="stylesheet" href="style.css">');
+
+    expect(load(page.querySelector('link')?.getAttribute('href'))).toBe('p {}');
+    expect(host.readContent).toHaveBeenCalledExactlyOnceWith({ file: pageFile('style.css'), encoding: 'utf8' });
+  });
+
+  it('does not wait forever for a file that cannot be read', async () => {
+    vi.useFakeTimers();
+    files = { 'style.css': 'p {}' };
+    host.readContent.mockReturnValue(new Promise(() => {}));
+    const { container } = render(
+      <HTMLRenderer content='<h1>Page</h1><link rel="stylesheet" href="style.css">' fileRef={pageFile()} />
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(9_000));
+    expect(shownIn(container)).toBeUndefined();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(shownIn(container)?.querySelector('h1')?.textContent).toBe('Page');
+  });
+
+  it('leaves a page that needs no other file exactly as it is', async () => {
+    const html = '<h1>Alone</h1>\n<img src="https://example.com/a.png">';
+    const { container } = render(<HTMLRenderer content={html} fileRef={pageFile()} />);
+
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    expect(load(container.querySelector('webview')?.getAttribute('src'))).toBe(html);
+  });
+
+  it('shows unsaved edits together with the files, and the earlier page until then', async () => {
+    files = { 'style.css': 'p {}' };
+    const html = (title: string) => `<link rel="stylesheet" href="style.css"><h1>${title}</h1>`;
+    const file = pageFile();
+    const { container, rerender } = render(<HTMLRenderer content={html('Saved')} fileRef={file} />);
+    await waitFor(() => expect(shownIn(container)).toBeDefined());
+
+    rerender(<HTMLRenderer content={html('Edited')} fileRef={file} isDirty />);
+    expect(shownIn(container)?.querySelector('h1')?.textContent).toBe('Saved');
+
+    await waitFor(() => expect(shownIn(container)?.querySelector('h1')?.textContent).toBe('Edited'));
+    expect(load(shownIn(container)?.querySelector('link')?.getAttribute('href'))).toBe('p {}');
+  });
+
+  it('shows a page that grew a little at once instead of typing it out', async () => {
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn(() => 1)
+    );
+    const { container, rerender } = render(<HTMLRenderer content='<h1>One</h1>' fileRef={pageFile()} />);
+    await waitFor(() => expect(shownIn(container)).toBeDefined());
+
+    const grown = `<h1>One</h1><p>${'more '.repeat(150)}</p><h2>End</h2>`;
+    rerender(<HTMLRenderer content={grown} fileRef={pageFile()} />);
+    await waitFor(() => expect(shownIn(container)?.querySelector('h2')?.textContent).toBe('End'));
+  });
+
+  it('gives the chat a selected element as it stands in the source', async () => {
+    files = { 'img/logo.png': 'logo', 'img/sky.png': 'sky', 'css/main.css': 'p { background: url(../img/sky.png) }' };
+    const section = `<section style="background: url(img/sky.png)"><img src="img/logo.png"></section>`;
+    const onElementSelected = vi.fn();
+    const { container } = render(
+      <HTMLRenderer
+        content={`<link rel="stylesheet" href="css/main.css">${section}`}
+        fileRef={pageFile()}
+        onElementSelected={onElementSelected}
+      />
+    );
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    const webview = container.querySelector('webview')!;
+    const html = shownIn(container)!.querySelector('section')!.outerHTML;
+    expect(html).not.toBe(section);
+
+    Object.defineProperty(webview, 'executeJavaScript', { value: vi.fn().mockResolvedValue({ html, tag: 'section' }) });
+    webview.dispatchEvent(
+      createConsoleMessageEvent({ level: 1, line: 0, message: '__INSPECT_ELEMENT__1', sourceId: 'private' })
+    );
+
+    await waitFor(() => expect(onElementSelected).toHaveBeenCalledExactlyOnceWith({ html: section, tag: 'section' }));
+  });
+
+  it('keeps the page while the current project is not known for a moment', async () => {
+    files = { 'style.css': 'p {}' };
+    const { container } = render(
+      <HTMLRenderer content='<link rel="stylesheet" href="style.css">' fileRef={pageFile()} />
+    );
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    const webview = container.querySelector('webview');
+
+    act(() => setCurrentProject(null));
+    act(() => setCurrentProject('projectA'));
+    await waitFor(() => expect(host.readContent).toHaveBeenCalledTimes(2));
+    expect(container.querySelector('webview')).toBe(webview);
+  });
+
+  it('never shows the earlier file under the name of the next one', async () => {
+    const { container, rerender } = render(<HTMLRenderer content='<h1>One</h1>' fileRef={pageFile('one.html')} />);
+    await waitFor(() => expect(shownIn(container)).toBeDefined());
+
+    rerender(<HTMLRenderer content='<h1>Two</h1>' fileRef={pageFile('two.html')} />);
+    expect(shownIn(container)).toBeUndefined();
+    await waitFor(() => expect(shownIn(container)?.querySelector('h1')?.textContent).toBe('Two'));
+  });
+
+  it('writes a page that is too large for an address, and only then counts it as loaded', async () => {
+    files = { 'photo.png': 'photo' };
+    host.readContent.mockResolvedValue(`data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}`);
+    const { container } = render(<HTMLRenderer content='<img src="photo.png">' fileRef={pageFile()} />);
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    const webview = container.querySelector('webview')!;
+    expect(webview.getAttribute('src')).toBe('data:text/html;charset=utf-8,');
+
+    let finish!: () => void;
+    const executeJavaScript = vi.fn((_script: string) => new Promise<void>((resolve) => (finish = resolve)));
+    Object.defineProperty(webview, 'executeJavaScript', { value: executeJavaScript });
+    webview.dispatchEvent(new Event('did-finish-load'));
+
+    expect(executeJavaScript).toHaveBeenCalledOnce();
+    expect(executeJavaScript.mock.calls[0][0]).toContain('data:image/png;base64,AAAA');
+    await act(async () => finish());
+    expect(executeJavaScript.mock.calls[1][0]).not.toContain('document.write');
+  });
+
+  it('keeps loading a page from a chat link from the disk', () => {
+    const { container } = render(
+      <HTMLRenderer content='<img src="a.png">' fileRef={pageFile()} file_path='/project/index.html' />
+    );
+
+    expect(container.querySelector('webview')?.getAttribute('src')).toBe('file:///project/index.html');
+    expect(host.getContentMetadata).not.toHaveBeenCalled();
+  });
+
+  it('gives a browser the same page in its closed frame', async () => {
+    Reflect.deleteProperty(window, 'electronAPI');
+    files = { 'style.css': 'p {}' };
+    const { container } = render(
+      <HTMLRenderer content='<link rel="stylesheet" href="style.css">' fileRef={pageFile()} />
+    );
+    await waitFor(() => expect(container.querySelector('iframe')).toBeInTheDocument());
+
+    expect(container.querySelector('iframe')?.srcdoc).toContain('href="data:text/css');
+    expect(container.querySelector('iframe')?.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect(requested()).toEqual(['style.css']);
   });
 });

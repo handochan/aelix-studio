@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { resolveProjectPath } from '@/renderer/pages/conversation/Preview/components/renderers/embedProjectFiles';
 import { resolveRelativePath } from '@/renderer/pages/conversation/Preview/components/renderers/HTMLRenderer';
 
 const WORKSPACE = '/home/user/workspace';
@@ -130,5 +131,40 @@ describe('resolveRelativePath with workspace boundary', () => {
         winWorkspace
       )
     ).toThrow('Path traversal blocked');
+  });
+});
+
+describe('resolveProjectPath for a page known only by its place in the project', () => {
+  it.each([
+    ['index.html', 'style.css', 'style.css'],
+    ['site/index.html', './img/logo.png', 'site/img/logo.png'],
+    ['site/pages/about.html', '../img/logo.png', 'site/img/logo.png'],
+    ['site/index.html', '../shared/../style.css', 'style.css'],
+    ['site/index.html', 'style.css?v=2#top', 'site/style.css'],
+    ['보고서/첫 페이지.html', '그림/한 장.png', '보고서/그림/한 장.png'],
+    ['보고서/index.html', '%EA%B7%B8%EB%A6%BC/%ED%95%9C%20%EC%9E%A5.png', '보고서/그림/한 장.png'],
+    ['index.html', '100%.png', '100%.png'],
+    ['index.html', 'img\\logo.png', 'img/logo.png'],
+  ])('from %s finds %s', (from, address, expected) => {
+    expect(resolveProjectPath(from, address)).toBe(expected);
+  });
+
+  it.each([
+    ['index.html', '../secret.png'],
+    ['site/index.html', '../../secret.png'],
+    ['site/index.html', 'img/../../../project/logo.png'],
+    ['index.html', '%2e%2e/secret.png'],
+    ['site/index.html', '..%2f..%2fsecret.png'],
+    ['index.html', '..\\secret.png'],
+    ['index.html', '/etc/logo.png'],
+    ['index.html', '//example.com/logo.png'],
+    ['index.html', 'https://example.com/logo.png'],
+    ['index.html', 'file:///etc/logo.png'],
+    ['index.html', 'C:\\Windows\\logo.png'],
+    ['index.html', 'data:image/png;base64,AAAA'],
+    ['index.html', '#top'],
+    ['index.html', ''],
+  ])('from %s does not reach %s', (from, address) => {
+    expect(resolveProjectPath(from, address)).toBeUndefined();
   });
 });
