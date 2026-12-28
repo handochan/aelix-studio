@@ -43,10 +43,12 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   runs. Otherwise you see its dimensions and file size.
 - **If you stop an answer before it is finished, the agent forgets your message, unless it has already used
   a tool.** Studio puts the message back into the message box if the box is empty. Send it again if you
-  still need it. Studio cannot do this if you quit the app or reload the window during the answer.
+  still need it. Studio does not do this in a Team, or if you quit the app or reload the window during
+  the answer.
 - An HTML file that you open from the file list shows its own styles, pictures and scripts. Links to other
-  pages, video, sound, and files that a script loads while it runs do not work there. Open such a page in
-  your browser: **Show in folder** in the file menu leads you to it.
+  pages, video, sound, and files that a script loads while it runs do not work there. Links, video and
+  sound work if you open the page in your browser: **Show in folder** in the file menu leads you to it.
+  Files that a script loads need a web server.
 - **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
   without that tool. If the conversation or the Team is not open, Studio marks it in the list within
   about ten seconds. You get a notification only while you use another app. In a browser, you also have
