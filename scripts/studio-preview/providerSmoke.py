@@ -28,16 +28,20 @@ FORK_RESTART = 'SYNTHETIC_HEAD_FORK_RESTART'
 PROVIDER_REPLY = 'NATIVE_PROVIDER_FIRST_RESPONSE'
 DELEGATION = 'SYNTHETIC_BUILTIN_DELEGATION'
 DELEGATED_TASK = 'SYNTHETIC_SUBAGENT_TASK'
+TEAM = 'SYNTHETIC_BUILTIN_TEAM'
 TURN_NAMES = {FORK_PARENT: 'parent', FORK_CHILD: 'child', FORK_RESTART: 'restart', DELEGATION: 'delegation',
-              PROVIDER_REPLY: 'reply'}
+              TEAM: 'team', PROVIDER_REPLY: 'reply'}
+# A tool that the model must be offered with each of these prompts. Team tools come from an MCP server of the Host.
+# With delegation enabled, native 0.1.1 lost the tools of every such server while it still called them connected.
+REQUIRED_TOOLS = {DELEGATION: 'agent', TEAM: 'acp_aionui-team__team_send_message'}
 # Host log fields that say what happened to a turn. Prompts, replies and paths stay out.
 HOST_LOG_FIELDS = ('message', 'error', 'event_type', 'elapsed_ms', 'text_len', 'persisted_assistant_output', 'write_kind',
                    'lifecycle_state', 'phase', 'displayed', 'archived', 'deleting')
 # The UI flow's provider calls: fork parent, fork child, restarted child and the LAN
-# WebUI reply succeed, and the delegation takes three (its tool call, the subagent's own
-# turn and the answer); the first wrong key is the only rejection. The unreachable
+# WebUI reply succeed, the delegation takes three (its tool call, the subagent's own
+# turn and the answer) and the Team's leader one; the first wrong key is the only rejection. The unreachable
 # endpoint must not reach the fixture at all, so any other count is an unrelated failure.
-EXPECTED_ACCEPTED_REQUESTS = 7
+EXPECTED_ACCEPTED_REQUESTS = 8
 EXPECTED_REJECTED_REQUESTS = 1
 OFFLINE_ACCEPTED_REQUESTS = 1
 
@@ -190,6 +194,7 @@ class ProviderFixture:
         self.rejected = 0
         self.handlers = set()
         self.fork_contexts = {FORK_CHILD: [], FORK_RESTART: []}
+        self.offered_tools = {}
 
     def observe_fork_context(self, messages):
         if not messages:
@@ -203,6 +208,18 @@ class ProviderFixture:
     def verify_fork_context(self):
         if self.fork_contexts != {FORK_CHILD: [(FORK_PARENT,)], FORK_RESTART: [(FORK_PARENT, FORK_CHILD)]}:
             raise AssertionError('The model did not receive the displayed parent and continued child context')
+
+    def observe_tools(self, body):
+        messages = body.get('messages') or [{}]
+        for marker in REQUIRED_TOOLS:
+            if marker in json.dumps(messages[-1]):
+                self.offered_tools[marker] = sorted(tool['function']['name'] for tool in body.get('tools') or [])
+
+    def verify_tools(self):
+        for marker, tool in REQUIRED_TOOLS.items():
+            offered = self.offered_tools.get(marker)
+            if tool not in (offered or []):
+                raise AssertionError(f'The model did not get the tool {tool} in the {TURN_NAMES[marker]} turn, but {offered}')
 
     async def start(self):
         self.server = await asyncio.start_server(self.respond, '127.0.0.1', 0)
@@ -226,6 +243,7 @@ class ProviderFixture:
                 if body['model'] != 'fixture-model':
                     raise AssertionError('Wrong selected model')
                 self.observe_fork_context(body.get('messages'))
+                self.observe_tools(body)
                 answer, finish_reason = answer_turn(body.get('messages'))
                 chunks = [{'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0,
                            'model': body['model'], 'choices': [{'index': 0, 'delta': delta, 'finish_reason': finish}]}
@@ -425,8 +443,10 @@ async def main(args):
                 raise AssertionError('Installed bundled helper payload changed')
             report = read_provider_report(sandbox, output / 'host.json')
             fixture.verify_fork_context()
+            fixture.verify_tools()
             report['checks'] += ['native_head_fork_distinct_stored_acp_bindings',
-                                 'native_head_fork_same_acp_and_native_child', 'native_head_fork_model_context']
+                                 'native_head_fork_same_acp_and_native_child', 'native_head_fork_model_context',
+                                 'model_gets_the_agent_tool_and_a_team_leader_gets_team_tools']
             scanned = scan_provider_logs(sandbox)
             report.update(status='failed' if offline_error else 'passed',
                           acceptedRequests=fixture.accepted, rejectedRequests=fixture.rejected,

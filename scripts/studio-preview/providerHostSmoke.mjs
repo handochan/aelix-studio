@@ -124,11 +124,13 @@ const childMarker = 'SYNTHETIC_HEAD_FORK_CHILD';
 const restartMarker = 'SYNTHETIC_HEAD_FORK_RESTART';
 const providerReply = 'NATIVE_PROVIDER_FIRST_RESPONSE';
 const delegationMarker = 'SYNTHETIC_BUILTIN_DELEGATION';
+const teamMarker = 'SYNTHETIC_BUILTIN_TEAM';
 const turnNames = {
   [parentMarker]: 'parent',
   [childMarker]: 'child',
   [restartMarker]: 'restart',
   [delegationMarker]: 'delegation',
+  [teamMarker]: 'team',
   [providerReply]: 'reply',
 };
 let app;
@@ -461,6 +463,29 @@ async function qualifyHost() {
   await expect.poll(readSubagentStates, { timeout: 120000 }).toEqual(['done']);
   await expect(marker(providerReply)).toHaveCount(4, { timeout: 30000 });
   await waitForIdle(page, childEndpoint);
+
+  // A Team is where the Host always gives the agent an MCP server. providerSmoke.py checks that the model
+  // was offered the tools of that server, and the `agent` tool in the delegation above.
+  trace('builtin_team_tools');
+  const teamFolder = path.join(sandbox, 'workspace', 'team');
+  fs.mkdirSync(teamFolder);
+  const member = (name, role) => ({ name, role, model: 'default', assistant_id: 'bare:builtin-aelix' });
+  const team = await httpPost(page, '/api/teams', {
+    name: 'Smoke team',
+    workspace: teamFolder,
+    agents: [member('Leader', 'lead'), member('Worker', 'teammate')],
+  });
+  const leader = team.assistants.find(({ role }) => role === 'lead');
+  const leaderEndpoint = `/api/conversations/${leader.conversation_id}`;
+  await page.evaluate((id) => (window.location.hash = `/team/${id}`), team.id);
+  await boundedWait(httpPost(page, `/api/teams/${team.id}/session`), 'team-session', { timeoutMs: 60000 });
+  await httpPost(page, `/api/teams/${team.id}/agents/${leader.slot_id}/messages`, { content: teamMarker });
+  await expect
+    .poll(async () => JSON.stringify((await httpGet(page, `${leaderEndpoint}/messages?limit=100`)).items), {
+      timeout: 60000,
+    })
+    .toContain(providerReply);
+  await waitForIdle(page, leaderEndpoint);
 
   await page.evaluate(() => {
     window.location.hash = '/settings/model';
