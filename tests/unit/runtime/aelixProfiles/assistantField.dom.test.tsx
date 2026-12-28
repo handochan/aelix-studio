@@ -25,6 +25,7 @@ vi.mock('@/renderer/hooks/context/AuthContext', () => ({ onUserChange: () => () 
 
 import AelixProfileField from '@/renderer/pages/settings/AssistantSettings/editor/AelixProfileField';
 import { installProfileHelper, REVIEWER, REVIEWER_EDITED, showReply, WRITER } from './helper';
+import { TEAM_TOOL_PREFIX } from '@/renderer/hooks/assistant/useAelixProfiles';
 
 const P = 'settings.aelixNative.assistantProfile';
 const chosen = vi.fn();
@@ -180,7 +181,7 @@ describe('the profile of an assistant in its editor', () => {
 
   it('warns that a profile made for Teams cannot start other chats, and still offers its new version', async () => {
     helper.state.profiles = [REVIEWER_EDITED];
-    helper.state.changes = { profile: { tools: ['read', 'aionui-team__team_send_message'] } };
+    helper.state.changes = { profile: { tools: ['read', `${TEAM_TOOL_PREFIX}team_send_message`] } };
     renderField(REVIEWER);
     expect(await screen.findByTestId('aelix-profile-teamOnly-reviewer')).toHaveTextContent(`${P}.teamOnly(reviewer)`);
     expect(screen.getByTestId('assistant-aelix-profile-use-new')).toBeInTheDocument();

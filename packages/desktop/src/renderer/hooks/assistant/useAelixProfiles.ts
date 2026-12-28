@@ -97,9 +97,11 @@ export function useAelixProfileSettings(ref: AelixProfileRef | null | undefined)
   }).data;
 }
 
-/** Whether a tool list names the Team tools, such as `aionui-team__team_send_message`. */
+/** How a profile must write the Team tools: native puts `acp_` and the server's name before each tool of a client's MCP server. */
+export const TEAM_TOOL_PREFIX = 'acp_aionui-team__';
+
 const namesTeamTools = (tools: readonly string[] | null): boolean =>
-  tools !== null && tools.some((tool) => tool.startsWith('aionui-team__'));
+  tools !== null && tools.some((tool) => tool.startsWith(TEAM_TOOL_PREFIX));
 
 /** A tool list keeps the Team tools from an assistant unless it names them. */
 export const leavesOutTeamTools = (tools: readonly string[] | null): boolean =>

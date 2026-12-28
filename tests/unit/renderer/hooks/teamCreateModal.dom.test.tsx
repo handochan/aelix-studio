@@ -10,6 +10,7 @@ import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 import { aelixAssistant, installProfileHelper, REVIEWER } from '../../runtime/aelixProfiles/helper';
+import { TEAM_TOOL_PREFIX } from '@/renderer/hooks/assistant/useAelixProfiles';
 
 const createTeamInvokeMock = vi.fn();
 const resolveDefaultTeamAgentModelMock = vi.fn();
@@ -137,7 +138,7 @@ describe('TeamCreateModal', () => {
 
   it.each([
     ['limits its tools', { profile: { tools: ['read'] } }, 1],
-    ['is made for Teams', { profile: { tools: ['read', 'aionui-team__team_send_message'] } }, 0],
+    ['is made for Teams', { profile: { tools: ['read', `${TEAM_TOOL_PREFIX}team_send_message`] } }, 0],
     ['does not limit its tools', { profile: { tools: null } }, 0],
   ])('says what a leader cannot do when its profile %s, and keeps the choice open', async (_case, changes, notes) => {
     profileAssistants = [aelixAssistant({ aelix_profile: REVIEWER })];
