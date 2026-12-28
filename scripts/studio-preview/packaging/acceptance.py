@@ -498,9 +498,9 @@ def qualify_installed_identity(executable, app, kind, package):
 
 
 def qualify_license_files(app, resources):
-    """The installed app must carry the licenses of Studio, Electron and Chromium, and the npm notices."""
+    """The installed app must carry the npm notices and the licenses of Studio, Electron, Chromium and Python's libraries."""
     electron = resources if sys.platform == 'darwin' else app
-    files = [resources / name for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')]
+    files = [resources / name for name in ('LICENSE', 'NOTICE', 'LICENSE.python.txt', 'THIRD-PARTY-NOTICES.txt')]
     files += [electron / name for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html')]
     missing = [file.name for file in files if not file.is_file() or not file.stat().st_size]
     if missing:
@@ -511,6 +511,23 @@ def qualify_license_files(app, resources):
     unnamed = [name for name in ('vite', 'chrome-devtools-mcp', 'better-sqlite3') if f'\n{name} ' not in notices]
     if unnamed:
         raise ValueError('Installed notices do not name: ' + ', '.join(unnamed))
+
+
+def qualify_without_berkeley_db(app, python):
+    """No installed Linux binary may contain Berkeley DB, and dbm must work without it."""
+    for file in app.rglob('*'):
+        if file.is_symlink() or not file.is_file():
+            continue
+        with file.open('rb') as stream:
+            # CPython names Berkeley DB in two text files of its own, so only binaries count.
+            if stream.read(4) == b'\x7fELF' and b'Berkeley DB' in stream.read():
+                raise ValueError('Installed binary contains Berkeley DB: ' + file.name)
+    probe = 'import dbm,sys\nwith dbm.open(sys.argv[1], "c") as store: store[b"key"] = b"value"\nprint(type(store).__module__)'
+    with tempfile.TemporaryDirectory() as directory:
+        fallback = subprocess.check_output([str(python), '-I', '-S', '-B', '-c', probe, str(Path(directory) / 'store')],
+                                           text=True, timeout=30).strip()
+    if fallback != 'dbm.dumb':
+        raise ValueError('Installed dbm does not use its Python fallback: ' + fallback)
 
 
 def remove_install(app, kind, package):
@@ -596,6 +613,8 @@ def main(args):
             core = payload.parent / 'bundled-aioncore' / target / ('aelix-studio-host.exe' if sys.platform == 'win32' else 'aelix-studio-host')
             original_core = runtime / prepared['aioncoreBinary']
             installed_python = payload / ('python/python.exe' if sys.platform == 'win32' else 'python/bin/python3')
+            if sys.platform == 'linux':
+                qualify_without_berkeley_db(app, installed_python)
             audits = AuditedSessions(core, installed_python, output.parent / 'permission')
             identity = dict(expectedOriginalSha256=prepared['aioncoreBinarySha256'],
                             observedOriginalSha256=digest(original_core), installedSha256=digest(core),

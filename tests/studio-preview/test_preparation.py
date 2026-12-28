@@ -48,6 +48,30 @@ class PreparationTests(unittest.TestCase):
             (installation / 'python.exe').write_bytes(b'owned executable')
             self.assertEqual(prepare.managed_python(root, system='win32'), installation / 'python.exe')
 
+    def standalone(self, root, *modules):
+        """A standalone installation with the given extension modules, as uv lays it out on Linux."""
+        installation = root / 'cpython-3.12.13-linux-x86_64-gnu'
+        modules_directory = installation / 'lib/python3.12/lib-dynload'
+        modules_directory.mkdir(parents=True)
+        for name in modules:
+            (modules_directory / name).write_bytes(b'module')
+        return installation / 'bin/python3', modules_directory
+
+    def test_linux_python_is_prepared_without_the_dbm_module(self):
+        suffix = '.cpython-312-x86_64-linux-gnu.so'
+        with tempfile.TemporaryDirectory() as temporary:
+            python, modules = self.standalone(Path(temporary), '_dbm' + suffix, '_crypt' + suffix)
+            prepare.leave_out_dbm(python, system='darwin')
+            self.assertTrue((modules / ('_dbm' + suffix)).exists())
+            prepare.leave_out_dbm(python, system='linux')
+            self.assertEqual([entry.name for entry in modules.iterdir()], ['_crypt' + suffix])
+
+    def test_linux_python_with_another_layout_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            python, _ = self.standalone(Path(temporary), '_crypt.cpython-312-x86_64-linux-gnu.so')
+            with self.assertRaisesRegex(ValueError, 'one _dbm module'):
+                prepare.leave_out_dbm(python, system='linux')
+
     def test_host_architecture_aliases_and_unsupported_platform(self):
         for system, machine, expected in (
                 ('win32', 'AMD64', 'win32-x64'), ('linux', 'aarch64', 'linux-arm64'),

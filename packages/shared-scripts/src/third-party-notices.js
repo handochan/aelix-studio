@@ -237,10 +237,27 @@ function writeThirdPartyNotices(directory, folders, note) {
   return entries.length;
 }
 
+/**
+ * Put the licenses of the libraries inside the bundled Python next to the app's other license files.
+ * The repository keeps them per build of that Python, so another build needs a file of its own.
+ */
+function copyPythonLicenses(resources) {
+  const python = path.join(resources, 'studio-preview/python');
+  // Packages without the Preview runtime contain no Python.
+  if (!fs.existsSync(python)) return;
+  const file = `python-${readText(path.join(python, 'BUILD'))}.txt`;
+  const licenses = path.join(LICENSE_TEXTS, file);
+  if (!fs.existsSync(licenses)) {
+    throw new Error(`Another Python build is bundled. Add packages/shared-scripts/src/licenses/${file} for it.`);
+  }
+  fs.copyFileSync(licenses, path.join(resources, 'LICENSE.python.txt'));
+}
+
 module.exports = {
   archivedPackages,
   bundledFiles,
   bundledPackages,
+  copyPythonLicenses,
   recordBundledPackages,
   recordPackages,
   writeThirdPartyNotices,
