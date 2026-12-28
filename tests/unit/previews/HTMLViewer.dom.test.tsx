@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, type MockInstance, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import React from 'react';
@@ -305,11 +305,24 @@ describe('HTMLRenderer for a page from the file list', () => {
     return shownIn(container)!;
   };
 
+  let listeners: MockInstance;
+  /** The page, once the component also listens to it. On a busy computer that is a moment after the page appears. */
+  const listenedTo = async (container: HTMLElement): Promise<Element> => {
+    await waitFor(
+      () => {
+        const webview = container.querySelector('webview');
+        expect(webview).toBeInTheDocument();
+        expect(listeners.mock.contexts.includes(webview)).toBe(true);
+      },
+      { timeout: 8_000 }
+    );
+    return container.querySelector('webview')!;
+  };
+
   /** The script that writes a page which is too large for an address. */
   const writingOf = async (html: string): Promise<string> => {
     const { container } = render(<HTMLRenderer content={html} fileRef={pageFile()} />);
-    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument(), { timeout: 8_000 });
-    const webview = container.querySelector('webview')!;
+    const webview = await listenedTo(container);
     const executeJavaScript = vi.fn((_script: string) => Promise.resolve());
     Object.assign(webview, { executeJavaScript, getURL: () => 'data:text/html;charset=utf-8,' });
     webview.dispatchEvent(new Event('did-finish-load'));
@@ -317,6 +330,7 @@ describe('HTMLRenderer for a page from the file list', () => {
   };
 
   beforeEach(() => {
+    listeners = vi.spyOn(HTMLElement.prototype, 'addEventListener');
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: {} });
     setCurrentProject('projectA');
     files = {};
@@ -351,6 +365,7 @@ describe('HTMLRenderer for a page from the file list', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    listeners.mockRestore();
     vi.resetAllMocks();
     resetCurrentProjectForTest();
     Reflect.deleteProperty(window, 'electronAPI');
@@ -786,8 +801,7 @@ describe('HTMLRenderer for a page from the file list', () => {
         onElementSelected={onElementSelected}
       />
     );
-    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
-    const webview = container.querySelector('webview')!;
+    const webview = await listenedTo(container);
     const html = shownIn(container)!.querySelector('section')!.outerHTML;
     expect(html).not.toBe(section);
 
@@ -826,8 +840,7 @@ describe('HTMLRenderer for a page from the file list', () => {
     files = { 'photo.png': 'photo' };
     host.readContent.mockResolvedValue(`data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}`);
     const { container } = render(<HTMLRenderer content='<img src="photo.png">' fileRef={pageFile()} />);
-    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
-    const webview = container.querySelector('webview')!;
+    const webview = await listenedTo(container);
     expect(webview.getAttribute('src')).toBe('data:text/html;charset=utf-8,');
 
     let finish!: () => void;
