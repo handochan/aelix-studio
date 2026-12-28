@@ -35,6 +35,11 @@ export type RunningInputReceipt = Readonly<
     mode: RunningInputMode;
     /** Host turn observed at the original click. Local metadata for Stop attribution. */
     hostTurnId?: string | null;
+    /**
+     * What the user typed, for a text write. No history shows it before the agent loads its session again, so the
+     * notice does. It is kept in memory only and leaves with the receipt.
+     */
+    text?: string;
     /** Present for a pixel write. Receipt and preview can be inspected on the original binding and turn. */
     pixels?: RunningImageBatch;
     /** Read back after a reload or from another window. The composer holds no draft or preview for it. */
