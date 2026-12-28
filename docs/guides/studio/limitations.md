@@ -44,6 +44,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **If you stop an answer before it is finished, the agent forgets your message, unless it has already used
   a tool.** Studio puts the message back into the message box if the box is empty. Send it again if you
   still need it. Studio cannot do this if you quit the app or reload the window during the answer.
+- An HTML file that you open from the file list shows its own styles, pictures and scripts. Links to other
+  pages, video, sound, and files that a script loads while it runs do not work there. Open such a page in
+  your browser: **Show in folder** in the file menu leads you to it.
 - **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
   without that tool. If the conversation or the Team is not open, Studio marks it in the list within
   about ten seconds. You get a notification only while you use another app. In a browser, you also have
@@ -65,9 +68,11 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   its own work, but it cannot message members, create them or use the task list. If you want that, make
   a separate profile for Teams and add the Team tools to its list: `acp_aionui-team__team_send_message`,
   `acp_aionui-team__team_read_messages`, `acp_aionui-team__team_list_assistants`,
-  `acp_aionui-team__team_spawn_agent`, `acp_aionui-team__team_members`, `acp_aionui-team__team_task_list`,
-  `acp_aionui-team__team_task_create` and `acp_aionui-team__team_task_update`. A profile that names Team tools
-  does not work outside a Team. A profile without a `tools:` list keeps all Team tools.
+  `acp_aionui-team__team_members`, `acp_aionui-team__team_task_list`, `acp_aionui-team__team_task_create`
+  and `acp_aionui-team__team_task_update`. Only the leader can create members: add
+  `acp_aionui-team__team_spawn_agent` to the leader's profile and to no other. A member whose profile
+  names it does not start. A profile that names Team tools does not work outside a Team. A profile without
+  a `tools:` list keeps all Team tools.
 
 ## Model providers
 
@@ -107,8 +112,7 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - Use it on your own network or VPN only. Do not open it to the internet.
 - If you also use AionUi on the same device, use a separate browser profile for each. Both can receive
   the same sign-in cookies.
-- HTML files that use their own pictures, styles or further pages, such as Aelix Analytics reports, do not
-  show properly in a browser. Open them in the desktop app.
+- Aelix Analytics reports are not complete in a browser. Open them in the desktop app.
 - The browser-only package does not contain the Aelix agent. To reset its password you have to stop it
   first.
 

@@ -41,6 +41,9 @@
 - **답이 끝나기 전에 멈추면 에이전트는 그 메시지를 잊습니다. 단, 이미 도구를 썼다면 기억합니다.** Studio는 입력창이
   비어 있으면 메시지를 되돌려 놓습니다. 필요하면 다시 보내세요. 답이 나오는 중에 앱을 끄거나 창을 새로 고치면 되돌려
   놓지 못합니다.
+- 파일 목록에서 연 HTML 파일은 자기 서식, 그림, 스크립트와 함께 보입니다. 다른 페이지로 가는 링크, 영상, 소리,
+  스크립트가 실행 중에 불러오는 파일은 동작하지 않습니다. 그런 페이지는 파일 메뉴의 **폴더에서 보기**로 찾아
+  브라우저에서 여세요.
 - **승인 요청은 5분 동안 기다립니다.** 답이 없으면 거절되고, 에이전트는 그 도구 없이 계속합니다. 열어 두지 않은
   대화나 Team에서 승인을 기다리면 약 10초 안에 목록에 표시합니다. 알림은 다른 앱을 쓰고 있을 때만 나옵니다.
   브라우저에서는 HTTPS나 같은 컴퓨터로 접속하고 알림을 허용해야 합니다. 휴대폰에는 알림이 오지 않습니다.
@@ -58,8 +61,10 @@
 - `tools:` 목록이 있는 Aelix 프로필로 만든 어시스턴트는 그 도구만 씁니다. Team에서 자기 일은 할 수 있지만,
   팀원에게 메시지를 보내거나 팀원을 만들거나 작업 목록을 쓸 수 없습니다. 그런 일도 맡기려면 Team용 프로필을
   따로 만들고 Team 도구를 목록에 넣으세요: `acp_aionui-team__team_send_message`, `acp_aionui-team__team_read_messages`,
-  `acp_aionui-team__team_list_assistants`, `acp_aionui-team__team_spawn_agent`, `acp_aionui-team__team_members`,
-  `acp_aionui-team__team_task_list`, `acp_aionui-team__team_task_create`, `acp_aionui-team__team_task_update`. Team 도구를 적은 프로필은 Team 밖에서 쓸 수 없습니다. `tools:` 목록이 없는
+  `acp_aionui-team__team_list_assistants`, `acp_aionui-team__team_members`,
+  `acp_aionui-team__team_task_list`, `acp_aionui-team__team_task_create`, `acp_aionui-team__team_task_update`. 팀원을
+  만드는 `acp_aionui-team__team_spawn_agent`는 리더의 프로필에만 넣으세요. 팀원의 프로필에 있으면 그 팀원은 시작하지
+  않습니다. Team 도구를 적은 프로필은 Team 밖에서 쓸 수 없습니다. `tools:` 목록이 없는
   프로필은 Team 도구를 모두 씁니다.
 
 ## 모델 제공업체
@@ -95,8 +100,7 @@
 - 계정은 하나입니다. 로그인한 사람은 누구나 내 컴퓨터의 에이전트를 마음대로 쓸 수 있습니다.
 - 내 네트워크나 VPN에서만 쓰세요. 인터넷에는 공개하지 마세요.
 - 같은 기기에서 AionUi도 쓴다면 브라우저 프로필을 따로 쓰세요. 두 앱이 같은 로그인 쿠키를 받을 수 있습니다.
-- 그림이나 서식 파일, 여러 페이지를 쓰는 HTML 파일(예: Aelix Analytics 보고서)은 브라우저에서 제대로 보이지
-  않습니다. 데스크톱 앱에서 여세요.
+- Aelix Analytics 보고서는 브라우저에서 완전하게 보이지 않습니다. 데스크톱 앱에서 여세요.
 - 브라우저 전용 패키지에는 Aelix 에이전트가 없습니다. 비밀번호를 재설정하려면 먼저 멈춰야 합니다.
 
 ## 오프라인 모드

@@ -56,6 +56,7 @@ another port.
 If the address does not open on your other device, check that both devices are in the same network. Then
 look up this computer's address in its system settings and open that one with the same port, for example
 `http://192.168.0.12:25982`.
+If it still does not open, allow Aelix Studio in the firewall of this computer.
 
 If you also use AionUi on the same device, use a separate browser profile for each.
 
