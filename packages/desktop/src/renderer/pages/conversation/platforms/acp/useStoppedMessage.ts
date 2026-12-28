@@ -14,24 +14,36 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type SentMessage = { input: string; files: ChatFileRef[]; sessions?: SessionRef[] };
 
-type TrackedMessage = SentMessage & { turnId: string; answered: boolean; stopped: boolean };
+type TrackedMessage = SentMessage & { turnId: string; stopped: boolean };
 
 const SECOND_CLICK_MS = 1_000;
 
 /** The newest message that this window sent in each conversation. It outlives the composer, as its turn does. */
 const sentMessages = new Map<string, TrackedMessage>();
+/** The newest turn of each conversation whose message has an answer. */
+const answeredTurns = new Map<string, string>();
 let watching = false;
+
+/**
+ * Whether a tool frame shows that the message of the running turn has an answer.
+ *
+ * Only the start of a call does. An agent to which an earlier turn delegated goes on reporting: on the card of that turn,
+ * and with cards and calls of its own. The Host sends all of it with the ID of the running turn.
+ */
+function showsAnswer(data: unknown): boolean {
+  const { update, _meta } = data as { update?: { session_update?: string }; _meta?: Record<string, unknown> | null };
+  const meta = _meta ?? {};
+  const compaction = readAcpCompaction(meta);
+  // The model has refused a request that was too long. The message waits for the shorter one.
+  if (compaction) return compaction.reason !== 'overflow' || compaction.state === 'completed';
+  return update?.session_update === 'tool_call' && !('parentToolCallId' in meta) && !('aelix/child' in meta);
+}
 
 function watchToolCalls(): void {
   if (watching) return;
   watching = true;
   ipcBridge.acpConversation.responseStream.on(({ type, conversation_id, turn_id, data }) => {
-    const message = sentMessages.get(conversation_id);
-    if (type !== 'acp_tool_call' || !message || message.turnId !== turn_id) return;
-    const compaction = readAcpCompaction((data as { _meta?: unknown } | null)?._meta);
-    // The model has refused a request that was too long. The message waits for the shorter one.
-    if (compaction?.reason === 'overflow' && compaction.state !== 'completed') return;
-    message.answered = true;
+    if (type === 'acp_tool_call' && turn_id && showsAnswer(data)) answeredTurns.set(conversation_id, turn_id);
   });
 }
 
@@ -64,8 +76,13 @@ export function useStoppedMessage({
     // A tool can still be called between the click and the end of the turn.
     if (!message?.stopped || getConversationRuntimeViewSnapshot(conversationId).activeTurnId === message.turnId) return;
     sentMessages.delete(conversationId);
-    if (!message.answered && giveBackRef.current(message)) setHoldsSend(true);
+    if (answeredTurns.get(conversationId) !== message.turnId && giveBackRef.current(message)) setHoldsSend(true);
   }, [conversationId, giveBackRef]);
+
+  // Before the first message is sent, because its tool call can overtake the reply that names its turn.
+  useEffect(() => {
+    if (enabled) watchToolCalls();
+  }, [enabled]);
 
   useEffect(settle, [settle, activeTurnId]);
 
@@ -77,9 +94,7 @@ export function useStoppedMessage({
 
   const rememberSent = useCallback(
     (turnId: string, message: SentMessage) => {
-      if (!enabled) return;
-      watchToolCalls();
-      sentMessages.set(conversationId, { ...message, turnId, answered: false, stopped: false });
+      if (enabled) sentMessages.set(conversationId, { ...message, turnId, stopped: false });
     },
     [conversationId, enabled]
   );

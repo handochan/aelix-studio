@@ -223,8 +223,9 @@ async function stream(message: string, data: unknown = {}, turn_id = composer.ru
   const { conversationId: conversation_id } = composer;
   await act(async () => bridge.stream.emit({ type: message, data, msg_id: 'answer', turn_id, conversation_id }));
 }
-const callTool = (_meta?: object, turn_id?: string) =>
-  stream('acp_tool_call', { _meta, update: { tool_call_id: 'call-1' } }, turn_id);
+const toolFrame = (session_update: string, tool_call_id: string, _meta?: object) =>
+  stream('acp_tool_call', { update: { session_update, tool_call_id }, ...(_meta && { _meta }) });
+const callTool = () => toolFrame('tool_call', 'call-1');
 
 async function endTurn(runtime = IDLE) {
   const turn_id = composer.runtime.turn_id ?? '';
@@ -277,6 +278,22 @@ describe('a message whose answer the user stops', () => {
     cleanup();
     sessionStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  // The first test, because the window listens for tool calls from the first composer on.
+  it('stays out of the box when its tool call overtakes the reply that names the turn', async () => {
+    let reply!: () => void;
+    const accepted = { turn_id: 'turn-1', msg_id: 'message-1', runtime: run('turn-1') };
+    bridge.send.mockImplementation(() => new Promise((resolve) => (reply = () => resolve(accepted))));
+    composer.runtime = IDLE;
+    await open();
+    await ask();
+    run('turn-1');
+    await callTool();
+    await act(async () => reply());
+    await stopAndEnd();
+    expect(box()).toHaveValue('');
+    expect(notices()).toEqual([]);
   });
 
   it.each([
@@ -430,22 +447,49 @@ describe('a message whose answer the user stops', () => {
     });
   });
 
-  it('comes back when only a delegated agent in the background has used a tool', async () => {
+  it('comes back although the turn before it has used a tool', async () => {
     await open();
     await ask();
-    await callTool(undefined, '');
+    await callTool();
+    await endTurn();
+    await ask('What is Y?');
     await stopAndEnd();
-    expect(box()).toHaveValue('What is X?');
+    expect(box()).toHaveValue('What is Y?');
+    expect(notices()).toEqual([BACK]);
+  });
+
+  // The Host sends all of these with the ID of the running turn.
+  describe('comes back although an earlier turn still has news', () => {
+    const child = { 'aelix/child': { id: 'sub-a' } };
+    it.each([
+      [
+        'the card of its delegated agent',
+        'tool_call_update',
+        'call-0',
+        { 'aelix/subagents': { version: 1 }, ...child },
+      ],
+      ['a tool that the delegated agent calls', 'tool_call', 'sub-a:t9', { parentToolCallId: 'call-0', ...child }],
+      ['a delegated agent with a card of its own', 'tool_call', 'aelix-child:sub-a', child],
+      ['the late end of a tool', 'tool_call_update', 'call-0', undefined],
+    ])('about %s', async (_what, session_update, tool_call_id, _meta) => {
+      await open();
+      await ask();
+      await toolFrame(session_update, tool_call_id, _meta);
+      await stopAndEnd();
+      expect(box()).toHaveValue('What is X?');
+      expect(notices()).toEqual([BACK]);
+    });
   });
 
   it.each([
-    ['overflow', 'aborted', 'What is X?'],
-    ['overflow', 'completed', ''],
-    ['threshold', 'running', ''],
-  ])('treats an automatic compaction (%s, %s) as native does', async (reason, state, expected) => {
+    ['overflow', 'running', 'tool_call', 'What is X?'],
+    ['overflow', 'aborted', 'tool_call_update', 'What is X?'],
+    ['overflow', 'completed', 'tool_call_update', ''],
+    ['threshold', 'running', 'tool_call', ''],
+  ])('treats an automatic compaction (%s, %s) as native does', async (reason, state, session_update, expected) => {
     await open();
     await ask();
-    await callTool({ 'aelix/compaction': { reason, state } });
+    await toolFrame(session_update, 'compaction-1', { 'aelix/compaction': { reason, state } });
     await stopAndEnd();
     expect(box()).toHaveValue(expected);
   });
