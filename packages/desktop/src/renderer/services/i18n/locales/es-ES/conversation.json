@@ -401,6 +401,10 @@
           "providerNetwork": {
             "title": "No se pudo conectar con el proveedor",
             "body": "Un error de red interrumpió la conexión con el proveedor de modelos. Revisa tu red o proxy y vuelve a enviar el mensaje. No se reenvía automáticamente."
+          },
+          "unknown": {
+            "title": "El agente no pudo terminar su respuesta",
+            "body": "No se conoce el motivo. A menudo se debe a la clave API, al modelo elegido o a la conexión con el proveedor de modelos. Revísalos en Ajustes → Modelo y vuelve a enviar el mensaje. No se reenvía automáticamente."
           }
         }
       },

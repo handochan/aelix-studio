@@ -932,6 +932,8 @@ export type I18nKey =
   | 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.providerRateLimit.title'
   | 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.providerUnavailable.body'
   | 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.providerUnavailable.title'
+  | 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.unknown.body'
+  | 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.unknown.title'
   | 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.title'
   | 'conversation.agentError.codes.USER_AGENT_UNSUPPORTED_METHOD.body'
   | 'conversation.agentError.codes.USER_AGENT_UNSUPPORTED_METHOD.title'
