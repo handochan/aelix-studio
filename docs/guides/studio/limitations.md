@@ -38,10 +38,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - An image that you sent while the agent was working is shown only while the agent of that conversation
   runs. Otherwise you see its dimensions and file size.
 - **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
-  without that tool. If the conversation is not open, Studio marks it in the list within about ten
-  seconds. It does not mark a Team, so keep a Team open while it works. You get a notification only
-  while you use another app. In a browser, you also have to connect over HTTPS or on the same computer,
-  and allow notifications.
+  without that tool. If the conversation or the Team is not open, Studio marks it in the list within
+  about ten seconds. You get a notification only while you use another app. In a browser, you also have
+  to connect over HTTPS or on the same computer, and allow notifications. A phone gets no notifications.
 - **Delegated agents keep working when you open another conversation.** They end when you quit Studio or
   reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
 - **In a Team, a delegated agent cannot ask you for approval.** In Ask mode it can only read and search
