@@ -114,6 +114,7 @@
       "assistant": "Assistant",
       "assistantRequired": "Selecciona un asistente",
       "assistantPlaceholder": "Select the assistant to execute this task",
+      "assistantChatFirst": "Chatea primero una vez con este asistente. Hasta entonces no tiene un modelo propio y la tarea puede fallar.",
       "assistantLockedExistingConversation": "Ongoing conversation tasks must keep their original assistant. Create a new task to use another assistant.",
       "teamTaskExecutionModeLockedReason": "Team scheduled tasks must keep running in the owning team conversation, so the execution mode cannot be changed."
     },

@@ -42,6 +42,9 @@ vi.mock('@/common', () => ({
     conversation: {
       get: { invoke: vi.fn() },
     },
+    assistants: {
+      get: { invoke: vi.fn() },
+    },
   },
 }));
 
@@ -177,6 +180,66 @@ describe('CreateTaskDialog', () => {
     render(<CreateTaskDialog visible onClose={() => {}} editJob={job()} />);
     await user.click(await screen.findByTestId('modal-ok'));
     await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith('error'));
+  });
+
+  describe('with an assistant on Aelix, which needs a model that it remembers', () => {
+    const NOTE = 'cron.page.form.assistantChatFirst';
+    const auto = { mode: 'auto' };
+    const detail = (extra: object = {}) => ({
+      defaults: { model: auto, permission: auto, thought_level: auto, skills: auto, mcps: auto },
+      preferences: {},
+      capabilities: {},
+      ...extra,
+    });
+    const remembered = detail({ preferences: { last_model_id: 'openai/one' } });
+    const onAelix = { ...assistants()[0], agent_id: 'builtin-aelix' };
+    let count = 0;
+
+    /** Opens the form for a task of this assistant. Each one has its own id, because its details are kept for a while. */
+    const open = async (assistant: Assistant, details: unknown, task = job()) => {
+      const id = `on-aelix-${++count}`;
+      currentAssistants = [{ ...assistant, id }];
+      vi.mocked(ipcBridge.assistants.get.invoke).mockImplementation(async () => {
+        if (!details) throw new Error('unreachable');
+        return details as never;
+      });
+      task.metadata.agent_config!.assistant_id = id;
+      render(<CreateTaskDialog visible onClose={() => {}} editJob={task} />);
+      await screen.findByDisplayValue('original prompt');
+      await act(async () => {});
+    };
+
+    it.each<[string, Assistant]>([
+      ['plain Aelix', { ...onAelix, source: 'generated' }],
+      ['an official helper', { ...onAelix, source: 'builtin' }],
+      ['an own assistant', onAelix],
+    ])('asks to chat first with %s that has none yet, and still saves', async (_which, assistant) => {
+      await open(assistant, detail());
+      expect(await screen.findByText(NOTE)).toBeInTheDocument();
+      expect(ipcBridge.assistants.get.invoke).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByTestId('modal-ok'));
+      await waitFor(() => expect(ipcBridge.cron.updateJob.invoke).toHaveBeenCalledOnce());
+    });
+
+    it.each<[string, Assistant, unknown, ICronJob?]>([
+      ['remembers one', onAelix, remembered],
+      [
+        'has a default one',
+        onAelix,
+        detail({ defaults: { ...detail().defaults, model: { mode: 'fixed', value: 'openai/one' } } }),
+      ],
+      ['cannot be read', onAelix, null],
+      [
+        'has an Aelix profile, which can name one',
+        { ...onAelix, aelix_profile: { name: 'reviewer', scope: 'user', revision: 'r' } },
+        detail(),
+      ],
+      ['runs on another agent', assistants()[0], detail()],
+      ['continues its own chat', onAelix, detail(), ongoingConversationJob()],
+    ])('says nothing when the assistant %s', async (_case, assistant, details, task) => {
+      await open(assistant, details, task);
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
   });
 
   it('says that a manual task runs only when the user starts it, and nothing like it for the others', async () => {

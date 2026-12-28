@@ -108,6 +108,7 @@
       "model": "Modell",
       "aionrsModelRequired": "Bitte wähle ein Modell für Aion CLI",
       "aionrsNoProvider": "Keine verfügbaren Modelle",
+      "assistantChatFirst": "Chatten Sie zuerst einmal mit diesem Assistenten. Bis dahin hat er kein eigenes Modell, und die Aufgabe kann fehlschlagen.",
       "assistantLockedExistingConversation": "Aufgaben mit laufendem Gespräch müssen den ursprünglichen Assistenten behalten. Erstelle eine neue Aufgabe, um einen anderen Assistenten zu verwenden.",
       "teamTaskExecutionModeLockedReason": "Geplante Team-Aufgaben müssen im zugehörigen Team-Gespräch weiterlaufen, deshalb kann der Ausführungsmodus nicht geändert werden.",
       "assistant": "Assistant",
