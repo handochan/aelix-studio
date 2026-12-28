@@ -22,7 +22,8 @@ type ProviderCause =
   | 'provider_rate_limit'
   | 'provider_unavailable'
   | 'provider_bad_request'
-  | 'provider_network';
+  | 'provider_network'
+  | 'unknown';
 
 export type AelixErrorGuidance =
   | { kind: 'model_selection_required'; availableModels: number }
@@ -43,13 +44,14 @@ export type AelixErrorCopy = {
 
 const MAX_AVAILABLE_MODELS = 0xffff_ffff;
 
-// `unknown` is a valid cause too, but it keeps today's generic text.
+// Native 0.1.1 reports every refusal of a provider as `unknown`, a wrong API key included.
 const PROVIDER_CAUSES = new Set<string>([
   'provider_auth',
   'provider_rate_limit',
   'provider_unavailable',
   'provider_bad_request',
   'provider_network',
+  'unknown',
 ]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -136,6 +138,14 @@ const providerCopy = (cause: ProviderCause, t: TFunction): AelixErrorCopy => {
         title: t('conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.providerNetwork.title'),
         body: t('conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.providerNetwork.body'),
         ...shared,
+      };
+    case 'unknown':
+      return {
+        title: t('conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.unknown.title'),
+        body: t('conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.unknown.body'),
+        ...shared,
+        ownership: 'user_agent',
+        action: 'open_model_settings',
       };
   }
 };
