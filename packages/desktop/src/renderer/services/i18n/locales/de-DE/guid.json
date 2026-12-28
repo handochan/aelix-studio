@@ -12,6 +12,7 @@
     "create": "Erstelle mir eine schöne persönliche Homepage und öffne sie, sobald sie fertig ist"
   },
   "selectAssistantHint": "Wähle einen Assistenten, um eine Aufgabe zu starten",
+  "assistantWithoutModel": "Aion CLI, der Agent dieses Assistenten, hat noch kein Modell. Wählen Sie im Assistenten Aelix oder fügen Sie ein Modell für Aion CLI hinzu.",
   "agentSwitcherLabel": "Agent",
   "switchedToAgent": "Zu {{agent}} gewechselt",
   "workspace": {

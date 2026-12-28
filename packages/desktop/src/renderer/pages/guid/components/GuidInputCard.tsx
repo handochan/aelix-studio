@@ -37,6 +37,9 @@ type GuidInputCardProps = {
   files: string[];
   onRemoveFile: (path: string) => void;
 
+  /** Why the text cannot be sent, right at the text. */
+  notice?: React.ReactNode;
+
   // Action row
   actionRow: React.ReactNode;
   slashCommandMenu?: React.ReactNode;
@@ -64,6 +67,7 @@ const GuidInputCard: React.FC<GuidInputCardProps> = ({
   dragHandlers,
   files,
   onRemoveFile,
+  notice,
   actionRow,
   slashCommandMenu,
   workspaceDir,
@@ -147,6 +151,7 @@ const GuidInputCard: React.FC<GuidInputCardProps> = ({
           </div>
         )}
         <UploadProgressBar source='sendbox' />
+        {notice}
         {actionRow}
         {slashCommandMenu && <div className='absolute start-0 end-0 top-[calc(100%+4px)] z-70'>{slashCommandMenu}</div>}
       </div>

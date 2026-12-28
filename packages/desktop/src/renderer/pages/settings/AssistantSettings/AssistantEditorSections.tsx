@@ -15,8 +15,10 @@ import { filterAssistantEditorBackends } from './assistantUtils';
 import { AionInlineSearchInput } from '@/renderer/components/base';
 import { DROPDOWN_SEARCH_THRESHOLD } from '@/renderer/components/agent/runtimeSelectorOptions';
 import { Avatar, Button, Select, Tag } from '@arco-design/web-react';
+import type { RefInputType } from '@arco-design/web-react/es/Input/interface';
+import type { SelectHandle } from '@arco-design/web-react/es/Select/interface';
 import { Info, Robot } from '@icon-park/react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { BUILTIN_AELIX_AGENT_ID, isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
@@ -25,6 +27,7 @@ import IdentitySection from './editor/IdentitySection';
 import PromptsSection from './editor/PromptsSection';
 import DefaultsSection from './editor/DefaultsSection';
 import RulesSection from './editor/RulesSection';
+import { FieldProblem } from './editor/editorSectionPrimitives';
 
 export type AssistantEditorSectionsProps = {
   editor: AssistantEditorViewModel;
@@ -46,7 +49,7 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
   const [skillsPopupVisible, setSkillsPopupVisible] = useState(false);
   const [mcpPopupVisible, setMcpPopupVisible] = useState(false);
 
-  const { isCreating, profile, agent, prompts, defaults, rules, skills, actions } = editor;
+  const { isCreating, missingFields, profile, agent, prompts, defaults, rules, skills, actions } = editor;
   const editName = profile.name;
   const setEditName = profile.setName;
   const editDescription = profile.description;
@@ -58,6 +61,16 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
   const editAgent = agent.value;
   const setEditAgent = agent.setValue;
   const availableBackends = agent.availableBackends;
+
+  // A refused save leads to the first field to fill, which can be out of view.
+  const nameRef = useRef<RefInputType>(null);
+  const agentRef = useRef<SelectHandle>(null);
+  useEffect(() => {
+    if (missingFields.name) nameRef.current?.focus();
+    else if (missingFields.agent) agentRef.current?.focus();
+  }, [missingFields]);
+  const nameMissing = missingFields.name && !editName.trim();
+  const agentMissing = missingFields.agent && !editAgent;
 
   // Agent search, matching the model picker's in-dropdown box: the trigger keeps
   // showing the selection while a fixed search field sits above the list. Shown
@@ -434,6 +447,8 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
         editAvatar={editAvatar}
         editName={editName}
         setEditName={setEditName}
+        nameMissing={nameMissing}
+        nameRef={nameRef}
         editDescription={editDescription}
         setEditDescription={setEditDescription}
         setEditAvatar={setEditAvatar}
@@ -477,6 +492,7 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
         <div className='flex items-center gap-12px'>
           <div className='w-86px flex-shrink-0 text-13px text-t-secondary'>
             <span className='flex items-center gap-6px leading-none'>
+              <span className='text-danger'>*</span>
               <span className='inline-flex shrink-0 items-center text-t-tertiary'>
                 <Robot theme='outline' size='14' />
               </span>
@@ -485,8 +501,10 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
           </div>
           <div className='min-w-0 flex-1'>
             <Select
+              ref={agentRef}
               className='w-full'
               getPopupContainer={getEditorSelectPopupContainer}
+              status={agentMissing ? 'error' : undefined}
               value={editAgent}
               onChange={(value) => setEditAgent(value as string)}
               disabled={isGenerated}
@@ -543,6 +561,9 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
                 </Select.Option>
               ))}
             </Select>
+            {agentMissing ? (
+              <FieldProblem testId='assistant-agent-missing'>{t('settings.assistantAgentRequired')}</FieldProblem>
+            ) : null}
             <div className='mt-6px text-11px text-t-tertiary'>
               {t('settings.assistantEngineAffectsDefaults', {
                 defaultValue: 'Changing the main agent updates which model and permission values are available below.',

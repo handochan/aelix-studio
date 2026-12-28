@@ -34,10 +34,10 @@ export type GuidSendDeps = {
   selectedAssistantId: string | null;
   selectedAssistantAvailable: boolean;
   selectedBuiltinAelix?: boolean;
-  /** Send waits for a model pick (builtin Aelix with no reported model). */
+  /** Send waits for a model (an assistant on Aelix without one). */
   modelSelectionRequired?: boolean;
-  /** Shown when Send is attempted while a model pick is required. */
-  modelSelectionHint?: string;
+  /** Called instead of sending while there is no model to send with. */
+  onModelMissing?: () => void;
   /** Why the assistant's Aelix profile holds Send back: it changed or is gone. */
   profileHint?: string;
   selectedAssistantBackend: string;
@@ -90,7 +90,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     selectedAssistantAvailable,
     selectedBuiltinAelix,
     modelSelectionRequired = false,
-    modelSelectionHint,
+    onModelMissing,
     profileHint,
     selectedAssistantBackend,
     selectedMode,
@@ -114,9 +114,10 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
   } = deps;
   const sendingRef = useRef(false);
   const sendHeld = modelSelectionRequired || profileHint !== undefined;
+  const modelMissing = modelSelectionRequired || (selectedAssistantBackend === 'aionrs' && !current_model);
 
   const handleSend = useCallback(async () => {
-    if (!selectedAssistantId || !selectedAssistantAvailable || sendHeld) {
+    if (!selectedAssistantId || !selectedAssistantAvailable || sendHeld || modelMissing) {
       return;
     }
 
@@ -186,11 +187,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
       mcp_ids: assistantOverrideMcpIds,
     };
 
-    if (assistantBackend === 'aionrs') {
-      if (!current_model) {
-        Message.warning(t('conversation.noModelConfigured'));
-        return;
-      }
+    if (assistantBackend === 'aionrs' && current_model) {
       try {
         const conversation = await ipcBridge.conversation.create.invoke({
           name: input,
@@ -311,6 +308,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     selectedAssistantAvailable,
     selectedBuiltinAelix,
     sendHeld,
+    modelMissing,
     selectedAssistantBackend,
     selectedMode,
     selectedAcpModel,
@@ -330,10 +328,13 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
 
   const sendMessageHandler = useCallback(() => {
     if (loading || !selectedAssistantId || !selectedAssistantAvailable || sendingRef.current) return;
-    // Keep the draft: a send that waits for a model pick or a profile check must not clear the input.
-    if (sendHeld) {
-      const hint = profileHint ?? modelSelectionHint;
-      if (hint) Message.warning(hint);
+    // Keep the draft: a send that waits for a model or a profile check must not clear the input.
+    if (profileHint !== undefined) {
+      Message.warning(profileHint);
+      return;
+    }
+    if (modelMissing) {
+      onModelMissing?.();
       return;
     }
     sendingRef.current = true;
@@ -365,9 +366,9 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     loading,
     selectedAssistantId,
     selectedAssistantAvailable,
-    sendHeld,
     profileHint,
-    modelSelectionHint,
+    modelMissing,
+    onModelMissing,
     handleSend,
     setLoading,
     setInput,

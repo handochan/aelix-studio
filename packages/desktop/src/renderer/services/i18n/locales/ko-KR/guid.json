@@ -6,6 +6,7 @@
     "create": "멋진 개인 홈페이지를 만들어서 완성되면 바로 열어서 보여 줘"
   },
   "selectAssistantHint": "어시스턴트를 선택하여 작업을 시작하세요",
+  "assistantWithoutModel": "이 어시스턴트의 에이전트인 Aion CLI에 아직 모델이 없습니다. 어시스턴트를 열어 Aelix로 바꾸거나, 설정에서 Aion CLI용 모델을 추가하세요.",
   "workspace": {
     "workInProject": "프로젝트에서 작업",
     "optional": "선택사항",

@@ -464,6 +464,13 @@ body[arco-theme='dark'] .arco-modal-confirm-icon {
   border-color: var(--bg-4) !important;
 }
 
+/* The default background of these fields covers the red one that marks an error, so the outline has to mark it. */
+.arco-input-error,
+.arco-input-inner-wrapper-error,
+.arco-select-error .arco-select-view {
+  border-color: var(--danger) !important;
+}
+
 .aionui-modal-header {
   display: flex;
   justify-content: space-between;

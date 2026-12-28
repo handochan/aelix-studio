@@ -10,7 +10,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance, type i18n as I18n } from 'i18next';
 import React from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -24,23 +24,35 @@ import type { Assistant } from '@/common/types/agent/assistantTypes';
 /** Every Host call answers with nothing unless the test gives an answer for it. */
 const host = vi.hoisted(() => {
   const answers: Record<string, unknown> = {};
+  const calls: [string, unknown][] = [];
   const at = (name: string): object =>
     new Proxy(
       {},
       {
         get: (_target, key) => {
-          if (key === 'invoke') return async () => answers[name];
+          if (key === 'invoke')
+            return async (request: unknown) => {
+              calls.push([name, request]);
+              return answers[name];
+            };
           if (key === 'on') return () => (): void => {};
           return at(name ? `${name}.${String(key)}` : String(key));
         },
       }
     );
-  return { answers, ipcBridge: at('') };
+  return { answers, calls, ipcBridge: at(''), userChanges: [] as (() => void)[] };
 });
 vi.mock('@/common', () => ({ ipcBridge: host.ipcBridge }));
 vi.mock('@/common/adapter/httpBridge', async (original) => ({
   ...(await original<typeof import('@/common/adapter/httpBridge')>()),
   httpRequest: async () => ({}),
+}));
+vi.mock('@/renderer/hooks/context/AuthContext', async (original) => ({
+  ...(await original<typeof import('@/renderer/hooks/context/AuthContext')>()),
+  onUserChange: (handler: () => void) => {
+    host.userChanges.push(handler);
+    return () => {};
+  },
 }));
 vi.mock('@/renderer/hooks/context/ThemeContext', () => ({
   useThemeContext: () => ({ theme: 'light', fontScale: 1 }),
@@ -110,6 +122,40 @@ const catalog = (configured: boolean): NativeAuthCatalog => ({
   ],
 });
 
+/** An assistant for which nothing is remembered yet. */
+const detail = {
+  defaults: Object.fromEntries(
+    ['model', 'permission', 'thought_level', 'skills', 'mcps'].map((name) => [name, { mode: 'auto' }])
+  ),
+  preferences: {},
+  capabilities: {},
+  prompts: { recommended: [] as string[], recommended_i18n: {} },
+};
+
+const renderApp = (i18n: I18n) =>
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter initialEntries={['/guid']}>
+          <Link to='/guid'>first screen</Link>
+          <Link to='/settings/model'>settings</Link>
+          <Routes>
+            <Route path='/guid' element={<GuidPage />} />
+            <Route path='/conversation/chat' element={<p>the chat</p>} />
+            <Route
+              path='/settings/model'
+              element={
+                <SettingsViewModeProvider value='page'>
+                  <ModelModalContent />
+                </SettingsViewModeProvider>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </I18nextProvider>
+    </SWRConfig>
+  );
+
 describe('the way of a new user to a first model', () => {
   const requests: NativeAuthCommand[] = [];
 
@@ -120,6 +166,21 @@ describe('the way of a new user to a first model', () => {
       assistant('aionui-assistant', 'AionUi Butler', 'aion', 'aionrs', 'builtin'),
     ];
     host.answers['mode.listProviders'] = [];
+    host.answers['assistants.get'] = detail;
+    host.answers['conversation.create'] = { id: 'chat' };
+    host.answers['conversation.ensureRuntime'] = {
+      config_options: [
+        {
+          id: 'model',
+          category: 'model',
+          type: 'select',
+          current_value: 'openai/fast',
+          options: [{ value: 'openai/fast' }],
+        },
+      ],
+    };
+    host.calls.length = 0;
+    sessionStorage.clear();
     let configured = false;
     requests.length = 0;
     window.__studioNativeAuth = {
@@ -140,26 +201,7 @@ describe('the way of a new user to a first model', () => {
   it.each(['en-US', 'ko-KR'])('leads to a provider for Aelix and back (%s)', async (language) => {
     const i18n = await translate(language);
     const t = (key: string): string => i18n.t(key);
-    render(
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <I18nextProvider i18n={i18n}>
-          <MemoryRouter initialEntries={['/guid']}>
-            <Link to='/guid'>first screen</Link>
-            <Routes>
-              <Route path='/guid' element={<GuidPage />} />
-              <Route
-                path='/settings/model'
-                element={
-                  <SettingsViewModeProvider value='page'>
-                    <ModelModalContent />
-                  </SettingsViewModeProvider>
-                }
-              />
-            </Routes>
-          </MemoryRouter>
-        </I18nextProvider>
-      </SWRConfig>
-    );
+    renderApp(i18n);
 
     // The first screen offers who can answer, and says what to do there.
     await screen.findByText('Aelix');
@@ -167,7 +209,20 @@ describe('the way of a new user to a first model', () => {
     expect(screen.queryByText('AionUi Butler')).not.toBeInTheDocument();
     expect(await screen.findByText(t('conversation.welcome.addModelToSend'))).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('guid-model-setup'));
-    fireEvent.click(await screen.findByText(t('settings.pleaseSelectProvider')));
+    expect(await screen.findByText(t('settings.pleaseSelectProvider'))).toBeInTheDocument();
+
+    // Neither Enter nor the pale arrow can send yet. Both say so at the text, which stays.
+    expect(screen.queryByTestId('guid-missing-model')).not.toBeInTheDocument();
+    const box = screen.getByTestId('guid-input');
+    fireEvent.change(box, { target: { value: 'My first question' } });
+    if (language === 'ko-KR') fireEvent.click(screen.getByTestId('guid-send-hint'));
+    else fireEvent.keyDown(box, { key: 'Enter' });
+    const notice = await screen.findByTestId('guid-missing-model');
+    expect(notice).toHaveTextContent(t('conversation.welcome.addModelToSend'));
+    expect(box).toHaveValue('My first question');
+    fireEvent.click(
+      within(notice).getByRole('button', { name: t('conversation.agentError.actions.openModelSettings') })
+    );
 
     // On the page the form for Aelix comes first, and only that form has a strong button.
     const form = await screen.findByTestId('native-provider-settings');
@@ -190,16 +245,110 @@ describe('the way of a new user to a first model', () => {
     fireEvent.click(within(form).getByLabelText(t('settings.nativeAuth.provider')));
     fireEvent.click(await screen.findByText('OpenAI'));
     fireEvent.change(within(form).getByLabelText(t('settings.nativeAuth.key')), { target: { value: 'synthetic' } });
+    const save = within(form).getByRole('button', { name: t('settings.nativeAuth.saveKey') });
+    fireEvent.click(save);
+    expect(within(form).getByText(t('settings.nativeAuth.exclusiveFirst'))).toBeInTheDocument();
+    expect(requests.map(({ action }) => action)).not.toContain('setKey');
     fireEvent.click(within(form).getByText(t('settings.nativeAuth.exclusive')));
-    fireEvent.click(within(form).getByRole('button', { name: t('settings.nativeAuth.saveKey') }));
-    await waitFor(() => expect(requests.map(({ action }) => action)).toContain('setKey'));
+    fireEvent.click(save);
+    expect(
+      await within(form).findByText(i18n.t('settings.nativeAuth.keySaved', { provider: 'OpenAI' }))
+    ).toBeInTheDocument();
+    expect(requests.filter(({ action }) => action === 'setKey')).toHaveLength(1);
 
-    // Back on the first screen Aelix has a model.
+    // Back on the first screen the text is still there, Aelix has the model of the settings, and Enter sends.
     fireEvent.click(screen.getByText('first screen'));
-    await screen.findByText('Aion CLI');
-    await waitFor(() => expect(screen.queryByTestId('guid-model-setup')).not.toBeInTheDocument());
-    expect(screen.queryByText(t('conversation.welcome.addModelToSend'))).not.toBeInTheDocument();
-    expect(screen.getByText(t('conversation.welcome.selectModelToSend'))).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('My first question')).toBe(screen.getByTestId('guid-input'));
+    expect(await screen.findByText('Fast')).toBeInTheDocument();
+    expect(screen.queryByTestId('guid-missing-model')).not.toBeInTheDocument();
+    expect(screen.queryByText(t('conversation.welcome.selectModelToSend'))).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('guid-input'), { key: 'Enter' });
+    expect(await screen.findByText('the chat')).toBeInTheDocument();
+    expect(host.calls.filter(([name]) => name === 'conversation.create')).toEqual([
+      [
+        'conversation.create',
+        expect.objectContaining({
+          assistant: expect.objectContaining({
+            id: 'bare:builtin-aelix',
+            conversation_overrides: expect.objectContaining({ model: 'openai/fast' }),
+          }),
+          extra: expect.objectContaining({ studio_initial_model: 'openai/fast' }),
+        }),
+      ],
+    ]);
+    expect(sessionStorage.getItem('acp_initial_message_chat')).toContain('My first question');
+  });
+
+  it('always shows a model for Aelix, also after a pick by hand and a look at another assistant', async () => {
+    const signedIn = catalog(true);
+    signedIn.providers[0].models.push({ ...signedIn.providers[0].models[0], id: 'slow', name: 'Slow' });
+    window.__studioNativeAuth = { request: async () => ({ ok: true, data: signedIn }) };
+    host.answers['assistants.list'] = [
+      assistant('bare:builtin-aelix', 'Aelix', 'builtin-aelix', 'acp'),
+      assistant('helper', 'Helper', 'builtin-aelix', 'acp', 'user'),
+    ];
+    renderApp(await translate('en-US'));
+    const label = () => document.querySelector('.guid-model-label')?.textContent;
+    const look = async (name: string) => {
+      fireEvent.click(await screen.findByText(name));
+      await act(async () => {});
+      await waitFor(() => expect(label()).toBe('Fast'));
+    };
+    // From the second look on, the page knows the details of both and does not pass through "loading".
+    await look('Helper');
+    await look('Aelix');
+    fireEvent.click(screen.getByText('Fast'));
+    fireEvent.click(await screen.findByText('Slow'));
+    await waitFor(() => expect(label()).toBe('Slow'));
+    await look('Helper');
+    await look('Aelix');
+  });
+
+  it.each(['on the start page', 'in the settings'])(
+    'does not show the text to the next person after signing out %s',
+    async (where) => {
+      renderApp(await translate('en-US'));
+      await screen.findByText('Aelix');
+      const open = async (link: string, testId: string) => {
+        fireEvent.click(screen.getByText(link));
+        return screen.findByTestId(testId);
+      };
+      const write = () =>
+        fireEvent.change(screen.getByTestId('guid-input'), { target: { value: 'Something private' } });
+      write();
+      await open('settings', 'native-provider-settings');
+      expect(await open('first screen', 'guid-input')).toHaveValue('Something private');
+
+      if (where === 'in the settings') await open('settings', 'native-provider-settings');
+      // The app tells that the user changed, and closes the page after it.
+      for (const changed of host.userChanges) changed();
+      if (where === 'on the start page') await open('settings', 'native-provider-settings');
+      expect(await open('first screen', 'guid-input')).toHaveValue('');
+
+      // The next person has the same comfort.
+      write();
+      await open('settings', 'native-provider-settings');
+      expect(await open('first screen', 'guid-input')).toHaveValue('Something private');
+    }
+  );
+
+  it('keeps the text when Aion CLI has no model, and leads to the settings too', async () => {
+    const i18n = await translate('en-US');
+    renderApp(i18n);
+    fireEvent.click(await screen.findByText('Aion CLI'));
+    const box = screen.getByTestId('guid-input');
+    fireEvent.change(box, { target: { value: 'My first question' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const notice = await screen.findByTestId('guid-missing-model');
+    expect(notice).toHaveTextContent(i18n.t('conversation.noModelConfigured'));
+    expect(box).toHaveValue('My first question');
+    // Another assistant without a model needs something else.
+    fireEvent.click(screen.getByText('Aelix'));
+    await waitFor(() => expect(notice).toHaveTextContent(i18n.t('conversation.welcome.addModelToSend')));
+    fireEvent.click(screen.getByText('Aion CLI'));
+    fireEvent.click(within(await screen.findByTestId('guid-missing-model')).getByRole('button'));
+    expect(await screen.findByTestId('native-provider-settings')).toBeInTheDocument();
+    expect(host.calls.filter(([name]) => name === 'conversation.create')).toEqual([]);
   });
 
   it.each(supportedLanguages)('names the steps and Aion CLI in %s', (language) => {

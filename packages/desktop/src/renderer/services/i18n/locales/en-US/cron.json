@@ -87,6 +87,7 @@
       "queue": "Queue protection",
       "queueHint": "When enabled, a new trigger is skipped while the previous scheduled conversation is still running, without interrupting the assistant.",
       "frequency": "Frequency",
+      "manualHint": "Runs only when you start it",
       "cronExpr": "Cron Expression",
       "cronExprRequired": "Cron expression is required",
       "scheduleDesc": "Schedule Description",
@@ -112,6 +113,7 @@
       "model": "Model",
       "aionrsModelRequired": "Please select a model for Aion CLI",
       "aionrsNoProvider": "No available models",
+      "assistantChatFirst": "Chat with this assistant once first. Until then it has no model of its own, and the task can fail.",
       "assistantLockedExistingConversation": "Ongoing conversation tasks must keep their original assistant. Create a new task to use another assistant.",
       "teamTaskExecutionModeLockedReason": "Team scheduled tasks must keep running in the owning team conversation, so the execution mode cannot be changed."
     },

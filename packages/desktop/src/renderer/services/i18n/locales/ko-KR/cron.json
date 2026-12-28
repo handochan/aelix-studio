@@ -86,6 +86,7 @@
       "queue": "대기열 보호",
       "queueHint": "활성화하면 이전 예약 대화가 아직 실행 중일 때 새 트리거를 건너뛰어 어시스턴트를 방해하지 않습니다.",
       "frequency": "빈도",
+      "manualHint": "직접 시작할 때만 실행됩니다",
       "cronExpr": "Cron 표현식",
       "cronExprRequired": "Cron 표현식은 필수입니다",
       "scheduleDesc": "일정 설명",
@@ -111,6 +112,7 @@
       "model": "모델",
       "aionrsModelRequired": "Aion CLI의 모델을 선택하세요",
       "aionrsNoProvider": "사용 가능한 모델 없음",
+      "assistantChatFirst": "먼저 이 어시스턴트와 한 번 대화하세요. 그 전에는 사용할 모델이 정해지지 않아 작업이 실패할 수 있습니다.",
       "assistantLockedExistingConversation": "동일 대화 작업은 원래 실행 어시스턴트를 유지해야 합니다. 다른 어시스턴트를 사용하려면 새 작업을 만드세요.",
       "teamTaskExecutionModeLockedReason": "Team 예약 작업은 소속 Team 대화에서 계속 실행되어야 하므로 실행 모드를 변경할 수 없습니다."
     },

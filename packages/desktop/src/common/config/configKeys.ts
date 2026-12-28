@@ -30,6 +30,11 @@ export type ConfigKeyMap = {
    * it is on from the start.
    */
   'assistants.butlerSwitchedOn': boolean | undefined;
+  /**
+   * Official assistants whose agent the user changed in the editor. The Host reports it like the agent they
+   * came with, so without this list Studio could not tell which ones it has to leave alone.
+   */
+  'assistants.agentChosenByHand': string[] | undefined;
   'upload.saveToWorkspace': boolean | undefined;
   'system.closeToTray': boolean | undefined;
   'system.notificationEnabled': boolean | undefined;

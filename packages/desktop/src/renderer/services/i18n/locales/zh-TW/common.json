@@ -44,7 +44,7 @@
   "success": "Success",
   "error": "Error",
   "saveSuccess": "Saved successfully",
-  "saveFailed": "Failed to save",
+  "saveFailed": "儲存失敗",
   "unknownError": "未知錯誤",
   "confirmDelete": "確認刪除",
   "deleteSuccess": "刪除成功",

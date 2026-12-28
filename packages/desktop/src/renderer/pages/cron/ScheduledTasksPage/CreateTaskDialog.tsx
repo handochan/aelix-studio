@@ -21,13 +21,20 @@ import { useManagedAgentRuntimeCatalog } from '@/renderer/hooks/agent/useManaged
 import { useModelProviderList } from '@renderer/hooks/agent/useModelProviderList';
 import GuidModelSelector from '@renderer/pages/guid/components/GuidModelSelector';
 import { buildAssistantModelInfo } from '@renderer/pages/guid/hooks/useGuidAssistantSelection';
+import { resolveGuidAssistantDefaults } from '@renderer/pages/guid/utils/assistantDefaults';
 import { WorkspaceFolderSelect } from '@renderer/components/workspace';
 import { createCronSchedule } from '@renderer/pages/cron/cronUtils';
 import { getConversationCreateErrorMessage } from '@renderer/pages/conversation/utils/conversationCreateError';
 import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import { resolveAssistantName } from '@renderer/utils/model/assistantDisplay';
 import { resolveCronAgentConfig } from './resolveCronAgentConfig';
-import { assistantRuntimeKey, isAionrsAssistant } from '@/common/types/agent/assistantTypes';
+import {
+  assistantRuntimeKey,
+  BUILTIN_AELIX_AGENT_ID,
+  isAionrsAssistant,
+  type AssistantDetail,
+} from '@/common/types/agent/assistantTypes';
+import useSWR from 'swr';
 
 const FormItem = Form.Item;
 const TextArea = Input.TextArea;
@@ -358,6 +365,16 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
     [presetAssistants, selectedAssistantId]
   );
 
+  // A run starts an assistant on Aelix with its default or last used model, and Aelix refuses a message without
+  // one. An assistant with an Aelix profile is left out: the profile can name the model, and the last one does not count.
+  const needsOwnModel = selectedAssistant?.agent_id === BUILTIN_AELIX_AGENT_ID && !selectedAssistant.aelix_profile;
+  const { data: assistantDetail } = useSWR(
+    visible && needsOwnModel ? `guid.assistant.detail.${selectedAssistant.id}.${localeKey}` : null,
+    (): Promise<AssistantDetail | null> =>
+      ipcBridge.assistants.get.invoke({ id: selectedAssistant!.id, locale: localeKey }).catch((): null => null)
+  );
+  const chatFirst = Boolean(needsOwnModel && assistantDetail && !resolveGuidAssistantDefaults(assistantDetail).modelId);
+
   const resolvedBackend = assistantRuntimeKey(selectedAssistant);
   const selectedAssistantModels = selectedAssistant?.models ?? [];
   const resolveAutoApproveModeFromAgentMetadata = useCallback(
@@ -498,6 +515,11 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
   const isExecutionModeLocked = isCheckingTeamOwnership || isTeamOwnedTask;
   const canEditAgentConfig =
     !isExecutionModeLocked && !isOriginalExistingConversationTask && (!isEditMode || execution_mode !== 'existing');
+  const assistantNote = !canEditAgentConfig
+    ? t('cron.page.form.assistantLockedExistingConversation')
+    : chatFirst
+      ? t('cron.page.form.assistantChatFirst')
+      : undefined;
 
   const handleFrequencyChange = (value: FrequencyType) => {
     setFrequency(value);
@@ -523,8 +545,10 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
   }, []);
 
   const handleSubmit = async () => {
+    // The form marks what is missing. The error that it throws has only a text for developers.
+    const values = await form.validate().catch((): undefined => undefined);
+    if (!values) return;
     try {
-      const values = await form.validate();
       setSubmitting(true);
 
       const scheduleExpr = scheduleInfo.expr;
@@ -623,7 +647,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
       unmountOnExit
     >
       <div>
-        <Form form={form} layout='vertical'>
+        <Form form={form} layout='vertical' scrollToFirstError>
           <FormItem
             label={t('cron.page.form.name')}
             field='name'
@@ -636,6 +660,10 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
             label={t('cron.page.form.assistant')}
             field='assistant'
             rules={canEditAgentConfig ? [{ required: true, message: t('cron.page.form.assistantRequired') }] : []}
+            // Not a second child: the form checks a field only when it is the only child.
+            extra={
+              assistantNote && <p className='mb-0 mt-8px text-12px leading-18px text-t-secondary'>{assistantNote}</p>
+            }
           >
             <Select
               data-testid='cron-assistant-select'
@@ -691,11 +719,6 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
                 );
               })}
             </Select>
-            {!canEditAgentConfig && (
-              <p className='mb-0 mt-8px text-12px leading-18px text-t-secondary'>
-                {t('cron.page.form.assistantLockedExistingConversation')}
-              </p>
-            )}
           </FormItem>
 
           <FormItem label={t('cron.page.form.executionMode')}>
@@ -746,7 +769,10 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
           {/* Frequency */}
           <FormItem label={t('cron.page.form.frequency')}>
             <Select data-testid='cron-frequency-select' value={frequency} onChange={handleFrequencyChange}>
-              <Option value='manual'>{t('cron.page.freq.manual')}</Option>
+              <Option value='manual'>
+                {t('cron.page.freq.manual')}{' '}
+                <span className='ms-4px text-12px text-t-tertiary'>{t('cron.page.form.manualHint')}</span>
+              </Option>
               <Option value='hourly'>{t('cron.page.freq.hourly')}</Option>
               <Option value='daily'>{t('cron.page.freq.daily')}</Option>
               <Option value='weekdays'>{t('cron.page.freq.weekdays')}</Option>

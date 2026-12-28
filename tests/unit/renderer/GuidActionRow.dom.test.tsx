@@ -192,6 +192,26 @@ describe('GuidActionRow send gating', () => {
     environment.isMobile = false;
   });
 
+  it('lets the page answer a press on the pale arrow, and shows no tooltip over that answer', () => {
+    const onSend = vi.fn();
+    const held = { isButtonDisabled: true, sendDisabledHint: 'Pick a model first', onSend };
+    renderActionRow(held).unmount();
+    renderActionRow({ ...held, sendHintShown: true });
+    const wrapper = screen.getByTestId('guid-send-hint');
+    fireEvent.click(wrapper);
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('guid-send-btn')).toHaveClass('pointer-events-none');
+    expect(wrapper.parentElement).not.toHaveAttribute('data-tooltip');
+    expect(screen.getByTestId('guid-send-btn')).toHaveAttribute('aria-describedby');
+  });
+
+  it('answers a press on an active arrow once', () => {
+    const onSend = vi.fn();
+    renderActionRow({ isButtonDisabled: false, onSend });
+    fireEvent.click(screen.getByTestId('guid-send-btn'));
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
   it('explains a disabled Send on hover and shows no hint otherwise', () => {
     const { rerender } = renderActionRow({ isButtonDisabled: true, sendDisabledHint: 'Pick a model first' });
     const send = screen.getByTestId('guid-send-btn');

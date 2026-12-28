@@ -5,7 +5,7 @@
  */
 
 import type { Assistant } from '@/common/types/agent/assistantTypes';
-import { useAssistantProfileProblem } from '@/renderer/hooks/assistant/useAelixProfiles';
+import { useProfileProblem } from '@/renderer/hooks/assistant/useAelixProfiles';
 import { Tag, Tooltip } from '@arco-design/web-react';
 import { Attention } from '@icon-park/react';
 import React from 'react';
@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next';
  */
 const ProfileBadge: React.FC<{ assistant: Assistant }> = ({ assistant }) => {
   const { t } = useTranslation();
-  const problem = useAssistantProfileProblem(assistant);
+  const problem = useProfileProblem(assistant);
   if (!assistant.aelix_profile) return null;
   return (
     <Tooltip content={problem} disabled={!problem} trigger={['hover', 'focus']}>

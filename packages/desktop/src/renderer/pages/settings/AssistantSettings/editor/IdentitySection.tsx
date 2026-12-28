@@ -1,9 +1,10 @@
 import EmojiPicker from '@/renderer/components/chat/EmojiPicker';
 import { Avatar, Button, Input } from '@arco-design/web-react';
+import type { RefInputType } from '@arco-design/web-react/es/Input/interface';
 import type { BuiltinAvatarOption } from '../types';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FieldLabel, SectionCard } from './editorSectionPrimitives';
+import { FieldLabel, FieldProblem, SectionCard } from './editorSectionPrimitives';
 
 type IdentitySectionProps = {
   isIdentityLocked: boolean;
@@ -11,6 +12,9 @@ type IdentitySectionProps = {
   editAvatar: string;
   editName: string;
   setEditName: (value: string) => void;
+  /** The name kept the assistant from being saved, and it is still empty. */
+  nameMissing: boolean;
+  nameRef: React.Ref<RefInputType>;
   editDescription: string;
   setEditDescription: (value: string) => void;
   setEditAvatar: (value: string) => void;
@@ -27,6 +31,8 @@ const IdentitySection: React.FC<IdentitySectionProps> = ({
   editAvatar,
   editName,
   setEditName,
+  nameMissing,
+  nameRef,
   editDescription,
   setEditDescription,
   setEditAvatar,
@@ -89,16 +95,25 @@ const IdentitySection: React.FC<IdentitySectionProps> = ({
           </div>
         )}
         <div className='min-w-0 flex-1 space-y-10px'>
-          <div className='flex items-center gap-12px'>
-            <FieldLabel required>{t('settings.assistantName', { defaultValue: 'Name' })}</FieldLabel>
-            <Input
-              value={editName}
-              onChange={(value) => setEditName(value)}
-              disabled={!isIdentityEditable}
-              placeholder={t('settings.agentNamePlaceholder', { defaultValue: 'Enter a name for this agent' })}
-              data-testid='input-assistant-name'
-              className='rounded-8px border-border-2 bg-bg-0'
-            />
+          <div>
+            <div className='flex items-center gap-12px'>
+              <FieldLabel required>{t('settings.assistantName', { defaultValue: 'Name' })}</FieldLabel>
+              <Input
+                ref={nameRef}
+                value={editName}
+                onChange={(value) => setEditName(value)}
+                disabled={!isIdentityEditable}
+                status={nameMissing ? 'error' : undefined}
+                placeholder={t('settings.agentNamePlaceholder', { defaultValue: 'Enter a name for this agent' })}
+                data-testid='input-assistant-name'
+                className='rounded-8px border-border-2 bg-bg-0'
+              />
+            </div>
+            {nameMissing ? (
+              <FieldProblem className='ms-98px' testId='assistant-name-missing'>
+                {t('settings.assistantNameRequired', { defaultValue: 'Name is required' })}
+              </FieldProblem>
+            ) : null}
           </div>
           <div className='flex items-center gap-12px'>
             <FieldLabel>{t('settings.assistantDescription', { defaultValue: 'Description' })}</FieldLabel>

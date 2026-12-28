@@ -61,8 +61,12 @@ export type AvailableBackend = {
   modelOptions: AvailableBackendModelOption[];
 };
 
+/** The required fields that were empty when the user last tried to save. */
+export type MissingAssistantFields = { name: boolean; agent: boolean };
+
 export type AssistantEditorViewModel = {
   isCreating: boolean;
+  missingFields: MissingAssistantFields;
   profile: {
     name: string;
     setName: (value: string) => void;

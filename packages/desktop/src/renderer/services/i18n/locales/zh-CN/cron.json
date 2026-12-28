@@ -88,6 +88,7 @@
       "queue": "队列保护",
       "queueHint": "开启后，如果上一次定时任务会话仍在执行，本次触发将直接跳过，不打扰正在工作的助手。",
       "frequency": "频率",
+      "manualHint": "只有你启动时才会运行",
       "cronExpr": "Cron 表达式",
       "cronExprRequired": "请输入 Cron 表达式",
       "scheduleDesc": "调度描述",
@@ -113,6 +114,7 @@
       "model": "模型",
       "aionrsModelRequired": "请为 Aion CLI 选择模型",
       "aionrsNoProvider": "暂无可用模型",
+      "assistantChatFirst": "请先与此助手对话一次。在此之前它还没有自己的模型，任务可能会失败。",
       "assistantLockedExistingConversation": "持续会话任务必须保留原执行助手。如需更换助手，请新建任务。",
       "teamTaskExecutionModeLockedReason": "Team 定时任务必须在所属 Team 会话中持续执行，因此不能修改执行模式。"
     },
