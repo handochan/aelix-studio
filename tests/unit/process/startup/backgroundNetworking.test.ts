@@ -4,6 +4,7 @@ import {
   applyStudioRendererNetworkPolicy,
   configureBackgroundNetworking,
   isManagedStudioRendererSession,
+  limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
   setStudioRenderersOffline,
@@ -40,6 +41,71 @@ describe('Chromium background network policy', () => {
         configureHostResolver: vi.fn(),
       })
     ).toThrow('engine unavailable');
+  });
+});
+
+describe('permissions of pages in previews', () => {
+  type Handlers = {
+    request: Parameters<Session['setPermissionRequestHandler']>[0];
+    check: Parameters<Session['setPermissionCheckHandler']>[0];
+    device: Parameters<Session['setDevicePermissionHandler']>[0];
+  };
+  const handlers = {} as Handlers;
+  limitPagePermissions({
+    setPermissionRequestHandler: (handler) => (handlers.request = handler),
+    setPermissionCheckHandler: (handler) => (handlers.check = handler),
+    setDevicePermissionHandler: (handler) => (handlers.device = handler),
+  });
+  const contents = (type: string) => ({ getType: () => type }) as unknown as WebContents;
+  const page = contents('webview');
+  const studio = contents('window');
+  const requested = (from: WebContents, permission: string): boolean => {
+    let answer: boolean | undefined;
+    handlers.request?.(from, permission as never, (allowed) => (answer = allowed), {} as never);
+    if (answer === undefined) throw new Error('The request got no answer');
+    return answer;
+  };
+  const checked = (from: WebContents | null, permission: string) =>
+    handlers.check?.(from, permission as never, 'https://example.com', {} as never);
+
+  it.each([
+    'media',
+    'geolocation',
+    'notifications',
+    'clipboard-read',
+    'midi',
+    'midiSysex',
+    'idle-detection',
+    'window-management',
+    'display-capture',
+    'openExternal',
+    'hid',
+    'serial',
+    'usb',
+    'unknown',
+  ])('refuses %s to a page and leaves it to Studio', (permission) => {
+    expect([requested(page, permission), checked(page, permission)]).toEqual([false, false]);
+    expect([requested(studio, permission), checked(studio, permission)]).toEqual([true, true]);
+  });
+
+  it.each(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access'])(
+    'allows %s to a page',
+    (permission) => {
+      expect([requested(page, permission), checked(page, permission)]).toEqual([true, true]);
+    }
+  );
+
+  it('treats a frame without contents like a page', () => {
+    expect(checked(null, 'media')).toBe(false);
+    expect(checked(null, 'fullscreen')).toBe(true);
+  });
+
+  it('gives Studio nothing that it did not have without the handlers', () => {
+    expect(checked(studio, 'deprecated-sync-clipboard-read')).toBe(false);
+  });
+
+  it('remembers no USB, serial or HID device', () => {
+    expect(handlers.device?.({} as never)).toBe(false);
   });
 });
 

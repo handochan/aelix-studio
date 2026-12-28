@@ -104,6 +104,35 @@ export function applyStudioRendererNetworkPolicy(contents: WebContents): void {
   }
 }
 
+/** What a page may do in a preview. Nothing here reaches a device. */
+const PAGE_PERMISSIONS = new Set([
+  'fullscreen',
+  'pointerLock',
+  'clipboard-sanitized-write',
+  // A sign-in that is embedded in another site needs its own cookies.
+  'storage-access',
+  'top-level-storage-access',
+]);
+
+/**
+ * Previews ask for no device permissions. Studio's own window keeps what Electron gives to a
+ * session without these handlers.
+ */
+export function limitPagePermissions(
+  session: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'setDevicePermissionHandler'>
+): void {
+  // A frame from another site in a page comes without contents.
+  const isStudio = (contents: WebContents | null) => contents?.getType() === 'window';
+  session.setPermissionRequestHandler((contents, permission, callback) =>
+    callback(isStudio(contents) || PAGE_PERMISSIONS.has(permission))
+  );
+  session.setPermissionCheckHandler((contents, permission) =>
+    isStudio(contents) ? permission !== 'deprecated-sync-clipboard-read' : PAGE_PERMISSIONS.has(permission)
+  );
+  // USB, serial and HID. Studio does not offer to choose such a device either.
+  session.setDevicePermissionHandler(() => false);
+}
+
 /** Switch every app-managed renderer partition together, preserving explicit browser partitions. */
 export function setStudioRenderersOffline(
   application: Pick<App, 'once'>,

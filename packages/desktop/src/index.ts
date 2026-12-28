@@ -32,6 +32,7 @@ import { ConfigRecovery, ProcessConfig, readAutoCheckPreference, readOfflineMode
 import {
   applyStudioRendererNetworkPolicy,
   isManagedStudioRendererSession,
+  limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
   setStudioRenderersOffline,
@@ -775,8 +776,8 @@ const handleAppReady = async (): Promise<void> => {
   // surfaces the 'local-fonts' permission as 'unknown' and denies it when no
   // request handler is installed. Grant it here; other permissions are granted
   // too so installing this handler preserves Electron's default-grant behaviour
-  // and regresses no capability the app already relies on. Runs once, before any
-  // window is created.
+  // and regresses no capability the app already relies on. Pages in a preview get none
+  // of them. Runs once, before any window is created.
   await initializeOfflineSpellcheck();
   await prepareStudioRendererSession(app, session.defaultSession, readOfflineMode, (url) =>
     Boolean(studioNetworkRelayBlockCode(url.pathname) && studioBackendCredential(url))
@@ -785,9 +786,7 @@ const handleAppReady = async (): Promise<void> => {
   app.on('web-contents-created', (_event, contents) => applyStudioRendererNetworkPolicy(contents));
   // electron-updater uses this separate Chromium session for its feed and assets.
   protectStudioResources(session.fromPartition(STUDIO_UPDATER_PARTITION, { cache: false }), readOfflineMode);
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(true);
-  });
+  limitPagePermissions(session.defaultSession);
 
   try {
     await initializeProcess();
