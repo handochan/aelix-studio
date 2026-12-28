@@ -138,7 +138,12 @@ const RunningImageSubmissionNotice: React.FC<RunningImageSubmissionNoticeProps> 
         ? describeProgress(t, submission.progress, submission.imageCount, i18n.language)
         : undefined;
     return (
-      <div className='flex items-start gap-6px min-w-0' data-testid='running-image-submission' data-status='preparing'>
+      <div
+        className='flex items-start gap-6px min-w-0'
+        data-testid='running-image-submission'
+        data-status='preparing'
+        data-news={`${submission.requestId},preparing`}
+      >
         <Loading theme='outline' size='14' className='flex shrink-0 mt-2px animate-spin' />
         <div className='flex-1 min-w-0 flex flex-col gap-4px'>
           <span className='break-words'>{text}</span>
@@ -161,6 +166,7 @@ const RunningImageSubmissionNotice: React.FC<RunningImageSubmissionNoticeProps> 
     <div
       className='flex items-start gap-6px min-w-0'
       data-testid='running-image-submission'
+      data-news={`${submission.requestId},${submission.status}`}
       data-status='blocked'
       data-reason={submission.reason}
     >

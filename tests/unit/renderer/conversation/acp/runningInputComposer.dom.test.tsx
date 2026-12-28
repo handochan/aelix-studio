@@ -487,7 +487,8 @@ describe('running input in the composer', () => {
     await expect(first).resolves.toBe('kept');
     expect(notices()[0]).toHaveTextContent('acp.runningInput.queuedStopped');
     expect(await submit('new input')).toBe('sent');
-    expect(notices()[1]).toHaveTextContent('acp.runningInput.queued ');
+    expect(notices()[0]).toHaveTextContent('acp.runningInput.queued ');
+    expect(notices()[1]).toHaveTextContent('acp.runningInput.queuedStopped');
     expect(writes()).toEqual([STEER, STEER]);
   });
 
@@ -1479,6 +1480,48 @@ describe('running input in the composer', () => {
       expect(screen.getByTestId('running-input-text').closest('[aria-live]')).toHaveAttribute('aria-live', 'off');
       expect(screen.getByRole('status')).toHaveAttribute('aria-atomic', 'false');
     });
+
+    it.each([
+      ['what was typed, without the quote and page fragments that go with it', 'Make it blue.', 'Make it blue.'],
+      ['the quote when nothing was typed', ' ', '> The button is green.'],
+    ])('shows %s', async (_name, typed, shown) => {
+      const quote = '> The button is green.';
+      const message = typed.trim() ? `${quote}\n\n${typed}\n\n---\nDOM Snippet (button):\n<button />` : quote;
+      await mount();
+      await act(async () => {
+        await controller.submit(message, NO_REFERENCES, { slashCommand: false, hasQuote: true, typed });
+      });
+      expect(texts()).toEqual([shown]);
+      expect(server.write.mock.calls[0][0].payload.message).toBe(message);
+    });
+
+    it.each([
+      ['have ended', 'queuedEnded'],
+      ['were stopped', 'queuedStopped'],
+    ])(
+      'puts the running turn first, and then the turns that %s, the latest one before the others',
+      async (_name, state) => {
+        const view = await mount();
+        for (const turn of [1, 2, 3]) {
+          server.turn = { active: true, turnId: `turn-${turn}` };
+          view.rerender(<Harness hostTurnId={`host-turn-${turn}`} />);
+          // eslint-disable-next-line no-await-in-loop -- one turn follows the other
+          await settle();
+          // eslint-disable-next-line no-await-in-loop -- see above
+          await submit(`Turn ${turn}, first`);
+          // eslint-disable-next-line no-await-in-loop -- see above
+          await submit(`Turn ${turn}, second`);
+          if (state === 'queuedStopped' && turn < 3) act(() => controller.beginStop()('done'));
+        }
+        const order = [3, 2, 1].flatMap((turn) => [`Turn ${turn}, first`, `Turn ${turn}, second`]);
+        expect(texts()).toEqual(order);
+        expect(notices().map((notice) => notice.textContent?.match(/queued(Ended|Stopped)?/)?.[0])).toEqual([
+          'queued',
+          state,
+          state,
+        ]);
+      }
+    );
 
     it('names the attachments of a message without text', async () => {
       server.metadata.mockImplementation(() => success({ path: '/host/notes.md', type: 'text/markdown' }));

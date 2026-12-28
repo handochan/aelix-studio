@@ -46,7 +46,7 @@ const RunningImageWindowNotice: React.FC<{ sample: RunningImageWindow; onDismiss
   ).join(t('acp.runningInput.images.listSeparator'));
 
   return (
-    <div className='flex items-start gap-6px min-w-0' data-testid='running-image-window'>
+    <div className='flex items-start gap-6px min-w-0' data-testid='running-image-window' data-news='window'>
       <Info theme='outline' size='14' className='flex shrink-0 mt-2px' />
       <div className='flex-1 min-w-0 flex flex-col gap-2px'>
         <span className='break-words'>
