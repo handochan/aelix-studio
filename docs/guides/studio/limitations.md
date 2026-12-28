@@ -51,10 +51,17 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   the answer. If you quit the app before an answer is finished, your message is also gone from the
   conversation after the next start. It stays if the agent has already used a tool, and in a Team. But a
   Team does not go on with it, so send it again.
-- An HTML file that you open from the file list shows its own styles, pictures and scripts. Links to other
-  pages, video, sound, and files that a script loads while it runs do not work there. Links, video and
-  sound work if you open the page in your browser: **Show in folder** in the file menu leads you to it.
-  Files that a script loads need a web server.
+- An HTML file of your project shows its own styles, pictures and scripts, whether you open it from the
+  file list or from a link in the chat. Links to other pages, video, sound, and files that a script loads
+  while it runs do not work there. What the page stores is kept only while it is open. For links, video and
+  sound, open the page in your browser: choose **Open in system app** (the icon with the arrow) above the
+  page. Files that a script loads need a web server. The desktop app shows an HTML file from outside your
+  project's folders as text.
+- A page in a preview or in the in-app browser cannot use the microphone, the camera, your location or
+  notifications, and a mail link does nothing there. Open such a site in your own browser.
+- The in-app browser opens web addresses only, for you and for the agent. Open an HTML file from the file
+  list. If the page needs a web server, start a small one in its folder, or ask the agent to do so, and open
+  its address, for example `localhost:8000`.
 - **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
   without that tool. If the conversation or the Team is not open, Studio marks it in the list within
   about ten seconds. You get a notification only while you use another app. In a browser, you also have
