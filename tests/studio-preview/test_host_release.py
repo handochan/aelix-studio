@@ -457,7 +457,7 @@ class ManagedAcpLaunchTests(unittest.TestCase):
                 'def main():\n'
                 '    print(json.dumps([os.environ.get("AELIX_ACP_STUDIO_MANAGED"),\n'
                 '                      os.environ.get("AELIX_STUDIO_EXTENSION_STATE"),\n'
-                '                      sys.argv.count("--enable-agents"), sys.argv.index("--turn-timeout=43200")\n'
+                '                      sys.argv.count("--enable-agents"), sys.argv.index("--turn-timeout=3540")\n'
                 '                      < sys.argv.index("--turn-timeout=5")]))\n',
                 encoding='utf-8',
             )
@@ -492,7 +492,7 @@ class ManagedAcpLaunchTests(unittest.TestCase):
                     observed = subprocess.check_output(['node', str(runtime / 'launch.cjs'), '--profile', 'coding'],
                                                        env=environment, stdin=subprocess.DEVNULL, text=True, timeout=30)
                     self.assertEqual(observed.splitlines()[-3 - len(options):],
-                                     ['--turn-timeout=43200', *options, '--profile', 'coding'])
+                                     ['--turn-timeout=3540', *options, '--profile', 'coding'])
                     self.assertEqual(observed.count('--enable-agents'), len(options))
 
 
@@ -501,7 +501,7 @@ class ExtensionGenerationLaunchTests(unittest.TestCase):
     """The bundled launcher adds the current extension generation to new conversations (Studio #32)."""
 
     GENERATION = 'g00000002-abcd'
-    TURN_LIMIT = '--turn-timeout=43200'
+    TURN_LIMIT = '--turn-timeout=3540'
     PREVIOUS = 'g00000001-ef01'
 
     def setUp(self):

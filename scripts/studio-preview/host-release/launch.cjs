@@ -30,7 +30,7 @@ const args = bundled
     ];
 // Studio marks the launches of its own Aelix, and that agent may delegate to subagents (#216).
 // ACP's default would end every turn after ten minutes. In a bundle, launch.py adds both options and says why.
-if (!bundled) args.push('--turn-timeout=43200');
+if (!bundled) args.push('--turn-timeout=3540');
 if (!bundled && process.env.AELIX_ACP_STUDIO_MANAGED === '1') args.push('--enable-agents');
 // Only this launcher holds the ACP input write end. Its death produces ACP EOF
 // even when the backend still holds the launcher's own stdin pipe open.

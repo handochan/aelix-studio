@@ -54,6 +54,11 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   without that tool. If the conversation or the Team is not open, Studio marks it in the list within
   about ten seconds. You get a notification only while you use another app. In a browser, you also have
   to connect over HTTPS or on the same computer, and allow notifications. A phone gets no notifications.
+- **One answer can take one hour at most.** Then Studio stops the agent and shows **Turn failed after
+  dispatch**. The hour includes the commands that the agent runs and the time that a question waits for
+  you. What the agent changed until then stays. It may have forgotten your message, so say again what is
+  left to do. Split very long work into several messages. `/agents run` and the commands of extensions end
+  after ten minutes.
 - **Delegated agents keep working when you open another conversation.** They end when you quit Studio or
   reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
