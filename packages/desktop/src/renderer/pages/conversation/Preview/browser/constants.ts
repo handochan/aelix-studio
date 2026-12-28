@@ -58,7 +58,8 @@ const EXPLICIT_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
  * TLD-ish suffix, or localhost/IP with a port.
  */
 const HOST_LIKE_RE = /^(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#].*)?$/i;
-const LOCALHOST_RE = /^localhost(?::\d+)?(?:[/?#].*)?$/i;
+/** This computer. A small server here has no certificate, so it opens with http. */
+const LOOPBACK_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#].*)?$/i;
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#].*)?$/;
 
 /**
@@ -82,9 +83,8 @@ export const resolveAddressBarDestination = (raw: string): { url: string; search
 
   // Whitespace never appears in a hostname, so this is a search phrase.
   if (!/\s/.test(input)) {
-    if (LOCALHOST_RE.test(input) || IPV4_RE.test(input) || HOST_LIKE_RE.test(input)) {
-      return { url: `https://${input}`, search: false };
-    }
+    if (LOOPBACK_RE.test(input)) return { url: `http://${input}`, search: false };
+    if (IPV4_RE.test(input) || HOST_LIKE_RE.test(input)) return { url: `https://${input}`, search: false };
   }
 
   return { url: SEARCH_URL_TEMPLATE.replace('{query}', encodeURIComponent(input)), search: true };

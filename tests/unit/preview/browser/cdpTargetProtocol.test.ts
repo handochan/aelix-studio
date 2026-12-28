@@ -117,13 +117,13 @@ describe('cdpTargetProtocol — refusals that protect the app', () => {
     expect(decision.kind).toBe('error');
   });
 
-  it('tells the agent what to do instead of opening a file', () => {
-    const decision = decideCdpCommand(
-      { id: 1, method: 'Page.navigate', params: { url: 'file:///Users/me/index.html' } },
-      targetInfo
-    );
-    expect(decision).toEqual({ kind: 'error', message: expect.stringMatching(/http and https.*web server/) });
-  });
+  it.each(['file:///Users/me/index.html', '/Users/me/index.html', 'C:\\Users\\me\\index.html'])(
+    'tells the agent what to do instead of opening %s',
+    (url) => {
+      const decision = decideCdpCommand({ id: 1, method: 'Page.navigate', params: { url } }, targetInfo);
+      expect(decision).toEqual({ kind: 'error', message: expect.stringMatching(/http and https.*web server/) });
+    }
+  );
 
   it.each(['http://localhost:8000/', 'https://example.com/', 'about:blank', 'data:text/html,a'])(
     'lets the agent open %s',
