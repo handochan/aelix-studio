@@ -121,7 +121,7 @@
     "presetAssistants": "دستیارهای پیش‌تنظیم"
   },
   "noAgentsAvailable": "ایجنتی در دسترس نیست",
-  "noModelConfigured": "مدلی پیکربندی نشده است. لطفاً در تنظیمات پیکربندی کنید.",
+  "noModelConfigured": "Aion CLI هنوز مدلی ندارد. پیش از ارسال، در تنظیمات ← مدل یک مدل برای آن اضافه کنید.",
   "createFailed": "ایجاد مکالمه ناموفق بود",
   "createError": {
     "pathVariants": {

@@ -23,8 +23,11 @@ import { matchesOption } from './optionSearch';
 /** Reuses Provider settings while keeping native credentials outside Aion's Provider DB. */
 export default function NativeProviders({
   onOpenConversation,
+  onReady,
 }: {
   onOpenConversation?: () => void;
+  /** The form has its full height, or shows why it cannot be filled. */
+  onReady?: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -53,6 +56,11 @@ export default function NativeProviders({
   const model = selected?.models.some(({ id }) => id === picked) ? picked : (selected?.defaultModel ?? '');
   const pending = operation?.phase === 'pending';
   const disabled = busy || pending;
+  const ready = Boolean(catalog || error);
+
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [ready, onReady]);
 
   const show = useCallback((next: NativeAuthCatalog) => {
     setCatalog(next);

@@ -155,7 +155,7 @@ describe('GuidModelSelector', () => {
     );
     expect(screen.queryByText('settings.pleaseSelectProvider')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('settings.addModel'));
-    expect(navigateMock).toHaveBeenCalledWith('/settings/model');
+    expect(navigateMock).toHaveBeenLastCalledWith('/settings/model', { state: { aionCli: true } });
   });
 
   it('asks for a model instead of naming the first advertised one while a pick is required', () => {

@@ -121,7 +121,7 @@
     "presetAssistants": "預設助手"
   },
   "noAgentsAvailable": "沒有可用的 Agent",
-  "noModelConfigured": "未設定模型，請前往設定頁面設定。",
+  "noModelConfigured": "Aion CLI 還沒有模型。傳送前請在「設定 → 模型」中為它新增模型。",
   "createFailed": "建立對話失敗",
   "createError": {
     "pathVariants": {

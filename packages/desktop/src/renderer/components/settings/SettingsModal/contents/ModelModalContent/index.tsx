@@ -21,7 +21,7 @@ import {
   SettingTwo,
   Write,
 } from '@icon-park/react';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/renderer/services/i18n/format';
 import AddModelModal from '@/renderer/pages/settings/components/AddModelModal';
@@ -120,7 +120,22 @@ const isModelEnabled = (platform: IProvider, model: string): boolean => {
   return platform.model_enabled[model] !== false;
 };
 
-const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOpenConversation }) => {
+type ModelModalContentProps = {
+  onOpenConversation?: () => void;
+  /** Open at the models of Aion CLI, which stand below the long form for Aelix. */
+  startAtAionCli?: boolean;
+};
+
+const ModelModalContent: React.FC<ModelModalContentProps> = ({ onOpenConversation, startAtAionCli = false }) => {
+  const aionPart = useRef<HTMLDivElement>(null);
+  const openedAtAionPart = useRef(false);
+  // Not before the form has its height, which would push the part out of sight again. And only once: after a
+  // failure, a refresh of the form makes it ready a second time.
+  const handleFormReady = useCallback(() => {
+    if (!startAtAionCli || openedAtAionPart.current) return;
+    openedAtAionPart.current = true;
+    aionPart.current?.scrollIntoView({ block: 'start' });
+  }, [startAtAionCli]);
   const { t, i18n } = useTranslation();
   const guideUrl = firstConversationGuide(i18n?.language);
   const viewMode = useSettingsViewMode();
@@ -408,7 +423,9 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
 
       {/* Content Area */}
       <AionScrollArea className='flex-1 min-h-0' disableOverflow={isPageMode}>
-        <NativeProviders onOpenConversation={onOpenConversation} />
+        <NativeProviders onOpenConversation={onOpenConversation} onReady={handleFormReady} />
+        {/* The margin leaves room for the page header, which stays on top. */}
+        <div ref={aionPart} className='scroll-mt-160px' />
         {!data || data.length === 0 ? (
           <div className='flex flex-col items-center justify-center py-40px'>
             <Info theme='outline' size='48' className='text-t-secondary mb-16px' />

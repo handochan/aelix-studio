@@ -125,7 +125,7 @@
     "presetAssistants": "Встановлені асистенти"
   },
   "noAgentsAvailable": "Немає доступних агентів",
-  "noModelConfigured": "Модель не налаштована. Будь ласка, налаштуйте в параметрах.",
+  "noModelConfigured": "Aion CLI ще не має моделі. Перед надсиланням додайте її в розділі «Налаштування → Моделі».",
   "createFailed": "Не вдалося створити діалог",
   "createError": {
     "pathVariants": {

@@ -274,6 +274,9 @@ const GuidPage: React.FC = () => {
   const openModelSettings = useCallback(() => {
     void navigate('/settings/model');
   }, [navigate]);
+  const openAionModels = useCallback(() => {
+    void navigate('/settings/model', { state: { aionCli: true } });
+  }, [navigate]);
   const profileHint = useAssistantProfileProblem(agentSelection.selectedAssistant);
   const unpickedModelLabel = agentSelection.selectedAssistant?.aelix_profile
     ? t('settings.aelixNative.assistantProfile.fromProfile')
@@ -766,7 +769,13 @@ const GuidPage: React.FC = () => {
               triedWithoutModel && missingModelHint ? (
                 <MissingModelNotice
                   hint={missingModelHint}
-                  onOpenSettings={agentSelection.modelSetupRequired || aionModelMissing ? openModelSettings : undefined}
+                  onOpenSettings={
+                    agentSelection.modelSetupRequired
+                      ? openModelSettings
+                      : aionModelMissing
+                        ? openAionModels
+                        : undefined
+                  }
                 />
               ) : undefined
             }
