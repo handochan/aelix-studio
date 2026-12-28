@@ -176,6 +176,8 @@ Next steps:
   output of commands.
 - **MCP servers, extensions and websites** get what you or the agent send them when you use them. An MCP
   server is a separate program or service that gives the agent more tools.
+- **Chat services such as Telegram or Slack** get the messages of the conversations that you connect to
+  them under **Settings → Remote → Channels**.
 - **We get nothing.** Studio sends no usage data and no crash reports. A report that you make under
   **Settings → About → Report Issue** is only saved on your computer.
 

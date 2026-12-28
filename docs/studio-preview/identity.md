@@ -92,8 +92,8 @@ bash install-aelix-studio-web.sh --no-path
 The package does not contain the Aelix agent. Take it from the desktop app of the
 same version, for the same system and processor: install that app on this computer
 as the [install guide](../guides/studio/install.md) says. On Linux you do not have to
-start it. On macOS, start it once, so that macOS allows it. Then tell the WebUI where
-the agent is, and start it in the same terminal. On Linux:
+start it. On macOS, start it once first. Then tell the WebUI where the agent is, and
+start it in the same terminal. On Linux:
 
 ```bash
 export AELIX_STUDIO_RUNTIME="/opt/Aelix Studio/resources/studio-preview"
@@ -108,9 +108,9 @@ export AELIX_STUDIO_RUNTIME="/Applications/Aelix Studio.app/Contents/Resources/s
 ```
 
 The first start prints the operator password once, among other lines. We tried the
-WebUI with the agent on a Mac with Apple silicon only: sign-in, a provider key,
-conversations, approvals and Agent Extensions work there. An extension file must be
-on the computer that runs the WebUI.
+WebUI with the agent only on a Mac with Apple silicon, with an app that was built
+there and not downloaded: sign-in, a provider key, conversations, approvals and Agent
+Extensions work there. An extension file must be on the computer that runs the WebUI.
 
 Without the variable, or with a wrong path, the terminal does not warn you. The
 browser then shows Aelix as **Unavailable**, and provider sign-in and Agent
@@ -173,7 +173,10 @@ running after logout, enable lingering for the account with
 
 If you installed to a custom directory, adjust the installed unit's
 `ExecStart`. Before upgrading, stop the running WebUI or its systemd unit.
-Run the new installer, then start the WebUI again. To uninstall, stop the foreground process or disable the user
+Run the new installer. Install the desktop app of the same version too, because the
+agent comes from it. Then start the WebUI again.
+
+To uninstall, stop the foreground process or disable the user
 unit with `systemctl --user disable --now aelix-studio-web.service`. If you
 copied the unit, remove `~/.config/systemd/user/aelix-studio-web.service` and the
 folder `~/.config/systemd/user/aelix-studio-web.service.d`, and run
