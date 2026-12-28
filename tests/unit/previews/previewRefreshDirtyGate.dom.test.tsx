@@ -303,7 +303,9 @@ describe('an HTML page in the panel', () => {
     'from %s can be opened in the browser of the system',
     async (_place, metadata) => {
       openPage(metadata);
-      fireEvent.click(await screen.findByTitle('preview.openInSystemApp'));
+      const button = await screen.findByTitle('preview.openInSystemApp');
+      expect(button.textContent).toBe('');
+      fireEvent.click(button);
 
       await waitFor(() => expect(openSystem).toHaveBeenCalledExactlyOnceWith({ file }));
     },

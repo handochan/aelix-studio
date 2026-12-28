@@ -367,7 +367,8 @@ const PreviewToolbar: React.FC<PreviewToolbarProps> = ({
                 <polyline points='15 3 21 3 21 9' />
                 <line x1='10' y1='14' x2='21' y2='3' />
               </svg>
-              <span>{t('preview.openInSystemApp')}</span>
+              {/* An HTML page has the most buttons, so this one is an icon there, like the split view. */}
+              {!isHTML && <span>{t('preview.openInSystemApp')}</span>}
             </div>
           )}
 
