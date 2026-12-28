@@ -17,6 +17,8 @@ export type TeamAssistantOption = {
   team_selectable?: boolean;
   /** Why this assistant cannot currently be used in team mode. */
   team_block_reason?: string;
+  /** The same in a few words, shown beside the name. */
+  block_note?: string;
   /** The Aelix profile the assistant follows. */
   aelix_profile?: Assistant['aelix_profile'];
 };
@@ -94,6 +96,7 @@ export const AssistantOptionLabel: React.FC<AssistantOptionLabelProps> = ({
       >
         {assistant.name}
       </span>
+      {assistant.block_note ? <span className='shrink-0 text-12px text-t-tertiary'>{assistant.block_note}</span> : null}
     </div>
   );
 };

@@ -18,7 +18,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buildChannelAssistantBinding,
+  enableChannel,
   getDefaultChannelAssistant,
+  presetChannelAssistant,
   resolveChannelAssistantSelection,
 } from './assistantBinding';
 
@@ -120,7 +122,9 @@ const TelegramConfigForm: React.FC<TelegramConfigFormProps> = ({
   }, [loadPendingPairings, loadAuthorizedUsers]);
 
   // Load available assistants + saved selection
+  const switchedOn = pluginStatus?.enabled === true;
   useEffect(() => {
+    let current = true;
     const loadAssistantsAndSelection = async () => {
       try {
         const [assistantList, saved] = await Promise.all([
@@ -128,9 +132,17 @@ const TelegramConfigForm: React.FC<TelegramConfigFormProps> = ({
           channel.getPlatformSettings.invoke({ platform: 'telegram' }),
         ]);
 
+        const binding = await presetChannelAssistant(
+          'telegram',
+          saved.assistant ?? undefined,
+          assistantList,
+          switchedOn
+        );
+        if (!current) return;
+
         setAvailableAssistants(assistantList);
 
-        const selection = resolveChannelAssistantSelection(saved.assistant ?? undefined, assistantList);
+        const selection = resolveChannelAssistantSelection(binding, assistantList);
         const nextAssistant =
           assistantList.find((assistant) => assistant.id === selection.assistantId) ||
           (!selection.hasBrokenSavedAssistant ? getDefaultChannelAssistant(assistantList) : undefined) ||
@@ -144,7 +156,10 @@ const TelegramConfigForm: React.FC<TelegramConfigFormProps> = ({
     };
 
     void loadAssistantsAndSelection();
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [switchedOn]);
 
   const persistSelectedAssistant = async (assistant: Assistant) => {
     try {
@@ -230,7 +245,7 @@ const TelegramConfigForm: React.FC<TelegramConfigFormProps> = ({
   const handleAutoEnable = async () => {
     try {
       // enablePlugin returns void; success if no throw
-      await channel.enablePlugin.invoke({
+      await enableChannel({
         plugin_id: 'telegram',
         config: { credentials: { token: telegramToken.trim() } },
       });

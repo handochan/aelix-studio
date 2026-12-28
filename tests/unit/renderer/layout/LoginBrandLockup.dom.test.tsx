@@ -16,6 +16,7 @@ vi.mock('@/renderer/hooks/context/AuthContext', () => ({
   useAuth: () => ({ status: 'unauthenticated', login: vi.fn() }),
 }));
 
+import i18nConfig from '@/common/config/i18n-config.json';
 import LoginPage from '@/renderer/pages/login';
 
 describe('Login page brand', () => {
@@ -30,5 +31,11 @@ describe('Login page brand', () => {
     expect(lightSrc).toContain('#0B1220');
     expect(darkSrc).toContain('#F6FAFB');
     expect(screen.getByRole('heading', { level: 1, name: 'login.brand' })).toBeInTheDocument();
+  });
+
+  it('offers every language of the app, because the page can open in each of them', () => {
+    const { container } = render(<LoginPage />);
+    const offered = [...container.querySelectorAll('option')].map((option) => option.value);
+    expect(offered.toSorted()).toEqual([...i18nConfig.supportedLanguages].toSorted());
   });
 });

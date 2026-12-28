@@ -24,6 +24,12 @@ import useSWR from 'swr';
 export const aionCliCanAnswer = (providers: readonly IProvider[]): boolean =>
   providers.some((provider) => provider.enabled !== false && hasAvailableModels(provider));
 
+/** Whether Aion CLI is known to have no usable model, so that nothing on it can answer. */
+export function useAionCliWithoutModel(): boolean {
+  const { data: providers } = useProvidersQuery();
+  return providers !== undefined && providers !== null && !aionCliCanAnswer(providers);
+}
+
 /** Whether the built-in Aelix agent can run, also while its own entry in the lists is switched off. */
 export const aelixCanRun = (assistants: readonly Assistant[]): boolean =>
   assistants.some(

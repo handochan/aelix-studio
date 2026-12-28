@@ -4003,6 +4003,7 @@ export type I18nKey =
   | 'team.warmup.leaderSuffix'
   | 'team.warmup.memberFailedHint'
   | 'team.warmup.memberFailedTitle'
+  | 'team.warmup.missingModelHint'
   | 'team.warmup.multiFailedTitle'
   | 'team.warmup.retry'
   | 'team.warmup.subtitle'

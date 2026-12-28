@@ -118,6 +118,7 @@
     "unknownError": "failed to start",
     "memberFailedHint": "Switch its model above, or remove it from the bar on top, then retry.",
     "leaderFailedHint": "Switch its model above, then retry.",
+    "missingModelHint": "Додайте її в розділі «Налаштування → Моделі», виберіть для цього учасника й спробуйте ще раз.",
     "retry": "Retry"
   },
   "reorderMember": "Перетягніть, щоб змінити порядок учасників",

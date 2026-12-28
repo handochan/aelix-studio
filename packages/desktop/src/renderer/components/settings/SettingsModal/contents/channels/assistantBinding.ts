@@ -4,8 +4,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
+import { assistants as assistantApi, channel } from '@/common/adapter/ipcBridge';
+import { httpRequest } from '@/common/adapter/httpBridge';
+import {
+  canStartAssistantConversation,
+  isAionrsAssistant,
+  isBuiltinAelixAssistant,
+  type Assistant,
+} from '@/common/types/agent/assistantTypes';
 import type { IChannelAssistantBindingRead, IChannelAssistantBindingWrite } from '@/common/types/channel/channel';
+import { fetchProviders } from '@/renderer/hooks/agent/useModelProviderList';
+import { aionCliCanAnswer } from '@/renderer/hooks/assistant/useAionCliModel';
 
 /**
  * Channel settings UI consumes backend-normalized assistant bindings.
@@ -69,4 +78,55 @@ export function buildChannelAssistantBinding(assistant: Assistant): IChannelAssi
   return {
     assistant_id: assistant.id,
   };
+}
+
+/**
+ * The assistant that the form of a channel shows. For a channel without a choice of the user the Host names Aion CLI,
+ * also while that has no model. As long as such a channel is switched off, Aelix takes its place if it can run.
+ */
+export async function presetChannelAssistant(
+  platform: string,
+  saved: ChannelAssistantBinding,
+  assistants: Assistant[],
+  switchedOn: boolean
+): Promise<ChannelAssistantBinding> {
+  const named = assistants.find((assistant) => assistant.id === saved?.assistant_id);
+  const aelix = assistants.find(
+    (assistant) => isBuiltinAelixAssistant(assistant) && canStartAssistantConversation(assistant)
+  );
+  if (switchedOn || !aelix || !isAionrsAssistant(named)) return saved;
+  try {
+    // The channel's own answer looks the same for a saved Aion CLI and for the default.
+    const [stored, providers] = await Promise.all([
+      httpRequest<Record<string, unknown> | null>('GET', '/api/settings/client'),
+      fetchProviders(),
+    ]);
+    const chosen = Boolean(stored?.[`assistant.${platform}.agent`]);
+    return chosen || aionCliCanAnswer(providers) ? saved : buildChannelAssistantBinding(aelix);
+  } catch (error) {
+    console.error(`[ChannelSettings] Failed to preset the assistant of ${platform}:`, error);
+    return saved;
+  }
+}
+
+/**
+ * Switch a channel on, with the assistant that its form shows. The Host goes by what is saved, so a preset is saved
+ * now, and not earlier: with every assistant that is saved, the Host ends the running chats of all channels.
+ */
+export async function enableChannel(request: Parameters<typeof channel.enablePlugin.invoke>[0]): Promise<void> {
+  const platform = request.plugin_id;
+  try {
+    const [assistants, settings] = await Promise.all([
+      assistantApi.list.invoke(),
+      channel.getPlatformSettings.invoke({ platform }),
+    ]);
+    const saved = settings.assistant ?? undefined;
+    const preset = await presetChannelAssistant(platform, saved, assistants, false);
+    if (preset?.assistant_id && preset !== saved) {
+      await channel.setAssistantSetting.invoke({ platform, assistant: { assistant_id: preset.assistant_id } });
+    }
+  } catch (error) {
+    console.error(`[ChannelSettings] Failed to save the assistant of ${platform}:`, error);
+  }
+  await channel.enablePlugin.invoke(request);
 }

@@ -118,6 +118,7 @@
     "unknownError": "failed to start",
     "memberFailedHint": "Switch its model above, or remove it from the bar on top, then retry.",
     "leaderFailedHint": "Switch its model above, then retry.",
+    "missingModelHint": "Fügen Sie unter Einstellungen → Modell eines hinzu, wählen Sie es für dieses Mitglied und versuchen Sie es erneut.",
     "retry": "Retry"
   },
   "reorderMember": "Ziehen, um Mitglied neu anzuordnen",

@@ -170,20 +170,19 @@ const AionrsSendBox: React.FC<{
   );
 
   const [agentWarmed, setAgentWarmed] = useState(false);
-  const prepareRuntimeConfig = useCallback(async () => {
-    if (teamPermission) return;
-  }, [teamPermission]);
+  // The function, not the team context, which changes with every status of a member. Starting the session makes
+  // the Host try a failed member again, so an effect that follows the context would never stop starting it.
+  const warmupSession = teamPermission?.warmupSession;
   const prepareRuntimeSync = useCallback(async () => {
-    if (teamPermission) {
-      await teamPermission.warmupSession();
+    if (warmupSession) {
+      await warmupSession();
       return;
     }
     await ensureConversationRuntime(conversation_id);
-  }, [conversation_id, teamPermission]);
+  }, [conversation_id, warmupSession]);
   const runtimeConfig = useAcpConfigOptions({
     conversation_id,
-    prepareRuntime: prepareRuntimeConfig,
-    prepareSetRuntime: teamPermission?.warmupSession,
+    prepareSetRuntime: warmupSession,
     configOptionsPort: teamPermission?.configOptionsPort,
     enabled: Boolean(conversation_id),
   });
@@ -207,10 +206,16 @@ const AionrsSendBox: React.FC<{
       });
   }, [conversation_id, prepareRuntimeSync, t]);
 
+  // In a Team the commands are read along with the options of the member: again when the session has started and after
+  // each start of a member, also one by hand, but without starting the session, which would try a failed one again.
+  const { reload: reloadOptions } = runtimeConfig;
+  const readOptions = useCallback(async () => {
+    await reloadOptions();
+  }, [reloadOptions]);
   const slash_commands = useSlashCommands(conversation_id, {
     conversation_type: 'aionrs',
-    agentStatus: agentWarmed ? 'active' : null,
-    prepareRuntime: teamPermission ? prepareRuntimeSync : undefined,
+    agentStatus: agentWarmed ? 'active' : warmupSession ? 'starting' : null,
+    prepareRuntime: warmupSession ? readOptions : undefined,
   });
 
   const { setSendBoxHandler } = usePreviewContext();
@@ -826,7 +831,6 @@ const AionrsSendBox: React.FC<{
               compactLabelPrefix={t('agentMode.permission')}
               hideCompactLabelPrefixOnMobile
               onModeChanged={propagateMode}
-              beforeRuntimeSync={prepareRuntimeConfig}
               beforeRuntimeSet={teamPermission?.warmupSession}
               configOptionsPort={teamPermission?.configOptionsPort}
             />

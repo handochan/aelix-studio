@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const usePresetAssistantInfoMock = vi.fn();
@@ -29,6 +30,12 @@ vi.mock('@/renderer/pages/conversation/platforms/aionrs/AionrsChat', () => ({
 vi.mock('@/renderer/pages/conversation/platforms/legacy/LegacyReadOnlyConversation', () => ({
   __esModule: true,
   default: () => <div data-testid='mock-legacy-conversation' />,
+}));
+
+const navigateMock = vi.fn();
+vi.mock('react-router-dom', async (original) => ({
+  ...(await original<typeof import('react-router-dom')>()),
+  useNavigate: () => navigateMock,
 }));
 
 const switchTabMock = vi.fn();
@@ -475,5 +482,97 @@ describe('TeamChatView', () => {
     await screen.findByTestId('mock-acp-chat');
     const props = acpChatMock.mock.calls[0]?.[0] as { teamRuntime?: { isActive?: boolean } };
     expect(props.teamRuntime?.isActive).toBe(false);
+  });
+
+  describe('of a member on Aion CLI that could not start', () => {
+    const answering = { id: 'p', name: 'Local', platform: 'custom', enabled: true, models: ['one'] };
+    const failed = (
+      chosen: { id: string; use_model: string },
+      startError = 'Agent runtime failed to start',
+      blockedReason: string | null = 'runtime_failed'
+    ) => (
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <TeamChatView
+          team_id='team-1'
+          slot_id='worker-1'
+          assistant_name='Aion CLI'
+          startError={startError}
+          conversation={
+            {
+              id: 'conv-1',
+              type: 'aionrs',
+              name: 'Team member',
+              created_at: Date.now(),
+              updated_at: Date.now(),
+              extra: { workspace: '/tmp' },
+              model: { platform: '', name: '', base_url: '', api_key: '', ...chosen },
+            } as React.ComponentProps<typeof TeamChatView>['conversation']
+          }
+          teamRunView={{
+            activeRun: undefined,
+            childTurnsBySlot: {},
+            slotWorkBySlot: {
+              'worker-1': {
+                slot_id: 'worker-1',
+                role: 'teammate',
+                state: blockedReason ? 'blocked' : 'idle',
+                queued_foreground_count: 0,
+                queued_background_count: 0,
+                active_turn_id: null,
+                active_turn_started_at_ms: null,
+                active_turn_elapsed_ms: null,
+                active_turn_slow: null,
+                active_turn_slow_threshold_ms: null,
+                blocked_reason: blockedReason as 'runtime_failed' | null,
+                team_run_id: null,
+              },
+            },
+            sessionStopped: false,
+          }}
+        />
+      </SWRConfig>
+    );
+    // The Host writes this placeholder into a member that was made without a model.
+    const placeholder = { id: 'aionrs', use_model: 'default' };
+    const notice = () => screen.findByTestId('team-member-start-failure');
+
+    beforeEach(() => {
+      navigateMock.mockClear();
+      usePresetAssistantInfoMock.mockReturnValue({ info: null });
+    });
+
+    it('says that there is no model, and opens the settings for it', async () => {
+      vi.spyOn(ipcBridge.mode.listProviders, 'invoke').mockResolvedValue([]);
+      render(failed(placeholder));
+
+      await waitFor(async () => expect(await notice()).toHaveTextContent('settings.noConfiguredModels'));
+      expect(await notice()).toHaveTextContent('team.warmup.memberFailedTitle');
+      expect(await notice()).toHaveTextContent('team.warmup.missingModelHint');
+      fireEvent.click(screen.getByTestId('team-open-model-settings'));
+      expect(navigateMock).toHaveBeenCalledWith('/settings/model', { state: { aionCli: true } });
+    });
+
+    it('asks to choose the model for the member once there is one', async () => {
+      vi.spyOn(ipcBridge.mode.listProviders, 'invoke').mockResolvedValue([answering] as never);
+      render(failed(placeholder));
+
+      await waitFor(async () => expect(await notice()).toHaveTextContent('team.warmup.leaderFailedHint'));
+      expect(screen.queryByTestId('team-open-model-settings')).not.toBeInTheDocument();
+    });
+
+    it('gives the reason of the Host where the model is not the cause', async () => {
+      const list = vi.spyOn(ipcBridge.mode.listProviders, 'invoke').mockResolvedValue([answering] as never);
+      render(failed({ id: 'p', use_model: 'one' }, 'Internal error: the folder is gone'));
+
+      await waitFor(() => expect(list).toHaveBeenCalled());
+      expect(await notice()).toHaveTextContent('the folder is gone');
+      expect(await notice()).toHaveTextContent('team.warmup.memberFailedHint');
+    });
+
+    it('says nothing while the member works', async () => {
+      render(failed(placeholder, undefined, null));
+      expect(await screen.findByTestId('mock-aionrs-chat')).toBeInTheDocument();
+      expect(screen.queryByTestId('team-member-start-failure')).not.toBeInTheDocument();
+    });
   });
 });

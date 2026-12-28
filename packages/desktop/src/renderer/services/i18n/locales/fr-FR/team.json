@@ -151,6 +151,7 @@
     "unknownError": "n'a pas pu démarrer",
     "memberFailedHint": "Changez son modèle ci-dessus, ou retirez-le de la barre en haut, puis réessayez.",
     "leaderFailedHint": "Changez son modèle ci-dessus, puis réessayez.",
+    "missingModelHint": "Ajoutez-en un dans Paramètres → Modèle, choisissez-le pour ce membre, puis réessayez.",
     "retry": "Réessayer"
   },
   "activity": {
