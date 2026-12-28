@@ -12,6 +12,7 @@ import {
   requestNativeAuth,
 } from '@/renderer/services/runtime/nativeAuth';
 import { confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
+import { keepPickedModel } from '@/renderer/services/runtime/aelixPickedModel';
 import { recheckAelixAfterSessionFailure } from '@/renderer/services/runtime/aelixAvailability';
 import { emitter } from '@/renderer/utils/emitter';
 import classNames from 'classnames';
@@ -61,6 +62,11 @@ export default function NativeProviders({
   useEffect(() => {
     if (ready) onReady?.();
   }, [ready, onReady]);
+
+  // Only a pick by hand goes with the user to the start page, not the model that the form starts with.
+  useEffect(() => {
+    keepPickedModel(picked && model === picked ? aelixModelId(provider, picked) : undefined);
+  }, [provider, picked, model]);
 
   const show = useCallback((next: NativeAuthCatalog) => {
     setCatalog(next);
@@ -220,6 +226,7 @@ export default function NativeProviders({
       const runtime = await ensureConversationRuntime(conversation.id, { fresh: true });
       startingRuntime = false;
       await confirmAelixInitialModel(conversation.id, modelId, async () => runtime.config_options);
+      keepPickedModel();
       onOpenConversation?.();
       void navigate(`/conversation/${conversation.id}`);
     } catch (error) {

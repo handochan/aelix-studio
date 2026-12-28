@@ -38,6 +38,7 @@ import { chatFileRefPath, uploadFileRef } from '@/common/types/chatFile';
 import { useOpenFileSelector } from '@/renderer/hooks/file/useOpenFileSelector';
 import { appendSpeechTranscript } from '@/renderer/hooks/system/useSpeechInput';
 import { useLiveTranscriptInsertion } from '@/renderer/hooks/system/useLiveTranscriptInsertion';
+import { keepPickedModel, takePickedModel } from '@/renderer/services/runtime/aelixPickedModel';
 import { ArrowRightUp } from '@icon-park/react';
 import { Button, ConfigProvider } from '@arco-design/web-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -398,6 +399,9 @@ const GuidPage: React.FC = () => {
     setGuidEnabledSkills(resolvedDefaults.skillIds);
   }, [selectedAssistantDetail, selectedAssistantId]);
 
+  // A pick from the settings is for this visit. It must not come back later, after other choices.
+  useEffect(() => () => keepPickedModel(), []);
+
   const appliedAssistantDefaultsKeyRef = useRef<string | null>(null);
   const manualModelSelectionAssistantRef = useRef<string | null>(null);
   const manualThoughtLevelSelectionAssistantRef = useRef<string | null>(null);
@@ -412,6 +416,15 @@ const GuidPage: React.FC = () => {
     // A pick holds for its assistant until the user looks at another one.
     if (manualModelSelectionAssistantRef.current !== selectedAssistantId) {
       manualModelSelectionAssistantRef.current = null;
+    }
+    // A model that the user picked in Settings → Model counts like a pick on this page. A profile brings its own.
+    const { selectedAssistant, currentAcpCachedModelInfo } = agentSelection;
+    if (startsBuiltinAelix(selectedAssistant) && !selectedAssistant?.aelix_profile) {
+      const pickedModelId = takePickedModel(currentAcpCachedModelInfo?.available_models);
+      if (pickedModelId) {
+        manualModelSelectionAssistantRef.current = selectedAssistantId;
+        agentSelection.setSelectedAcpModel(pickedModelId, { persistPreference: false, explicit: true });
+      }
     }
 
     const signature = JSON.stringify({
