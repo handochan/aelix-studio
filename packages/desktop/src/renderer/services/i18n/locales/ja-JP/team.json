@@ -118,6 +118,7 @@
     "unknownError": "failed to start",
     "memberFailedHint": "Switch its model above, or remove it from the bar on top, then retry.",
     "leaderFailedHint": "Switch its model above, then retry.",
+    "missingModelHint": "設定 → モデル で追加し、このメンバーのモデルとして選んでから、もう一度お試しください。",
     "retry": "Retry"
   },
   "reorderMember": "ドラッグしてメンバーの順序を変更",

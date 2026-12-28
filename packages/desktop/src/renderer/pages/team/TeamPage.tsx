@@ -81,13 +81,15 @@ const AionrsHeaderModelSelector: React.FC<{ conversation_id: string; initialMode
 }) => {
   const { t } = useTranslation();
   const teamPermission = useTeamPermission();
+  const { mutate } = useSWRConfig();
   const onSelectModel = useCallback(
     async (_provider: IProvider, modelName: string) => {
       const selected = { ..._provider, use_model: modelName } as TProviderWithModel;
       const ok = await ipcBridge.conversation.update.invoke({ id: conversation_id, updates: { model: selected } });
+      if (ok) void mutate(['team-conversation', conversation_id]);
       return Boolean(ok);
     },
-    [conversation_id]
+    [conversation_id, mutate]
   );
   const modelSelection = useAionrsModelSelection({ initialModel, onSelectModel });
   const runtimeConfig = useAcpConfigOptions({
@@ -371,6 +373,8 @@ const AssistantChatSlot: React.FC<{
   onRunStateStale: ReturnType<typeof useTeamRunView>['reconcile'];
   /** Teammate runtime status observed after subscribing to warmup events. */
   warmupStatus?: AcpWarmupStatus;
+  /** What the Host said when this member last failed to start. */
+  startError?: string;
   /** Server-derived fallback used when the renderer subscribed after the runtime event. */
   fallbackAvailability: TeamContextResetAvailability;
   /** 整队 warming 期间为 true —— 此时不下发手动触发器。 */
@@ -387,6 +391,7 @@ const AssistantChatSlot: React.FC<{
   onTeamSlotPaused,
   onRunStateStale,
   warmupStatus,
+  startError,
   fallbackAvailability,
   warmupDisabled,
 }) => {
@@ -515,6 +520,7 @@ const AssistantChatSlot: React.FC<{
             assistant_backend={assistant.assistant_backend}
             agent_icon={assistant.icon}
             isLeader={isLeader}
+            startError={startError}
             teamRunView={teamRunView}
             onTeamRunAck={onTeamRunAck}
             onTeamSlotPaused={onTeamSlotPaused}
@@ -855,6 +861,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                       onTeamSlotPaused={teamRun.applyLocalPause}
                       onRunStateStale={teamRun.reconcile}
                       warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
+                      startError={warmupRuntimeStatus.get(assistant.slot_id)?.error}
                       fallbackAvailability={
                         isLeaderSlot ? teamWarmupPhaseAvailability(warmupPhase) : assistant.context_reset.availability
                       }
@@ -923,6 +930,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                           onTeamSlotPaused={teamRun.applyLocalPause}
                           onRunStateStale={teamRun.reconcile}
                           warmupStatus={warmupRuntimeStatus.get(assistant.slot_id)?.status}
+                          startError={warmupRuntimeStatus.get(assistant.slot_id)?.error}
                           fallbackAvailability={
                             isLeaderSlot
                               ? teamWarmupPhaseAvailability(warmupPhase)

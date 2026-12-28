@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { resolveLocaleKey } from '@/common/utils';
+import { isAionrsAssistant } from '@/common/types/agent/assistantTypes';
 import { aelixProfileProblem, useAelixProfiles } from '@/renderer/hooks/assistant/useAelixProfiles';
+import { useAionCliWithoutModel } from '@/renderer/hooks/assistant/useAionCliModel';
 import { useConversationAssistants } from '@renderer/pages/conversation/hooks/useConversationAssistants';
 import {
   assistantToOption,
@@ -24,6 +26,7 @@ export function useTeamAssistantOptions(locale = 'en-US'): {
   const { t } = useTranslation();
   const localeKey = resolveLocaleKey(locale);
   const profiles = useAelixProfiles(Boolean(result.presetAssistants?.some((assistant) => assistant.aelix_profile)));
+  const aionCliWithoutModel = useAionCliWithoutModel();
   const assistants = useMemo(
     () =>
       filterTeamSupportedAssistants(
@@ -34,11 +37,15 @@ export function useTeamAssistantOptions(locale = 'en-US'): {
           if (problem) {
             option.team_selectable = false;
             option.team_block_reason = problem;
+          } else if (aionCliWithoutModel && isAionrsAssistant(assistant)) {
+            option.team_selectable = false;
+            option.team_block_reason = t('settings.noConfiguredModels');
+            option.block_note = t('cron.page.form.aionrsNoProvider');
           }
           return option;
         })
       ),
-    [result.presetAssistants, localeKey, profiles, t]
+    [result.presetAssistants, localeKey, profiles, aionCliWithoutModel, t]
   );
   const filterByQuery = useMemo(
     () => (query: string) => {

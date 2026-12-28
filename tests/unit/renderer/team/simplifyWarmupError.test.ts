@@ -25,4 +25,8 @@ describe('simplifyWarmupError', () => {
   it('falls back to the original text when stripping empties it out', () => {
     expect(simplifyWarmupError('Invalid request:')).toBe('Invalid request:');
   });
+
+  it('leaves out the general answer of the host, which says no more than the title', () => {
+    expect(simplifyWarmupError('Agent runtime failed to start')).toBeUndefined();
+  });
 });
