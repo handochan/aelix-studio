@@ -25,6 +25,11 @@ export type ConfigKeyMap = {
   'guid.lastAssistantId': string | undefined;
   /** User-defined order for the enabled assistant picker surfaces. */
   'assistants.enabledOrder': string[] | undefined;
+  /**
+   * The user switched the Butler on (or off) by hand. The Host reports it as enabled either way, because
+   * it is on from the start.
+   */
+  'assistants.butlerSwitchedOn': boolean | undefined;
   'upload.saveToWorkspace': boolean | undefined;
   'system.closeToTray': boolean | undefined;
   'system.notificationEnabled': boolean | undefined;

@@ -10,6 +10,7 @@ import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { configService } from '@/common/config/configService';
 import AionModal from '@/renderer/components/base/AionModal';
 import AionScrollArea from '@/renderer/components/base/AionScrollArea';
+import { useButlerCanAnswer } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import ChannelDingTalkLogo from '@/renderer/assets/channel-logos/dingtalk.svg';
 import ChannelDiscordLogo from '@/renderer/assets/channel-logos/discord.svg';
@@ -92,6 +93,7 @@ type QrCode = { url?: string; expiresAt?: number };
 const WebuiModalContent: React.FC = () => {
   const { t, i18n } = useTranslation();
   const talkToButler = useTalkToButler();
+  const butlerCanAnswer = useButlerCanAnswer();
   const viewMode = useSettingsViewMode();
   const isPageMode = viewMode === 'page';
   const [activeTab, setActiveTab] = useState<'webui' | 'channels'>('webui');
@@ -587,19 +589,23 @@ const WebuiModalContent: React.FC = () => {
             description={
               <span className='text-t-secondary'>
                 {t('settings.webui.allowRemoteDesc')}
-                {'  '}
-                <button
-                  className='text-primary hover:underline cursor-pointer bg-transparent border-none p-0 text-12px'
-                  onClick={() =>
-                    void talkToButler({
-                      prompt: t('settings.talkToButler.prompt.setupRemote', {
-                        defaultValue: 'Help me open Aelix Studio from my phone on the same LAN or over my VPN.',
-                      }),
-                    })
-                  }
-                >
-                  {t('settings.webui.letButlerSetup', { defaultValue: 'Let the butler set it up' })}
-                </button>
+                {butlerCanAnswer ? (
+                  <>
+                    {'  '}
+                    <button
+                      className='text-primary hover:underline cursor-pointer bg-transparent border-none p-0 text-12px'
+                      onClick={() =>
+                        void talkToButler({
+                          prompt: t('settings.talkToButler.prompt.setupRemote', {
+                            defaultValue: 'Help me open Aelix Studio from my phone on the same LAN or over my VPN.',
+                          }),
+                        })
+                      }
+                    >
+                      {t('settings.webui.letButlerSetup', { defaultValue: 'Let the butler set it up' })}
+                    </button>
+                  </>
+                ) : null}
               </span>
             }
           >

@@ -118,7 +118,7 @@ describe('GuidModelSelector', () => {
     ],
   };
 
-  it('offers to add a model instead of a dead-end pill when there is nothing to pick', () => {
+  it('leads to the providers instead of a dead-end pill when Aelix has nothing to pick', () => {
     render(
       <GuidModelSelector
         isGeminiMode={false}
@@ -135,6 +135,25 @@ describe('GuidModelSelector', () => {
     expect(screen.getByTestId('guid-model-setup')).toHaveTextContent('conversation.welcome.selectModel');
     expect(screen.queryByText('Model switch is not supported')).not.toBeInTheDocument();
     expect(screen.getByText('settings.noAvailableModels')).toBeInTheDocument();
+    // Aelix takes its models from a provider. "Add model" is what Aion CLI needs.
+    expect(screen.queryByText('settings.addModel')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('settings.pleaseSelectProvider'));
+    expect(navigateMock).toHaveBeenCalledWith('/settings/model');
+  });
+
+  it('still offers to add a model for Aion CLI', () => {
+    render(
+      <GuidModelSelector
+        isGeminiMode
+        modelList={[]}
+        current_model={undefined}
+        setCurrentModel={vi.fn()}
+        currentAcpCachedModelInfo={null}
+        selectedAcpModel={null}
+        setSelectedAcpModel={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('settings.pleaseSelectProvider')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('settings.addModel'));
     expect(navigateMock).toHaveBeenCalledWith('/settings/model');
   });

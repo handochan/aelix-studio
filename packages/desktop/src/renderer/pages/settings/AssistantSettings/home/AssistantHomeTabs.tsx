@@ -176,6 +176,7 @@ const AssistantHomeTabs: React.FC<AssistantHomeTabsProps> = ({
               localeKey={localeKey}
               onOpenDetail={onOpenDetail}
               onDelete={onDelete}
+              onCreate={onCreate}
               onToggleEnabled={onToggleEnabled}
               onStartChat={onStartChat}
               onGoOfficial={() => selectTab('official')}

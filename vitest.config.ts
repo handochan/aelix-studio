@@ -20,6 +20,9 @@ export default defineConfig({
     // CI runners (especially windows-2022) can be slow enough that dom tests
     // rendering heavy components occasionally exceed the local 10s budget.
     testTimeout: process.env.CI ? 30000 : 10000,
+    // Vitest passes console output through a channel that closes with the test file. Output that is a moment late then
+    // fails a run in which every test passed. In CI it goes straight to the log instead, without the name of its test.
+    disableConsoleIntercept: Boolean(process.env.CI),
     // Use projects to run different environments (Vitest 4+)
     projects: [
       // Node environment tests (existing tests)
@@ -51,6 +54,7 @@ export default defineConfig({
             'tests/unit/**/*.dom.test.ts',
             'tests/unit/**/*.dom.test.tsx',
             'packages/desktop/src/renderer/components/settings/SettingsModal/contents/ModelModalContent/*.dom.test.tsx',
+            'packages/desktop/src/renderer/hooks/assistant/*.dom.test.tsx',
             'packages/desktop/src/renderer/pages/settings/ToolsSettings/AgentExtensions/**/*.dom.test.{ts,tsx}',
           ],
           setupFiles: ['./tests/vitest.dom.setup.ts'],

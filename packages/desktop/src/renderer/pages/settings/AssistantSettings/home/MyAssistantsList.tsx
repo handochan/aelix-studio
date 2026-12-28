@@ -7,6 +7,7 @@
 import type { AssistantListItem } from '../types';
 import { type AssistantEnabledFilter, filterByEnabled, groupMyAssistants } from '../assistantUtils';
 import MyAssistantCard from './MyAssistantCard';
+import { useButlerCanAnswer } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import { Dropdown, Menu, Button } from '@arco-design/web-react';
 import { AllApplication, Down } from '@icon-park/react';
@@ -18,6 +19,7 @@ type MyAssistantsListProps = {
   localeKey: string;
   onOpenDetail: (assistant: AssistantListItem) => void;
   onDelete: (assistant: AssistantListItem) => void;
+  onCreate: () => void;
   onToggleEnabled: (assistant: AssistantListItem, checked: boolean) => void;
   onStartChat: (assistant: AssistantListItem) => void;
   /** Switch to the Official tab (to duplicate an official assistant). */
@@ -42,6 +44,7 @@ const MyAssistantsList: React.FC<MyAssistantsListProps> = ({
   localeKey,
   onOpenDetail,
   onDelete,
+  onCreate,
   onToggleEnabled,
   onStartChat,
   onGoOfficial,
@@ -49,6 +52,7 @@ const MyAssistantsList: React.FC<MyAssistantsListProps> = ({
 }) => {
   const { t } = useTranslation();
   const talkToButler = useTalkToButler();
+  const butlerCanAnswer = useButlerCanAnswer();
   const [filter, setFilter] = useState<AssistantEnabledFilter>('all');
 
   // "Create via chat": hand off to the AionUi Butler on the home page with a
@@ -110,7 +114,7 @@ const MyAssistantsList: React.FC<MyAssistantsListProps> = ({
       </div>
       <p className='mb-16px max-w-360px text-12px leading-[1.6] text-t-secondary'>
         {t('settings.customEmptyBody', {
-          defaultValue: 'Create one by chatting with the butler, or duplicate an official assistant into your own.',
+          defaultValue: 'Create your own, or duplicate an official assistant.',
         })}
       </p>
       <div className='flex items-center gap-10px'>
@@ -118,10 +122,12 @@ const MyAssistantsList: React.FC<MyAssistantsListProps> = ({
           type='primary'
           size='small'
           className='!rounded-8px'
-          onClick={handleCreateViaChat}
+          onClick={butlerCanAnswer ? handleCreateViaChat : onCreate}
           data-testid='created-empty-create'
         >
-          {t('settings.customEmptyCreate', { defaultValue: 'Create via chat' })}
+          {butlerCanAnswer
+            ? t('settings.customEmptyCreate', { defaultValue: 'Create via chat' })
+            : t('settings.talkToButler.createManually', { defaultValue: 'Create manually' })}
         </Button>
         <Button size='small' className='!rounded-8px' onClick={onGoOfficial} data-testid='created-empty-official'>
           {t('settings.customEmptyBrowseOfficial', { defaultValue: 'Browse official' })}

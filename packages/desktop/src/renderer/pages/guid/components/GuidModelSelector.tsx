@@ -132,10 +132,11 @@ const GuidModelSelector: React.FC<GuidModelSelectorProps> = ({
     thoughtLevel: normalizedThoughtLevelOption,
   });
 
+  // Aelix gets its models from a provider that the user signs in to; Aion CLI has a list to add them to.
   const addModelItem = (
     <Menu.Item key='add-model' className='text-12px text-t-secondary' onClick={() => navigate('/settings/model')}>
-      <Plus theme='outline' size='12' />
-      {t('settings.addModel')}
+      {modelSetupRequired ? null : <Plus theme='outline' size='12' />}
+      {t(modelSetupRequired ? 'settings.pleaseSelectProvider' : 'settings.addModel')}
     </Menu.Item>
   );
   const noModelsItem = (

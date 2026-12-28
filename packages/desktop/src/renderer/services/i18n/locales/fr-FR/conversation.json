@@ -7,7 +7,7 @@
     "selectModel": "Sélectionner un modèle",
     "useCliModel": "Sélectionner un modèle",
     "selectModelToSend": "Sélectionnez un modèle avant d'envoyer.",
-    "addModelToSend": "Ajoutez un modèle dans Paramètres → Modèle avant d'envoyer.",
+    "addModelToSend": "Avant d'envoyer, choisissez un fournisseur dans Paramètres → Modèle, puis connectez-vous ou enregistrez une clé API.",
     "modelSwitchNotSupported": "La liste des modèles sera disponible après la première connexion. Envoyez un message pour vous connecter et charger les modèles disponibles.",
     "specifyWorkspace": "Chat dans un dossier",
     "currentWorkspace": "Espace de travail actuel",
@@ -427,8 +427,8 @@
         "modelSelectionRequired": {
           "title": "Choisissez d’abord un modèle",
           "body": "Votre message n’a pas été envoyé, car aucun modèle n’est sélectionné. Choisissez un modèle, puis renvoyez votre message.",
-          "noModelsTitle": "Ajoutez d’abord un modèle",
-          "noModelsBody": "Votre message n’a pas été envoyé, car aucun modèle n’est disponible. Ajoutez un modèle dans Paramètres → Modèle, sélectionnez-le, puis renvoyez votre message."
+          "noModelsTitle": "Configurez d’abord un fournisseur de modèles",
+          "noModelsBody": "Votre message n’a pas été envoyé, car aucun modèle n’est disponible. Dans Paramètres → Modèle, choisissez un fournisseur, puis connectez-vous ou enregistrez une clé API. Sélectionnez ensuite un modèle et renvoyez votre message."
         }
       }
     }

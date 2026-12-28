@@ -25,6 +25,11 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
+const butler = vi.hoisted(() => ({ canAnswer: true }));
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({
+  useButlerCanAnswer: () => butler.canAnswer,
+}));
+
 vi.mock('./AssistantAvatar', () => ({
   default: ({ assistant }: any) => <div data-testid='avatar'>{assistant.name}</div>,
 }));
@@ -109,6 +114,17 @@ describe('AssistantListPanel', () => {
     await clickMenuItem('btn-create-assistant-manual');
 
     expect(onCreateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the form at once while the Butler cannot answer', async () => {
+    butler.canAnswer = false;
+    const onCreateSpy = vi.fn();
+    renderWithProviders(<AssistantListPanel {...defaultProps} onCreate={onCreateSpy} />);
+    await userEvent.setup().click(screen.getByTestId('btn-create-assistant'));
+
+    expect(onCreateSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('btn-create-assistant-chat')).not.toBeInTheDocument();
+    butler.canAnswer = true;
   });
 
   it('calls onEdit from the row more menu (callback spy)', async () => {

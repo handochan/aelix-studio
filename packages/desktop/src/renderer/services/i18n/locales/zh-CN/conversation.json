@@ -7,7 +7,7 @@
     "selectModel": "选择模型",
     "useCliModel": "选择模型",
     "selectModelToSend": "发送前请先选择模型。",
-    "addModelToSend": "发送前请在“设置 → 模型”中添加模型。",
+    "addModelToSend": "发送前请在“设置 → 模型”中选择服务商，并登录或保存 API 密钥。",
     "modelSwitchNotSupported": "首次连接后将显示可用模型列表。请先发送消息以连接并加载可用模型。",
     "specifyWorkspace": "选择项目",
     "currentWorkspace": "当前项目",
@@ -427,8 +427,8 @@
         "modelSelectionRequired": {
           "title": "请先选择模型",
           "body": "尚未选择模型，因此消息未发送。请选择模型后再次发送。",
-          "noModelsTitle": "请先添加模型",
-          "noModelsBody": "当前没有可用模型，因此消息未发送。请在“设置 → 模型”中添加模型，选择后再次发送。"
+          "noModelsTitle": "请先设置模型服务商",
+          "noModelsBody": "当前没有可用模型，因此消息未发送。请在“设置 → 模型”中选择服务商，并登录或保存 API 密钥，然后选择模型再次发送。"
         }
       }
     }

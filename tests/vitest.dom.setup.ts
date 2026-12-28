@@ -66,6 +66,29 @@ class IntersectionObserverMock {
 
 global.IntersectionObserver = IntersectionObserverMock as unknown as typeof IntersectionObserver;
 
+// Components of the app open its realtime socket. A real one fails in its own time, often when the test file has already
+// ended, and what it logs then fails the whole run ("Closing rpc while "onUserConsoleLog" was pending"). So a socket
+// stays silent here. A test that needs more brings its own.
+class SilentWebSocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readyState: number = SilentWebSocket.CONNECTING;
+
+  constructor(readonly url: string) {
+    super();
+  }
+
+  send() {}
+
+  close() {
+    this.readyState = SilentWebSocket.CLOSED;
+  }
+}
+
+global.WebSocket = SilentWebSocket as unknown as typeof WebSocket;
+
 // Mock requestAnimationFrame
 global.requestAnimationFrame = (callback: FrameRequestCallback) => {
   return setTimeout(() => callback(Date.now()), 0) as unknown as number;

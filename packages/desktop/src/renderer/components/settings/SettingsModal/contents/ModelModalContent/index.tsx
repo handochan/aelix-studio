@@ -35,7 +35,18 @@ import { useSettingsViewMode } from '../../settingsViewContext';
 import SettingsPageHeader from '@/renderer/pages/settings/components/SettingsPageHeader';
 import { consumePendingDeepLink } from '@/renderer/hooks/system/useDeepLink';
 import '../../model-provider.css';
+import { openExternalUrl } from '@/renderer/utils/platform';
 import NativeProviders from './NativeProviders';
+
+/** The steps from a provider key to the first answer, in Korean for a Korean app and in English otherwise. */
+export const firstConversationGuide = (language = ''): string =>
+  encodeURI(
+    `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${
+      language.toLowerCase().startsWith('ko')
+        ? 'install.ko-KR.md#5-첫-대화-시작'
+        : 'install.md#5-start-your-first-conversation'
+    }`
+  );
 
 /**
  * 获取协议显示标签颜色
@@ -111,6 +122,7 @@ const isModelEnabled = (platform: IProvider, model: string): boolean => {
 
 const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOpenConversation }) => {
   const { t, i18n } = useTranslation();
+  const guideUrl = firstConversationGuide(i18n?.language);
   const viewMode = useSettingsViewMode();
   const isPageMode = viewMode === 'page';
   const [collapseKey, setCollapseKey] = useState<Record<string, boolean>>({});
@@ -339,21 +351,19 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
     },
   });
 
-  const headerActions = (
-    <>
-      <Button type='text' size='small' onClick={clearAllHealthData} className='!text-t-secondary hover:!text-t-primary'>
-        {t('settings.clearStatus')}
-      </Button>
-      <TalkToButlerButton
-        label={t('settings.addModel')}
-        chatLabel={t('settings.talkToButler.addViaChat', { defaultValue: 'Add via chat' })}
-        onManual={() => addPlatformModalCtrl.open()}
-        manualLabel={t('settings.talkToButler.addManually', { defaultValue: 'Add manually' })}
-        prompt={t('settings.talkToButler.prompt.addModel', {
-          defaultValue: 'Help me add a new LLM provider and API key, then set it as the default model.',
-        })}
-      />
-    </>
+  // For Aion CLI only: a model that is added here is not one for Aelix, whose form stands above.
+  const addAionModel = (
+    <TalkToButlerButton
+      type='secondary'
+      label={t('settings.addAionModel')}
+      chatLabel={t('settings.talkToButler.addViaChat', { defaultValue: 'Add via chat' })}
+      onManual={() => addPlatformModalCtrl.open()}
+      manualLabel={t('settings.talkToButler.addManually', { defaultValue: 'Add manually' })}
+      prompt={t('settings.talkToButler.prompt.addModel', {
+        defaultValue: 'Help me add a new LLM provider and API key, then set it as the default model.',
+      })}
+      data-testid='btn-add-aion-model'
+    />
   );
 
   const supportNote = (
@@ -386,18 +396,12 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
         <SettingsPageHeader
           data-testid='model-header'
           title={t('settings.model')}
-          description={t('settings.modelDescription', {
-            defaultValue: 'Configure LLM providers and API keys for use across all assistants.',
-          })}
-          actions={headerActions}
+          description={t('settings.modelDescription')}
         />
       ) : (
         /* Modal mode keeps its compact self-contained header. */
         <div className='flex-shrink-0 border-b border-[var(--color-border-2)] pb-12px mb-14px flex flex-col gap-10px'>
-          <div className='flex items-center justify-between gap-8px flex-wrap'>
-            <div className='text-20px font-600 text-t-primary leading-34px'>{t('settings.model')}</div>
-            <div className='flex items-center gap-8px flex-wrap'>{headerActions}</div>
-          </div>
+          <div className='text-20px font-600 text-t-primary leading-34px'>{t('settings.model')}</div>
           {supportNote}
         </div>
       )}
@@ -409,21 +413,39 @@ const ModelModalContent: React.FC<{ onOpenConversation?: () => void }> = ({ onOp
           <div className='flex flex-col items-center justify-center py-40px'>
             <Info theme='outline' size='48' className='text-t-secondary mb-16px' />
             <h3 className='text-16px font-500 text-t-primary mb-8px'>{t('settings.noConfiguredModels')}</h3>
-            <p className='text-14px text-t-secondary text-center max-w-400px'>
+            <p className='text-14px text-t-secondary text-center max-w-520px [word-break:keep-all]'>
+              {t('settings.aionModelsOptional')}
+              <br />
               {t('settings.needHelpConfigGuide')}
               <a
-                href='https://github.com/iOfficeAI/AionUi/wiki/LLM-Configuration'
+                href={guideUrl}
                 target='_blank'
                 rel='noopener noreferrer'
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openExternalUrl(guideUrl).catch(console.error);
+                }}
                 className='text-[rgb(var(--primary-6))] hover:text-[rgb(var(--primary-5))] underline ms-4px'
               >
                 {t('settings.configGuide')}
               </a>
               {t('settings.configGuideSuffix')}
             </p>
+            {addAionModel}
           </div>
         ) : (
           <div className='space-y-16px'>
+            <div className='flex flex-wrap items-center justify-end gap-8px'>
+              <Button
+                type='text'
+                size='small'
+                onClick={clearAllHealthData}
+                className='!text-t-secondary hover:!text-t-primary'
+              >
+                {t('settings.clearStatus')}
+              </Button>
+              {addAionModel}
+            </div>
             {(data || []).map((platform: IProvider) => {
               const key = platform.id;
               const isExpanded = collapseKey[platform.id] ?? false;

@@ -89,6 +89,8 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({ useButlerCanAnswer: () => true }));
+
 import SkillsHubSettings from '@/renderer/pages/settings/SkillsSettings/SkillsHubSettings';
 
 describe('SkillsHubSettings', () => {

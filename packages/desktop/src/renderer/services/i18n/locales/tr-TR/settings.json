@@ -185,7 +185,7 @@
   "officialAssistantsHint": "Resmi asistanlar Aelix Studio tarafından sürdürülür ve her sürümle güncellenir. Listelerinizde kullanmak için birini etkinleştirin; kendinize özel bir sürüm uyarlamak için onu asistanınız olarak çoğaltın.",
   "officialAssistantsHintShort": "Aelix Studio içine gömülü resmi asistanlar; resmi olarak sürdürülür ve her sürümle güncellenir. Serbestçe özelleştirmek için \"Asistanım\" olarak çoğaltın.",
   "customEmptyTitle": "Henüz özel asistan yok",
-  "customEmptyBody": "Sohbet yoluyla bir tane oluşturun veya resmi bir asistanı çoğaltın.",
+  "customEmptyBody": "Kendi asistanınızı oluşturun veya resmi bir asistanı çoğaltın.",
   "customEmptyCreate": "Sohbetle oluştur",
   "customEmptyBrowseOfficial": "Resmileri göz at",
   "reorderCoachTitle": "Sıralamak için sürükleyin",
@@ -362,6 +362,7 @@
   "about": "Hakkında",
   "advancedSettings": "Gelişmiş Ayarlar",
   "addModel": "Model Ekle",
+  "addAionModel": "Aion CLI için model ekle",
   "editModel": "Model Platformunu Düzenle",
   "modelPlatform": "Model Platformu",
   "modelProvider": "Model Sağlayıcı",
@@ -846,7 +847,7 @@
       "TERMINAL_PACKAGE_CHANGED": "Bu paket, liste okunduktan sonra değişti: artık size gösterilenlerden farklı uzantılar içeriyor. Hiçbir şey kaldırılmadı. Listeyi kontrol edip yeniden deneyin."
     }
   },
-  "modelDescription": "Tüm asistanlarda kullanmak için LLM sağlayıcılarını ve API anahtarlarını yapılandırın. Özel modelleri yalnızca Aion CLI destekler; diğer aracılar kendi yerleşik modellerini kullanır.",
+  "modelDescription": "Aelix için bir sağlayıcı seçin, ardından giriş yapın veya bir API anahtarı kaydedin. Aion CLI'nin kendi modelleri aşağıdadır; diğer aracılar kendi yerleşik modellerini kullanır.",
   "capabilities": "Yetenekler",
   "capabilitiesTab": {
     "skills": "Beceriler",
@@ -1186,7 +1187,8 @@
   "mcpOAuthLoginFailed": "OAuth girişi başarısız",
   "mcpLogin": "Giriş Yap",
   "mcpNeedsLogin": "Giriş gerekli",
-  "noConfiguredModels": "Yapılandırılmış model yok",
+  "noConfiguredModels": "Aion CLI'nin henüz modeli yok",
+  "aionModelsOptional": "Aelix için gerekli değil: Aelix yukarıda seçilen sağlayıcıyı kullanır.",
   "needHelpConfigGuide": "Yardım mı lazım? Detaylı",
   "configGuide": "yapılandırma rehberine",
   "configGuideSuffix": " göz atın.",

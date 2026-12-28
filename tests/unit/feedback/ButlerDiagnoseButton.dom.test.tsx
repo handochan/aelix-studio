@@ -30,16 +30,27 @@ const talkToButlerMock = vi.fn(() => Promise.resolve());
 vi.mock('@/renderer/hooks/assistant/useTalkToButler', () => ({
   useTalkToButler: () => talkToButlerMock,
 }));
+const butler = vi.hoisted(() => ({ canAnswer: true as boolean | undefined }));
+vi.mock('@/renderer/hooks/assistant/useButlerAvailability', () => ({
+  useButlerCanAnswer: () => butler.canAnswer,
+}));
 
 import ButlerDiagnoseButton from '@/renderer/components/base/ButlerDiagnoseButton';
 
 describe('ButlerDiagnoseButton', () => {
   beforeEach(() => {
     talkToButlerMock.mockClear();
+    butler.canAnswer = true;
   });
 
   afterEach(() => {
     cleanup();
+  });
+
+  it.each([false, undefined])('is not offered when it is %s that the Butler can answer', (canAnswer) => {
+    butler.canAnswer = canAnswer;
+    const { container } = render(<ButlerDiagnoseButton errorText='boom' />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('renders the solveWithButler label', () => {

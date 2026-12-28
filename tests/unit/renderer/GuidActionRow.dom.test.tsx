@@ -230,7 +230,7 @@ describe('GuidActionRow send gating', () => {
     expect(screen.getByTestId('guid-send-btn')).not.toHaveAttribute('aria-describedby');
   });
 
-  it('turns the mobile model entry into an add-model action when there is nothing to pick', () => {
+  it('sends the mobile model entry to the providers when there is nothing to pick', () => {
     environment.isMobile = true;
     const onAddModel = vi.fn();
     renderActionRow({
@@ -240,7 +240,7 @@ describe('GuidActionRow send gating', () => {
       onAddModel,
     });
     const entry = screen.getByTestId('model');
-    expect(entry).toHaveAttribute('data-meta', 'settings.addModel');
+    expect(entry).toHaveAttribute('data-meta', 'settings.pleaseSelectProvider');
     fireEvent.click(entry);
     expect(onAddModel).toHaveBeenCalledOnce();
   });

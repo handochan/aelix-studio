@@ -29,6 +29,7 @@ import { Button, Empty, Switch, Tag } from '@arco-design/web-react';
 import { Drag } from '@icon-park/react';
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isButler, useButlerOffered } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { selectableAssistants } from '@/renderer/utils/model/assistantSelection';
 
 type EnabledAssistantsListProps = {
@@ -46,6 +47,7 @@ type EnabledAssistantRowProps = {
   assistant: AssistantListItem;
   localeKey: string;
   draggable: boolean;
+  canChat: boolean;
   onOpenDetail: (assistant: AssistantListItem) => void;
   onToggleEnabled: (assistant: AssistantListItem, checked: boolean) => void;
   onStartChat: (assistant: AssistantListItem) => void;
@@ -55,6 +57,7 @@ const EnabledAssistantRow: React.FC<EnabledAssistantRowProps> = ({
   assistant,
   localeKey,
   draggable,
+  canChat,
   onOpenDetail,
   onToggleEnabled,
   onStartChat,
@@ -119,7 +122,7 @@ const EnabledAssistantRow: React.FC<EnabledAssistantRowProps> = ({
         </div>
       </div>
       <div className='ms-10px flex flex-shrink-0 items-center gap-8px sm:gap-14px' onClick={(e) => e.stopPropagation()}>
-        {assistant.enabled !== false ? (
+        {assistant.enabled !== false && canChat ? (
           <Button
             type='text'
             size='small'
@@ -164,6 +167,7 @@ const EnabledAssistantsList: React.FC<EnabledAssistantsListProps> = ({
     [assistantOrder, assistants]
   );
   const sortingEnabled = !searchActive && enabledAssistants.length > 1;
+  const butlerOffered = useButlerOffered();
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -209,6 +213,7 @@ const EnabledAssistantsList: React.FC<EnabledAssistantsListProps> = ({
                   assistant={assistant}
                   localeKey={localeKey}
                   draggable={sortingEnabled}
+                  canChat={butlerOffered || !isButler(assistant)}
                   onOpenDetail={onOpenDetail}
                   onToggleEnabled={onToggleEnabled}
                   onStartChat={onStartChat}
