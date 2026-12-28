@@ -18,7 +18,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buildChannelAssistantBinding,
+  enableChannel,
   getDefaultChannelAssistant,
+  presetChannelAssistant,
   resolveChannelAssistantSelection,
 } from './assistantBinding';
 
@@ -121,7 +123,9 @@ const SlackConfigForm: React.FC<SlackConfigFormProps> = ({
   }, [loadPendingPairings, loadAuthorizedUsers]);
 
   // Load available assistants + saved selection
+  const switchedOn = pluginStatus?.enabled === true;
   useEffect(() => {
+    let current = true;
     const loadAssistantsAndSelection = async () => {
       try {
         const [assistantList, saved] = await Promise.all([
@@ -129,9 +133,12 @@ const SlackConfigForm: React.FC<SlackConfigFormProps> = ({
           channel.getPlatformSettings.invoke({ platform: 'slack' }),
         ]);
 
+        const binding = await presetChannelAssistant('slack', saved.assistant ?? undefined, assistantList, switchedOn);
+        if (!current) return;
+
         setAvailableAssistants(assistantList);
 
-        const selection = resolveChannelAssistantSelection(saved.assistant ?? undefined, assistantList);
+        const selection = resolveChannelAssistantSelection(binding, assistantList);
         const nextAssistant =
           assistantList.find((assistant) => assistant.id === selection.assistantId) ||
           (!selection.hasBrokenSavedAssistant ? getDefaultChannelAssistant(assistantList) : undefined) ||
@@ -145,7 +152,10 @@ const SlackConfigForm: React.FC<SlackConfigFormProps> = ({
     };
 
     void loadAssistantsAndSelection();
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [switchedOn]);
 
   const persistSelectedAssistant = async (assistant: Assistant) => {
     try {
@@ -249,7 +259,7 @@ const SlackConfigForm: React.FC<SlackConfigFormProps> = ({
   const handleAutoEnable = async () => {
     try {
       // enablePlugin returns void; success if no throw
-      await channel.enablePlugin.invoke({
+      await enableChannel({
         plugin_id: 'slack',
         config: {
           credentials: {

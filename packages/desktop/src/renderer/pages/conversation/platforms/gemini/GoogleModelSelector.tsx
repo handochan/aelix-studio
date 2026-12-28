@@ -3,6 +3,7 @@ import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
 import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
 import { getModelDisplayLabel } from '@/renderer/utils/model/agentLogo';
 import { iconColors } from '@/renderer/styles/colors';
+import { globalNavigate } from '@/renderer/utils/navigation';
 import { Button, Dropdown, Menu, Tooltip } from '@arco-design/web-react';
 import { Brain, Down } from '@icon-park/react';
 import React from 'react';
@@ -97,12 +98,25 @@ const GoogleModelSelector: React.FC<{
       </Button>
     );
 
+  const hasModels = providers.some((provider) => getAvailableModels(provider).length > 0);
+
   return (
     <Dropdown
       trigger='click'
       position={variant === 'settings' ? 'br' : undefined}
       droplist={
         <Menu>
+          {/* An empty list would open nothing. */}
+          {hasModels ? null : (
+            <Menu.Item key='no-model' disabled>
+              {t('settings.noConfiguredModels')}
+            </Menu.Item>
+          )}
+          {hasModels ? null : (
+            <Menu.Item key='add-model' onClick={() => globalNavigate('/settings/model', { state: { aionCli: true } })}>
+              {t('settings.addAionModel')}
+            </Menu.Item>
+          )}
           {providers.map((provider) => {
             const models = getAvailableModels(provider);
             if (!models.length) return null;

@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { useSettingsViewMode } from '../../settingsViewContext';
 import ChannelItem from './ChannelItem';
+import { enableChannel } from './assistantBinding';
 import type { ChannelConfig } from './types';
 import DingTalkConfigForm from './DingTalkConfigForm';
 import DiscordConfigForm from './DiscordConfigForm';
@@ -323,7 +324,7 @@ const ChannelModalContent: React.FC = () => {
         }
 
         // enablePlugin returns void; success if no throw
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'telegram',
           config: pendingToken ? { credentials: { token: pendingToken } } : {},
         });
@@ -360,7 +361,7 @@ const ChannelModalContent: React.FC = () => {
           return;
         }
 
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'slack',
           config: {},
         });
@@ -396,7 +397,7 @@ const ChannelModalContent: React.FC = () => {
           return;
         }
 
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'discord',
           config: pendingToken ? { credentials: { token: pendingToken } } : {},
         });
@@ -429,7 +430,7 @@ const ChannelModalContent: React.FC = () => {
           return;
         }
 
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'lark',
           config: {},
         });
@@ -462,7 +463,7 @@ const ChannelModalContent: React.FC = () => {
           return;
         }
 
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'dingtalk',
           config: {},
         });
@@ -494,7 +495,7 @@ const ChannelModalContent: React.FC = () => {
           setWeixinEnableLoading(false);
           return;
         }
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'weixin',
           config: {},
         });
@@ -523,7 +524,7 @@ const ChannelModalContent: React.FC = () => {
           setWecomEnableLoading(false);
           return;
         }
-        await channel.enablePlugin.invoke({
+        await enableChannel({
           plugin_id: 'wecom',
           config: {},
         });
