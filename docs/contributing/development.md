@@ -4,137 +4,34 @@
 
 - **Node.js** 22 or higher
 - **bun** — Package manager & runtime ([install](https://bun.sh))
-- **Rust stable + Cargo** — Required to build the local AionCore backend ([install](https://rustup.rs))
+- **uv** 0.13.5 or later — Fetches the pinned Python that Studio bundles ([install](https://docs.astral.sh/uv/))
 - **Python** 3.11+ on `PATH` (for native module compilation, and for the Studio extension helper's unit tests; see [Testing](#testing))
 - **prek** — PR code checker (`npm install -g @j178/prek`)
 
-On Windows, install the Rust MSVC toolchain. If Rust compilation fails because native build tools are missing, install **Microsoft C++ Build Tools** from the Visual Studio installer, then reopen your terminal.
-
-## Repository Layout
-
-AionUi development uses two repositories:
-
-- **AionCore** (`https://github.com/iOfficeAI/AionCore.git`) builds the local backend binary: `aioncore` on macOS/Linux and `aioncore.exe` on Windows.
-- **AionUi** (`https://github.com/iOfficeAI/AionUi.git`) starts the Electron desktop app and launches the backend binary automatically.
-
-Keep the repositories side by side when possible:
-
-```text
-workspace/
-|-- AionCore/
-`-- AionUi/
-```
-
-The desktop development server resolves the backend from the `PATH` inherited by `bun run start`. Install AionCore first, verify the binary is discoverable in the same terminal, then start AionUi.
-
 ## Quick Start
 
-### 1. Clone Both Repositories
-
 ```bash
-git clone https://github.com/iOfficeAI/AionCore.git
-git clone https://github.com/iOfficeAI/AionUi.git
-```
+git clone https://github.com/handochan/aelix-studio.git
+cd aelix-studio
+bun install --frozen-lockfile
 
-Use the `main` branch for both repositories unless a maintainer asks you to test another branch.
+# Download the pinned Aelix Studio host, the Aelix agent and Python, and check them.
+# Your target: darwin-arm64, darwin-x64, linux-arm64, linux-x64 or win32-x64
+export AELIX_STUDIO_HOST_NODE_MIRROR=https://nodejs.org/dist/
+python3 -B scripts/studio-preview/prepare.py --target darwin-arm64
 
-### 2. Build and Install AionCore
-
-Run these commands from the `AionCore` repository.
-
-#### macOS / Linux
-
-```bash
-cd AionCore
-cargo clean
-cargo install --path crates/aionui-app --locked
-
-# Make Cargo-installed binaries visible to this shell if needed.
-export PATH="$HOME/.cargo/bin:$PATH"
-
-# Verify that AionUi will be able to find the backend.
-which aioncore
-aioncore --help
-```
-
-If `which aioncore` prints nothing, add `export PATH="$HOME/.cargo/bin:$PATH"` to your shell profile (`~/.zshrc`, `~/.bashrc`, or your shell's equivalent), open a new terminal, and verify again.
-
-#### Windows PowerShell
-
-```powershell
-cd AionCore
-cargo clean
-cargo install --path crates/aionui-app --locked
-
-# Make Cargo-installed binaries visible to this PowerShell session if needed.
-$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
-
-# Verify that AionUi will be able to find the backend.
-where.exe aioncore
-aioncore --help
-```
-
-If `where.exe aioncore` prints nothing, make sure `%USERPROFILE%\.cargo\bin` is in your user `Path`, open a new PowerShell window, and verify again.
-
-### 3. Start AionUi
-
-Run these commands from the `AionUi` repository in a terminal where `aioncore` is discoverable.
-
-```bash
-cd AionUi
-
-# Install dependencies
-bun install
-
-# Start the Electron desktop app in development mode
 bun run start
 ```
 
-During startup, AionUi launches `aioncore` automatically and passes the backend port to the renderer. You do not need to start AionCore in a separate terminal.
+On Windows, set the variable with `$env:AELIX_STUDIO_HOST_NODE_MIRROR = 'https://nodejs.org/dist/'` and start the app
+with `bun run dev:account`.
 
-## Updating the Local Backend
+`prepare.py` writes to `.local/studio-preview` and never replaces an existing folder. If it stops halfway, delete that
+folder and run it again. After a change of the pinned versions, delete `resources/bundled-aioncore` as well. An older
+`uv` stops with `No download found for request: cpython-3.12.15`.
 
-When you pull or change AionCore, reinstall the backend binary and restart AionUi:
-
-```bash
-cd ../AionCore
-cargo install --path crates/aionui-app --locked --force
-
-cd ../AionUi
-bun run start
-```
-
-Use `--force` when rebuilding local changes with the same AionCore package version; otherwise Cargo may keep the already installed binary.
-
-## Backend Startup Troubleshooting
-
-### `Cannot find "aioncore" binary`
-
-AionUi cannot find the backend from the `PATH` inherited by `bun run start`.
-
-Check from the same terminal where you start AionUi:
-
-```bash
-# macOS / Linux
-which aioncore
-
-# Windows PowerShell
-where.exe aioncore
-```
-
-If the command fails, add Cargo's binary directory to `PATH` and start AionUi from a new terminal.
-
-### `aioncore` Works in a Terminal but AionUi Still Cannot Find It
-
-Make sure you start `bun run start` from the same terminal environment that can run `aioncore --help`. IDE terminals and GUI-launched shells can inherit a different `PATH`; restart the IDE or launch it from a terminal after updating `PATH`.
-
-### Backend Changes Do Not Show Up
-
-Quit AionUi, reinstall AionCore with `cargo install --path crates/aionui-app --locked --force`, then start AionUi again. The Electron app owns the backend subprocess during development, so a running AionUi instance will not pick up a newly installed binary until it restarts.
-
-### Windows Rust Build Errors
-
-Use the Rust MSVC toolchain and install Microsoft C++ Build Tools. After installing or changing toolchains, open a new PowerShell window and rerun the AionCore install command.
+The app starts the host from `resources/bundled-aioncore` and never looks for one on `PATH`. To use your own build of the
+[host](https://github.com/handochan/aelix-studio-host), set `AIONUI_BACKEND_BIN` to the path of `aelix-studio-host`.
 
 ## Scripts Reference
 
@@ -237,7 +134,7 @@ The owner publishes in this order:
    `docs/guides/studio/`, and merge everything that belongs in the release.
 2. Rehearse on that `main` commit and wait until the run is green and its summary has no warnings. A
    rehearsal stays green when the notes or guides would stop a tag build. The summary then says so.
-3. In **Settings → Releases**, select **Enable release immutability**. GitHub then locks the tag
+3. In **Settings → General**, scroll down to **Releases** and select **Enable release immutability**. GitHub then locks the tag
    and files when the release is published, and signs a record of them that
    `gh release verify-asset` can check. It covers only releases published after you enable it.
    The price: you cannot replace a file afterwards, and the tag name stays used even if you delete
@@ -256,7 +153,8 @@ The owner publishes in this order:
    values, because the tag builds again. Download an installer with a browser and install it on a
    real computer.
 8. Publish the draft. Leave **Set as a pre-release** on.
-9. Set `PUBLISH_RELEASE` back to `false`, then update the homepage.
+9. Set `PUBLISH_RELEASE` back to `false`, then update the homepage. When it is live, set **Website** in the **About**
+   box of the repository to `https://handochan.github.io/aelix-ai/studio/`.
 
 #### Withdraw a release
 
@@ -411,7 +309,7 @@ PATH`; install one, for example with `uv python install 3.12`, and put it on `PA
 
 ## Multi-Instance Development
 
-When you have two clones of the repository (e.g. `AionUi` and `AionUi-refactor`) and need to run both simultaneously, the second instance can be started with:
+When you have two clones of the repository (e.g. `aelix-studio` and `aelix-studio-refactor`) and need to run both simultaneously, the second instance can be started with:
 
 ```bash
 bun run start:multi
@@ -420,11 +318,11 @@ bun run start:multi
 This sets `AIONUI_MULTI_INSTANCE=1`, which:
 
 - Skips the Electron single-instance lock
-- Uses a separate userData directory (`AionUi-Dev-2`) to avoid database and config conflicts
-- Isolates data/config symlink paths (`~/.aionui-dev-2`, `~/.aionui-config-dev-2`)
+- Uses a separate userData directory (`Aelix Studio-Dev-2`) to avoid database and config conflicts
+- Isolates data/config symlink paths (`~/.aelix-studio-dev-2`, `~/.aelix-studio-config-dev-2`)
 - Vite renderer, CDP, and WebUI proxy ports auto-increment to avoid collisions
 
-> **Note:** The multi-instance WebUI defaults to port 25810 (instead of 25809). When accessing WebUI in a browser, use an **incognito/private window** for the second instance — both instances share the `localhost` cookie jar, and their JWT secrets differ, causing authentication failures if the same browser session is reused.
+> **Note:** The multi-instance WebUI defaults to port 25984 (instead of 25983). When accessing WebUI in a browser, use an **incognito/private window** for the second instance — both instances share the `localhost` cookie jar, and their JWT secrets differ, causing authentication failures if the same browser session is reused.
 
 ## Code Checks (prek)
 
@@ -472,7 +370,7 @@ A scheduled run tests the commit that started it. When one of its jobs fails, or
 
 ## Build System
 
-AionUi uses **electron-vite** for fast bundling:
+Studio uses **electron-vite** for fast bundling:
 
 - **Main process**: bundled with Vite (ESM)
 - **Renderer process**: bundled with Vite (React + TypeScript)
