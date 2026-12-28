@@ -9,8 +9,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   be able to run it at all. See the [install guide](install.md#4-install).
 - **There are no automatic updates.** Studio does not look for new versions. Check the
   [releases page](https://github.com/handochan/aelix-studio/releases).
-- **We tested on few systems:** macOS 15, Windows Server 2022 and Ubuntu 24.04, with test accounts
-  and a simulated model provider. Real provider accounts were tested on a Mac with Apple silicon.
+- **We tested on few systems:** macOS 15 and 26, Windows Server 2022 and Ubuntu 24.04, with test
+  accounts and a simulated model provider. Real accounts were tested only with an earlier internal build
+  on a Mac with Apple silicon: OpenRouter with an API key and OpenAI Codex with a sign-in.
 - **On Windows, the Aelix agent itself is still experimental.**
 - The web pages and previews inside the app use a browser engine (Chromium 138) that no longer gets
   security updates. Do not open pages or HTML files there that you do not trust.
@@ -57,15 +58,17 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
   member, and it goes on. The tool does not run any more, even if you allow it then.
-- **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** This means
-  the MCP servers that you choose for a conversation. Studio remembers your choice, so check it when you
-  start the next one. In a Team, the leader gives work to the members instead.
+- **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** An MCP
+  server is a separate program or service that gives the agent more tools. The limit is about the ones that
+  you choose for a conversation. Studio remembers your choice, so check it when you start the next one. In a
+  Team, the leader gives work to the members instead.
 - Aelix can delegate in every other new conversation. That includes a terminal session that you open in
   Studio for the first time, even if delegation is off in the terminal. What delegated agents do adds to
   your model costs. To switch delegation off for a conversation, clear `agent` under **Tools** in the
   message box and save.
-- A profile with `agent` in its `tools:` list does not work in a Team or in a conversation with an MCP
-  server. The conversation does not start.
+- An [Aelix profile](https://github.com/handochan/aelix-ai/blob/main/docs/guides/agent-profiles.md) is a
+  text file with instructions and a list of tools for an agent. A profile with `agent` in its `tools:` list
+  does not work in a Team or in a conversation with an MCP server. The conversation does not start.
 - An assistant made from an Aelix profile with a `tools:` list has only those tools. In a Team it can do
   its own work, but it cannot message members, create them or use the task list. If you want that, make
   a separate profile for Teams and add the Team tools to its list: `acp_aionui-team__team_send_message`,
@@ -83,11 +86,12 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 
 ## Extensions
 
-- **Aelix Analytics is not included.** Install it under **Settings → Agent Extensions**. We tested the
-  wheel file of version 0.32.1 on a Mac with Apple silicon: creating a project, importing data, queries,
-  runs and reports work in a conversation, and reports open from the file list. Your computer also needs
-  [uv](https://docs.astral.sh/uv/), which downloads the analysis packages for your first project. The
-  `/analytics` panel does not open in Studio. Type `/analytics help` for the commands that work.
+- **Aelix Analytics is not included.** Download the file `aelix_analytics-0.32.1-py3-none-any.whl` from its
+  [release page](https://github.com/handochan/aelix-analytics/releases/tag/v0.32.1) and install it under
+  **Settings → Agent Extensions**. We tested this version on a Mac with Apple silicon: creating a project,
+  importing data, queries, runs and reports work in a conversation, and reports open from the file list.
+  Your computer also needs [uv](https://docs.astral.sh/uv/), which downloads the analysis packages for your
+  first project. The `/analytics` panel does not open in Studio. Type `/analytics help` for the commands that work.
 - A change in Settings takes effect in the next new conversation. In a conversation that is already
   open, choose **Reconnect agent**.
 - You can also turn an extension on or off for one conversation, in its **Extensions** panel. If you
@@ -99,7 +103,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **Private Git repositories:** turn on **Private Git** in **Install settings** first. Studio then uses the
   SSH keys and Git credential helpers that you already have. It cannot ask you for a password. An
   extension that itself needs something from another private Git repository is refused.
-- On Windows you cannot install an extension from Git (#190).
+- On Windows you cannot install an extension from Git
+  ([#190](https://github.com/handochan/aelix-studio/issues/190)).
 - You can undo one change, not several.
 - **Extensions of your terminal `aelix`:** Studio can change them only if that `aelix` has its own virtual
   environment, for example from `uv tool install`. It cannot undo these changes.
@@ -112,6 +117,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 
 - There is one account. Everyone who signs in has full control of the agent on your computer.
 - Use it on your own network or VPN only. Do not open it to the internet.
+- We tried the phone view only in a browser window of phone size, not on a real phone. We have not tried a
+  VPN.
 - If you also use AionUi on the same device, use a separate browser profile for each. Both can receive
   the same sign-in cookies.
 - Aelix Analytics reports are not complete in a browser. Open them in the desktop app.

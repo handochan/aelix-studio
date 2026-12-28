@@ -76,8 +76,7 @@ if their ports differ. This also applies if Studio falls back to IPv4.
 
 ## Standalone WebUI installation
 
-The release asset is `install-aelix-studio-web.sh`. When the Beta assets are
-published, download it from
+The release asset is `install-aelix-studio-web.sh`. Download it from
 `https://github.com/handochan/aelix-studio/releases/download/v<VERSION>/install-aelix-studio-web.sh`.
 Use the complete version from the tag, including any prerelease suffix. The
 installer reads the matching `aelix-studio-web-<VERSION>-<OS>-<ARCH>.tar.gz`

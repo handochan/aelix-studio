@@ -65,6 +65,12 @@ Linux:
 cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backup $(date +%Y-%m-%d-%H%M%S)"
 ```
 
+Browser-only package: stop it first, then run
+
+```bash
+cp -a "$HOME/.aelix-studio-web" "$HOME/aelix-studio-web backup $(date +%Y-%m-%d-%H%M%S)"
+```
+
 ## Go back
 
 1. Quit Studio.

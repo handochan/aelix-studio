@@ -3,14 +3,15 @@
 This guide is for version 0.1.0-beta.1, the first public Beta. [한국어](install.ko-KR.md)
 
 Aelix Studio is a desktop app for the [Aelix](https://github.com/handochan/aelix-ai) agent. The
-agent is built in, so you do not need Python, Node.js or a terminal. You need an account or an API
-key at a model provider, such as OpenAI, Anthropic or OpenRouter.
+agent is built in, so you do not need to install Python, Node.js or the terminal version of Aelix. You
+need an account or an API key at a model provider, such as OpenAI, Anthropic or OpenRouter.
 
 - [1. Check your computer](#1-check-your-computer)
 - [2. Download](#2-download)
 - [3. Check the file](#3-check-the-file)
 - [4. Install](#4-install): [macOS](#macos), [Windows](#windows), [Linux](#linux)
 - [5. Start your first conversation](#5-start-your-first-conversation)
+- [What leaves your computer](#what-leaves-your-computer)
 - [Update](#update)
 - [Uninstall](#uninstall)
 
@@ -18,7 +19,7 @@ key at a model provider, such as OpenAI, Anthropic or OpenRouter.
 
 |         | You need                                                   | We tested on        |
 | ------- | ---------------------------------------------------------- | ------------------- |
-| macOS   | macOS 13.5 or later, Apple silicon or Intel                | macOS 15            |
+| macOS   | macOS 13.5 or later, Apple silicon or Intel                | macOS 15 and 26     |
 | Windows | Windows 10 or later, 64-bit Intel or AMD                   | Windows Server 2022 |
 | Linux   | Ubuntu 20.04, Debian 11 or later, 64-bit Intel, AMD or Arm | Ubuntu 24.04        |
 
@@ -26,6 +27,11 @@ The minimum versions come from the parts inside the app. We have not tried the o
 is no package for Windows on Arm, and no `.rpm` or AppImage for Linux.
 
 Keep 3 GB of disk space free. The installed app takes about 1.4 GB.
+
+On Windows 11, first look at **Windows Security → App & browser control → Smart App Control**. If it is
+**On**, Windows blocks apps that are not signed and offers no way to allow a single one. This Beta does
+not run on that computer. Please wait for a signed version. We do not recommend turning the protection
+off for a Beta. If you do not see this entry, it does not concern you.
 
 ## 2. Download
 
@@ -114,16 +120,11 @@ Apple describes these steps in
 
 ### Windows
 
-1. On Windows 11, look at **Windows Security → App & browser control → Smart App Control** first. If
-   you do not see it, go on with step 2. If it is **On**,
-   Windows blocks apps that are not signed and offers no way to allow a single one. This Beta does
-   not run on that computer. Please wait for a signed version. We do not recommend turning the
-   protection off for a Beta.
-2. Run the `.exe` file. Windows shows **Windows protected your PC**. Click **More info**, check that
+1. Run the `.exe` file. Windows shows **Windows protected your PC**. Click **More info**, check that
    the file name is right, and click **Run anyway**. The publisher is shown as unknown.
-3. Choose **Only for me** in the installer. That is the option we tested. Installing takes a few
+2. Choose **Only for me** in the installer. That is the option we tested. Installing takes a few
    minutes.
-4. Leave **Run Aelix Studio** ticked on the last page and click **Finish**.
+3. Leave **Run Aelix Studio** ticked on the last page and click **Finish**.
 
 If there is no **Run anyway** button, your organization has turned it off. Ask your administrator.
 
@@ -169,6 +170,18 @@ Next steps:
 - **Settings → About → Offline mode** stops the app's own requests to the internet.
 - [Known limitations](limitations.md) lists what does not work yet.
 
+## What leaves your computer
+
+- **Your model provider** gets your messages, and what the agent reads for them, such as files and the
+  output of commands.
+- **MCP servers, extensions and websites** get what you or the agent send them when you use them. An MCP
+  server is a separate program or service that gives the agent more tools.
+- **We get nothing.** Studio sends no usage data and no crash reports. A report that you make under
+  **Settings → About → Report Issue** is only saved on your computer.
+
+On your computer, your conversations are in the [data folder](rollback.md#where-your-data-is). The
+sessions, API keys and sign-ins of the Aelix agent are in `~/.aelix`.
+
 ## Update
 
 Studio does not update itself, and it does not look for new versions. Check the
@@ -188,9 +201,11 @@ Your conversations and settings stay.
 | Linux   | `sudo apt remove aelix-studio`                                       |
 
 Uninstalling keeps your conversations and settings. To remove them too, delete the
-[data folder](rollback.md#where-your-data-is) yourself. The folder `~/.aelix` belongs to the Aelix
-agent and to the terminal `aelix`. Delete it only if you want to lose your sign-ins and sessions
-there as well.
+[data folder](rollback.md#where-your-data-is) yourself. On a Mac, also delete the logs in
+`~/Library/Logs/Aelix Studio` and the links `~/.aelix-studio` and `~/.aelix-studio-config`.
+
+The folder `~/.aelix` belongs to the Aelix agent and to the terminal `aelix`. Delete it only if you want
+to lose your sign-ins and sessions there as well.
 
 ## Only the browser version
 
