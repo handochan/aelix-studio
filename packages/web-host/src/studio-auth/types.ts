@@ -23,12 +23,17 @@ export type NativeAuthCatalog = {
   revision: string;
   concurrentLegacyMutation: false;
   appliesAt: 'new_session';
+  /** The one to start with: that of the default saved in the terminal, else a signed-in one, else one that can run. */
+  defaultProvider: string | null;
+  /** Without those that native cannot call at all, except where the user is signed in or saved a default. */
   providers: {
     id: string;
     name: string;
     configured: boolean;
     source: string | null;
     oauth: boolean;
+    /** What native itself would take: the saved default, else its own default for this provider. */
+    defaultModel: string | null;
     models: { id: string; name: string; endpoint: string; api: string; available: boolean }[];
   }[];
 };

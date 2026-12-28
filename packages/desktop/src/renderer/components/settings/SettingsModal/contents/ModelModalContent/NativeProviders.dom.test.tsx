@@ -56,6 +56,7 @@ const catalog: NativeAuthCatalog = {
   revision: 'one',
   concurrentLegacyMutation: false,
   appliesAt: 'new_session',
+  defaultProvider: 'anthropic',
   providers: [
     {
       id: 'anthropic',
@@ -63,6 +64,7 @@ const catalog: NativeAuthCatalog = {
       configured: false,
       source: null,
       oauth: true,
+      defaultModel: 'test-model',
       models: [
         {
           id: 'test-model',
@@ -77,6 +79,18 @@ const catalog: NativeAuthCatalog = {
 };
 
 const configured = { ...catalog, providers: [{ ...catalog.providers[0], configured: true, source: 'stored' }] };
+/** A provider with a key, the oldest model first in its list as in native's catalog, and a newer default. */
+const offering = (id: string, name: string): NativeAuthCatalog['providers'][number] => ({
+  ...configured.providers[0],
+  id,
+  name,
+  defaultModel: 'current',
+  models: ['retired', 'current', 'newest'].map((model) => ({
+    ...catalog.providers[0].models[0],
+    id: model,
+    name: `${name} ${model}`,
+  })),
+});
 const modelOption = (current: string) => ({
   id: 'runtime-model',
   category: 'model',
@@ -182,6 +196,57 @@ describe('native provider settings', () => {
     });
     expect(mocks.createAgent).not.toHaveBeenCalled();
     expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts with the default model of native, not with the first one of its list', async () => {
+    const providers = [offering('openai', 'OpenAI')];
+    mocks.request.mockResolvedValue({ ok: true, data: { ...catalog, defaultProvider: 'openai', providers } });
+    render(<NativeProviders />);
+    expect(await screen.findByText('OpenAI current')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.startConversation }));
+    await waitFor(() =>
+      expect(mocks.createConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ extra: { studio_initial_model: 'openai/current' } })
+      )
+    );
+  });
+
+  it('opens on the provider that the helper names, and goes back to it when the shown one is gone', async () => {
+    const providers = [offering('anthropic', 'Anthropic'), offering('openrouter', 'OpenRouter')];
+    const listed = { ...catalog, defaultProvider: 'openrouter', providers };
+    mocks.request.mockImplementation(async (command) =>
+      command.action === 'logout'
+        ? { ok: true, data: { ...listed, defaultProvider: 'anthropic', providers: providers.slice(0, 1) } }
+        : { ok: true, data: listed }
+    );
+    render(<NativeProviders />);
+    expect(await screen.findByText('OpenRouter current')).toBeVisible();
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.logout }));
+    expect(await screen.findByText('Anthropic current')).toBeVisible();
+  });
+
+  it('keeps the model that the user picked and a typed key when the default changes meanwhile', async () => {
+    const openai = offering('openai', 'OpenAI');
+    const listed = { ...catalog, defaultProvider: 'openai', providers: [openai] };
+    mocks.request.mockResolvedValueOnce({ ok: true, data: listed });
+    mocks.request.mockResolvedValue({
+      ok: true,
+      data: { ...listed, revision: 'two', providers: [{ ...openai, defaultModel: 'newest', source: 'changed' }] },
+    });
+    render(<NativeProviders />);
+    fireEvent.click(await screen.findByText('OpenAI current'));
+    fireEvent.click(await screen.findByText('OpenAI retired'));
+    fireEvent.change(screen.getByLabelText(english.nativeAuth.key), { target: { value: 'typed-key' } });
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.refresh }));
+    await screen.findByText(/changed/);
+    expect(screen.getByLabelText(english.nativeAuth.key)).toHaveValue('typed-key');
+    fireEvent.click(screen.getByRole('button', { name: english.nativeAuth.startConversation }));
+    await waitFor(() =>
+      expect(mocks.createConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ extra: { studio_initial_model: 'openai/retired' } })
+      )
+    );
   });
 
   it.each([
