@@ -35,6 +35,7 @@ import {
   limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
+  refuseFiles,
   setStudioRenderersOffline,
   STUDIO_UPDATER_PARTITION,
 } from './process/startup/backgroundNetworking';
@@ -787,7 +788,9 @@ const handleAppReady = async (): Promise<void> => {
   // electron-updater uses this separate Chromium session for its feed and assets.
   protectStudioResources(session.fromPartition(STUDIO_UPDATER_PARTITION, { cache: false }), readOfflineMode);
   limitPagePermissions(session.defaultSession);
-  limitPagePermissions(session.fromPartition(BROWSER_SESSION_PARTITION));
+  const browserSession = session.fromPartition(BROWSER_SESSION_PARTITION);
+  limitPagePermissions(browserSession);
+  refuseFiles(browserSession);
 
   try {
     await initializeProcess();

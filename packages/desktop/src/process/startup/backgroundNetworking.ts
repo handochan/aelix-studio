@@ -1,6 +1,6 @@
 import type { App, Session, WebContents } from 'electron';
 import { createServer } from 'node:net';
-import { isExternalStudioResource } from '@/common/utils/urlValidation';
+import { isExternalStudioResource, isFileAddress } from '@/common/utils/urlValidation';
 
 // electron-updater's HTTP executor uses a separate, in-memory session.
 export const STUDIO_UPDATER_PARTITION = 'electron-updater';
@@ -131,6 +131,11 @@ export function limitPagePermissions(
   );
   // USB, serial and HID. Studio does not offer to choose such a device either.
   session.setDevicePermissionHandler(() => false);
+}
+
+/** The in-app browser opens web addresses. An HTML file of a project has its place in a preview. */
+export function refuseFiles(session: Pick<Session, 'webRequest'>): void {
+  session.webRequest.onBeforeRequest(({ url }, reply) => reply({ cancel: isFileAddress(url) }));
 }
 
 /** Switch every app-managed renderer partition together, preserving explicit browser partitions. */

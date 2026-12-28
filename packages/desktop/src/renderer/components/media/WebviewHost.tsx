@@ -293,7 +293,8 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
               if (
                 version === navigationVersion.current &&
                 webviewRef.current === webviewEl &&
-                typeof url === 'string'
+                typeof url === 'string' &&
+                /^https?:/i.test(url)
               ) {
                 navigateToWithHistory(url);
               }

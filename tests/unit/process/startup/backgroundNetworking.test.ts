@@ -7,6 +7,7 @@ import {
   limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
+  refuseFiles,
   setStudioRenderersOffline,
 } from '@/process/startup/backgroundNetworking';
 
@@ -107,6 +108,30 @@ describe('permissions of pages in previews and in the in-app browser', () => {
   it('remembers no USB, serial or HID device', () => {
     expect(handlers.device?.({} as never)).toBe(false);
   });
+});
+
+describe('addresses in the in-app browser', () => {
+  type Listener = (request: { url: string }, reply: (answer: { cancel?: boolean }) => void) => void;
+  let listener: Listener | undefined;
+  refuseFiles({
+    webRequest: { onBeforeRequest: (value: Listener) => (listener = value) },
+  } as unknown as Pick<Session, 'webRequest'>);
+  const isRefused = (url: string): boolean | undefined => {
+    let answer: boolean | undefined;
+    listener?.({ url }, ({ cancel }) => (answer = cancel));
+    return answer;
+  };
+
+  it.each(['file:///Users/me/index.html', 'file://localhost/index.html'])('does not load %s', (url) => {
+    expect(isRefused(url)).toBe(true);
+  });
+
+  it.each(['http://localhost:8000/', 'https://example.com/?next=file:///a', 'data:text/html,a', 'blob:null/1'])(
+    'loads %s',
+    (url) => {
+      expect(isRefused(url)).toBe(false);
+    }
+  );
 });
 
 describe('Studio offline request policy', () => {

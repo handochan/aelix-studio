@@ -9,6 +9,8 @@
  * Shared constants and address-bar input parsing for in-app browser tabs
  */
 
+import { isFileAddress } from '@/common/utils/urlValidation';
+
 /**
  * 从 common 重新导出，方便浏览器相关代码就近取用。
  * 定义在 common 是因为主进程清理登录态时也要用同一个值。
@@ -72,7 +74,7 @@ const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#].*)?$/;
  */
 export const resolveAddressBarDestination = (raw: string): { url: string; search: boolean } | null => {
   const input = raw.trim();
-  if (!input) return null;
+  if (!input || isFileAddress(input)) return null;
 
   const lower = input.toLowerCase();
   if (PASSTHROUGH_SCHEMES.some((scheme) => lower.startsWith(scheme))) return { url: input, search: false };

@@ -1867,6 +1867,7 @@ export type I18nKey =
   | 'preview.browser.searchConsentTitle'
   | 'preview.browser.searchDeclined'
   | 'preview.browser.tabLimitReached'
+  | 'preview.browser.webAddressesOnly'
   | 'preview.close'
   | 'preview.closeAll'
   | 'preview.closeLeft'

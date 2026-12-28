@@ -89,3 +89,21 @@ describe('saved browser addresses', () => {
     expect(resolveInput('http://127.0.0.1/explicit')).toBe('http://127.0.0.1/explicit');
   });
 });
+
+describe('addresses that are files', () => {
+  it('stays where it is and says where to open a file', () => {
+    const { navigate } = setup();
+    expect(resolveInput('file:///Users/me/index.html')).toBeNull();
+    expect(mocks.info).toHaveBeenCalledExactlyOnceWith('preview.browser.webAddressesOnly');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows an empty page in a tab that has such an address', () => {
+    const { view, props } = setup();
+    view.rerender(<BrowserViewer {...props} url='file:///Users/me/index.html' />);
+    expect(screen.getByTestId('browser-guest').textContent).toBe('about:blank');
+    view.rerender(<BrowserViewer {...props} url='http://localhost:3000/' />);
+    expect(screen.getByTestId('browser-guest').textContent).toBe('http://localhost:3000/');
+  });
+});

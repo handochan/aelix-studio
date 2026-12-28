@@ -157,7 +157,8 @@
     "agentFirstUseAction": "Open settings",
     "searchConsentTitle": "Allow Bing search?",
     "searchConsentDescription": "Searching sends your query to {{host}}. Allow Bing searches on this device?",
-    "searchDeclined": "Search was not sent because Bing access was not approved. You can still enter a URL."
+    "searchDeclined": "Search was not sent because Bing access was not approved. You can still enter a URL.",
+    "webAddressesOnly": "This browser opens web addresses only. Open a file from the file list instead."
   },
   "saveConflict": "Could not save: this file changed on disk since you opened it. Reload to see the other changes — your edits are still here, unsaved.",
   "persistQuotaExceeded": "Local storage is full, so open tabs can no longer be remembered for this project. Close some tabs or clear site data.",

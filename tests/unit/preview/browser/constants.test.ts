@@ -9,6 +9,7 @@ import {
   BROWSER_BLANK_URL,
   BROWSER_TAB_FALLBACK_TITLE,
   browserTabLabelFromUrl,
+  resolveAddressBarDestination,
   resolveAddressBarInput,
 } from '@/renderer/pages/conversation/Preview/browser/constants';
 
@@ -22,6 +23,22 @@ describe('resolveAddressBarInput', () => {
     expect(resolveAddressBarInput('https://example.com/a?b=c')).toBe('https://example.com/a?b=c');
     expect(resolveAddressBarInput('http://example.com')).toBe('http://example.com');
   });
+
+  it.each([
+    'file:///Users/me/index.html',
+    ' FILE:///C:/index.html',
+    'file:index.html',
+    'view-source:file:///index.html',
+  ])('does not open the file %s, nor search for it', (address) => {
+    expect(resolveAddressBarDestination(address)).toBeNull();
+  });
+
+  it.each(['http://localhost:3000/', 'http://127.0.0.1:8000/file:a', 'blob:https://example.com/1', 'data:text/html,a'])(
+    'still opens %s',
+    (address) => {
+      expect(resolveAddressBarDestination(address)).toEqual({ url: address, search: false });
+    }
+  );
 
   it('passes through host-less schemes untouched', () => {
     expect(resolveAddressBarInput('about:blank')).toBe('about:blank');

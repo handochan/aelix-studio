@@ -157,7 +157,8 @@
     "agentFirstUseAction": "Ayarları aç",
     "searchConsentTitle": "Bing aramasına izin verilsin mi?",
     "searchConsentDescription": "Arama sorgunuzu {{host}} adresine gönderir. Bu cihazda Bing aramalarına izin verilsin mi?",
-    "searchDeclined": "Bing erişimi onaylanmadığı için arama gönderilmedi. URL girmeye devam edebilirsiniz."
+    "searchDeclined": "Bing erişimi onaylanmadığı için arama gönderilmedi. URL girmeye devam edebilirsiniz.",
+    "webAddressesOnly": "Bu tarayıcı yalnızca web adreslerini açar. Dosyaları dosya listesinden açın."
   },
   "saveConflict": "Kaydedilemedi: bu dosya siz açtıktan sonra diskte değişti. Diğer değişiklikleri görmek için yeniden yükleyin — düzenlemeleriniz kaydedilmemiş olarak duruyor.",
   "persistQuotaExceeded": "Yerel depolama dolu, bu proje için açık sekmeler artık hatırlanamıyor. Bazı sekmeleri kapatın veya site verilerini temizleyin.",

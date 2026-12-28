@@ -35,6 +35,8 @@
  * supports sessionId in both directions, so puppeteer's flatten mode lines up.
  */
 
+import { isFileAddress } from '@/common/utils/urlValidation';
+
 /** 伪造的稳定 id：只有一个目标，不需要真的分配。/ Fixed ids — there is only ever one target. */
 export const SINGLE_TARGET_ID = 'aionui-browser-target';
 export const SINGLE_SESSION_ID = 'aionui-browser-session';
@@ -246,6 +248,20 @@ export const decideCdpCommand = (req: CdpRequest, getTargetInfo: () => TargetInf
     case 'Target.createBrowserContext':
     case 'Target.disposeBrowserContext':
       return { kind: 'error', message: 'AionUi in-app browser does not support multiple browser contexts.' };
+
+    /**
+     * The session of the in-app browser refuses a file as well, but the agent would only see
+     * a network error there. Tell it what to do instead.
+     */
+    case 'Page.navigate': {
+      const url = req.params?.url;
+      if (typeof url !== 'string' || !isFileAddress(url)) return { kind: 'forward' };
+      return {
+        kind: 'error',
+        message:
+          'This browser opens http and https pages only. Serve the folder with a small local web server and open that address.',
+      };
+    }
 
     /**
      * Browser.close 会关掉整个应用 —— 绝不能让 Agent 触发。

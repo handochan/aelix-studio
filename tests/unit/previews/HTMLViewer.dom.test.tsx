@@ -111,6 +111,22 @@ it('navigates with a URL retrieved from the webview instead of the console signa
   await waitFor(() => expect(webview).toHaveAttribute('src', targetUrl));
 });
 
+it.each(['file:///Users/me/index.html', 'javascript:alert(1)'])('does not follow a page to %s', async (targetUrl) => {
+  const { container } = render(<WebviewHost url='https://example.test/' />);
+  const webview = container.querySelector('webview');
+  const executeJavaScript = vi.fn().mockResolvedValue(targetUrl);
+  Object.defineProperty(webview, 'executeJavaScript', { value: executeJavaScript });
+
+  await act(async () => {
+    webview?.dispatchEvent(
+      createConsoleMessageEvent({ level: 1, line: 0, message: '__WEBVIEW_HOST_NAVIGATE__:1', sourceId: 'private' })
+    );
+  });
+
+  expect(executeJavaScript).toHaveBeenCalledOnce();
+  expect(webview).toHaveAttribute('src', 'https://example.test/');
+});
+
 it.each(['newer lookup', 'external URL', 'main-frame navigation'])(
   'ignores a lookup superseded by a %s',
   async (kind) => {
