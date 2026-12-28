@@ -97,8 +97,8 @@
       "description": "이 Aelix Studio는 {{packageArch}}용인데 이 Mac은 {{deviceArch}}입니다. 다른 파일을 받은 것 같습니다. {{expectedArch}}용 파일을 내려받아 설치하세요."
     },
     "dataMigration": {
-      "title": "Local data migration failed",
-      "description": "Local data migration failed. 진단 내용을 로컬에 저장하여 확인하거나 지원팀에 직접 전달하세요. 자동으로 전송하지 않습니다.",
+      "title": "로컬 데이터를 새 버전에 맞게 바꾸지 못했습니다",
+      "description": "로컬 데이터를 새 버전에 맞게 바꾸지 못했습니다. 진단 내용을 로컬에 저장하여 확인하거나 지원팀에 직접 전달하세요. 자동으로 전송하지 않습니다.",
       "sendDiagnostics": "보고서를 로컬 파일로 저장",
       "diagnosticsSent": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",
       "diagnosticsReportSuccess": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",
@@ -110,8 +110,8 @@
       "descriptionWithVersion": "로컬 데이터가 현재 버전 v{{currentVersion}}보다 최신 버전의 Aelix Studio에서 생성되어 현재 버전에서는 열 수 없습니다. Aelix Studio를 최신 버전으로 업데이트하면 계속 사용할 수 있습니다. 데이터는 그대로 유지되며 재설치나 초기화는 필요하지 않습니다."
     },
     "localDataRepair": {
-      "title": "Local data repair failed",
-      "description": "Local data repair failed. 진단 내용을 로컬에 저장하여 확인하거나 지원팀에 직접 전달하세요. 자동으로 전송하지 않습니다.",
+      "title": "로컬 데이터를 복구하지 못했습니다",
+      "description": "로컬 데이터를 복구하지 못했습니다. 진단 내용을 로컬에 저장하여 확인하거나 지원팀에 직접 전달하세요. 자동으로 전송하지 않습니다.",
       "sendDiagnostics": "보고서를 로컬 파일로 저장",
       "diagnosticsSent": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",
       "diagnosticsReportSuccess": "로컬 보고서를 준비했습니다. 외부로 전송하지 않았습니다.",
