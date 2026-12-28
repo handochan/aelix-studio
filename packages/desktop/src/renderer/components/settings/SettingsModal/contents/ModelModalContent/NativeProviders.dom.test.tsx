@@ -153,6 +153,27 @@ describe('native provider settings', () => {
     expect(screen.getByLabelText('API key')).toHaveValue('');
   });
 
+  it('saves the key on Enter in its field, with the rules of the button', async () => {
+    render(<NativeProviders />);
+    await pickProvider('Anthropic');
+    const key = screen.getByLabelText('API key');
+    const enter = () => fireEvent.keyDown(key, { key: 'Enter', keyCode: 13 });
+    const sent = () => mocks.request.mock.calls.map(([command]) => command.action);
+    enter();
+    expect(screen.queryByText(english.nativeAuth.exclusiveFirst)).not.toBeInTheDocument();
+    fireEvent.change(key, { target: { value: 'typed-key' } });
+    enter();
+    expect(screen.getByText(english.nativeAuth.exclusiveFirst)).toBeVisible();
+    expect(key).toHaveValue('typed-key');
+    fireEvent.click(screen.getByText(english.nativeAuth.exclusive));
+    expect(sent()).toEqual(['catalog']);
+    enter();
+    enter();
+    expect(await screen.findByText(english.nativeAuth.keySaved.replace('{{provider}}', 'Anthropic'))).toBeVisible();
+    expect(sent()).toEqual(['catalog', 'setKey']);
+    expect(mocks.request).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'typed-key', exclusive: true }));
+  });
+
   it.each([
     ['login', english.nativeAuth.oauth],
     ['logout', english.nativeAuth.logout],

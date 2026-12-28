@@ -176,6 +176,13 @@ export default function NativeProviders({
     };
   }, [operation?.operationId, operation?.phase, refresh]);
 
+  /** For the button and for Enter in the key field. */
+  const saveKey = (revision: string): void => {
+    if (disabled || !selected || !key.trim() || !confirmed()) return;
+    setKey('');
+    void perform({ action: 'setKey', provider, key, revision, exclusive: true });
+  };
+
   const startConversation = async (): Promise<void> => {
     setBusy(true);
     setError('');
@@ -294,18 +301,11 @@ export default function NativeProviders({
               placeholder={t('settings.nativeAuth.key')}
               value={key}
               onChange={setKey}
+              onPressEnter={() => saveKey(catalog.revision)}
               disabled={disabled || !selected}
               autoComplete='off'
             />
-            <Button
-              disabled={disabled || !selected || !key.trim()}
-              onClick={() => {
-                if (!confirmed()) return;
-                const secret = key;
-                setKey('');
-                void perform({ action: 'setKey', provider, key: secret, revision: catalog.revision, exclusive: true });
-              }}
-            >
+            <Button disabled={disabled || !selected || !key.trim()} onClick={() => saveKey(catalog.revision)}>
               {t('settings.nativeAuth.saveKey')}
             </Button>
             <Button
