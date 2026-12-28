@@ -34,7 +34,8 @@ const PARALLEL_READS = 4;
 const READ_TIMEOUT_MS = 10_000;
 
 // Putting together: this happens in one go, so every use of a file counts, not only the first.
-const MAX_PAGE_LENGTH = 64 * 1024 * 1024;
+/** Room for all that may be read: as a data URL, a picture is a third longer than its file. */
+const MAX_PAGE_LENGTH = 68 * 1024 * 1024;
 const MIN_USE_LENGTH = 1024;
 /** Each level of `@import` encodes everything below it once more. */
 const MAX_IMPORT_DEPTH = 8;
@@ -250,6 +251,7 @@ export async function embedProjectFiles(
   clearTimeout(timer);
   signal.removeEventListener('abort', stop);
   stop();
+  if (signal.aborted) return { html, addresses };
 
   let room = MAX_PAGE_LENGTH;
   const urlFor = (path: string, importers: string[]): string | undefined => {

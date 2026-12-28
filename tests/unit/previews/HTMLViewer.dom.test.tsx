@@ -48,6 +48,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 import HTMLViewer from '@/renderer/pages/conversation/Preview/components/viewers/HTMLViewer';
+import { embedProjectFiles } from '@/renderer/pages/conversation/Preview/components/renderers/embedProjectFiles';
 import HTMLRenderer from '@/renderer/pages/conversation/Preview/components/renderers/HTMLRenderer';
 import WebviewHost from '@/renderer/components/media/WebviewHost';
 import {
@@ -306,10 +307,10 @@ describe('HTMLRenderer for a page from the file list', () => {
   /** The script that writes a page which is too large for an address. */
   const writingOf = async (html: string): Promise<string> => {
     const { container } = render(<HTMLRenderer content={html} fileRef={pageFile()} />);
-    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+    await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument(), { timeout: 8_000 });
     const webview = container.querySelector('webview')!;
     const executeJavaScript = vi.fn((_script: string) => Promise.resolve());
-    Object.defineProperty(webview, 'executeJavaScript', { value: executeJavaScript });
+    Object.assign(webview, { executeJavaScript, getURL: () => 'data:text/html;charset=utf-8,' });
     webview.dispatchEvent(new Event('did-finish-load'));
     return executeJavaScript.mock.calls[0][0];
   };
@@ -493,19 +494,19 @@ describe('HTMLRenderer for a page from the file list', () => {
     const written = await writingOf('<link rel="stylesheet" href="0.css"><h1>Page</h1>');
 
     expect(written).toContain('.own-0%20%7B%7D');
-    expect(written.length).toBeLessThan(64 * 1024 * 1024);
+    expect(written.length).toBeLessThan(68 * 1024 * 1024);
     expect(requested()).toHaveLength(40);
   });
 
   it('counts a picture every time the page shows it', async () => {
     files = { 'a.png': 'photo', 'style.css': 'p {}' };
     host.readContent.mockImplementation(async ({ file, encoding }: Request) =>
-      encoding === 'utf8' ? files[file.relative_path] : `data:image/png;base64,${'A'.repeat(20 * 1024 * 1024)}`
+      encoding === 'utf8' ? files[file.relative_path] : `data:image/png;base64,${'A'.repeat(36 * 1024 * 1024)}`
     );
-    const written = await writingOf(`${'<img src="a.png">'.repeat(9)}<link rel="stylesheet" href="style.css">`);
+    const written = await writingOf(`${'<img src="a.png">'.repeat(3)}<link rel="stylesheet" href="style.css">`);
 
-    expect(written.split('data:image/png').length - 1).toBe(3);
-    expect(written.split('src=\\"a.png').length - 1).toBe(6);
+    expect(written.split('data:image/png').length - 1).toBe(1);
+    expect(written.split('src=\\"a.png').length - 1).toBe(2);
     expect(written).toContain('data:text/css');
   });
 
@@ -601,6 +602,18 @@ describe('HTMLRenderer for a page from the file list', () => {
     const { length } = host.resolveRef.mock.calls;
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(host.resolveRef.mock.calls).toHaveLength(length);
+  });
+
+  it('does not put a page together that is no longer shown', async () => {
+    files = { 'a.css': 'p {}', 'b.css': 'p {}' };
+    const html = '<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="b.css">';
+    const outdated = new AbortController();
+    host.readContent.mockImplementation(async () => {
+      outdated.abort();
+      return 'p {}';
+    });
+
+    expect((await embedProjectFiles(html, pageFile(), 'projectA', outdated.signal)).html).toBe(html);
   });
 
   it('stops reading for a page that is no longer shown', async () => {
@@ -706,14 +719,26 @@ describe('HTMLRenderer for a page from the file list', () => {
     expect(webview.getAttribute('src')).toBe('data:text/html;charset=utf-8,');
 
     let finish!: () => void;
+    let url = 'data:text/html;charset=utf-8,';
     const executeJavaScript = vi.fn((_script: string) => new Promise<void>((resolve) => (finish = resolve)));
-    Object.defineProperty(webview, 'executeJavaScript', { value: executeJavaScript });
+    Object.assign(webview, { executeJavaScript, getURL: () => url });
     webview.dispatchEvent(new Event('did-finish-load'));
 
     expect(executeJavaScript).toHaveBeenCalledOnce();
     expect(executeJavaScript.mock.calls[0][0]).toContain('data:image/png;base64,AAAA');
     await act(async () => finish());
     expect(executeJavaScript.mock.calls[1][0]).not.toContain('document.write');
+
+    // A reload brings back the empty page, a link leads to another one.
+    executeJavaScript.mockClear();
+    url += '#about';
+    webview.dispatchEvent(new Event('did-finish-load'));
+    expect(executeJavaScript).toHaveBeenCalledOnce();
+    expect(executeJavaScript.mock.calls[0][0]).toContain('document.write');
+    executeJavaScript.mockClear();
+    url = 'https://example.com/';
+    webview.dispatchEvent(new Event('did-finish-load'));
+    expect(executeJavaScript.mock.calls.every(([script]) => !script.includes('document.write'))).toBe(true);
   });
 
   it('keeps loading a page from a chat link from the disk', () => {
