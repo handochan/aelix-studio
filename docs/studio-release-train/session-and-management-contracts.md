@@ -302,8 +302,7 @@ stdio/HTTP/header 지원·사용자 MCP 조합·grant·종료 정리를 확인�
 아티팩트는 resource identity, mime/size/hash, producer session/toolCall/run과 연결하고,
 지원되는 ACP content/resource 또는 namespaced metadata로 전달한다. approval diff는
 실제 edit/write와 연결한다. 채팅에는 card/link로 보여주되 원래 model text를 보존하고,
-재접속 시 같은 근거에서 같은 카드를 복구한다. 현재 ACP의 `AionUi 분석 미리보기`
-텍스트 삽입은 이 목표와 다른 기존 presentation 경로다.
+재접속 시 같은 근거에서 같은 카드를 복구한다.
 
 client는 첫 전송 전에 turn/request ID를 만들고 같은 요청 재시도에 동일 ID와 payload
 fingerprint를 쓴다. Aion host가 `_meta["aelix/requestId"]`를 보존하는지 실제 wire에서
