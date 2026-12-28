@@ -24,12 +24,12 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   tell whether the terminal or another Studio window has it. The same is true on Linux if your group
   can write to the folders you create, which is the default on Ubuntu (umask 0002).
 - When Studio has the session, the terminal may say that it is open in another terminal.
-- Do not change your sign-ins in Studio and in the terminal at the same time. One change can
-  overwrite the other.
+- Do not change your sign-ins in Studio and in the terminal at the same moment. Studio usually refuses
+  its own change then. Try it again.
 - `!command` and `!!command`, which run a shell command in the terminal `aelix`, do nothing special in
   Studio. They go to the agent as a normal message.
-- Studio contains its own Aelix 0.1.1. We tested sharing sessions with that version of the terminal
-  `aelix`, and not with newer ones.
+- Studio contains its own Aelix 0.1.1. We tested sharing sessions with the terminal `aelix` 0.1.1 and
+  0.1.3. If you archive a session in the terminal, Studio cannot open it until you restore it there.
 
 ## Conversations and agents
 
