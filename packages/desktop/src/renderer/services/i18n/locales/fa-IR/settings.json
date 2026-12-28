@@ -199,6 +199,7 @@
   "assistantNoMatch": "هیچ دستیاری با فیلترهای فعلی مطابقت ندارد.",
   "assistantCreated": "دستیار ایجاد شد",
   "assistantNameRequired": "نام الزامی است",
+  "assistantAgentRequired": "ایجنتی را که این دستیار را اجرا می‌کند انتخاب کنید",
   "assistantPromptRequired": "پرامپت الزامی است",
   "assistantPromptHint": "قوانین این دستیار را وارد کنید. توجه: جمینای فعلاً فقط از قوانین پشتیبانی می‌کند.",
   "assistantRules": "قوانین",

@@ -6,6 +6,7 @@
     "create": "Build me a beautiful personal homepage and open it for me when it's done"
   },
   "selectAssistantHint": "Select an assistant to start a task",
+  "assistantWithoutModel": "Aion CLI, the agent of this assistant, has no model yet. Open the assistant and choose Aelix, or add a model for Aion CLI in Settings.",
   "workspace": {
     "workInProject": "Work in a project",
     "optional": "Optional",

@@ -16,6 +16,7 @@ import type { TFunction } from 'i18next';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { mutate, useSWRConfig } from 'swr';
+import { useMissingModelProblem } from './useAionCliModel';
 
 export type AelixProfileEntry = { ref: AelixProfileRef; description: string };
 
@@ -124,13 +125,21 @@ export function useRefreshAelixProfiles(): () => void {
 }
 
 /** Why a new session with this assistant would be refused because of its profile. */
-export function useAssistantProfileProblem(
-  assistant: Pick<Assistant, 'aelix_profile'> | null | undefined
-): string | undefined {
+export function useProfileProblem(assistant: Pick<Assistant, 'aelix_profile'> | null | undefined): string | undefined {
   const { t } = useTranslation();
   const ref = assistant?.aelix_profile;
   const profiles = useAelixProfiles(Boolean(ref));
   return ref ? aelixProfileProblem(ref, profiles, t) : undefined;
+}
+
+/**
+ * Why the first screen holds back a message to this assistant: its profile, or an agent without a model.
+ * The screen shows the reason, keeps the text and leads to the settings of the assistant, which solve both.
+ */
+export function useAssistantProfileProblem(assistant: Assistant | null | undefined): string | undefined {
+  const profileProblem = useProfileProblem(assistant);
+  const modelProblem = useMissingModelProblem(assistant);
+  return profileProblem ?? modelProblem;
 }
 
 /** The assistants, for screens that know only an id. Read once a session did not open, not before. */

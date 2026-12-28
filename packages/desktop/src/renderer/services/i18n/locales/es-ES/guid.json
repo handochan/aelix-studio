@@ -7,6 +7,7 @@
   "autoSwitchedAgent": "{{from}} no está disponible, cambiado a {{to}}",
   "promptExamplesHint": "Prueba estos ejemplos:",
   "selectAssistantHint": "Selecciona un asistente para comenzar una tarea",
+  "assistantWithoutModel": "Aion CLI, el agente de este asistente, aún no tiene ningún modelo. Elige Aelix en el asistente o agrega un modelo para Aion CLI.",
   "agentSwitcherLabel": "Agente",
   "switchedToAgent": "Cambiado a {{agent}}",
   "workspace": {

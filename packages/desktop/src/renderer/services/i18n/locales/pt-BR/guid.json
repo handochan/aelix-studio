@@ -6,6 +6,7 @@
     "create": "Crie uma página pessoal bonita para mim e abra-a quando estiver pronta"
   },
   "selectAssistantHint": "Selecione um assistente para iniciar uma tarefa",
+  "assistantWithoutModel": "O Aion CLI, agente deste assistente, ainda não tem modelo. Escolha o Aelix no assistente ou adicione um modelo para o Aion CLI.",
   "workspace": {
     "workInProject": "Trabalhar em um projeto",
     "optional": "Opcional",

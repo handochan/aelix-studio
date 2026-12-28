@@ -98,6 +98,7 @@
       "queue": "Kuyruk koruması",
       "queueHint": "Etkinleştirildiğinde, önceki zamanlanmış konuşma hâlâ çalışıyorsa yeni tetikleme atlanır ve asistan kesintiye uğratılmaz.",
       "frequency": "Sıklık",
+      "manualHint": "Yalnızca siz başlattığınızda çalışır",
       "cronExpr": "Cron İfadesi",
       "cronExprRequired": "Cron ifadesi gereklidir",
       "scheduleDesc": "Zamanlama Açıklaması",
@@ -123,6 +124,7 @@
       "model": "Model",
       "aionrsModelRequired": "Aion CLI için bir model seçin",
       "aionrsNoProvider": "Kullanılabilir model yok",
+      "assistantChatFirst": "Önce bu asistanla bir kez sohbet edin. O zamana kadar kendi modeli yoktur ve görev başarısız olabilir.",
       "assistantLockedExistingConversation": "Aynı konuşma görevleri özgün yürütme asistanını korumalıdır. Başka bir asistan kullanmak için yeni bir görev oluşturun.",
       "teamTaskExecutionModeLockedReason": "Team zamanlanmış görevleri ait oldukları Team konuşmasında çalışmaya devam etmelidir, bu nedenle yürütme modu değiştirilemez."
     },

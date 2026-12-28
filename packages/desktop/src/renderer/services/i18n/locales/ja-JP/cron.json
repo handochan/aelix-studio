@@ -98,6 +98,7 @@
       "queue": "キュー保護",
       "queueHint": "有効にすると、前回のスケジュール会話がまだ実行中の場合、新しいトリガーをスキップしてアシスタントを中断しません。",
       "frequency": "頻度",
+      "manualHint": "自分で開始したときだけ実行されます",
       "cronExpr": "Cron 式",
       "cronExprRequired": "Cron 式は必須です",
       "scheduleDesc": "スケジュール説明",
@@ -123,6 +124,7 @@
       "model": "モデル",
       "aionrsModelRequired": "Aion CLI のモデルを選択してください",
       "aionrsNoProvider": "利用可能なモデルがありません",
+      "assistantChatFirst": "先にこのアシスタントと一度チャットしてください。それまでは使うモデルが決まっていないため、タスクが失敗することがあります。",
       "assistantLockedExistingConversation": "同じ会話で実行するタスクは元のアシスタントを維持する必要があります。別のアシスタントを使うには新しいタスクを作成してください。",
       "teamTaskExecutionModeLockedReason": "Team のスケジュールタスクは所属する Team 会話で継続実行する必要があるため、実行モードは変更できません。"
     },

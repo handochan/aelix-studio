@@ -207,6 +207,7 @@
   "assistantNoMatch": "Нет ассистентов, соответствующих текущим фильтрам.",
   "assistantCreated": "Ассистент создан",
   "assistantNameRequired": "Название обязательно",
+  "assistantAgentRequired": "Выберите агента, на котором работает этот ассистент",
   "assistantPromptRequired": "Промпт обязателен",
   "assistantPromptHint": "Введите правила для этого ассистента. Примечание: Gemini пока поддерживает только правила.",
   "assistantRules": "Правила",

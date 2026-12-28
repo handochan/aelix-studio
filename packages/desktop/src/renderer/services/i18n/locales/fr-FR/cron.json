@@ -85,6 +85,7 @@
       "queue": "Protection de file d'attente",
       "queueHint": "Si activée, un nouveau déclenchement est ignoré tant que la conversation planifiée précédente est encore en cours, sans interrompre l'assistant.",
       "frequency": "Fréquence",
+      "manualHint": "S'exécute seulement quand vous la lancez",
       "cronExpr": "Expression Cron",
       "cronExprRequired": "L'expression cron est requise",
       "scheduleDesc": "Description de la planification",
@@ -110,6 +111,7 @@
       "model": "Modèle",
       "aionrsModelRequired": "Veuillez sélectionner un modèle pour Aion CLI",
       "aionrsNoProvider": "Aucun modèle disponible",
+      "assistantChatFirst": "Discutez d'abord une fois avec cet assistant. D'ici là, il n'a pas de modèle à lui et la tâche peut échouer.",
       "assistantLockedExistingConversation": "Les tâches de conversation en cours doivent conserver leur assistant d'origine. Créez une nouvelle tâche pour utiliser un autre assistant.",
       "teamTaskExecutionModeLockedReason": "Les tâches planifiées par l'équipe doivent continuer à s'exécuter dans la conversation de l'équipe propriétaire, le mode d'exécution ne peut donc pas être modifié."
     },

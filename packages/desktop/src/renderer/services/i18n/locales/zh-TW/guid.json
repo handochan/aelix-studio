@@ -6,6 +6,7 @@
     "create": "幫我做一個精美的個人主頁網頁，做好後直接打開給我看"
   },
   "selectAssistantHint": "選擇一位助手開始任務",
+  "assistantWithoutModel": "此助理的 Agent 是 Aion CLI，它還沒有模型。請開啟助理改用 Aelix，或在設定中為 Aion CLI 新增模型。",
   "workspace": {
     "workInProject": "在專案中工作",
     "optional": "可選",
