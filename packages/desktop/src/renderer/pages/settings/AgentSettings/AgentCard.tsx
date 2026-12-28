@@ -99,7 +99,8 @@ const statusLabelKey = (display: DisplayStatus) => {
  * Single agent row. Clicking anywhere on the row opens the configuration /
  * editor page; inner controls call `stopPropagation` so they don't trigger
  * the row navigation. Official and custom agents share the same row layout;
- * custom agents add an enable switch and a delete action.
+ * custom agents add an enable switch and a delete action. Where the controls do not
+ * fit next to the whole name and status, as on a phone, they take a second line.
  */
 const AgentCard: React.FC<AgentCardProps> = (props) => {
   const { t } = useTranslation();
@@ -123,10 +124,10 @@ const AgentCard: React.FC<AgentCardProps> = (props) => {
   return (
     <div
       data-testid={`agent-row-${agent.id}`}
-      className='group flex cursor-pointer items-center justify-between gap-12px rounded-12px border border-solid border-transparent bg-base px-14px py-10px transition-all duration-180 hover:border-border-1 hover:bg-fill-1'
+      className='group flex flex-wrap cursor-pointer items-center justify-between gap-12px rounded-12px border border-solid border-transparent bg-base px-14px py-10px transition-all duration-180 hover:border-border-1 hover:bg-fill-1'
       onClick={onConfigure}
     >
-      <div className={`flex min-w-0 flex-1 items-center gap-12px ${isDisabled ? 'opacity-50' : ''}`}>
+      <div className={`flex min-w-0 grow basis-auto items-center gap-12px ${isDisabled ? 'opacity-50' : ''}`}>
         <Avatar
           size={32}
           shape='square'
@@ -166,7 +167,7 @@ const AgentCard: React.FC<AgentCardProps> = (props) => {
         </div>
       </div>
 
-      <div className='ms-12px flex flex-shrink-0 items-center gap-8px' onClick={stop}>
+      <div className='ms-auto flex flex-wrap items-center justify-end gap-8px' onClick={stop}>
         <BoundAssistantStack assistants={boundAssistants} />
         <Button
           data-testid={`agent-row-test-${agent.id}`}
