@@ -1,0 +1,298 @@
+{
+  "contract": "aelix-acp#85, aelix-studio-host#92, aelix-studio#146",
+  "agentCapabilitiesMeta": {
+    "aelix/sessionProfile": {
+      "version": 1
+    }
+  },
+  "sessionNewMeta": {
+    "aelix/sessionProfile": {
+      "version": 1,
+      "profile": {
+        "name": "quiet",
+        "scope": "user",
+        "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+      }
+    }
+  },
+  "bundledProfile": {
+    "source": "bundled:agents/quiet.md",
+    "rawUtf8": "---\nname: quiet\ndescription: Review only\ntools: []\n---\nReview only.\n",
+    "ref": {
+      "name": "quiet",
+      "scope": "bundled",
+      "revision": "sha256:b75ff60e9e883ea89fd2772056a660a281d981a60db7dd7fe8c987a58c88bb52"
+    }
+  },
+  "refusals": {
+    "nameGone": {
+      "code": -32004,
+      "data": {
+        "kind": "profile_unavailable",
+        "profile": "quiet"
+      }
+    },
+    "refDiffers": {
+      "code": -32004,
+      "data": {
+        "kind": "profile_reselection_required",
+        "reason": "unanswered",
+        "recovery": {
+          "action": "restore-original-and-reopen",
+          "original": {
+            "name": "quiet",
+            "scope": "user",
+            "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+          }
+        }
+      }
+    },
+    "runtimeCannotApply": {
+      "code": -32004,
+      "data": {
+        "kind": "restrictions_unenforceable",
+        "methods": [
+          "agents/use"
+        ]
+      }
+    },
+    "malformed": {
+      "code": -32602
+    }
+  },
+  "malformed": [
+    {
+      "why": "null",
+      "value": null
+    },
+    {
+      "why": "boolean",
+      "value": true
+    },
+    {
+      "why": "string",
+      "value": "quiet"
+    },
+    {
+      "why": "array",
+      "value": [
+        1,
+        {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      ]
+    },
+    {
+      "why": "empty object",
+      "value": {}
+    },
+    {
+      "why": "no profile",
+      "value": {
+        "version": 1
+      }
+    },
+    {
+      "why": "no version",
+      "value": {
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "unknown version",
+      "value": {
+        "version": 2,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "version zero",
+      "value": {
+        "version": 0,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "string version",
+      "value": {
+        "version": "1",
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "boolean version",
+      "value": {
+        "version": true,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "unknown member",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        },
+        "optional": true
+      }
+    },
+    {
+      "why": "null profile",
+      "value": {
+        "version": 1,
+        "profile": null
+      }
+    },
+    {
+      "why": "name only",
+      "value": {
+        "version": 1,
+        "profile": "quiet"
+      }
+    },
+    {
+      "why": "no revision",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user"
+        }
+      }
+    },
+    {
+      "why": "null revision",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": null
+        }
+      }
+    },
+    {
+      "why": "no scope",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "unknown ref member",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a",
+          "path": "quiet.md"
+        }
+      }
+    },
+    {
+      "why": "unknown scope",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "explicit",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "short revision",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2"
+        }
+      }
+    },
+    {
+      "why": "uppercase revision",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "sha256:1DB1F5963EF9139B31457B3D0D9CA7CF56CCDA47688C029724745B86195F0C2A"
+        }
+      }
+    },
+    {
+      "why": "no hash prefix",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "quiet",
+          "scope": "user",
+          "revision": "1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "empty name",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "clearing name",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "--none",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    },
+    {
+      "why": "path name",
+      "value": {
+        "version": 1,
+        "profile": {
+          "name": "../quiet",
+          "scope": "user",
+          "revision": "sha256:1db1f5963ef9139b31457b3d0d9ca7cf56ccda47688c029724745b86195f0c2a"
+        }
+      }
+    }
+  ]
+}

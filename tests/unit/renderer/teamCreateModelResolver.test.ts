@@ -59,6 +59,17 @@ describe('resolveDefaultTeamAgentModel', () => {
     ).resolves.toBe('gemini-2.5-pro');
   });
 
+  it('leaves the model of an Aelix profile assistant to the profile, not to the last used one', async () => {
+    getAssistantMock.mockResolvedValue({
+      defaults: { model: { mode: 'auto' } },
+      preferences: { last_model_id: 'fixture/last' },
+      engine: { agent_id: 'builtin-aelix', agent: { type: 'acp', source: 'builtin', acp_backend: 'aelix' } },
+      aelix_profile: { name: 'reviewer', scope: 'user', revision: `sha256:${'1'.repeat(64)}` },
+    });
+
+    await expect(resolveDefaultTeamAgentModel({ assistant_id: 'assistant-reviewer' })).resolves.toBe('default');
+  });
+
   it('falls back to the assistant engine backend when no assistant-owned model is stored', async () => {
     getAssistantMock.mockResolvedValue({
       defaults: {

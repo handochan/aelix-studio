@@ -13,7 +13,8 @@
     "**/studio-7-extension-overrides-v1.json",
     "**/studio-7-d16-v1.json",
     "**/acp-manual-approval-v1.json",
-    "**/studio-93-s3-v1.json"
+    "**/studio-93-s3-v1.json",
+    "**/studio-146-session-profile-v1.json"
   ],
   "quoteProps": "as-needed",
   "jsxSingleQuote": true,

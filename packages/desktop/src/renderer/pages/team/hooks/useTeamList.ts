@@ -4,20 +4,31 @@ import { useAuth } from '@renderer/hooks/context/AuthContext';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import { useCallback, useEffect } from 'react';
 import useSWR from 'swr';
+import { noteListedConfirmations } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { removeTeamWithCronCleanup } from '../utils/removeTeamAssistantWithCronCleanup';
 import { pruneOrphanTeamStorage } from '../utils/teamStorage';
+
+/** Every read reports the waiting requests, also one that returns the same list as before. */
+const readTeams = async (user_id: string): Promise<TTeam[]> => {
+  const teams = await ipcBridge.team.list.invoke({ user_id });
+  for (const { conversation_id, pending_confirmations } of teams.flatMap((team) => team.assistants)) {
+    if (conversation_id) noteListedConfirmations(conversation_id, pending_confirmations ?? 0);
+  }
+  return teams;
+};
 
 export function useTeamList() {
   const { user } = useAuth();
   const user_id = user?.id ?? 'system_default_user';
 
-  const { data, mutate } = useSWR<TTeam[]>(`teams/${user_id}`, () => ipcBridge.team.list.invoke({ user_id }), {
+  const { data, mutate } = useSWR<TTeam[]>(`teams/${user_id}`, () => readTeams(user_id), {
     revalidateOnFocus: false,
   });
   const teams = data ?? [];
 
-  // Refresh list when backend creates/removes a team (e.g. via MCP)
+  // Refresh list when backend creates/removes a team (e.g. via MCP), when a team gets a new member,
+  // and after a gap in which such events were lost
   useEffect(() => {
     const unsubListChanged = ipcBridge.team.listChanged.on(() => {
       void mutate();
@@ -31,11 +42,19 @@ export function useTeamList() {
     const unsubRenamed = ipcBridge.team.renamed.on(() => {
       void mutate();
     });
+    const unsubSpawned = ipcBridge.team.agentSpawned.on(() => {
+      void mutate();
+    });
+    const unsubReconnected = ipcBridge.realtime.reconnected.on(() => {
+      void mutate();
+    });
     return () => {
       unsubListChanged();
       unsubCreated();
       unsubRemoved();
       unsubRenamed();
+      unsubSpawned();
+      unsubReconnected();
     };
   }, [mutate]);
 

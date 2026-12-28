@@ -36,8 +36,10 @@ The host retains `AIONCORE_LISTENING`, `AIONCORE_READY`, `.aioncore.log`, exit 3
 ### Aelix conversation fork
 
 The existing Fork action can branch a Studio-bound Aelix conversation at its
-latest message when the parent remains idle throughout the operation. Opening
-an existing conversation with the new adapter refreshes its fork capability.
+latest message or at any earlier reply of the agent, when the parent remains idle
+throughout the operation. The Host resolves an earlier reply to its native entry, and
+the child gets the session up to there. Opening an existing conversation with the
+new adapter refreshes its fork capability.
 The child has a new native session UUID and a separate ACP ID. Native owns the
 child's context and parent link. Studio keeps display messages and conversation
 metadata in the host database.
@@ -45,8 +47,9 @@ metadata in the host database.
 The pinned host forwards the displayed native HEAD to ACP `session/fork`.
 If the parent advances, ACP refuses before writing the native child and Studio
 stays in the parent. The conversation list omits a rejected display copy.
-Legacy messages and a child with only inherited history need a completed turn
-before they can be forked. The installed Provider smoke checks the Fork button,
+Legacy messages and a child with only inherited history can be forked once the
+agent has returned their history, when the conversation is opened again, or
+after a completed turn. The installed Provider smoke checks the Fork button,
 the same stored ACP and native child identity, and model context after a full
 app and host restart.
 [Host #43](https://github.com/handochan/aelix-studio-host/issues/43) · [Studio #6](https://github.com/handochan/aelix-studio/issues/6)
@@ -248,6 +251,38 @@ no address exceptions or Chromium policy flags. Windows/macOS functional results
 are separate from Linux OS-level auditing. Actual head/CI counts are recorded in
 PR #35 and Issue #28; historical aelix.3 whole-app failures are preserved there.
 
+## Studio #146 assistants from Aelix profiles
+
+An assistant can follow a bundled or user profile. The Host stores only the reference (name, scope
+and revision) as `aelix_profile` on the assistant and sends it with every new session. ACP applies
+exactly that version before it answers, or refuses to open the session. The profile file remains
+the only source of the prompt, tools and model.
+[ACP #85](https://github.com/handochan/aelix-acp/issues/85) · [Host #92](https://github.com/handochan/aelix-studio-host/issues/92)
+
+- Studio shows none of this until the Host returns `aelix_profile` on its assistants. With an older
+  Host, an assistant named after a restricted profile would run as plain Aelix.
+- After the profile file changed, new chats and Team members wait until the user has seen the
+  settings of the new version in the assistant editor and uses it. The editor shows everything that
+  can widen what the agent may do, and the whole prompt. A profile that was renamed, deleted or no
+  longer parses has to be restored, or replaced by another one. Chats that already started are not
+  affected by the assistant: they ask through the approval card described in the next section.
+- Studio's helper and ACP each compute the revision that they compare, so both must follow the same
+  rule. `tests/fixtures/studio-146-session-profile-v1.json` is the same file in both repositories and
+  holds a vector for it. For a bundled profile the revision leaves out where the app is installed. An
+  update of Studio can still change such a profile, and its assistants then ask for the check above.
+- The profile decides the model and thinking level unless the assistant fixes them or the user picks
+  a model for the chat. The last used ones do not apply. Ask or Yolo stays a choice of the chat: a
+  profile's `approval_mode` is native's policy for the agents it delegates to.
+- Project profiles are not offered, because an assistant is not bound to a project. A project's own
+  profile of the same name is never used instead: the chat is refused and says so.
+- Native does not load every profile in a session. The editor warns about one that declares
+  `extensions:`. Others, such as one that names an unknown tool, are explained when a chat is refused.
+- A `tools:` list leaves out the Team tools. An assistant with such a profile can join or lead a Team,
+  but it cannot message or add members. Studio says so and does not block it. A profile that names
+  these tools (`acp_aionui-team__team_send_message` and others) does not start outside a Team, in Studio
+  or in the terminal, so a Team needs its own profile. Studio explains that refusal too.
+- Scheduled tasks and channels have no check before they start. Aelix refuses the session.
+
 ## Studio #7 resource controls
 
 The conversation tool panel reads the session selections catalog. Conversation overrides use
@@ -302,20 +337,42 @@ The Draft box holds its queue meanwhile, also after the user leaves the conversa
 
 - If the Host cannot confirm the cancellation, it answers 409 and refuses prompts and writes
   until the agent restarts or a late confirmation arrives. Studio reads the runtime state
-  again and shows a notice with the restart action. From aelix.15 the Host gives the reason in
+  again and shows a notice with the restart action. The Host gives the reason in
   `send_blocked_reason`: Studio offers the restart for `stop_unconfirmed` only, and any other
-  value just blocks sending. aelix.14 gives no reason and refuses for this one only.
+  value just blocks sending. A Host before aelix.15 gives no reason and refuses for this one only.
 - The Host pushes no update when a card, a refusal or a restart from another window ends.
   Studio reads such a state again after 2 seconds, then less often, up to every 30 seconds.
 - A `profiles/use`, `tools/set-active` or `selections/set` that ends in 409 `EXT_UNAVAILABLE`
-  never reached ACP. Studio says that nothing was sent and does not send it again.
+  or 429 `EXT_RATE_LIMITED` never reached ACP. Studio says that nothing was sent and does not
+  send it again.
   `EXT_STALE_BINDING` still means that the conversation reconnected.
 - When a card could not show the whole change, ACP sends none and refuses with
-  `detail:"undisplayable-change"`. Studio names that reason. For a refused session open this
-  needs Host aelix.15: aelix.14 drops the refusal data that carries the field, and Studio then
-  shows the general refusal text.
+  `detail:"undisplayable-change"`. Studio names that reason.
 
 Studio’s D16 and manual approval vectors are byte-identical to the fixtures of the pinned
-[ACP commit `2fca8d21b7b02635164274da3bb7e0aa159dc5cc`](https://github.com/handochan/aelix-acp/tree/2fca8d21b7b02635164274da3bb7e0aa159dc5cc/tests/fixtures):
+[ACP commit `4258b0ea9e0afb0e6ab460511bb9aac7d3f607f7`](https://github.com/handochan/aelix-acp/tree/4258b0ea9e0afb0e6ab460511bb9aac7d3f607f7/tests/fixtures):
 `studio-7-d16-v1.json` for decisions and refusals, and `acp-manual-approval-v1.json` for the
 card, reply and no-card refusals.
+
+## Studio #182 assistant rules and the terminal CLI
+
+The rules and skills of a Studio assistant apply in Studio. They do not apply when a new Studio
+session is continued in the terminal: the CLI then runs with its own configuration only. Studio
+applies them again when it opens the session.
+
+The Host sends them beside the conversation with every session open, when the ACP adapter takes
+them there. Native stores only what the user typed, so the CLI’s `/resume` list shows the first
+prompt as the title.
+
+Sessions from before this change have the rules in front of their stored first prompt. Studio shows
+only the user’s part of that prompt. The stored text does not change, so the CLI still shows the
+rules as the title of such a session and still reads them as part of its history. In Studio the model
+gets the rules twice there: in the old prompt and in the system prompt. Studio still shows the old
+rules in three places:
+
+- the prompt that woke a team member before this change;
+- a fork that an earlier build made after a replay;
+- search results, until the session has been opened once. In a session longer than about 1,000 messages they stay
+  for the older part until that part is loaded.
+
+[Host behavior and evidence rule](https://github.com/handochan/aelix-studio-host/blob/main/docs/acp-transcript.md) · [ACP #87](https://github.com/handochan/aelix-acp/pull/87)

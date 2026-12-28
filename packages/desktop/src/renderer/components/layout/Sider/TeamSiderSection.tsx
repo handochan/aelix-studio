@@ -33,6 +33,20 @@ interface TeamSiderSectionProps {
   onSessionClick?: () => void;
 }
 
+/** How many requests wait in a Team, or in all of them. */
+const WaitingBadge: React.FC<{ count: number; className: string }> = ({ count, className }) =>
+  count > 0 ? (
+    <span
+      className={classNames(
+        'w-18px h-18px rounded-full text-10px font-bold flex items-center justify-center leading-none bg-danger-6 text-white',
+        className
+      )}
+      style={{ lineHeight: 1 }}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  ) : null;
+
 const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
   collapsed,
   pathname,
@@ -163,14 +177,7 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
                         style={{ lineHeight: 0 }}
                       />
                     )}
-                    {(teamBadgeCounts.get(team.id) ?? 0) > 0 && (
-                      <span
-                        className='absolute top-4px end-4px w-18px h-18px rounded-full text-10px font-bold flex items-center justify-center leading-none bg-danger-6 text-white'
-                        style={{ lineHeight: 1 }}
-                      >
-                        {(teamBadgeCounts.get(team.id) ?? 0) > 99 ? '99+' : teamBadgeCounts.get(team.id)}
-                      </span>
-                    )}
+                    <WaitingBadge count={teamBadgeCounts.get(team.id) ?? 0} className='absolute top-4px end-4px' />
                   </div>
                 </Tooltip>
               );
@@ -194,6 +201,13 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
                 className={classNames('transition-transform duration-150', { 'rotate-90': expanded })}
               />
             </span>
+            {/* The rows that carry the marks are hidden while the section is folded. */}
+            {!expanded && (
+              <WaitingBadge
+                count={teams.reduce((sum, team) => sum + (teamBadgeCounts.get(team.id) ?? 0), 0)}
+                className='ms-6px shrink-0'
+              />
+            )}
             {/* [E2E SYNC] data-testid="team-create-btn" 是 E2E 测试的入口 selector，不得删除或重命名。
                 如需修改，必须同步更新 tests/e2e/cases/teams/team-create.e2e.ts。 */}
             <Tooltip content={t('team.sider.createTeam')} position='top'>
@@ -236,7 +250,6 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
                   label: t('team.sider.archive'),
                 },
               ];
-              const teamBadge = teamBadgeCounts.get(team.id) ?? 0;
               const isRunning = isTeamRunning(team.id);
               return (
                 <div key={team.id} className='relative group'>
@@ -273,14 +286,10 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
                     }}
                     onClick={() => handleTeamClick(team.id)}
                   />
-                  {teamBadge > 0 && (
-                    <span
-                      className='absolute end-11px top-1/2 -translate-y-1/2 w-18px h-18px rounded-full text-10px font-bold flex items-center justify-center pointer-events-none z-10 group-hover:hidden bg-danger-6 text-white'
-                      style={{ lineHeight: 1 }}
-                    >
-                      {teamBadge > 99 ? '99+' : teamBadge}
-                    </span>
-                  )}
+                  <WaitingBadge
+                    count={teamBadgeCounts.get(team.id) ?? 0}
+                    className='absolute end-11px top-1/2 -translate-y-1/2 pointer-events-none z-10 group-hover:hidden'
+                  />
                 </div>
               );
             })}

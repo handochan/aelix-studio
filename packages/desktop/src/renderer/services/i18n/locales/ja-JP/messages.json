@@ -23,6 +23,11 @@
     "tickAria": "メッセージ {{index}} へ移動",
     "searchAria": "会話を検索"
   },
+  "older": {
+    "loading": "以前のメッセージを読み込み中…",
+    "agentNotRunning": "この会話には以前のメッセージがまだあります。エージェントが起動すると読み込めます。",
+    "failed": "以前のメッセージを読み込めませんでした。"
+  },
   "availableCommands": "{{count}} 個の利用可能なコマンド",
   "availableCommands_one": "{{count}} 個の利用可能なコマンド",
   "availableCommands_other": "{{count}} 個の利用可能なコマンド",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "会話を次にエクスポートしました: {{path}}",
   "export.saveFailed": "会話のエクスポートに失敗しました",
   "export.prepareFailed": "会話エクスポートの準備に失敗しました",
+  "export.agentNotRunning": "以前のメッセージが欠けているため、エクスポートしませんでした。エージェントが起動すると読み込めます。",
+  "export.incomplete": "一部のメッセージを読み込めなかったため、エクスポートしませんでした。もう一度お試しください。",
   "export.unavailable": "現在、会話をエクスポートできません",
   "unknownMessageType": "不明なメッセージタイプ: {{type}}",
   "permissionRequest": "権限リクエスト",

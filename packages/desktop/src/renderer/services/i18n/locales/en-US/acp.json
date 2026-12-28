@@ -13,7 +13,9 @@
     "remove": "Remove extensions from the Extensions screen."
   },
   "sendbox": {
-    "placeholder": "Send message to {{backend}}..."
+    "placeholder": "Send message to {{backend}}...",
+    "stoppedReturned": "Your message is back in the message box. Send it again if the agent should know it.",
+    "stoppedNotReturned": "The agent does not know the message that you stopped. Send it again if you still need it."
   },
   "image": {
     "download": "Download",

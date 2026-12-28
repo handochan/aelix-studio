@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main as auditStartup } from '../../../scripts/outbound-audit/startup.mjs';
 import { createProcessTimeline } from '../../../scripts/studio-preview/host-release/probes/processTimeline.mjs';
 import { observeProviderConversationStart } from '../../../scripts/studio-preview/host-release/probes/providerConversationDiagnostics.mjs';
+import * as terminalClient from '../../../scripts/studio-preview/host-release/probes/terminalClient.mjs';
 import {
   readVisibleTurns,
   recordVisibleTurns,
@@ -1753,5 +1754,90 @@ describe('atomic renderer evidence', () => {
       vi.restoreAllMocks();
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('terminal client beside Studio', () => {
+  const { REPLIES, expectedHolder, findSession, mustNameClient, readSession, startModel } = terminalClient;
+  let home: string;
+  beforeEach(() => {
+    home = fsSync.mkdtempSync(path.join(os.tmpdir(), 'studio-terminal-client-'));
+  });
+  afterEach(() => fsSync.rmSync(home, { recursive: true, force: true }));
+
+  it('expects the client by name only where native can prove it', () => {
+    const named = [
+      ['darwin', 'arm64'],
+      ['linux', 'x64'],
+      ['linux', 'arm64'],
+    ] as const;
+    for (const [platform, arch] of named) expect(expectedHolder(platform, arch)).toBe('cli');
+    expect(expectedHolder('darwin', 'x64')).toBe('native');
+    expect(expectedHolder('win32', 'x64')).toBe('native');
+  });
+
+  it('accepts the general text only when native refuses a folder', () => {
+    const refusedFolders = [{ kind: 'account home', mode: 'drwxrwx---' }];
+    expect(mustNameClient({ holder: 'cli', reason: null, refusedFolders: [] })).toBe(true);
+    expect(mustNameClient({ holder: 'unknown', reason: 'untrusted folder', refusedFolders })).toBe(false);
+    const unproved = { holder: 'unknown', reason: 'Connection refused', refusedFolders: [] };
+    expect(() => mustNameClient(unproved)).toThrow('Connection refused');
+    expect(() => mustNameClient({ holder: 'studio', reason: null, refusedFolders: [] })).toThrow('studio');
+  });
+
+  it("keeps the client's turn open until the check answers it, and nobody else's", async () => {
+    const model = await startModel();
+    const ask = async (prompt: string) => {
+      const messages = [
+        { role: 'system', content: 'rules' },
+        { role: 'user', content: [{ type: 'text', text: prompt }] },
+      ];
+      const response = await fetch(`${model.baseUrl}/chat/completions`, {
+        method: 'POST',
+        body: JSON.stringify({ messages }),
+      });
+      return response.text();
+    };
+    try {
+      let answered = false;
+      const turn = ask('SESSION_TERMINAL_TURN').then((text) => {
+        answered = true;
+        return text;
+      });
+      expect(await ask('SESSION_STUDIO_FIRST')).toContain(REPLIES.SESSION_STUDIO_FIRST);
+      expect(answered).toBe(false);
+      model.answerClient();
+      expect(await turn).toContain(REPLIES.SESSION_TERMINAL_TURN);
+      expect(model.requests.map(({ prompt }) => prompt).toSorted()).toEqual([
+        'SESSION_STUDIO_FIRST',
+        'SESSION_TERMINAL_TURN',
+      ]);
+    } finally {
+      await model.close();
+    }
+  });
+
+  it('reads the prompts of a session file and notices a second branch', () => {
+    const folder = path.join(home, '.aelix', 'sessions', 'workspace');
+    fsSync.mkdirSync(folder, { recursive: true });
+    const file = path.join(folder, 'one.jsonl');
+    const message = (id: string, parentId: string | null, role: string, text: string) =>
+      JSON.stringify({ type: 'message', id, parentId, message: { role, content: [{ type: 'text', text }] } });
+    const lines = [
+      JSON.stringify({ type: 'session', id: 's' }),
+      message('a', null, 'user', 'first'),
+      message('b', 'a', 'assistant', 'reply'),
+      message('c', 'b', 'user', 'second'),
+    ];
+    fsSync.writeFileSync(file, lines.join('\n') + '\n');
+    expect(findSession(home)).toBe(file);
+    expect(readSession(file)).toEqual({ prompts: ['first', 'second'], oneLine: true });
+
+    // What a second writer does: it continues from an entry that is no longer the last one.
+    fsSync.appendFileSync(file, message('d', 'b', 'user', 'third') + '\n');
+    expect(readSession(file)).toEqual({ prompts: ['first', 'second', 'third'], oneLine: false });
+
+    fsSync.writeFileSync(path.join(folder, 'two.jsonl'), '');
+    expect(() => findSession(home)).toThrow('found 2');
   });
 });

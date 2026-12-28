@@ -7,7 +7,8 @@ import { Robot } from '@icon-park/react';
 import React from 'react';
 import { isEmoji, resolveAvatarImageSrc } from './assistantUtils';
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
-import { resolveGeneratedAssistantLogo, useAgentLogos } from '@/renderer/utils/model/agentLogo';
+import { assistantRuntimeKey } from '@/common/types/agent/assistantTypes';
+import { resolveRuntimeAssistantAvatar, useAgentLogos } from '@/renderer/utils/model/agentLogo';
 
 type AssistantAvatarProps = {
   assistant: AssistantListItem;
@@ -25,12 +26,15 @@ const AssistantAvatar: React.FC<AssistantAvatarProps> = ({
   const logos = useAgentLogos();
   const resolvedAvatar = assistant.avatar?.trim();
   const hasEmojiAvatar = Boolean(resolvedAvatar && isEmoji(resolvedAvatar));
-  // Without its own avatar, a generated assistant shows its agent's icon (such as the Aelix mark).
+  // Without its own avatar, a generated assistant shows its agent's icon, and one on Aelix the Aelix mark.
+  const agentAvatar = resolveRuntimeAssistantAvatar(logos, {
+    source: assistant.source,
+    agent_id: assistant.agent_id,
+    runtime: assistantRuntimeKey(assistant),
+  });
   const avatarImage =
     resolveAvatarImageSrc(resolvedAvatar) ??
-    (hasEmojiAvatar
-      ? undefined
-      : (resolveGeneratedAssistantLogo(logos, { source: assistant.source, agentId: assistant.agent_id }) ?? undefined));
+    (!hasEmojiAvatar && agentAvatar.kind === 'image' ? agentAvatar.value : undefined);
   const iconSize = Math.floor(size * 0.5);
   const emojiSize = Math.floor(size * 0.6);
 

@@ -27,7 +27,9 @@ vi.mock('@/common', () => ({
       created: eventChannel,
       removed: eventChannel,
       renamed: eventChannel,
+      agentSpawned: eventChannel,
     },
+    realtime: { reconnected: eventChannel },
   },
 }));
 

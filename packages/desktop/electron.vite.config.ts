@@ -1,10 +1,16 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import { execSync } from 'child_process';
 import { readFileSync } from 'fs';
+import { createRequire } from 'module';
 import { resolve } from 'path';
 import UnoCSS from 'unocss/vite';
 import unoConfig from '../../uno.config.ts';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
+
+// electron-vite bundles this file as an ES module, so the CommonJS build scripts load at run time.
+const { recordBundledPackages } = createRequire(import.meta.url)(
+  '../shared-scripts/src/third-party-notices.js'
+) as typeof import('../shared-scripts/src/third-party-notices.js');
 
 // Read the real AionUi version from the repo-root package.json.
 // `packages/desktop/package.json` is a workspace-internal placeholder pinned
@@ -66,10 +72,13 @@ const mainAliases = {
 
 export default defineConfig(({ mode }) => {
   const isDevelopment = mode === 'development';
+  // Packaging writes THIRD-PARTY-NOTICES.txt from these records.
+  const rendererPackages = recordBundledPackages('renderer');
 
   return {
     main: {
       plugins: [
+        recordBundledPackages('main'),
         // externalizeDepsPlugin replaces our custom getExternalDeps() + pluginExternalizeDynamicImports.
         // 'fix-path' excluded so it gets bundled inline (only 3KB).
         // '@aionui/web-host' excluded so its TS sources (which use ESM ".js" import specifiers)
@@ -135,7 +144,7 @@ export default defineConfig(({ mode }) => {
     },
 
     preload: {
-      plugins: [externalizeDepsPlugin()],
+      plugins: [recordBundledPackages('preload'), externalizeDepsPlugin()],
       resolve: {
         alias: {
           '@': resolve('packages/desktop/src'),
@@ -207,7 +216,8 @@ export default defineConfig(({ mode }) => {
           '@lezer/highlight',
         ],
       },
-      plugins: [UnoCSS(unoConfig), iconParkPlugin()],
+      plugins: [rendererPackages, UnoCSS(unoConfig), iconParkPlugin()],
+      worker: { plugins: () => [rendererPackages] },
       build: {
         target: 'es2022',
         sourcemap: isDevelopment,

@@ -42,7 +42,10 @@ vi.mock('@/renderer/hooks/context/ThemeContext', () => ({
 // panel → context → IPC chain inside what is under test.
 //
 // `vi.hoisted` because the factory below is lifted above ordinary declarations.
-const { readContent } = vi.hoisted(() => ({ readContent: vi.fn(async () => 'disk contents') }));
+const { readContent, getContentMetadata } = vi.hoisted(() => ({
+  readContent: vi.fn(async (_request: { file: ChatFileRef }) => 'disk contents'),
+  getContentMetadata: vi.fn(async (): Promise<{ size: number } | null> => null),
+}));
 
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -51,22 +54,37 @@ vi.mock('@/common', () => ({
     shell: { openFile: { invoke: async () => undefined } },
     fs: {
       writeContent: { invoke: async () => true },
-      getContentMetadata: { invoke: async () => null },
+      getContentMetadata: { invoke: getContentMetadata },
       readContent: { invoke: readContent },
       openSystem: { invoke: async () => undefined },
       writeFile: { invoke: async () => true },
       getFileMetadata: { invoke: async () => null },
       getImageBase64: { invoke: async () => null },
     },
+    project: {
+      get: { invoke: async () => ({ explorer: { entries: [{ pe_id: 'peA', display_path: '/project' }] } }) },
+      resolveRef: {
+        invoke: async ({ file }: { file: { path: string } }) => ({
+          file: { kind: 'project', pe_id: 'peA', relative_path: file.path.replace('/project/', '') },
+        }),
+      },
+    },
   },
 }));
 
+import { chatFileRefPath, projectFileRef, type ChatFileRef } from '@/common/types/chatFile';
 import PreviewPanel from '@/renderer/pages/conversation/Preview/components/PreviewPanel/PreviewPanel';
 import {
   PreviewProvider,
   usePreviewContext,
   type PreviewContextValue,
+  type PreviewMetadata,
 } from '@/renderer/pages/conversation/Preview/context/PreviewContext';
+
+import {
+  resetCurrentProjectForTest,
+  setCurrentProject,
+} from '@/renderer/pages/conversation/explorer/currentProjectStore';
 
 let ctx: PreviewContextValue;
 const Probe: React.FC = () => {
@@ -223,6 +241,85 @@ describe('refreshing a tab with unsaved changes', () => {
         expect(ctx.activeTab?.content).toBe('disk contents');
         expect(ctx.activeTab?.isDirty).toBe(false);
       });
+    },
+    TIMEOUT_MS
+  );
+});
+
+describe('an HTML page in the panel', () => {
+  const file = projectFileRef('peA', 'site/index.html');
+  const html = '<link rel="stylesheet" href="style.css"><h1>Page</h1>';
+  let style: string;
+
+  const openPage = (metadata: Partial<PreviewMetadata> = {}) => {
+    const view = render(<Harness showPanel={false} />);
+    act(() => ctx.openPreview(html, 'html', { title: 'index.html', fileRef: file, ...metadata }));
+    act(() => view.rerender(<Harness showPanel />));
+    return view.container;
+  };
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: {} });
+    setCurrentProject('projectA');
+    style = 'h1 { color: red }';
+    getContentMetadata.mockResolvedValue({ size: 100 });
+    readContent.mockImplementation(async (request) => (chatFileRefPath(request.file).endsWith('.css') ? style : html));
+  });
+
+  afterEach(() => {
+    resetCurrentProjectForTest();
+    Reflect.deleteProperty(window, 'electronAPI');
+    getContentMetadata.mockResolvedValue(null);
+    readContent.mockImplementation(async () => 'disk contents');
+  });
+
+  it(
+    'shows its current style after a refresh although the page itself did not change',
+    async () => {
+      const container = openPage();
+      // The style is an address inside the address of the page.
+      const shown = () =>
+        decodeURIComponent(decodeURIComponent(container.querySelector('webview')?.getAttribute('src') ?? ''));
+      await waitFor(() => expect(shown()).toContain('color: red'));
+
+      style = 'h1 { color: blue }';
+      fireEvent.click(await screen.findByTestId('preview-refresh'));
+
+      await waitFor(() => expect(shown()).toContain('color: blue'));
+      expect(shown()).not.toContain('color: red');
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'is loaded from the disk again by a refresh when it came from a chat link',
+    async () => {
+      const container = openPage({ file_path: '/project/site/index.html', workspace: '/project' });
+      const first = container.querySelector('webview');
+      expect(first?.getAttribute('src')).toBe('file:///project/site/index.html');
+
+      fireEvent.click(await screen.findByTestId('preview-refresh'));
+
+      await waitFor(() => expect(container.querySelector('webview')).not.toBe(first));
+      expect(container.querySelector('webview')?.getAttribute('src')).toBe('file:///project/site/index.html');
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'leaves an Analytics report to its isolated preview',
+    async () => {
+      const open = vi.fn(async () => ({ url: 'studio-analytics://report/index.html', partition: 'isolated' }));
+      Object.defineProperty(window, 'electronAPI', {
+        configurable: true,
+        value: { analyticsPreview: { open, close: vi.fn(async () => undefined) } },
+      });
+      const container = openPage({ analyticsProjectId: 'projectA', editable: false });
+
+      await waitFor(() => expect(container.querySelector('webview')).toBeInTheDocument());
+      expect(container.querySelectorAll('webview')).toHaveLength(1);
+      expect(container.querySelector('webview')?.getAttribute('src')).toBe('studio-analytics://report/index.html');
+      expect(readContent).not.toHaveBeenCalled();
     },
     TIMEOUT_MS
   );

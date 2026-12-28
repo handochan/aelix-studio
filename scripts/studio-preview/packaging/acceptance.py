@@ -41,6 +41,9 @@ DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 600
 # 420s before its capture was evaluated (Studio #179). What the audit accepts is unchanged.
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 660
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
+# This limit stops only node, which would leave the app open. So the check ends itself earlier: after at most 120
+# seconds for the launch, 300 for the check, 30 for the screenshot of a failure and 40 for closing the app.
+SESSION_HOLDER_TIMEOUT = 540
 
 INSTALL_PROGRESS_PROBE = r"""
 $ErrorActionPreference = 'Stop'
@@ -319,6 +322,29 @@ def record_extension_qualification(report, output, audits, verify, *, signature=
         output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
 
 
+def qualify_session_holder(report, output, runtime, env):
+    """Check that the installed Studio and the public terminal client never write to one session together.
+
+    This phase runs without the Linux tracer. The client proves who it is within 75 ms, and a traced process
+    can miss that. A failure is only recorded here, so that the extension evidence is still collected.
+    """
+    directory = output.parent / 'permission'
+    directory.mkdir(parents=True, exist_ok=True)
+    verdict = directory / 'session-holder.json'
+    verdict.unlink(missing_ok=True)
+    probe = Path(__file__).parents[1] / 'host-release/probes/sessionHolder.mjs'
+    failure = {}
+    try:
+        subprocess.run(['node', '--import', 'tsx', str(probe), '--python', str(venv_path(runtime, 'native')),
+                        '--output', str(directory)], check=True, cwd=ROOT, env=env, timeout=SESSION_HOLDER_TIMEOUT)
+    except (subprocess.SubprocessError, OSError) as error:
+        failure = dict(status='failed', exceptionKind=type(error).__name__)
+    saved = json.loads(verdict.read_text(encoding='utf-8')) if verdict.is_file() else dict(status='failed')
+    report['sessionHolder'] = {**saved, **failure}
+    if report['sessionHolder']['status'] != 'passed':
+        report['status'] = 'failed'
+
+
 def assert_windows_install_unused():
     # Refuse an existing real installation or running desktop before NSIS
     # can change its per-user registration or request another app's exit.
@@ -470,6 +496,23 @@ def qualify_installed_identity(executable, app, kind, package):
             raise ValueError('Studio Linux desktop icon is missing')
     return {'productName': 'Aelix Studio', 'protocol': 'aelix-studio'}
 
+
+def qualify_license_files(app, resources):
+    """The installed app must carry the licenses of Studio, Electron and Chromium, and the npm notices."""
+    electron = resources if sys.platform == 'darwin' else app
+    files = [resources / name for name in ('LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt')]
+    files += [electron / name for name in ('LICENSE.electron.txt', 'LICENSES.chromium.html')]
+    missing = [file.name for file in files if not file.is_file() or not file.stat().st_size]
+    if missing:
+        raise ValueError('Installed license files are missing: ' + ', '.join(missing))
+    notices = (resources / 'THIRD-PARTY-NOTICES.txt').read_text(encoding='utf-8')
+    # Code of Vite itself is only inside the bundles, the browser MCP only comes with the MCP servers,
+    # and better-sqlite3 is only copied with the app.
+    unnamed = [name for name in ('vite', 'chrome-devtools-mcp', 'better-sqlite3') if f'\n{name} ' not in notices]
+    if unnamed:
+        raise ValueError('Installed notices do not name: ' + ', '.join(unnamed))
+
+
 def remove_install(app, kind, package):
     if kind == 'nsis':
         uninstallers = list(app.glob('*ninstall*.exe'))
@@ -544,6 +587,7 @@ def main(args):
             if not executable.is_file():
                 raise ValueError('Installer did not produce its expected executable')
             installed_identity = qualify_installed_identity(executable, app, kind, package)
+            qualify_license_files(app, payload.parent)
             manifest = json.loads((payload / 'manifest.json').read_text(encoding='utf-8'))
             target = host_target()
             if manifest['target'] != target or manifest['nativePatches']:
@@ -701,6 +745,7 @@ def main(args):
                               wholeAppUnparsedRecords=sum(item['wholeAppUnparsedRecords'] for item in audits.sessions))
             if kind == 'dmg':
                 report.update(dmgSha256=report['artifactSha256'], dmgBytes=report['artifactBytes'], mountedDmgCopy=True)
+            qualify_session_holder(report, output, runtime, environment)
             extensions = AuditedSessions(core, installed_python, audits.directory,
                                          ledger='outbound-extensions-sessions.json')
             record_extension_qualification(
@@ -727,6 +772,8 @@ def main(args):
             raise ValueError('Owned installer files remain after cleanup')
         if audits.failed:
             raise RuntimeError('Installed host/native outbound audit failed: ' + ', '.join(audits.failed))
+        if report['sessionHolder']['status'] != 'passed':
+            raise RuntimeError('Installed Studio and the terminal client did not keep one writer per session')
 
 
 if __name__ == '__main__':

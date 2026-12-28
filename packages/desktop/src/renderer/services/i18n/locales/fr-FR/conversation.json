@@ -401,6 +401,10 @@
           "providerNetwork": {
             "title": "Impossible de joindre le fournisseur",
             "body": "Une erreur réseau a interrompu la connexion au fournisseur de modèles. Vérifiez votre réseau ou votre proxy, puis renvoyez votre message. Il n’est pas renvoyé automatiquement."
+          },
+          "unknown": {
+            "title": "L’agent n’a pas pu terminer sa réponse",
+            "body": "La raison n’est pas connue. Il s’agit souvent de la clé API, du modèle choisi ou de la connexion au fournisseur de modèles. Vérifiez-les dans Paramètres → Modèle, puis renvoyez votre message. Il n’est pas renvoyé automatiquement."
           }
         }
       },

@@ -9,6 +9,11 @@ const {
   getModulesToRebuild,
 } = require('./rebuildNativeModules');
 const { verifyBundledAioncoreResources } = require('../packages/shared-scripts/src/verify-bundled-aioncore-resources');
+const {
+  archivedPackages,
+  bundledPackages,
+  writeThirdPartyNotices,
+} = require('../packages/shared-scripts/src/third-party-notices');
 
 /**
  * afterPack hook for electron-builder
@@ -73,6 +78,11 @@ module.exports = async function afterPack(context) {
     }
 
     verifyBundledResources(resourcesDir, electronPlatformName, targetArch);
+    const count = writeThirdPartyNotices(resourcesDir, [
+      ...bundledPackages(['main', 'preload', 'renderer', 'mcp-servers']),
+      ...archivedPackages(path.join(resourcesDir, 'app.asar')),
+    ]);
+    console.log(`   ✓ Third-party notices written for ${count} npm packages`);
   } else {
     throw new Error(`resources directory not found: ${resourcesDir}`);
   }

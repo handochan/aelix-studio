@@ -13,7 +13,9 @@
     "remove": "Entfernen Sie Erweiterungen auf der Seite „Erweiterungen“."
   },
   "sendbox": {
-    "placeholder": "Nachricht an {{backend}} senden..."
+    "placeholder": "Nachricht an {{backend}} senden...",
+    "stoppedReturned": "Deine Nachricht ist wieder im Eingabefeld. Sende sie erneut, wenn der Agent sie kennen soll.",
+    "stoppedNotReturned": "Der Agent kennt die Nachricht nicht, die du gestoppt hast. Sende sie erneut, wenn du sie noch brauchst."
   },
   "image": {
     "download": "Herunterladen",

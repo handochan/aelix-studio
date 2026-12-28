@@ -13,7 +13,9 @@
     "remove": "Remova as extensões na tela Extensões."
   },
   "sendbox": {
-    "placeholder": "Enviar mensagem para {{backend}}..."
+    "placeholder": "Enviar mensagem para {{backend}}...",
+    "stoppedReturned": "Sua mensagem voltou para a caixa de mensagem. Envie-a de novo se o agente precisar conhecê-la.",
+    "stoppedNotReturned": "O agente não conhece a mensagem que você parou. Envie-a de novo se ainda precisar dela."
   },
   "status": {
     "connecting": "Conectando ao {{agent}}...",

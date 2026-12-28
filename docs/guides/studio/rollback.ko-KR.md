@@ -3,7 +3,8 @@
 [English](rollback.md)
 
 0.1.0-beta.1은 첫 공개 버전이라 되돌아갈 이전 공개 버전이 없습니다. 맞지 않으면 [제거](install.ko-KR.md#제거)하세요.
-Studio는 터미널의 `aelix`를 바꾸지 않으므로 터미널에서는 그대로 쓸 수 있습니다.
+터미널의 `aelix`는 그대로 쓸 수 있습니다. Studio 설정에서 터미널 `aelix`의 확장을 설치하거나 지우거나 끈 적이 있으면 그
+변경은 남습니다.
 
 이 안내는 다음 두 경우에 필요합니다.
 
@@ -73,4 +74,5 @@ cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backu
 5. Studio를 열고 대화를 확인합니다.
 
 백업한 뒤 Studio에서 한 일은 이름을 바꾼 폴더에만 있습니다. 세션 자체는 `~/.aelix`에 그대로 있으므로 터미널의
-`aelix`로 열 수 있습니다.
+`aelix`로 열 수 있습니다. 백업한 뒤 이어 간 대화는, 되돌린 Studio의 화면에 보이지 않아도 에이전트는
+기억하고 있습니다.

@@ -1403,6 +1403,11 @@ export type GetConversationMessagesParams = {
   after?: string;
   anchor_message_id?: string;
   content_mode?: 'compact' | 'full';
+  /**
+   * With `before`, for a page that the user waits for: when the host has stored no more of a long session, the running
+   * agent loads it. The host answers 404 when no agent runs. Older hosts ignore this.
+   */
+  load_older?: boolean;
 };
 
 export const database = {
@@ -1416,6 +1421,7 @@ export const database = {
     if (p.after) params.set('after', p.after);
     if (p.anchor_message_id) params.set('anchor_message_id', p.anchor_message_id);
     if (p.content_mode) params.set('content_mode', p.content_mode);
+    if (p.load_older) params.set('load_older', 'true');
     const qs = params.toString();
     return `/api/conversations/${p.conversation_id}/messages${qs ? `?${qs}` : ''}`;
   }),

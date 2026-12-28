@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "Cela exécute la CLI du terminal (aelix) et son installateur (pip ou uv). L'installateur installe le paquet et ce dont il a besoin ; un paquet source exécute aussi son code de compilation.",
+          "checkout": "Studio récupère le dépôt avec Git et fait compiler le paquet par l'installateur de cet environnement (pip ou uv), ce qui exécute le code de compilation du paquet. Ensuite, il exécute la CLI du terminal (aelix), dont l'installateur installe le paquet compilé et ce dont il a besoin.",
           "remove": "Cela exécute la CLI du terminal (aelix) et son installateur (pip ou uv) pour supprimer le paquet. Les dépendances installées avec lui restent.",
           "change": "Cela exécute la CLI du terminal (aelix) et les extensions qui y sont installées pour appliquer la modification. Le code de ces extensions s'exécute, comme au démarrage d'aelix dans votre terminal.",
           "state": "Cela exécute la CLI du terminal (aelix) et les extensions qui y sont installées pour lire l'état. Le code de ces extensions s'exécute, comme au démarrage d'aelix dans votre terminal. Ouvrir cet écran seul n'exécute jamais rien.",
           "release": "Il modifie peut-être encore des fichiers ici. Si vous déverrouillez et modifiez autre chose maintenant, les deux peuvent se mélanger et cet aelix peut cesser de fonctionner. Studio n'arrête pas le processus."
         },
+        "privateGit": "Le Git privé est activé : pour récupérer le dépôt, Git peut utiliser votre agent SSH, vos clés et vos assistants d'identifiants Git. La compilation et l'installation ne les reçoivent pas.",
         "shared": "Ce réglage est partagé : dès le prochain démarrage, il s'applique à tous les aelix du terminal qui utilisent les mêmes paramètres, pas seulement à celui-ci.",
         "alsoInstalls": "Tous les aelix du terminal partagent un registre des extensions installées. Ceux-ci, installés avec uv tool, peuvent aussi installer cette extension à leur prochain démarrage : {{locations}}",
         "package": "aelix supprime le paquet {{package}} en entier.",
@@ -731,6 +733,7 @@
         "added": "ajouté ({{version}})",
         "removed": "supprimé ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Compilé à partir du commit {{commit}}.",
         "noRollback": "Ces changements restent : Studio n'annule pas les modifications de l'aelix du terminal.",
         "cancelled": "Arrêté. Ce que l'installateur avait déjà modifié reste ; voir la liste ci-dessous.",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "La modification a été envoyée, mais n'a pas pu être confirmée. Elle est peut-être enregistrée : vérifiez à nouveau l'état.",
       "TERMINAL_STILL_RUNNING": "Quelque chose qu'une installation ou une suppression précédente a lancé dans cet environnement s'exécute encore. Attendez la fin, ou déverrouillez l'environnement dans la liste.",
       "TERMINAL_LOCK_CHANGED": "Pendant la question, autre chose a démarré dans cet environnement : il reste verrouillé. La liste montre ce qui s'exécute maintenant.",
-      "TERMINAL_PACKAGE_CHANGED": "Ce paquet a changé depuis la lecture de la liste : il contient maintenant d'autres extensions que celles affichées. Rien n'a été supprimé. Vérifiez la liste et réessayez.",
-      "TERMINAL_GIT_SUBDIRECTORY": "Un sous-répertoire Git ne peut pas encore être installé dans l'aelix du terminal. Installez le dépôt sans sous-répertoire, ou un wheel.",
-      "TERMINAL_PRIVATE_GIT": "Tant que le Git privé est activé, rien ne peut encore être installé depuis Git dans l'aelix du terminal. Désactivez-le dans les paramètres d'installation pour installer un dépôt public, ou installez un wheel."
+      "TERMINAL_PACKAGE_CHANGED": "Ce paquet a changé depuis la lecture de la liste : il contient maintenant d'autres extensions que celles affichées. Rien n'a été supprimé. Vérifiez la liste et réessayez."
     }
   },
   "modelDescription": "Configurez les fournisseurs LLM et les clés API à utiliser dans tous les assistants. Seule Aion CLI prend en charge les modèles personnalisés ; d'autres agents utilisent leurs propres modèles intégrés.",
@@ -1997,6 +1998,9 @@
       "model": "Modèle",
       "tools": "Outils",
       "skills": "Compétences",
+      "delegatesTo": "Peut déléguer à",
+      "allProfiles": "Tous les profils activés",
+      "withoutTeamTools": "Le profil {{profile}} limite ses outils. Dans une équipe, l'assistant ne peut donc ni écrire à des membres ni en ajouter. Si nécessaire, utilisez un autre profil pour les équipes.",
       "approvalMode": "Approbation déléguée",
       "promptMode": "Mode de prompt",
       "prompt": "Prompt",
@@ -2029,6 +2033,33 @@
       "savedValueDiffers": "la valeur enregistrée diffère de votre choix",
       "nativeMismatch": "Aelix a signalé une différence",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Aucun profil",
+      "hint": "Les nouvelles conversations démarrent avec ce profil. Ses réglages restent dans le fichier du profil, que vous modifiez avec Aelix CLI.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Profil ou valeur par défaut d'Aelix",
+      "create": "Créer un assistant",
+      "createNamed": "Créer un assistant à partir de {{profile}}",
+      "createFailed": "Impossible de créer l'assistant. Rechargez la liste et réessayez.",
+      "open": "Ouvrir l'assistant",
+      "openNamed": "Ouvrir l'assistant de {{profile}}",
+      "changed": "Le profil {{profile}} a changé après avoir été choisi pour cet assistant. De nouvelles conversations pourront démarrer une fois la nouvelle version vérifiée et adoptée.",
+      "updated": "Une mise à jour de Studio a changé le profil {{profile}}. De nouvelles conversations pourront démarrer une fois la nouvelle version vérifiée et adoptée.",
+      "missing": "Aelix ne trouve pas le profil {{profile}}. Il a été renommé ou supprimé, ou son fichier contient une erreur. Restaurez-le ou choisissez un autre profil pour cet assistant.",
+      "unknown": "La liste des profils n'a pas pu être lue. Impossible de savoir si {{profile}} a changé. Aelix le vérifie au démarrage d'une conversation.",
+      "listFailed": "La liste des profils n'a pas pu être lue. Aucun profil ne peut être choisi pour le moment.",
+      "extensions": "Impossible de démarrer une conversation avec le profil {{profile}}, car il charge ses propres extensions. Retirez-les du profil ou choisissez-en un autre.",
+      "teamOnly": "Le profil {{profile}} indique les outils d'équipe. Aucune conversation ne peut donc démarrer avec lui hors d'une équipe. Utilisez-le uniquement dans des équipes, et un autre profil pour les autres conversations.",
+      "unusable": "Aelix ne peut pas utiliser le profil {{profile}} dans une conversation, par exemple parce qu'il indique un outil inconnu ou charge ses propres extensions. Vérifiez le profil ou choisissez-en un autre pour cet assistant.",
+      "shadowed": "Ce projet a son propre profil nommé {{profile}}. Aelix n'utilise donc pas celui de cet assistant. Renommez le profil du projet ou démarrez la conversation dans un autre dossier. Si vous venez de restaurer le profil, vérifiez à nouveau.",
+      "outdated": "Cette conversation a été créée avant le changement de profil de l'assistant. Démarrez une nouvelle conversation pour utiliser le profil actuel de l'assistant.",
+      "useNew": "Utiliser la nouvelle version",
+      "saveToUse": "Enregistrez l'assistant pour que les nouvelles conversations utilisent cette version.",
+      "showSettings": "Afficher ses réglages",
+      "hideSettings": "Masquer ses réglages"
     }
   }
 }

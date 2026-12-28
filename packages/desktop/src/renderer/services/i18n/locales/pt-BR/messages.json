@@ -23,6 +23,11 @@
     "tickAria": "Ir para a mensagem {{index}}",
     "searchAria": "Pesquisar na conversa"
   },
+  "older": {
+    "loading": "Carregando mensagens mais antigas…",
+    "agentNotRunning": "Esta conversa tem mensagens mais antigas. Elas poderão ser carregadas quando o agente estiver em execução.",
+    "failed": "Não foi possível carregar as mensagens mais antigas."
+  },
   "availableCommands": "{{count}} Comandos Disponíveis",
   "availableCommands_one": "{{count}} Comando Disponível",
   "availableCommands_other": "{{count}} Comandos Disponíveis",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "Conversa exportada para: {{path}}",
   "export.saveFailed": "Falha ao exportar a conversa",
   "export.prepareFailed": "Falha ao preparar a exportação da conversa",
+  "export.agentNotRunning": "Nada foi exportado porque faltam mensagens mais antigas. Elas poderão ser carregadas quando o agente estiver em execução.",
+  "export.incomplete": "Nada foi exportado porque algumas mensagens não puderam ser carregadas. Tente novamente.",
   "export.unavailable": "Exportação da conversa indisponível",
   "unknownMessageType": "Tipo de mensagem desconhecido: {{type}}",
   "permissionRequest": "Solicitação de Permissão",

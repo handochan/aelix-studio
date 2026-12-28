@@ -23,6 +23,11 @@
     "tickAria": "Zu Nachricht {{index}} springen",
     "searchAria": "Unterhaltung durchsuchen"
   },
+  "older": {
+    "loading": "Ältere Nachrichten werden geladen…",
+    "agentNotRunning": "Dieses Gespräch hat ältere Nachrichten. Sie können geladen werden, sobald der Agent läuft.",
+    "failed": "Ältere Nachrichten konnten nicht geladen werden."
+  },
   "availableCommands": "{{count}} verfügbare Befehle",
   "availableCommands_one": "{{count}} verfügbarer Befehl",
   "availableCommands_other": "{{count}} verfügbare Befehle",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "Gespräch exportiert nach: {{path}}",
   "export.saveFailed": "Gespräch exportieren fehlgeschlagen",
   "export.prepareFailed": "Gesprächsexport konnte nicht vorbereitet werden",
+  "export.agentNotRunning": "Es wurde nichts exportiert, weil ältere Nachrichten fehlen. Sie können geladen werden, sobald der Agent läuft.",
+  "export.incomplete": "Es wurde nichts exportiert, weil einige Nachrichten nicht geladen werden konnten. Bitte erneut versuchen.",
   "export.unavailable": "Gesprächsexport ist nicht verfügbar",
   "unknownMessageType": "Unbekannter Nachrichtentyp: {{type}}",
   "permissionRequest": "Berechtigungsanfrage",

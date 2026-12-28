@@ -310,6 +310,98 @@ class FailedAuditReceiptTests(unittest.TestCase):
             self.assertEqual((saved['status'], saved['smokeStatus'], saved['extensionQualification']['status']),
                              ('failed', 'failed', 'passed'))
 
+    def test_session_holder_failure_is_kept_and_blocks_the_release_receipt(self):
+        def run_probe(verdict, error=None):
+            def run(command, **options):
+                self.assertEqual(options['timeout'], acceptance.SESSION_HOLDER_TIMEOUT)
+                self.assertIn('native', Path(command[command.index('--python') + 1]).parts)
+                if verdict is not None:
+                    (Path(command[command.index('--output') + 1]) / 'session-holder.json').write_text(json.dumps(verdict))
+                if error:
+                    raise error
+            return run
+
+        failed = dict(status='failed', stage='studio-while-client-holds', checks=['client_refuses'])
+        exit_error = acceptance.subprocess.CalledProcessError(1, 'node')
+        for verdict, error, status, stage in (
+                (dict(status='passed', checks=['a']), None, 'passed', None),
+                (failed, exit_error, 'failed', 'studio-while-client-holds'),
+                # A verdict that says "passed" does not outweigh a probe that ended with an error.
+                (dict(status='passed'), exit_error, 'failed', None),
+                (None, acceptance.subprocess.TimeoutExpired('node', 1), 'failed', None)):
+            with self.subTest(status=status, stage=stage), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / 'acceptance.json'
+                (root / 'permission').mkdir()
+                (root / 'permission/session-holder.json').write_text('{"status": "passed", "stage": "old run"}')
+                report = dict(status='passed', target='darwin-arm64', failedAudits=[])
+                with patch.object(acceptance.subprocess, 'run', side_effect=run_probe(verdict, error)):
+                    acceptance.qualify_session_holder(report, output, root / 'runtime', {})
+                self.assertEqual((report['status'], report['sessionHolder']['status']), (status, status))
+                self.assertEqual(report['sessionHolder'].get('stage'), stage)
+                # releaseReceipt.mjs accepts an installer only with smokeStatus "passed".
+                acceptance.record_extension_qualification(
+                    report, output, acceptance.AuditedSessions(root / 'host', root / 'python', root),
+                    lambda receipt, timeout: receipt.write_text('{"status": "passed"}'))
+                saved = json.loads(output.read_text())
+                self.assertEqual((saved['status'], saved['smokeStatus']), (status, status))
+
+    @unittest.skipIf(sys.platform == 'win32', 'Native never names a holder on Windows')
+    def test_lock_proof_lists_refused_folders_without_a_path_or_a_name(self):
+        # A stand-in for native, with its folder rule: nobody else may write to a folder on the way.
+        native = {
+            '__init__.py': '', 'session/__init__.py': '',
+            'session/session_lock.py': '''
+class SessionWriterLock:
+    def __init__(self, session):
+        self.lock_path = session + '.lock'
+''',
+            'session/_lock_proof.py': '''
+import os
+from pathlib import Path
+from types import SimpleNamespace
+_SOCKET_BUDGET = 0.075
+def _check_dir(descriptor):
+    mode = os.fstat(descriptor).st_mode
+    if mode & 0o022 and not mode & 0o1000:
+        raise OSError('untrusted lock proof directory')
+_store = SimpleNamespace(_DIRECTORY=os.O_RDONLY, _STORE='records', _check_dir=_check_dir, _acl_safe=lambda _: True,
+                         _cache_base=lambda: Path(os.environ['TEST_RECORDS']))
+def _verify(lock):
+    if os.environ['TEST_ANSWER'] != 'cli':
+        raise FileNotFoundError(2, os.environ['TEST_ANSWER'], lock)
+    return 'cli'
+''',
+        }
+        script = Path(acceptance.__file__).parents[1] / 'host-release/probes/lockProof.py'
+        with tempfile.TemporaryDirectory(prefix='secret-name-') as directory:
+            root = Path(directory).resolve()
+            for name, source in native.items():
+                file = root / 'site/aelix_agent_core' / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(source)
+            sessions = root / 'home/.aelix/sessions'
+            sessions.mkdir(parents=True)
+            (root / 'cache/records').mkdir(parents=True)
+
+            def ask(answer):
+                env = dict(os.environ, HOME=str(root / 'home'), PYTHONPATH=str(root / 'site'), TEST_ANSWER=answer,
+                           TEST_RECORDS=str(root / 'cache'), PYTHONDONTWRITEBYTECODE='1')
+                output = subprocess.run([sys.executable, str(script), str(sessions / 'one.jsonl')], env=env,
+                                        check=True, capture_output=True, text=True).stdout
+                self.assertNotIn('secret-name', output)
+                return json.loads(output)
+
+            proved = ask('cli')
+            self.assertEqual((proved['holder'], proved['reason'], proved['refusedFolders']), ('cli', None, []))
+            self.assertEqual(proved['limitMilliseconds'], 75)
+            (root / 'home/.aelix').chmod(0o775)
+            (root / 'cache').chmod(0o777)
+            refused = ask('No such file or directory')
+            self.assertEqual((refused['holder'], refused['reason']), ('unknown', 'No such file or directory'))
+            self.assertEqual(refused['refusedFolders'], [dict(kind='session folder', mode='drwxrwxr-x'),
+                                                         dict(kind='system', mode='drwxrwxrwx')])
+
     def test_running_or_old_passed_receipt_never_survives_a_failure(self):
         for status in ('running','passed'):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:

@@ -10,4 +10,5 @@
  */
 export { default as AelixDefaultsPanel } from './AelixDefaultsPanel';
 export { default as AelixProfiles } from './AelixProfiles';
+export { default as AelixProfilePreview } from './AelixProfiles/ProfilePreview';
 export { resetRecoveryForRuntimeChange } from './recoveryStore';

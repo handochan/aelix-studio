@@ -225,6 +225,9 @@ effective 구성을 보여준다. native 필드에 없는 UI 기본값은 namesp
 identity를 구분한다. ACP가 덧붙이는 기본 system prompt 때문에 같은 프로필의 CLI와
 Studio 동작이 달라지지 않도록, 역할 지시는 native 명명 프로필/동일 resolver로 모은다.
 Studio 전용 표시·미리보기 설명은 모델의 역할 prompt가 아닌 host presentation으로 보낸다.
+Studio 어시스턴트의 규칙과 스킬 색인은 Studio에서만 적용한다. Host가 세션을 열 때마다 대화와
+별도로 전달하므로 native 세션에는 사용자가 쓴 내용만 남는다. 새 Studio 세션을 터미널에서 이어
+쓰면 CLI 자신의 설정만 적용된다([Studio #182](https://github.com/handochan/aelix-studio/issues/182)).
 
 profile CRUD는 경로/신뢰/출처/상속을 검증하고 기존 파일 변경은 revision 조건을
 적용한다. credential은 프로필에 복사하지 않는다. `approval_mode`는 delegated
@@ -299,8 +302,7 @@ stdio/HTTP/header 지원·사용자 MCP 조합·grant·종료 정리를 확인�
 아티팩트는 resource identity, mime/size/hash, producer session/toolCall/run과 연결하고,
 지원되는 ACP content/resource 또는 namespaced metadata로 전달한다. approval diff는
 실제 edit/write와 연결한다. 채팅에는 card/link로 보여주되 원래 model text를 보존하고,
-재접속 시 같은 근거에서 같은 카드를 복구한다. 현재 ACP의 `AionUi 분석 미리보기`
-텍스트 삽입은 이 목표와 다른 기존 presentation 경로다.
+재접속 시 같은 근거에서 같은 카드를 복구한다.
 
 client는 첫 전송 전에 turn/request ID를 만들고 같은 요청 재시도에 동일 ID와 payload
 fingerprint를 쓴다. Aion host가 `_meta["aelix/requestId"]`를 보존하는지 실제 wire에서

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Button, Input, Message } from '@arco-design/web-react';
+import { Alert, Button, Input, Message } from '@arco-design/web-react';
 import type { RefInputType } from '@arco-design/web-react/es/Input/interface';
 import { Plus } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { ipcBridge } from '@/common';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { TeamAssistantInput } from '@/common/adapter/teamMapper';
 import { useAuth } from '@renderer/hooks/context/AuthContext';
+import { leavesOutTeamTools, useAelixProfileSettings } from '@/renderer/hooks/assistant/useAelixProfiles';
 import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
 import AionModal from '@renderer/components/base/AionModal';
 import { WorkspaceFolderSelect } from '@renderer/components/workspace';
@@ -51,6 +52,20 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
     () => Boolean(leaderSelectionId && selectedMembers.some((member) => member.selectionId === leaderSelectionId)),
     [leaderSelectionId, selectedMembers]
   );
+
+  // A profile can keep its tools from the leader, who then works alone. The choice stays with the user.
+  const leaderProfile = selectedMembers.find((member) => member.selectionId === leaderSelectionId)?.assistant
+    .aelix_profile;
+  const leaderSettings = useAelixProfileSettings(leaderProfile);
+  const leaderNote =
+    leaderSettings && leavesOutTeamTools(leaderSettings.tools) ? (
+      <Alert
+        type='info'
+        className='mt-10px shrink-0'
+        data-testid='team-create-leader-note'
+        content={t('settings.aelixNative.profiles.withoutTeamTools', { profile: leaderSettings.ref.name })}
+      />
+    ) : null;
 
   const handleClose = () => {
     setName('');
@@ -223,6 +238,7 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
           onLeaderChange={setLeaderSelectionId}
           onRemove={handleRemoveDraft}
         />
+        {leaderNote}
         <div className='mt-14px shrink-0 border-t border-border-2 pt-14px'>{teamFields}</div>
       </section>
     </div>
@@ -268,6 +284,7 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
           headerAction={addMemberDropdown}
           listBoxClassName='!max-h-[38vh]'
         />
+        {leaderNote}
       </section>
 
       <section className='shrink-0'>{teamFields}</section>

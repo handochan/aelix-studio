@@ -17,6 +17,8 @@ export type TeamAssistantOption = {
   team_selectable?: boolean;
   /** Why this assistant cannot currently be used in team mode. */
   team_block_reason?: string;
+  /** The Aelix profile the assistant follows. */
+  aelix_profile?: Assistant['aelix_profile'];
 };
 
 export function assistantToOption(assistant: Assistant, localeKey = 'en-US'): TeamAssistantOption {
@@ -27,6 +29,7 @@ export function assistantToOption(assistant: Assistant, localeKey = 'en-US'): Te
     icon: assistant.avatar,
     team_selectable: assistant.team_selectable,
     team_block_reason: assistant.team_block_reason,
+    aelix_profile: assistant.aelix_profile,
   };
 }
 

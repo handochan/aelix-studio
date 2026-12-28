@@ -186,8 +186,11 @@ describe('WebUI network access and the operator password', () => {
       expect((await send(server.port, 'POST', '/login', headers, { password: 'typed here' })).status).toBe(502);
       expect((await send(server.port, 'GET', '/api/system/info', headers)).status).toBe(502);
       expect(await upgrade(server.port, '/ws', headers)).toBe(502);
-      // These three requests themselves: the listener passes none of them on.
-      const ports = request.mock.calls.map(([options]) => (options as http.RequestOptions).port);
+      // These three requests themselves: the listener passes none of them on. A health check of an earlier test can
+      // still run on a slow machine. It names its own host in a URL, and the port of a missing backend is 0.
+      const ports = request.mock.calls
+        .filter(([target]) => typeof target !== 'string' || new URL(target).port === '0')
+        .map(([options]) => (options as http.RequestOptions).port);
       expect(ports).toEqual([server.port, server.port, server.port]);
     } finally {
       await server.stop();

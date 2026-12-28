@@ -112,6 +112,30 @@ describe('resolveGuidAssistantDefaults', () => {
     });
   });
 
+  it('lets an Aelix profile decide the model and thinking level instead of the last used ones', () => {
+    const profile = { name: 'reviewer', scope: 'user', revision: `sha256:${'1'.repeat(64)}` } as const;
+    const remembered = {
+      last_model_id: 'fixture/last',
+      last_thought_level_value: 'high',
+      last_permission_value: 'plan',
+    };
+    expect(resolveGuidAssistantDefaults({ ...buildDetail({}, remembered), aelix_profile: profile })).toMatchObject({
+      modelId: undefined,
+      thoughtLevel: undefined,
+      permissionMode: 'plan',
+    });
+
+    // What the user fixed in the assistant still applies.
+    const fixed = buildDetail(
+      { model: { mode: 'fixed', value: 'fixture/fixed' }, thought_level: { mode: 'fixed', value: 'low' } },
+      remembered
+    );
+    expect(resolveGuidAssistantDefaults({ ...fixed, aelix_profile: profile })).toMatchObject({
+      modelId: 'fixture/fixed',
+      thoughtLevel: 'low',
+    });
+  });
+
   it('uses fixed generated assistant skill defaults instead of remembered disabled builtins', () => {
     const detail = {
       ...buildDetail(

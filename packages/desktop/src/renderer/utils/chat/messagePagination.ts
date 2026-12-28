@@ -5,6 +5,7 @@
  */
 
 import { ipcBridge } from '@/common';
+import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import type { MessageCursorPage } from '@/common/adapter/ipcBridge';
 import type { TMessage } from '@/common/chat/chatLib';
 
@@ -16,10 +17,18 @@ export type LoadConversationMessagePageOptions = {
   after?: string;
   anchorMessageId?: string;
   contentMode?: MessageContentMode;
+  /**
+   * Also load the messages that only the running agent has. For a user who asks for them, because it can take a while.
+   * Without a running agent, the request fails: see `isAgentNotRunning`.
+   */
+  loadOlder?: boolean;
 };
 
 export const DEFAULT_MESSAGE_PAGE_LIMIT = 50;
 export const MAX_MESSAGE_PAGE_LIMIT = 200;
+
+/** True when a request with `loadOlder` failed because no agent runs. */
+export const isAgentNotRunning = (error: unknown): boolean => isBackendHttpError(error) && error.status === 404;
 
 export async function loadConversationMessagePage(
   conversationId: string,
@@ -32,6 +41,7 @@ export async function loadConversationMessagePage(
     ...(options.after ? { after: options.after } : {}),
     ...(options.anchorMessageId ? { anchor_message_id: options.anchorMessageId } : {}),
     content_mode: options.contentMode ?? 'compact',
+    ...(options.loadOlder ? { load_older: true } : {}),
   });
 }
 
@@ -55,7 +65,7 @@ export function loadConversationAnchorWindow(
 
 export async function loadAllConversationMessagesPaged(
   conversationId: string,
-  options: Pick<LoadConversationMessagePageOptions, 'limit' | 'contentMode'> = {}
+  options: Pick<LoadConversationMessagePageOptions, 'limit' | 'contentMode' | 'loadOlder'> = {}
 ): Promise<TMessage[]> {
   const limit = options.limit ?? MAX_MESSAGE_PAGE_LIMIT;
   const contentMode = options.contentMode ?? 'full';
@@ -69,6 +79,7 @@ export async function loadAllConversationMessagesPaged(
       limit,
       before,
       contentMode,
+      loadOlder: options.loadOlder,
     });
     pages.unshift(page.items);
     before = page.oldest_cursor ?? undefined;

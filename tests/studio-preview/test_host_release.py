@@ -170,6 +170,18 @@ class InstalledForkTests(unittest.TestCase):
         fixture.observe_fork_context([{'content': value} for value in (parent, child, restart)])
         fixture.verify_fork_context()
 
+    def test_only_the_delegation_prompt_gets_a_tool_call(self):
+        prompt = {'role': 'user', 'content': self.smoke.DELEGATION}
+        answer, finish = self.smoke.answer_turn([prompt])
+        call, = answer['tool_calls']
+        self.assertEqual((finish, call['function']['name']), ('tool_calls', 'agent'))
+        # The subagent's own turn, the answer that reads its result and every later turn get the fixed reply.
+        for messages in ([{'role': 'user', 'content': 'Task: ' + self.smoke.DELEGATED_TASK}],
+                         [prompt, answer, {'role': 'tool', 'content': self.smoke.PROVIDER_REPLY}],
+                         [prompt, answer, {'role': 'user', 'content': 'next'}], [], None):
+            with self.subTest(messages=messages):
+                self.assertEqual(self.smoke.answer_turn(messages)[0]['content'], self.smoke.PROVIDER_REPLY)
+
 
 class BundledBytecodeTests(unittest.TestCase):
     def test_direct_launcher_overrides_bytecode_opt_in_for_descendant_interpreters(self):
@@ -441,10 +453,11 @@ class ManagedAcpLaunchTests(unittest.TestCase):
             adapter.mkdir(parents=True)
             (adapter / '__init__.py').write_text('')
             (adapter / 'server.py').write_text(
-                'import json, os\n'
+                'import json, os, sys\n'
                 'def main():\n'
                 '    print(json.dumps([os.environ.get("AELIX_ACP_STUDIO_MANAGED"),\n'
-                '                      os.environ.get("AELIX_STUDIO_EXTENSION_STATE")]))\n',
+                '                      os.environ.get("AELIX_STUDIO_EXTENSION_STATE"),\n'
+                '                      sys.argv.count("--enable-agents")]))\n',
                 encoding='utf-8',
             )
             environment = dict(os.environ, AELIX_STUDIO_EXTENSION_STATE=str(bundle / 'absent state'))
@@ -457,7 +470,27 @@ class ManagedAcpLaunchTests(unittest.TestCase):
                         [sys.executable, '-I', '-S', '-B', str(launcher), 'acp'],
                         env=environment, text=True, timeout=30,
                     )
-                    self.assertEqual(json.loads(observed), [marker, None])
+                    # Only Studio's own Aelix may delegate to subagents (#216).
+                    self.assertEqual(json.loads(observed), [marker, None, 1 if marker else 0])
+
+    @unittest.skipIf(os.name == 'nt', 'the stand-in for the adapter interpreter is a shell script')
+    def test_the_prepared_launcher_lets_only_studios_own_aelix_delegate(self):
+        with tempfile.TemporaryDirectory(prefix='studio prepared launcher-') as temporary:
+            runtime = Path(temporary)
+            shutil.copyfile(ROOT / 'scripts/studio-preview/host-release/launch.cjs', runtime / 'launch.cjs')
+            interpreter = runtime / 'adapter/bin/python'
+            interpreter.parent.mkdir(parents=True)
+            interpreter.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            interpreter.chmod(0o755)
+            for marker, options in ((None, []), ('0', []), ('1', ['--enable-agents'])):
+                with self.subTest(marker=marker):
+                    environment = {name: value for name, value in os.environ.items() if name != 'AELIX_ACP_STUDIO_MANAGED'}
+                    if marker is not None:
+                        environment['AELIX_ACP_STUDIO_MANAGED'] = marker
+                    observed = subprocess.check_output(['node', str(runtime / 'launch.cjs'), '--profile', 'coding'],
+                                                       env=environment, stdin=subprocess.DEVNULL, text=True, timeout=30)
+                    self.assertEqual(observed.splitlines()[-2 - len(options):], [*options, '--profile', 'coding'])
+                    self.assertEqual(observed.count('--enable-agents'), len(options))
 
 
 @unittest.skipIf(os.name == 'nt', 'the synthetic launcher fixture uses POSIX flock, symlinks and venv paths')

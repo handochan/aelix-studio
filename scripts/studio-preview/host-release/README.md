@@ -4,7 +4,7 @@ Managed runtime entrypoints force `PYTHONDONTWRITEBYTECODE=1` to protect the ins
 Agent shell tools and the user-project `python`/`pytest` commands they launch inherit this setting too: implicit `.pyc` caches are not written, so cold imports may be slower.
 This performance tradeoff is intentional; the Windows module-path bootstrap remains scoped separately to the owned native interpreter.
 
-`default.json` pins `host-v0.2.2-aelix.14`, its source commit/tree, five archive
+`default.json` pins `host-v0.2.2-aelix.15`, its source commit/tree, five archive
 SHA-256 values and release provenance. `provenance.json` is the byte-preserved
 published release asset. The release also publishes `aelix-studio-host-checksums.txt`;
 its archive digests are pinned in `default.json`. The source archive/build/patch flow is retired.
@@ -30,6 +30,25 @@ and continue to permit a later explicit Yolo selection.
 No Studio permission-restore patch or backend override is used. The old forwarding
 harness and migration 044 are removed; see `docs/studio-preview/README.md` for the
 internal test database reset and phase-two acceptance scope.
+
+`probes/sessionHolder.mjs` puts the installed app and the unmodified public terminal client on one
+native session (#30). A scripted model keeps the client's turn open. Meanwhile Studio must hide its
+input and name the client, and the host must refuse a message that still arrives and store the lock as
+the reason. After the client closes, Studio must show the client's turn once and build on it, and the
+session file must not branch. The other direction is checked too: the client refuses while Studio has
+the session.
+
+Native v0.1.1 cannot name a holder on Intel Macs and on Windows, so Studio shows the general text
+there. Elsewhere native names a holder only if nobody else can write to the folders above the session
+and above its own lock records. `probes/lockProof.py` asks native for this answer without Studio.
+Studio must show the name when native can prove it, and the general text only when native refuses a
+folder. The receipt then has the kind and the mode of that folder. The step gives its own folders safe
+modes, but the lock records are always in the account's cache folder (`aelix-session-locks-v2`),
+whatever `HOME` says, and the step does not change the account's folders. Ubuntu's default umask
+(0002) has the same effect for users: `~/.aelix` is then writable for the group, and native does not
+trust it.
+
+The step runs outside the Linux tracer, because the client has only 75 ms to prove itself.
 
 The #51 launch failure's root cause remains **unconfirmed**. PR #45 observed the
 third Linux main process exit with code 0 and no signal before identity
@@ -185,7 +204,7 @@ the observed slow darwin-x64 runner needed ~4.8s just for each cold helper start
 and PR #45's additional imports reduce that margin further. The outer helper
 suite hang guard is 300s instead of 120s (~31 starts × 4.8s ≈ 149s). Every
 request/frame/process-exit wait logs elapsed time and its bound; timers clear on
-settlement. Helper (300s maximum) and host (240s maximum) now share 450s, inside
+settlement. Helper and host (300s maximum each) now share 450s, inside
 the existing 480s capture bound with attachment/receipt margin. A slow helper
 therefore reduces the host phase's remaining budget. Assertions and product deadlines are unchanged, and hung helpers
 still fail and are stopped by the owned fixture cleanup.
@@ -198,7 +217,7 @@ remain unchanged. Only the executable and release-archive identity have changed.
 With dependencies installed and an authenticated `gh`, run:
 
 ```sh
-node scripts/studio-preview/host-release/pin.cjs host-v0.2.2-aelix.14
+node scripts/studio-preview/host-release/pin.cjs host-v0.2.2-aelix.15
 ```
 
 The generator requires an exact published immutable stable release, verifies asset
@@ -210,11 +229,19 @@ outputs before replacing files. Normal runtime preparation still verifies archiv
 binary and receipt bytes. A pin change requires fresh resource/runtime preparation,
 installer builds, and all acceptance tests; old `.local` outputs must not be reused.
 
-The current pin is `host-v0.2.2-aelix.14`. It adds bound manual approval cards and
-idle Stop cancellation (host #87), RustSec updates including SQLite 3.54.1 (host #88)
-and one admission path for ACP peer input (host #89). The native v0.1.1 wheels and
-ACP `2fca8d21` are pinned in `baseline.json`. Every pin change is qualified with fresh
-owned outputs; previous runtime/payload/resources are archived.
+The current pin is `host-v0.2.2-aelix.15`. It adds:
+
+- questions, notifications and notice turns of delegated agents (host #73);
+- the Aelix profile of an assistant (host #92);
+- rules and skills that stay out of the user's messages (Studio #182);
+- forks at an earlier reply, terminal sessions and paged history (Studio #6);
+- approval cards for extension changes (ACP #80);
+- the reason for a refused send (host #84), and the sign-in rules of Studio #26.
+
+Migration 050 ends the way back: `host-v0.2.2-aelix.14` and earlier refuse a data folder that this
+release has opened. The native v0.1.1 wheels and ACP `4258b0ea` are pinned in `baseline.json`.
+Every pin change is qualified with fresh owned outputs; previous runtime/payload/resources are
+archived.
 The Linux acceptance gate is zero external attempts and zero unparsed records
 inside the host and installed-native descendant trees, with detected direct/child
 positive controls. The whole app is reported separately for Studio #15; Chromium

@@ -1,4 +1,4 @@
-import type { Assistant } from '@/common/types/agent/assistantTypes';
+import type { AelixProfileRef, Assistant } from '@/common/types/agent/assistantTypes';
 import type { IMcpServer } from '@/common/config/storage';
 
 // Skill info type
@@ -78,6 +78,13 @@ export type AssistantEditorViewModel = {
     value: string;
     setValue: (value: string) => void;
     availableBackends: AvailableBackend[];
+    /** The Aelix profile the assistant follows. Absent when the host cannot start one with a profile. */
+    profile?: {
+      value: AelixProfileRef | null;
+      /** The reference the editor was opened with. */
+      opened: AelixProfileRef | null;
+      setValue: (value: AelixProfileRef | null) => void;
+    };
   };
   prompts: {
     text: string;

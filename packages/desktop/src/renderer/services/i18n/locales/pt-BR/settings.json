@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "Isso executa a CLI do terminal (aelix) e o instalador dela (pip ou uv). O instalador instala o pacote e o que ele precisa; um pacote de código-fonte também executa o código de build.",
+          "checkout": "O Studio busca o repositório com o Git e faz o instalador deste ambiente (pip ou uv) compilar o pacote, o que executa o código de build dele. Depois, executa a CLI do terminal (aelix), cujo instalador instala o pacote compilado e o que ele precisa.",
           "remove": "Isso executa a CLI do terminal (aelix) e o instalador dela (pip ou uv) para remover o pacote. As dependências instaladas com ele permanecem.",
           "change": "Isso executa a CLI do terminal (aelix) e as extensões instaladas nela para aplicar a alteração. O código dessas extensões é executado, como ao iniciar o aelix no seu terminal.",
           "state": "Isso executa a CLI do terminal (aelix) e as extensões instaladas nela para ler o estado. O código dessas extensões é executado, como ao iniciar o aelix no seu terminal. Apenas abrir esta tela nunca executa nada.",
           "release": "Ele ainda pode estar alterando arquivos aqui. Se você desbloquear e fizer outra alteração agora, as duas podem se misturar, e este aelix pode parar de funcionar. O Studio não encerra o processo."
         },
+        "privateGit": "O Git privado está ativado: para buscar o repositório, o Git pode usar seu agente SSH, suas chaves e os auxiliares de credenciais do Git. A compilação e a instalação não os recebem.",
         "shared": "O ajuste é compartilhado: a partir do próximo início, vale para todo aelix do terminal que usa as mesmas configurações, não só para este.",
         "alsoInstalls": "Todos os aelix do terminal compartilham um registro das extensões instaladas. Estes, instalados com uv tool, também podem instalar a extensão no próximo início: {{locations}}",
         "package": "O aelix remove o pacote {{package}} inteiro.",
@@ -731,6 +733,7 @@
         "added": "adicionado ({{version}})",
         "removed": "removido ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Compilado a partir do commit {{commit}}.",
         "noRollback": "Essas mudanças permanecem: o Studio não desfaz alterações no aelix do terminal.",
         "cancelled": "Interrompido. O que o instalador já alterou permanece; veja a lista abaixo.",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "A alteração foi enviada, mas não pôde ser confirmada. Pode estar salva: veja o estado novamente.",
       "TERMINAL_STILL_RUNNING": "Algo que uma instalação ou remoção anterior iniciou neste ambiente ainda está em execução. Espere terminar ou desbloqueie o ambiente na lista.",
       "TERMINAL_LOCK_CHANGED": "Enquanto você era consultado, outra coisa começou neste ambiente, então ele continua bloqueado. A lista mostra o que está em execução agora.",
-      "TERMINAL_PACKAGE_CHANGED": "Este pacote mudou desde que a lista foi lida: agora ele tem outras extensões que não as mostradas. Nada foi removido. Confira a lista e tente novamente.",
-      "TERMINAL_GIT_SUBDIRECTORY": "Ainda não é possível instalar um subdiretório Git no aelix do terminal. Instale o repositório sem subdiretório ou um wheel.",
-      "TERMINAL_PRIVATE_GIT": "Enquanto o Git privado estiver ativado, ainda não é possível instalar nada do Git no aelix do terminal. Desative-o nas configurações de instalação para instalar um repositório público, ou instale um wheel."
+      "TERMINAL_PACKAGE_CHANGED": "Este pacote mudou desde que a lista foi lida: agora ele tem outras extensões que não as mostradas. Nada foi removido. Confira a lista e tente novamente."
     }
   },
   "modelDescription": "Configure provedores de LLM e chaves de API para uso em todos os assistentes. Apenas o Aion CLI oferece suporte a modelos personalizados; os demais agentes usam seus modelos integrados.",
@@ -2000,6 +2001,9 @@
       "model": "Modelo",
       "tools": "Ferramentas",
       "skills": "Habilidades",
+      "delegatesTo": "Pode delegar a",
+      "allProfiles": "Todos os perfis ativados",
+      "withoutTeamTools": "O perfil {{profile}} limita as ferramentas, então em um Team o assistente não pode enviar mensagens a membros nem adicioná-los. Se precisar disso, use um perfil separado para Teams.",
       "approvalMode": "Aprovação delegada",
       "promptMode": "Modo de prompt",
       "prompt": "Prompt",
@@ -2032,6 +2036,33 @@
       "savedValueDiffers": "o valor salvo é diferente da sua escolha",
       "nativeMismatch": "O Aelix relatou uma diferença",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Perfil",
+      "none": "Sem perfil",
+      "hint": "As novas conversas começam com este perfil. As configurações ficam só no arquivo do perfil, que você edita com o Aelix CLI.",
+      "badge": "Perfil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Perfil ou padrão do Aelix",
+      "create": "Criar assistente",
+      "createNamed": "Criar um assistente a partir de {{profile}}",
+      "createFailed": "Não foi possível criar o assistente. Recarregue a lista e tente novamente.",
+      "open": "Abrir assistente",
+      "openNamed": "Abrir o assistente de {{profile}}",
+      "changed": "O perfil {{profile}} mudou depois de ser escolhido para este assistente. As novas conversas podem começar quando você conferir a nova versão e usá-la.",
+      "updated": "Uma atualização do Studio mudou o perfil {{profile}}. As novas conversas podem começar quando você conferir a nova versão e usá-la.",
+      "missing": "O Aelix não encontra o perfil {{profile}}. Ele foi renomeado ou excluído, ou o arquivo tem um erro. Restaure-o ou escolha outro perfil para este assistente.",
+      "unknown": "Não foi possível ler a lista de perfis, então não dá para saber se {{profile}} mudou. O Aelix verifica isso quando uma conversa começa.",
+      "listFailed": "Não foi possível ler a lista de perfis, então não dá para escolher um perfil agora.",
+      "extensions": "Não é possível iniciar conversas com o perfil {{profile}} porque ele carrega as próprias extensões. Remova-as do perfil ou escolha outro.",
+      "teamOnly": "O perfil {{profile}} indica as ferramentas de Team, então não é possível iniciar conversas com ele fora de um Team. Use-o só em Teams e um perfil separado nas outras conversas.",
+      "unusable": "O Aelix não consegue usar o perfil {{profile}} em uma conversa. Ele pode indicar uma ferramenta desconhecida ou carregar as próprias extensões. Verifique o perfil ou escolha outro para este assistente.",
+      "shadowed": "Este projeto tem um perfil próprio chamado {{profile}}, então o Aelix não usa o perfil deste assistente. Renomeie o perfil do projeto ou inicie a conversa em outra pasta. Se você acabou de restaurar o perfil, verifique novamente.",
+      "outdated": "Esta conversa foi criada antes da mudança do perfil do assistente. Inicie uma nova conversa para usar o perfil atual do assistente.",
+      "useNew": "Usar a nova versão",
+      "saveToUse": "Salve o assistente para que as novas conversas usem esta versão.",
+      "showSettings": "Mostrar as configurações",
+      "hideSettings": "Ocultar as configurações"
     }
   }
 }

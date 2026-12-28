@@ -152,6 +152,19 @@ describe('classifyCheckFailure', () => {
     });
   });
 
+  it('keeps the reason of a refused start but not the text of the agent', () => {
+    const data = { kind: 'profile_unavailable', profile: 'reviewer' };
+    const failure = classifyCheckFailure(
+      ensureError('USER_AGENT_OPERATION_REFUSED', { message: 'peer text', protocol_code: -32004, data })
+    );
+    expect(failure).toMatchObject({
+      kind: 'agent',
+      code: 'USER_AGENT_OPERATION_REFUSED',
+      refusal: { code: 'USER_AGENT_OPERATION_REFUSED', protocol_code: -32004, data },
+    });
+    expect(JSON.stringify(failure)).not.toContain('peer text');
+  });
+
   it('falls back to the login suggestion for an auth error without a resolution', () => {
     expect(classifyCheckFailure(ensureError('USER_AGENT_AUTH_REQUIRED'))).toMatchObject({
       kind: 'agent',

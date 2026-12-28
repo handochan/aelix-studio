@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）。安装工具会安装软件包及其依赖；源码包还会运行其构建代码。",
+          "checkout": "Studio 会用 Git 获取仓库，并用此环境的安装工具（pip 或 uv）构建软件包，这会运行软件包的构建代码。然后运行终端 CLI（aelix），由其安装工具安装构建好的软件包及其依赖。",
           "remove": "这会运行终端 CLI（aelix）及其安装工具（pip 或 uv）来移除软件包。随之安装的依赖会保留。",
           "change": "这会运行终端 CLI（aelix）以及其中已安装的扩展来应用更改。与在终端启动 aelix 时一样，这些扩展的代码会运行。",
           "state": "这会运行终端 CLI（aelix）以及其中已安装的扩展来读取状态。与在终端启动 aelix 时一样，这些扩展的代码会运行。仅打开此页面不会运行任何内容。",
           "release": "该进程可能仍在更改此处的文件。如果现在解锁并进行其他更改，两次更改可能混在一起，导致此 aelix 无法工作。Studio 不会结束该进程。"
         },
+        "privateGit": "私有 Git 已开启：获取仓库时，Git 可能会使用你的 SSH agent、密钥和 Git 凭据助手。构建和安装不会得到它们。",
         "shared": "此设置是共用的：不仅是此 aelix，使用相同设置的所有终端 aelix 都会从下次启动起生效。",
         "alsoInstalls": "所有终端 aelix 共用一份安装记录。以下由 uv tool 安装的 aelix 下次启动时也可能安装此扩展：{{locations}}",
         "package": "aelix 会移除整个软件包 {{package}}。",
@@ -731,6 +733,7 @@
         "added": "已添加（{{version}}）",
         "removed": "已移除（{{version}}）",
         "changed": "{{before}} → {{after}}",
+        "commit": "构建所用的提交：{{commit}}",
         "noRollback": "这些更改会保留：Studio 不会撤销终端 aelix 中的更改。",
         "cancelled": "已停止。安装工具已做的更改会保留，请查看下方列表。",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "更改已发送，但无法确认。它可能已保存：请再次查看状态。",
       "TERMINAL_STILL_RUNNING": "之前的安装或移除在此环境中启动的进程仍在运行。请等待其结束，或在列表中解锁此环境。",
       "TERMINAL_LOCK_CHANGED": "在询问期间，此环境中启动了其他进程，因此仍保持锁定。列表显示了当前正在运行的内容。",
-      "TERMINAL_PACKAGE_CHANGED": "读取列表后，此软件包发生了变化：它现在包含的扩展与向你显示的不同。没有移除任何内容。请查看列表后重试。",
-      "TERMINAL_GIT_SUBDIRECTORY": "暂时无法将 Git 子目录安装到终端 aelix。请不带子目录安装仓库，或使用 wheel。",
-      "TERMINAL_PRIVATE_GIT": "私有 Git 开启时，暂时无法从 Git 安装到终端 aelix。请在安装设置中关闭私有 Git 后安装公开仓库，或使用 wheel。"
+      "TERMINAL_PACKAGE_CHANGED": "读取列表后，此软件包发生了变化：它现在包含的扩展与向你显示的不同。没有移除任何内容。请查看列表后重试。"
     }
   },
   "modelDescription": "配置大模型服务商与 API Key，供所有助手使用。目前仅 Aion CLI 支持自定义模型，其它 Agent 使用各自内置的模型。",
@@ -1998,6 +1999,9 @@
       "model": "模型",
       "tools": "工具",
       "skills": "技能",
+      "delegatesTo": "可委派给",
+      "allProfiles": "所有已启用的配置档案",
+      "withoutTeamTools": "配置档案 {{profile}} 限制了工具，因此该助手在团队中无法向成员发送消息或添加成员。如有需要，请为团队使用单独的配置档案。",
       "approvalMode": "委派审批",
       "promptMode": "提示词模式",
       "prompt": "提示词",
@@ -2030,6 +2034,33 @@
       "savedValueDiffers": "已保存的值与您的选择不同",
       "nativeMismatch": "Aelix 报告了差异",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "配置档案",
+      "none": "不使用配置档案",
+      "hint": "新会话会使用此配置档案启动。其设置只保存在配置档案文件中，请使用 Aelix CLI 编辑。",
+      "badge": "配置档案 · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "配置档案或 Aelix 默认值",
+      "create": "创建助手",
+      "createNamed": "用 {{profile}} 创建助手",
+      "createFailed": "无法创建助手。请重新加载列表后重试。",
+      "open": "打开助手",
+      "openNamed": "打开使用 {{profile}} 的助手",
+      "changed": "为此助手选择配置档案 {{profile}} 之后，它已更改。请先查看并使用新版本，然后才能开始新会话。",
+      "updated": "Studio 更新后，配置档案 {{profile}} 已更改。请先查看并使用新版本，然后才能开始新会话。",
+      "missing": "Aelix 找不到配置档案 {{profile}}。它可能已被重命名或删除，或者文件有错误。请恢复它，或为此助手选择其他配置档案。",
+      "unknown": "无法读取配置档案列表，因此无法判断 {{profile}} 是否已更改。会话开始时 Aelix 会进行检查。",
+      "listFailed": "无法读取配置档案列表，因此现在无法选择配置档案。",
+      "extensions": "配置档案 {{profile}} 会加载自己的扩展，因此无法用它开始会话。请从配置档案中移除这些扩展，或选择其他配置档案。",
+      "teamOnly": "配置档案 {{profile}} 指定了团队工具，因此无法用它在团队之外开始会话。请仅在团队中使用它，并为其他会话使用单独的配置档案。",
+      "unusable": "Aelix 无法在会话中使用配置档案 {{profile}}，例如它指定了未知的工具，或会加载自己的扩展。请检查该配置档案，或为此助手选择其他配置档案。",
+      "shadowed": "此项目有自己的同名配置档案 {{profile}}，因此 Aelix 不会使用此助手所用的配置档案。请重命名项目中的配置档案，或在其他文件夹中开始会话。如果刚刚恢复了配置档案，请重新检查。",
+      "outdated": "此会话是在更改助手的配置档案之前创建的。请开始新会话，以使用助手当前的配置档案。",
+      "useNew": "使用新版本",
+      "saveToUse": "保存助手后，新会话将使用此版本。",
+      "showSettings": "查看其设置",
+      "hideSettings": "隐藏其设置"
     }
   }
 }

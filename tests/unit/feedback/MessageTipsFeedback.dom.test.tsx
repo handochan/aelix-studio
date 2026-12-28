@@ -1051,11 +1051,15 @@ describe('builtin Aelix error guidance', () => {
     expect(picker).not.toHaveBeenCalled();
   });
 
-  it('keeps the generic dispatch failure text for an unknown cause', () => {
+  it('names what to check for an unknown cause without blaming the provider', async () => {
     renderGuidance(aelixTip(providerFailure(providerFailureData({ kind: 'unknown', retryable: false }))));
-    expect(screen.getByText(turnFailedCopy.title)).toBeInTheDocument();
-    expect(screen.getByText(turnFailedCopy.body)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: guidanceActionName })).not.toBeInTheDocument();
+    expect(screen.getByText(turnFailedCopy.causes.unknown.title)).toBeInTheDocument();
+    expect(screen.getByText(turnFailedCopy.causes.unknown.body)).toBeInTheDocument();
+    expect(screen.getByText(/may already have run/)).toBeInTheDocument();
+    expect(screen.getByText(enConversation.agentError.ownership.user_agent)).toBeInTheDocument();
+    expect(screen.queryByText(enConversation.agentError.notRetryable)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: actionCopy.openModelSettings }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/model');
   });
 
   it.each([
@@ -1262,9 +1266,14 @@ const guidanceCopy = (locale: typeof enConversation) => {
     codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.afterDispatchNote,
     codes.USER_AGENT_OPERATION_REFUSED.profileUndisplayable,
     ...Object.values<string>(codes.USER_AGENT_OPERATION_REFUSED.modelSelectionRequired),
-    ...['providerAuth', 'providerRateLimit', 'providerUnavailable', 'providerBadRequest', 'providerNetwork'].flatMap(
-      (cause) => [causes[cause]?.title, causes[cause]?.body]
-    ),
+    ...[
+      'providerAuth',
+      'providerRateLimit',
+      'providerUnavailable',
+      'providerBadRequest',
+      'providerNetwork',
+      'unknown',
+    ].flatMap((cause) => [causes[cause]?.title, causes[cause]?.body]),
   ];
 };
 

@@ -7,6 +7,7 @@
 import { ipcBridge } from '@/common';
 import { isStudioManualCallId } from '@/common/chat/chatLib';
 import type { TChatConversation } from '@/common/config/storage';
+import type { ToolCallUpdate } from '@/common/types/platform/acpTypes';
 import { createApprovalWatch } from '@/renderer/pages/conversation/GroupedHistory/utils/approvalWatch';
 import { addEventListener } from '@/renderer/utils/emitter';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
@@ -174,6 +175,21 @@ export const extractConfirmationId = (message: { type?: string; data?: unknown }
 };
 
 /**
+ * The built-in Aion agent sends the request itself as `acp_permission`, without a tool call. Its
+ * `id` is the one that `confirmation.remove` carries.
+ */
+const flatConfirmationId = ({ type, data }: { type: string; data: unknown }): string | undefined => {
+  const id = type === 'acp_permission' ? (data as { id?: unknown } | null)?.id : undefined;
+  return typeof id === 'string' && id ? id : undefined;
+};
+
+/** The tool call that a frame reports as over. */
+const endedToolCallId = ({ type, data }: { type: string; data: unknown }): string | undefined => {
+  const update = type === 'acp_tool_call' ? (data as Partial<ToolCallUpdate> | null)?.update : undefined;
+  return update?.status === 'completed' || update?.status === 'failed' ? update.tool_call_id : undefined;
+};
+
+/**
  * Sentinel id standing in for a runtime-reconciled pending confirmation whose
  * concrete id is unknown (the runtime summary only reports a count). Any
  * concrete `confirmation.remove` invalidates this coarse guess (see
@@ -266,6 +282,12 @@ let generatingConversationIdsState = new Set<string>();
 // multiple concurrent confirmations clear correctly one at a time.
 let waitingConfirmationIdsByConversationState = new Map<string, Set<string>>();
 let waitingConfirmationConversationIdsState = new Set<string>();
+// How many requests wait in each chat. The row of a Team adds up its members, which have no row.
+let waitingConfirmationCountsState: ReadonlyMap<string, number> = new Map();
+// Those of them that only a Team list told of, see `noteListedConfirmations`.
+const listedConfirmationCounts = new Map<string, number>();
+// Chats whose requests this window has heard of since it connected.
+const heardConfirmationConversationIds = new Set<string>();
 // Chats with an open scoped question: from their S3 model while they are open (Studio #93),
 // from `approvalWatch` otherwise (Studio #193). A turn's end does not settle a background
 // child's question, so stream frames never change this set.
@@ -468,6 +490,57 @@ const applyWaitingConfirmation = (conversation_id: string, transition: WaitingCo
     nextMap.set(conversation_id, next);
   }
   waitingConfirmationIdsByConversationState = nextMap;
+  // The sentinel is only a guess. Everything else is news about the requests of this chat.
+  if (transition.kind === 'clear' || transition.confirmationId !== RUNTIME_PENDING_CONFIRMATION_ID) {
+    heardConfirmationConversationIds.add(conversation_id);
+    if (transition.kind === 'clear') listedConfirmationCounts.delete(conversation_id);
+    else if (transition.kind === 'unmark' && !current.has(transition.confirmationId)) {
+      const listed = listedConfirmationCounts.get(conversation_id) ?? 0;
+      listedConfirmationCounts.set(conversation_id, Math.max(0, listed - 1));
+    }
+  }
+  publishWaitingCount(conversation_id);
+  publishWaiting(conversation_id);
+};
+
+/** Requests that reached this window by a frame of their own. */
+const countHeardConfirmations = (conversation_id: string): number => {
+  const ids = waitingConfirmationIdsByConversationState.get(conversation_id);
+  return ids ? ids.size - (ids.has(RUNTIME_PENDING_CONFIRMATION_ID) ? 1 : 0) : 0;
+};
+
+const publishWaitingCount = (conversation_id: string) => {
+  const count = countHeardConfirmations(conversation_id) + (listedConfirmationCounts.get(conversation_id) ?? 0);
+  if (count === (waitingConfirmationCountsState.get(conversation_id) ?? 0)) {
+    return;
+  }
+
+  const counts = new Map(waitingConfirmationCountsState);
+  if (count > 0) {
+    counts.set(conversation_id, count);
+  } else {
+    counts.delete(conversation_id);
+  }
+  waitingConfirmationCountsState = counts;
+  listeners.forEach((listener) => listener());
+};
+
+/**
+ * Take over how many requests a Team list counts for a member. That matters for those from before
+ * this window opened, or from while it was offline. Once the window has heard of the member's
+ * requests itself, a list adds nothing: it counts the same ones again, or some that were settled
+ * while it was on its way.
+ */
+export const noteListedConfirmations = (conversation_id: string, count: number): void => {
+  if (heardConfirmationConversationIds.has(conversation_id)) {
+    return;
+  }
+  // What was heard before the connection broke is either in that number or over.
+  const ids = new Map(waitingConfirmationIdsByConversationState);
+  ids.delete(conversation_id);
+  waitingConfirmationIdsByConversationState = ids;
+  listedConfirmationCounts.set(conversation_id, count);
+  publishWaitingCount(conversation_id);
   publishWaiting(conversation_id);
 };
 
@@ -547,10 +620,7 @@ export const onBackgroundApproval = (listener: (conversation_id: string) => void
 const approvalWatch = createApprovalWatch({
   // Agents of a team ask through the team, and those of other backends ask every window.
   concerns: (id) => aelixConversationIdsState.has(id) || (conversation_idsState.has(id) ? false : undefined),
-  heard: (id) => {
-    const ids = waitingConfirmationIdsByConversationState.get(id);
-    return ids ? ids.size - (ids.has(RUNTIME_PENDING_CONFIRMATION_ID) ? 1 : 0) : 0;
-  },
+  heard: countHeardConfirmations,
   isWaiting: (id) => waitingConfirmationConversationIdsState.has(id),
   setWaiting: syncOpenQuestions,
   announce: (id) => backgroundApprovalListeners.forEach((listener) => listener(id)),
@@ -694,6 +764,13 @@ const initializeConversationListSyncStore = () => {
       return;
     }
 
+    // A tool that has ended asks for nothing any more. That is how the agent gives up on a request
+    // after five minutes, but Host aelix.15 holds it back until someone answers or stops the run.
+    const endedCallId = endedToolCallId(message);
+    if (endedCallId && waitingConfirmationIdsByConversationState.get(conversation_id)?.has(endedCallId)) {
+      clearWaitingConfirmationById(conversation_id, endedCallId);
+    }
+
     // The chat's S3 model reports its scoped questions (see `syncOpenQuestions`), and output
     // outside any turn, such as a background child's, does not mean the parent is running.
     if (message.bindingId && (message.type === 'acp_permission' || message.turn_id === '')) {
@@ -705,7 +782,7 @@ const initializeConversationListSyncStore = () => {
     // (an `ask` frame is not in the generating whitelist, and waiting takes
     // display precedence over the spinner regardless).
     if (isWaitingConfirmationStreamMessage(message.type)) {
-      const confirmationId = extractConfirmationId(message);
+      const confirmationId = extractConfirmationId(message) ?? flatConfirmationId(message);
       if (confirmationId) {
         markWaitingConfirmation(conversation_id, confirmationId);
       }
@@ -732,6 +809,7 @@ const initializeConversationListSyncStore = () => {
     }
   });
   ipcBridge.realtime.reconnected.on(() => {
+    heardConfirmationConversationIds.clear();
     approvalWatch.resume();
     watchRecentConversations();
   });
@@ -744,6 +822,13 @@ const initializeConversationListSyncStore = () => {
     refreshConversations();
   });
 };
+
+/**
+ * How many requests and questions wait in the chat of each Team member that has any. The scoped
+ * questions of standalone Aelix chats are not in here, see `syncOpenQuestions`.
+ */
+export const useWaitingConfirmationCounts = (): ReadonlyMap<string, number> =>
+  useSyncExternalStore(subscribeConversationListSync, () => waitingConfirmationCountsState);
 
 export const useConversationListSync = () => {
   useEffect(() => {

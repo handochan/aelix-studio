@@ -7,6 +7,7 @@
 import type { AssistantListItem } from '../types';
 import { resolveAssistantSourceTag } from '../assistantUtils';
 import AssistantAvatar from '../AssistantAvatar';
+import ProfileBadge from './ProfileBadge';
 import RuntimeBadge from './RuntimeBadge';
 import {
   DndContext,
@@ -114,6 +115,7 @@ const EnabledAssistantRow: React.FC<EnabledAssistantRowProps> = ({
           >
             {sourceLabel}
           </Tag>
+          <ProfileBadge assistant={assistant} />
         </div>
       </div>
       <div className='ms-10px flex flex-shrink-0 items-center gap-8px sm:gap-14px' onClick={(e) => e.stopPropagation()}>

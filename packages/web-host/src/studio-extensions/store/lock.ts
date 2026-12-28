@@ -67,6 +67,26 @@ def confined(root, relative):
         raise Refused()
     return os.path.join(parent, parts[-1])
 
+def open_up(tree):
+    # Only directories: they decide what can be removed, and a file can be linked from elsewhere.
+    waiting = [tree]
+    while waiting:
+        directory = waiting.pop()
+        os.chmod(directory, 0o700)
+        with os.scandir(directory) as entries:
+            waiting.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
+
+def remove_tree(target):
+    try:
+        shutil.rmtree(target)
+    except PermissionError:
+        # The build of a checkout can leave directories that let nothing go. What stays here is in the way
+        # of every later change. No checkout is built on Windows.
+        if os.name == 'nt':
+            raise
+        open_up(target)
+        shutil.rmtree(target)
+
 def remove_entry(target):
     if os.path.islink(target) or not os.path.isdir(target):
         try:
@@ -74,7 +94,7 @@ def remove_entry(target):
         except FileNotFoundError:
             pass
     else:
-        shutil.rmtree(target)
+        remove_tree(target)
 
 def remove_generation(target):
     # Keep a retirement record outside the tree until its deletion completes.

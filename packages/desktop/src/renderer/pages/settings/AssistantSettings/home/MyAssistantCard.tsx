@@ -6,6 +6,7 @@
 
 import type { AssistantListItem } from '../types';
 import AssistantAvatar from '../AssistantAvatar';
+import ProfileBadge from './ProfileBadge';
 import RuntimeBadge from './RuntimeBadge';
 import { Button, Dropdown, Menu, Switch, Tooltip } from '@arco-design/web-react';
 import { Attention, MoreOne } from '@icon-park/react';
@@ -105,6 +106,7 @@ const MyAssistantCard: React.FC<MyAssistantCardProps> = ({
             </span>
           </Tooltip>
         )}
+        <ProfileBadge assistant={assistant} />
       </div>
       <div className={`mt-6px line-clamp-2 text-12px leading-[1.5] text-t-secondary ${enabled ? '' : 'opacity-55'}`}>
         {assistant.description_i18n?.[localeKey] || assistant.description || ''}

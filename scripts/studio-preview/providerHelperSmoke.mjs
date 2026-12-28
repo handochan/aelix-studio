@@ -13,6 +13,8 @@ const sandbox = process.env.PROVIDER_SANDBOX;
 assert.ok(runtime && sandbox && process.env.PROVIDER_OUTPUT);
 const root = path.join(sandbox, 'helper-tests');
 const env = { ...process.env, AELIX_CODING_AGENT_DIR: root };
+// The installed run sets this variable, and native would read that file instead of the one below `root`.
+delete env.AELIX_SETTINGS_PATH;
 const service = new NativeAuthService({ runtime, env });
 const resolvedRuntime = resolveNativeRuntime(runtime);
 assert.ok(resolvedRuntime, 'Selected native runtime unavailable');
@@ -108,8 +110,38 @@ try {
     false
   );
   record('no_llm_bootstrap_and_explicit_cli_root');
+  // The settings page preselects these. Native's own table is asked, so a later native changes them by itself.
+  const table = JSON.parse(
+    execFileSync(
+      resolvedRuntime.python,
+      [
+        ...resolvedRuntime.helperArgs,
+        '-c',
+        'import json; from aelix_coding_agent.core.model_resolver import DEFAULT_MODEL_PER_PROVIDER as table; print(json.dumps(table))',
+      ],
+      { encoding: 'utf8', env, timeout: 30000 }
+    )
+  );
+  // A new home is offered no provider that native cannot run at all.
+  assert.ok(first.providers.every(({ models }) => models.length > 0));
+  const several = first.providers.filter(({ models }) => models.length > 1);
+  assert.ok(several.length > 1, 'Native offers no provider with several models');
+  for (const { id, models, defaultModel } of several) {
+    const offered = models.some((model) => model.id === table[id]);
+    assert.equal(defaultModel, offered ? table[id] : models[0].id, `Wrong default model for ${id}`);
+  }
+  record('native_default_model_of_every_provider');
   assert.ok((await mutate({ action: 'setKey', provider: 'openai', key: 'synthetic-a' })).ok);
   const previous = await catalog();
+  // The default saved in the terminal comes first, also in the other spellings that native reads.
+  const settings = path.join(root, 'settings.json');
+  const chosen = first.providers.find(({ id }) => id === 'openai').models.at(-1).id;
+  fs.writeFileSync(settings, JSON.stringify({ defaultProvider: 'OpenAI', defaultModel: `openai/${chosen}` }));
+  const withDefault = await catalog();
+  assert.equal(withDefault.defaultProvider, 'openai');
+  assert.equal(withDefault.providers.find(({ id }) => id === 'openai').defaultModel, chosen);
+  fs.rmSync(settings);
+  record('saved_default_of_the_terminal');
   assert.ok((await mutate({ action: 'setKey', provider: 'anthropic', key: 'synthetic-b' })).ok);
   assert.deepEqual(
     await request({

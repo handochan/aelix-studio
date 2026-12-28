@@ -401,6 +401,10 @@
           "providerNetwork": {
             "title": "Anbieter nicht erreichbar",
             "body": "Ein Netzwerkfehler hat die Verbindung zum Modellanbieter unterbrochen. Prüfen Sie Ihr Netzwerk oder Ihren Proxy und senden Sie die Nachricht erneut. Sie wird nicht automatisch erneut gesendet."
+          },
+          "unknown": {
+            "title": "Der Agent konnte seine Antwort nicht abschließen",
+            "body": "Der Grund ist nicht bekannt. Häufig liegt es am API-Schlüssel, am ausgewählten Modell oder an der Verbindung zum Modellanbieter. Prüfen Sie diese unter Einstellungen → Modell und senden Sie die Nachricht erneut. Sie wird nicht automatisch erneut gesendet."
           }
         }
       },

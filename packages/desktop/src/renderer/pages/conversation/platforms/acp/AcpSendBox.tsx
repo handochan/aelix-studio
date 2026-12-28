@@ -80,6 +80,7 @@ import { getHttpAelixRefusalBody } from '../../Messages/acp/aelixErrorGuidance';
 import { buildSendFailureError } from './buildSendFailureError';
 import { useAcpInitialMessage } from './useAcpInitialMessage';
 import { useAcpCompactionGuard } from './useAcpCompactionGuard';
+import { useStoppedMessage } from './useStoppedMessage';
 import type { UseAcpMessageReturn } from './useAcpMessage';
 
 function hostTurnState(view: ConversationRuntimeView): HostTurnState {
@@ -418,6 +419,22 @@ const AcpSendBox: React.FC<{
   });
   const runningInputSendable = runningInput.available && !supportsMidturnDelivery;
   const runningImagePaths = useRunningImagePaths(runningInput.images, runningInputDraftVersion);
+  const { rememberSent, markStopped, holdsSend } = useStoppedMessage({
+    conversationId: conversation_id,
+    enabled: backend === 'aelix' && standalone,
+    activeTurnId: runtimeView.activeTurnId,
+    giveBack: ({ input, files, sessions = [] }) => {
+      // What the user has prepared meanwhile stays as it is.
+      const isEmpty = !content.trim() && !uploadFile.length && !atPath.length && !selectedSessions.length;
+      if (isEmpty) {
+        // The text comes first, because a reference without its `@@` token is dropped.
+        restoreDraft(input, files);
+        if (sessions.length) setSelectedSessions(sessions);
+      }
+      Message.info(t(isEmpty ? 'acp.sendbox.stoppedReturned' : 'acp.sendbox.stoppedNotReturned'));
+      return isEmpty;
+    },
+  });
 
   // Register handler for adding text from preview panel to sendbox
   useEffect(() => {
@@ -477,6 +494,7 @@ const AcpSendBox: React.FC<{
     markSendStarted,
     markSendAccepted,
     markSendFailed,
+    rememberSent,
     beginCompactionSubmission,
     checkAndUpdateTitle,
     addOrUpdateMessage: addOrUpdateMessageRef.current,
@@ -513,6 +531,7 @@ const AcpSendBox: React.FC<{
             sessions,
           });
           markSendAccepted(result.turn_id, result.runtime, result.msg_id);
+          rememberSent(result.turn_id, { input, files, sessions });
         });
         emitter.emit('chat.history.refresh');
       } catch (error: unknown) {
@@ -612,6 +631,7 @@ Please check your local CLI tool authentication status`,
       markSendAccepted,
       markSendFailed,
       markSendStarted,
+      rememberSent,
       submitPrompt,
       resetState,
       setAiProcessing,
@@ -1014,6 +1034,8 @@ Please check your local CLI tool authentication status`,
     try {
       const result = await ipcBridge.conversation.stop.invoke({ conversation_id, turn_id: turnId });
       runtimeView.markStopAcknowledged(turnId, result.runtime);
+      // A turn that has ended by itself is no longer in the reply.
+      if (result.runtime?.turn_id === turnId) markStopped(turnId);
       finishStop('done');
     } catch {
       finishStop('failed');
@@ -1141,7 +1163,9 @@ Please check your local CLI tool authentication status`,
         active={teamRuntime?.isActive}
         onFocused={teamRuntime?.onFocus}
         disabled={sendBlocked}
-        sendDisabled={(!supportsMidturnDelivery && isBusy && !runningInputSendable) || modelSelectionRequired}
+        sendDisabled={
+          (!supportsMidturnDelivery && isBusy && !runningInputSendable) || modelSelectionRequired || holdsSend
+        }
         sendDisabledTooltip={
           sendRefusalHint ??
           (!supportsMidturnDelivery && isBusy && !runningInputSendable

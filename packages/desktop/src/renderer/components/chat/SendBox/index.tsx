@@ -233,6 +233,8 @@ function extractBtwQuestion(value: string): string | null {
 export type ComposerDraft = {
   slashCommand: boolean;
   hasQuote: boolean;
+  /** The text of the box alone. The message has the reply quote in front of it and the page fragments behind it. */
+  typed?: string;
   /** Aborts when the captured reply quote or DOM fragments change. */
   decorationSignal?: AbortSignal;
 };
@@ -1642,6 +1644,7 @@ const SendBox: React.FC<{
     onSend(finalMessage, {
       slashCommand: input.trimStart().startsWith('/'),
       hasQuote: Boolean(replyQuote),
+      typed: input,
       ...(deferDraftClear && { decorationSignal: decorations.current?.signal }),
     })
       .then((result) => {

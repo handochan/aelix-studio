@@ -1,7 +1,21 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { managementEnvironment, type OnlineAccess } from '../../flow/environment.js';
+import type { RunOptions } from '../../process.js';
 import type { TerminalTarget } from './target.js';
+
+/** How long a run's output may stay open past its end (`RunOptions.closeMs`). */
+const CLOSE_MS = 3000;
+
+/**
+ * How every process of a terminal change ends: with the change, its whole group with it, and
+ * what it leaves behind when it ends by itself is not waited for.
+ */
+export const ending = (signal: AbortSignal | undefined): Pick<RunOptions, 'signal' | 'closeMs' | 'endGroup'> => ({
+  signal,
+  closeMs: CLOSE_MS,
+  endGroup: true,
+});
 
 export type TerminalEnvironmentOptions = {
   /**

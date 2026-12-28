@@ -4,10 +4,6 @@
  * Studio's own launcher starts it, so the launch credential, the WebUI listener and the host
  * meet here as they do in the app.
  *
- * It differs from the pinned aelix.14 in one thing: its QR page sends `qr_token`, the field that the
- * host's API accepts, as the next host release does. The page of aelix.14 sends another name, so a
- * scanned code does not sign the phone in there.
- *
  * The test file must make `spawn` replaceable:
  *
  *   vi.mock('node:child_process', async (importOriginal) => {

@@ -58,7 +58,8 @@ function resolveAssistantModel(detail: AssistantDetail): string | undefined {
     return detail.defaults.model.value;
   }
 
-  if (detail.defaults.model.mode === 'auto' && detail.preferences.last_model_id) {
+  // An Aelix profile brings its own model. The last used one would override it.
+  if (detail.defaults.model.mode === 'auto' && !detail.aelix_profile && detail.preferences.last_model_id) {
     return detail.preferences.last_model_id;
   }
 

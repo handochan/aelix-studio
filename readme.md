@@ -58,6 +58,7 @@ Studio and the terminal `aelix` share your provider sign-ins and sessions.
 ## Help
 
 - [Install, update and uninstall](docs/guides/studio/install.md)
+- [Use Studio in a browser or on a phone](docs/guides/studio/webui.md)
 - [Known limitations](docs/guides/studio/limitations.md)
 - [Go back to an earlier version](docs/guides/studio/rollback.md)
 - [Report a problem](https://github.com/handochan/aelix-studio/issues)

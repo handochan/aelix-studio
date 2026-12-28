@@ -13,7 +13,9 @@
     "remove": "Supprimez les extensions depuis l’écran Extensions."
   },
   "sendbox": {
-    "placeholder": "Envoyer un message à {{backend}}..."
+    "placeholder": "Envoyer un message à {{backend}}...",
+    "stoppedReturned": "Votre message est de nouveau dans la zone de saisie. Renvoyez-le si l’agent doit le connaître.",
+    "stoppedNotReturned": "L’agent ne connaît pas le message que vous avez arrêté. Renvoyez-le si vous en avez encore besoin."
   },
   "image": {
     "download": "Télécharger",

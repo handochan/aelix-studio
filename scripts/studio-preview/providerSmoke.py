@@ -26,14 +26,22 @@ FORK_PARENT = 'SYNTHETIC_HEAD_FORK_PARENT'
 FORK_CHILD = 'SYNTHETIC_HEAD_FORK_CHILD'
 FORK_RESTART = 'SYNTHETIC_HEAD_FORK_RESTART'
 PROVIDER_REPLY = 'NATIVE_PROVIDER_FIRST_RESPONSE'
-TURN_NAMES = {FORK_PARENT: 'parent', FORK_CHILD: 'child', FORK_RESTART: 'restart', PROVIDER_REPLY: 'reply'}
+DELEGATION = 'SYNTHETIC_BUILTIN_DELEGATION'
+DELEGATED_TASK = 'SYNTHETIC_SUBAGENT_TASK'
+TEAM = 'SYNTHETIC_BUILTIN_TEAM'
+TURN_NAMES = {FORK_PARENT: 'parent', FORK_CHILD: 'child', FORK_RESTART: 'restart', DELEGATION: 'delegation',
+              TEAM: 'team', PROVIDER_REPLY: 'reply'}
+# A tool that the model must be offered with each of these prompts. Team tools come from an MCP server of the Host.
+# With delegation enabled, native 0.1.1 lost the tools of every such server while it still called them connected.
+REQUIRED_TOOLS = {DELEGATION: 'agent', TEAM: 'acp_aionui-team__team_send_message'}
 # Host log fields that say what happened to a turn. Prompts, replies and paths stay out.
 HOST_LOG_FIELDS = ('message', 'error', 'event_type', 'elapsed_ms', 'text_len', 'persisted_assistant_output', 'write_kind',
                    'lifecycle_state', 'phase', 'displayed', 'archived', 'deleting')
 # The UI flow's provider calls: fork parent, fork child, restarted child and the LAN
-# WebUI reply succeed; the first wrong key is the only rejection. The unreachable
+# WebUI reply succeed, the delegation takes three (its tool call, the subagent's own
+# turn and the answer) and the Team's leader one; the first wrong key is the only rejection. The unreachable
 # endpoint must not reach the fixture at all, so any other count is an unrelated failure.
-EXPECTED_ACCEPTED_REQUESTS = 4
+EXPECTED_ACCEPTED_REQUESTS = 8
 EXPECTED_REJECTED_REQUESTS = 1
 OFFLINE_ACCEPTED_REQUESTS = 1
 
@@ -42,11 +50,11 @@ def phase_timeout(deadline, limit):
     return min(limit, max(0, deadline - time.monotonic()))
 
 
-def provider_host_timeout(deadline, target):
-    """Allow extra Provider UI time on macOS Intel within the shared deadline."""
-    # On the Intel runner, passing UI runs took up to 225s and slower runs
-    # exhausted 240s before the full desktop and LAN flow could finish (#107).
-    return phase_timeout(deadline, 300 if target == 'darwin-x64' else 240)
+def provider_host_timeout(deadline):
+    """Bound the desktop and LAN flow within the shared deadline."""
+    # Before the flow also delegated to a subagent, passing runs took up to 225s on
+    # the Intel Mac runner (#107) and 204s on Linux, where the audit slows every process.
+    return phase_timeout(deadline, 300)
 
 
 @contextlib.contextmanager
@@ -168,12 +176,25 @@ def read_provider_report(root, file):
     return report
 
 
+def answer_turn(messages):
+    """Give the fixed reply, except that the delegation prompt gets a call of native's subagent tool."""
+    last = messages[-1] if messages else {}
+    if last.get('role') != 'user' or DELEGATION not in json.dumps(last):
+        return {'role': 'assistant', 'content': PROVIDER_REPLY}, 'stop'
+    # A bundled profile: a new user has no others.
+    arguments = json.dumps({'profile': 'explorer', 'task': DELEGATED_TASK})
+    call = {'index': 0, 'id': 'synthetic-delegation', 'type': 'function',
+            'function': {'name': 'agent', 'arguments': arguments}}
+    return {'role': 'assistant', 'tool_calls': [call]}, 'tool_calls'
+
+
 class ProviderFixture:
     def __init__(self):
         self.accepted = 0
         self.rejected = 0
         self.handlers = set()
         self.fork_contexts = {FORK_CHILD: [], FORK_RESTART: []}
+        self.offered_tools = {}
 
     def observe_fork_context(self, messages):
         if not messages:
@@ -187,6 +208,18 @@ class ProviderFixture:
     def verify_fork_context(self):
         if self.fork_contexts != {FORK_CHILD: [(FORK_PARENT,)], FORK_RESTART: [(FORK_PARENT, FORK_CHILD)]}:
             raise AssertionError('The model did not receive the displayed parent and continued child context')
+
+    def observe_tools(self, body):
+        messages = body.get('messages') or [{}]
+        for marker in REQUIRED_TOOLS:
+            if marker in json.dumps(messages[-1]):
+                self.offered_tools[marker] = sorted(tool['function']['name'] for tool in body.get('tools') or [])
+
+    def verify_tools(self):
+        for marker, tool in REQUIRED_TOOLS.items():
+            offered = self.offered_tools.get(marker)
+            if tool not in (offered or []):
+                raise AssertionError(f'The model did not get the tool {tool} in the {TURN_NAMES[marker]} turn, but {offered}')
 
     async def start(self):
         self.server = await asyncio.start_server(self.respond, '127.0.0.1', 0)
@@ -210,9 +243,11 @@ class ProviderFixture:
                 if body['model'] != 'fixture-model':
                     raise AssertionError('Wrong selected model')
                 self.observe_fork_context(body.get('messages'))
+                self.observe_tools(body)
+                answer, finish_reason = answer_turn(body.get('messages'))
                 chunks = [{'id': 'fixture', 'object': 'chat.completion.chunk', 'created': 0,
                            'model': body['model'], 'choices': [{'index': 0, 'delta': delta, 'finish_reason': finish}]}
-                          for delta, finish in (({'role': 'assistant', 'content': PROVIDER_REPLY}, None), ({}, 'stop'))]
+                          for delta, finish in ((answer, None), ({}, finish_reason))]
                 response = (''.join('data: ' + json.dumps(item) + '\n\n' for item in chunks) + 'data: [DONE]\n\n').encode()
                 writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: '
                              + str(len(response)).encode() + b'\r\n\r\n' + response)
@@ -385,7 +420,7 @@ async def main(args):
                     output, helper_runtime, binary, qualification_deadline))
             await run_provider_driver(
                 'providerHelperSmoke.mjs', env, phase_timeout(qualification_deadline, 300), 'helper-qualification')
-            host_timeout = provider_host_timeout(qualification_deadline, receipt['target'])
+            host_timeout = provider_host_timeout(qualification_deadline)
             await run_provider_driver('providerHostSmoke.mjs', dict(
                 env, PROVIDER_DRIVER_PYTHON=sys.executable, STUDIO_PROVIDER_SCENARIO='online-ui'),
                 host_timeout, 'online-provider-ui')
@@ -408,8 +443,10 @@ async def main(args):
                 raise AssertionError('Installed bundled helper payload changed')
             report = read_provider_report(sandbox, output / 'host.json')
             fixture.verify_fork_context()
+            fixture.verify_tools()
             report['checks'] += ['native_head_fork_distinct_stored_acp_bindings',
-                                 'native_head_fork_same_acp_and_native_child', 'native_head_fork_model_context']
+                                 'native_head_fork_same_acp_and_native_child', 'native_head_fork_model_context',
+                                 'model_gets_the_agent_tool_and_a_team_leader_gets_team_tools']
             scanned = scan_provider_logs(sandbox)
             report.update(status='failed' if offline_error else 'passed',
                           acceptedRequests=fixture.accepted, rejectedRequests=fixture.rejected,

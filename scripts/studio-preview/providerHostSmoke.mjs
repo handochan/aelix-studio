@@ -123,10 +123,14 @@ const parentMarker = 'SYNTHETIC_HEAD_FORK_PARENT';
 const childMarker = 'SYNTHETIC_HEAD_FORK_CHILD';
 const restartMarker = 'SYNTHETIC_HEAD_FORK_RESTART';
 const providerReply = 'NATIVE_PROVIDER_FIRST_RESPONSE';
+const delegationMarker = 'SYNTHETIC_BUILTIN_DELEGATION';
+const teamMarker = 'SYNTHETIC_BUILTIN_TEAM';
 const turnNames = {
   [parentMarker]: 'parent',
   [childMarker]: 'child',
   [restartMarker]: 'restart',
+  [delegationMarker]: 'delegation',
+  [teamMarker]: 'team',
   [providerReply]: 'reply',
 };
 let app;
@@ -259,6 +263,12 @@ async function qualifyHost() {
   await expect(native).toBeVisible({ timeout: 30000 });
   await expect(native).toContainText('auth.json', { timeout: 15000 });
   const strings = await readNativeAuthStrings(page);
+  // A new user starts with a provider that native can run and with its default model there, not with the first and
+  // often oldest one of the list.
+  const { data: fresh } = await page.evaluate(() => window.__studioNativeAuth.request({ action: 'catalog' }));
+  const shownProvider = fresh.providers.find(({ id }) => id === fresh.defaultProvider);
+  const preselected = shownProvider.models.find(({ id }) => id === shownProvider.defaultModel);
+  await expect(native.getByText(preselected.name, { exact: true })).toBeVisible();
   await native.getByText(strings.exclusive, { exact: true }).click();
   await native.getByText(strings.customEndpoint, { exact: true }).click();
   await native.getByLabel(strings.providerId, { exact: true }).fill('fixture');
@@ -366,7 +376,7 @@ async function qualifyHost() {
   assert.equal(anonymous.status, 401);
   assert.equal((await anonymous.json()).code, 'AUTH_REQUIRED');
   const capability = (await httpGet(page, parentRoute)).fork_capability;
-  assert.equal(capability?.at_turn, false);
+  assert.equal(capability?.at_turn, true, 'The pinned host and adapter must fork at an earlier reply');
   assert.equal(capability?.requires_native_head, true, 'The pinned host must guard native HEAD');
   await waitForIdle(page, parentRoute);
   const parentReply = await marker(providerReply).evaluate((node) => node.closest('[id^="message-"]')?.id);
@@ -439,6 +449,43 @@ async function qualifyHost() {
   await expect(marker(parentMarker)).toHaveCount(1);
   await expect(marker(childMarker)).toHaveCount(1);
   await waitForIdle(page, childEndpoint);
+
+  // Built-in Aelix must be able to delegate as Studio really starts it (#216). The other smokes start an agent of
+  // their own and give it the option themselves. A subagent took over 30 seconds on slow runners (#179).
+  trace('builtin_delegation');
+  await input.fill(delegationMarker);
+  await page.getByTestId('sendbox-send-btn').click();
+  await page.getByTestId('message-acp-permission-option-allow-once').click({ timeout: 30000 });
+  const readSubagentStates = async () =>
+    (await httpGet(page, `${childEndpoint}/messages?limit=100`)).items
+      .flatMap(({ content }) => content?._meta?.['aelix/subagents']?.children ?? [])
+      .map(({ state }) => state);
+  await expect.poll(readSubagentStates, { timeout: 120000 }).toEqual(['done']);
+  await expect(marker(providerReply)).toHaveCount(4, { timeout: 30000 });
+  await waitForIdle(page, childEndpoint);
+
+  // After a first chat with the agent, the Host gives a Team its MCP server. providerSmoke.py checks that the model
+  // was offered the tools of that server, and the `agent` tool in the delegation above.
+  trace('builtin_team_tools');
+  const teamFolder = path.join(sandbox, 'workspace', 'team');
+  fs.mkdirSync(teamFolder);
+  const member = (name, role) => ({ name, role, model: 'default', assistant_id: 'bare:builtin-aelix' });
+  const team = await httpPost(page, '/api/teams', {
+    name: 'Smoke team',
+    workspace: teamFolder,
+    agents: [member('Leader', 'lead'), member('Worker', 'teammate')],
+  });
+  const leader = team.assistants.find(({ role }) => role === 'lead');
+  const leaderEndpoint = `/api/conversations/${leader.conversation_id}`;
+  await page.evaluate((id) => (window.location.hash = `/team/${id}`), team.id);
+  await boundedWait(httpPost(page, `/api/teams/${team.id}/session`), 'team-session', { timeoutMs: 60000 });
+  await httpPost(page, `/api/teams/${team.id}/agents/${leader.slot_id}/messages`, { content: teamMarker });
+  await expect
+    .poll(async () => JSON.stringify((await httpGet(page, `${leaderEndpoint}/messages?limit=100`)).items), {
+      timeout: 60000,
+    })
+    .toContain(providerReply);
+  await waitForIdle(page, leaderEndpoint);
 
   await page.evaluate(() => {
     window.location.hash = '/settings/model';
@@ -681,6 +728,7 @@ async function qualifyHost() {
         headFork: { parentId, childId, beforeRestart },
         checks: [
           'fresh_store',
+          'native_default_model_preselected',
           'ui_endpoint_registration',
           'ui_key_registration',
           'wrong_key_rejected',
@@ -689,6 +737,7 @@ async function qualifyHost() {
           'first_response',
           'native_head_fork_desktop_authentication',
           'native_head_fork_ui_and_full_app_host_restart',
+          'builtin_agent_delegates_to_a_subagent',
           'explicit_cli_root',
           'aion_provider_db_separate',
           'secret_endpoint_rejected',

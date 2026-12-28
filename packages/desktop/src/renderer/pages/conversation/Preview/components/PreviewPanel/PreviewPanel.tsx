@@ -116,6 +116,9 @@ const PreviewPanel: React.FC = () => {
   const [isSplitScreenEnabled, setIsSplitScreenEnabled] = useState(false);
   const [inspectMode, setInspectMode] = useState(false);
   const [toolbarExtras, setToolbarExtras] = useState<PreviewToolbarExtras | null>(null);
+  // Counts refreshes. An HTML page is shown anew on each one: its styles, pictures and scripts
+  // may have changed even when the page itself has not.
+  const [pageRevision, setPageRevision] = useState(0);
 
   // 切换文件时把视图模式复位为预览，避免上一个文件的 source 模式串到下一个文件（如代码文件丢失语法高亮）。
   // 注意：单预览浏览模式下打开新文件会复用当前 tab 的 id，所以这里要监听实际显示的文件标识（路径 + 类型），
@@ -226,6 +229,7 @@ const PreviewPanel: React.FC = () => {
 
       if (await reloadTabContent(tabId)) {
         clearTabUpdate(tabId);
+        setPageRevision((revision) => revision + 1);
         return;
       }
       // The file could not be read. Worth saying: the user asked for this, and what is
@@ -1012,7 +1016,9 @@ const PreviewPanel: React.FC = () => {
           return (
             <div className='flex-1 overflow-hidden'>
               <HTMLRenderer
+                key={pageRevision}
                 content={content}
+                fileRef={metadata?.fileRef}
                 file_path={metadata?.file_path}
                 workspace={metadata?.workspace}
                 isDirty={activeTab?.isDirty}
@@ -1055,7 +1061,9 @@ const PreviewPanel: React.FC = () => {
                 {/* prettier-ignore */}
                 {/* eslint-disable-next-line max-len */}
                 <HTMLRenderer
+                  key={pageRevision}
                   content={content}
+                  fileRef={metadata?.fileRef}
                   file_path={metadata?.file_path}
                   workspace={metadata?.workspace}
                   isDirty={activeTab?.isDirty}
@@ -1088,7 +1096,9 @@ const PreviewPanel: React.FC = () => {
         return (
           <div className='flex-1 overflow-hidden'>
             <HTMLRenderer
+              key={pageRevision}
               content={content}
+              fileRef={metadata?.fileRef}
               file_path={metadata?.file_path}
               workspace={metadata?.workspace}
               isDirty={activeTab?.isDirty}

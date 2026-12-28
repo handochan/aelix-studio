@@ -3,8 +3,8 @@
 [한국어](rollback.ko-KR.md)
 
 Version 0.1.0-beta.1 is the first public version, so there is no earlier public version to go back to.
-If it does not work for you, [uninstall it](install.md#uninstall). Your terminal `aelix` keeps working,
-because Studio does not change it.
+If it does not work for you, [uninstall it](install.md#uninstall). Your terminal `aelix` keeps working.
+If you installed, removed or switched off extensions of it in Studio's settings, those changes stay.
 
 This page matters in two cases:
 
@@ -77,3 +77,5 @@ cp -a "${XDG_CONFIG_HOME:-$HOME/.config}/Aelix Studio" "$HOME/Aelix Studio backu
 
 What you did in Studio after the backup is only in the renamed folder. The sessions themselves are still
 in `~/.aelix`, so the terminal `aelix` can open them.
+If you added to a conversation after the copy, the agent still knows it, even where the window of the
+restored Studio does not show it.

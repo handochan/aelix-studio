@@ -186,12 +186,45 @@ async def main():
     if registry.get_error():
         raise Refused("INVALID_CONFIG")
 
+    def native_choice():
+        # What the terminal would take: the user's saved default, else native's own default model of each provider.
+        # Asked on every call, because a list kept here would go on offering models that no longer exist.
+        try:
+            from aelix_coding_agent.core.model_resolver import DEFAULT_MODEL_PER_PROVIDER as defaults
+        except ImportError:
+            defaults = {}
+        try:
+            from aelix_ai.settings import SettingsManager
+            from aelix_coding_agent.cli.runtime_bootstrap import resolve_model
+            settings = SettingsManager.create(root, root, project_trusted=False)
+            saved = resolve_model(settings.get_default_model(), settings.get_default_provider(), registry)
+        except Exception:
+            return defaults, None, None
+        return defaults, saved.provider, saved.id
+
+    def native_runs():
+        # Which models native can call at all, asked in the way its own terminal asks before it offers a provider.
+        # Its list also names APIs that it has no adapter for, and a turn there fails whatever the user signs in with.
+        try:
+            from aelix_coding_agent.cli.runtime_bootstrap import register_providers
+            from aelix_coding_agent.core import runnable_models as native
+        except ImportError:
+            return (lambda _model: True), (lambda models: bool(models))
+        register_providers()
+        apis = native.supported_apis()
+        return (lambda model: native.blocked_reason(model, apis) != native.BLOCKED_NO_ADAPTER,
+                lambda models: any(native.is_runnable(model, apis) for model in models))
+
     async def catalog():
         oauth = {p.id: p.name for p in get_oauth_providers()}
+        defaults, saved_provider, saved_model = native_choice()
+        has_adapter, can_run = native_runs()
         models = registry.get_all()
         available = {(m.provider, m.id) for m in registry.get_available()}
         ids = sorted({m.provider for m in models} | set(storage.list()) | set(oauth))
         result = []
+        # Where to start: the saved default, a sign-in that can run, any sign-in, any that can run, any at all.
+        starts = []
         def model_info(model):
             parsed = urlsplit(model.base_url)
             # Existing operator configs may have URL secrets. Never project them into diagnostics/UI.
@@ -204,11 +237,23 @@ async def main():
                         available=(model.provider, model.id) in available)
         for pid in ids:
             status = await registry.get_provider_auth_status(pid)
+            signed_in, saved = bool(status.configured or status.source), pid == saved_provider
+            listed = [m for m in models if m.provider == pid]
+            rows = [m for m in listed if has_adapter(m)]
+            if listed and not rows and not signed_in and not saved:
+                continue
+            offered = [m.id for m in rows]
+            wanted = [saved_model if saved else None, defaults.get(pid), *offered]
+            if offered:
+                rank = 0 if signed_in and saved else 1 if signed_in else 3
+                starts.append((rank + (rank > 0 and not can_run(rows)), pid))
             result.append(dict(id=pid, name=oauth.get(pid, registry.get_provider_display_name(pid)),
                                configured=status.configured, source=status.source, oauth=pid in oauth,
-                               models=[model_info(m) for m in models if m.provider == pid]))
-        return dict(root=str(root), authPath=str(auth_path), modelsPath=str(models_path),
-                    revision=revision(), providers=result, concurrentLegacyMutation=False, appliesAt="new_session")
+                               defaultModel=next((m for m in wanted if m in offered), None),
+                               models=[model_info(m) for m in rows]))
+        return dict(root=str(root), authPath=str(auth_path), modelsPath=str(models_path), revision=revision(),
+                    providers=result, defaultProvider=min(starts)[-1] if starts else None,
+                    concurrentLegacyMutation=False, appliesAt="new_session")
 
     if action == "catalog":
         return await catalog()

@@ -384,6 +384,10 @@
           "providerNetwork": {
             "title": "Sağlayıcıya ulaşılamadı",
             "body": "Bir ağ hatası model sağlayıcıyla bağlantıyı kesti. Ağınızı veya proxy ayarlarınızı kontrol edip mesajınızı yeniden gönderin. Otomatik olarak yeniden gönderilmez."
+          },
+          "unknown": {
+            "title": "Ajan yanıtını tamamlayamadı",
+            "body": "Nedeni bilinmiyor. Sorun çoğu zaman API anahtarında, seçili modelde veya model sağlayıcıyla bağlantıdadır. Ayarlar → Model bölümünden kontrol edip mesajınızı yeniden gönderin. Otomatik olarak yeniden gönderilmez."
           }
         }
       },

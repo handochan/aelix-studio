@@ -401,6 +401,10 @@
           "providerNetwork": {
             "title": "Could not reach the provider",
             "body": "A network error interrupted the connection to the model provider. Check your network or proxy, then send your message again. It is not resent automatically."
+          },
+          "unknown": {
+            "title": "The agent could not finish its answer",
+            "body": "The reason is not known. Often it is the API key, the selected model or the connection to the model provider. Check them in Settings → Model, then send your message again. It is not resent automatically."
           }
         }
       },

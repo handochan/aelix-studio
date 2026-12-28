@@ -23,6 +23,11 @@
     "tickAria": "跳转到第 {{index}} 条消息",
     "searchAria": "搜索对话内容"
   },
+  "older": {
+    "loading": "正在加载更早的消息…",
+    "agentNotRunning": "此对话还有更早的消息。智能体运行后即可加载。",
+    "failed": "未能加载更早的消息。"
+  },
   "availableCommands": "{{count}} 个可用命令",
   "availableCommands_one": "{{count}} 个可用命令",
   "availableCommands_other": "{{count}} 个可用命令",
@@ -58,6 +63,8 @@
   "export.saveSuccess": "对话已导出到：{{path}}",
   "export.saveFailed": "导出对话失败",
   "export.prepareFailed": "准备导出对话失败",
+  "export.agentNotRunning": "缺少更早的消息，因此未导出。智能体运行后即可加载这些消息。",
+  "export.incomplete": "部分消息未能加载，因此未导出。请重试。",
   "export.unavailable": "当前无法导出对话",
   "unknownMessageType": "未知消息类型：{{type}}",
   "permissionRequest": "权限请求",

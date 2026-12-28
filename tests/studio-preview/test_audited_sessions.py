@@ -228,19 +228,32 @@ class ProviderStageTests(unittest.TestCase):
                         self.assertEqual(result['status'], 'failed')
                     self.assertEqual(result['acceptedRequests'], accepted)
 
-    def test_only_darwin_x64_gets_a_larger_provider_budget(self):
-        with patch.object(self.provider.time, 'monotonic', return_value=100):
-            self.assertEqual(self.provider.provider_host_timeout(450, 'darwin-x64'), 300)
-            for target in ('darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64'):
-                with self.subTest(target=target):
-                    self.assertEqual(self.provider.provider_host_timeout(450, target), 240)
+    def test_the_model_must_be_offered_the_agent_and_team_tools(self):
+        def request(marker, *names):
+            return {'messages': [{'role': 'user', 'content': 'Earlier'}, {'role': 'user', 'content': f'{marker} please'}],
+                    'tools': [{'type': 'function', 'function': {'name': name}} for name in names]}
+
+        smoke, team_tool = self.provider, 'acp_aionui-team__team_send_message'
+        for delegation, team, problem in ((('read', 'agent'), ('read', team_tool), None),
+                                          (('read',), ('read', team_tool), 'agent in the delegation turn'),
+                                          (('read', 'agent'), ('read', 'agent'), f'{team_tool} in the team turn'),
+                                          (('read', 'agent'), None, f'{team_tool} in the team turn, but None')):
+            with self.subTest(problem=problem):
+                fixture = smoke.ProviderFixture()
+                fixture.observe_tools(request(smoke.DELEGATION, *delegation))
+                fixture.observe_tools(request('Another prompt'))
+                if team is not None:
+                    fixture.observe_tools(request(smoke.TEAM, *team))
+                if problem is None:
+                    fixture.verify_tools()
+                else:
+                    with self.assertRaisesRegex(AssertionError, problem):
+                        fixture.verify_tools()
 
     def test_provider_budget_is_capped_by_the_remaining_shared_time(self):
-        for target in ('darwin-x64', 'darwin-arm64'):
-            for elapsed, remaining in ((300, 150), (451, 0)):
-                with (self.subTest(target=target, elapsed=elapsed),
-                      patch.object(self.provider.time, 'monotonic', return_value=elapsed)):
-                    self.assertEqual(self.provider.provider_host_timeout(450, target), remaining)
+        for elapsed, budget in ((100, 300), (300, 150), (451, 0)):
+            with self.subTest(elapsed=elapsed), patch.object(self.provider.time, 'monotonic', return_value=elapsed):
+                self.assertEqual(self.provider.provider_host_timeout(450), budget)
 
     def test_sandbox_cleanup_keeps_timeout_primary(self):
         with patch.object(self.provider.tempfile, 'TemporaryDirectory') as temporary:

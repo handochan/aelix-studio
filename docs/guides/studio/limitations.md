@@ -18,29 +18,91 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 ## Working with the terminal `aelix`
 
 - **Only one program can write to a session at a time.** While the terminal has a session open,
-  Studio shows it read-only. Close the session in the terminal, then choose **Check again**. Reopen
-  the conversation in Studio to see what was added in the terminal.
+  Studio shows it read-only. Close the session in the terminal, then choose **Check again**. What you
+  added in the terminal then appears in the conversation.
 - **On Intel Macs and on Windows, Studio only says that a session is "In use elsewhere".** It cannot
-  tell whether the terminal or another Studio window has it.
+  tell whether the terminal or another Studio window has it. The same is true on Linux if your group
+  can write to the folders you create, which is the default on Ubuntu (umask 0002).
 - When Studio has the session, the terminal may say that it is open in another terminal.
-- Do not change your sign-ins in Studio and in the terminal at the same time. One change can
-  overwrite the other.
+- Do not change your sign-ins in Studio and in the terminal at the same moment. Studio usually refuses
+  its own change then. Try it again.
 - `!command` and `!!command`, which run a shell command in the terminal `aelix`, do nothing special in
   Studio. They go to the agent as a normal message.
-- Studio contains its own Aelix 0.1.1. We tested sharing sessions with that version of the terminal
-  `aelix`, and not with newer ones.
+- Studio contains its own Aelix 0.1.1. We tested sharing sessions with the terminal `aelix` 0.1.1 and
+  0.1.3. If you archive a session in the terminal, Studio cannot open it until you restore it there.
+
+## Conversations and agents
+
+- **A very long session opens with its newest part only**, about 1,000 messages. Scroll up to load older
+  ones. The agent has to run for that, so it does not work while the terminal has the session.
+- **Text that you send while the agent works is shown above the message box, not in the conversation.** The
+  agent gets it right away. To see it in its place, open the conversation again after the agent has
+  finished. If you stop the agent before it has read the text, the text is not kept. Copy it from above
+  the message box and send it again.
+- An image that you sent while the agent was working is shown only while the agent of that conversation
+  runs. Otherwise you see its dimensions and file size.
+- **If you stop an answer before it is finished, the agent forgets your message, unless it has already used
+  a tool.** Studio puts the message back into the message box if the box is empty. Send it again if you
+  still need it. Studio does not do this in a Team, or if you quit the app or reload the window during
+  the answer.
+- An HTML file that you open from the file list shows its own styles, pictures and scripts. Links to other
+  pages, video, sound, and files that a script loads while it runs do not work there. Links, video and
+  sound work if you open the page in your browser: **Show in folder** in the file menu leads you to it.
+  Files that a script loads need a web server.
+- **An approval request waits five minutes.** Without an answer it is refused, and the agent goes on
+  without that tool. If the conversation or the Team is not open, Studio marks it in the list within
+  about ten seconds. You get a notification only while you use another app. In a browser, you also have
+  to connect over HTTPS or on the same computer, and allow notifications. A phone gets no notifications.
+- **Delegated agents keep working when you open another conversation.** They end when you quit Studio or
+  reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
+- **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
+  member, and it goes on. The tool does not run any more, even if you allow it then.
+- **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** This means
+  the MCP servers that you choose for a conversation. Studio remembers your choice, so check it when you
+  start the next one. In a Team, the leader gives work to the members instead.
+- Aelix can delegate in every other new conversation. That includes a terminal session that you open in
+  Studio for the first time, even if delegation is off in the terminal. What delegated agents do adds to
+  your model costs. To switch delegation off for a conversation, clear `agent` under **Tools** in the
+  message box and save.
+- A profile with `agent` in its `tools:` list does not work in a Team or in a conversation with an MCP
+  server. The conversation does not start.
+- An assistant made from an Aelix profile with a `tools:` list has only those tools. In a Team it can do
+  its own work, but it cannot message members, create them or use the task list. If you want that, make
+  a separate profile for Teams and add the Team tools to its list: `acp_aionui-team__team_send_message`,
+  `acp_aionui-team__team_read_messages`, `acp_aionui-team__team_list_assistants`,
+  `acp_aionui-team__team_members`, `acp_aionui-team__team_task_list`, `acp_aionui-team__team_task_create`
+  and `acp_aionui-team__team_task_update`. Only the leader can create members: add
+  `acp_aionui-team__team_spawn_agent` to the leader's profile and to no other. A member whose profile
+  names it does not start. A profile that names Team tools does not work outside a Team. A profile without
+  a `tools:` list keeps all Team tools.
+
+## Model providers
+
+- **Amazon Bedrock, Azure OpenAI and Mistral are not available yet.** Cloudflare and Google Vertex AI are
+  listed, but they need extra settings that Studio cannot enter.
 
 ## Extensions
 
-- **Aelix Analytics is not included.** It is a separate extension.
-- A change takes effect in the next new conversation.
+- **Aelix Analytics is not included.** Install it under **Settings → Agent Extensions**. We tested the
+  wheel file of version 0.32.1 on a Mac with Apple silicon: creating a project, importing data, queries,
+  runs and reports work in a conversation, and reports open from the file list. Your computer also needs
+  [uv](https://docs.astral.sh/uv/), which downloads the analysis packages for your first project. The
+  `/analytics` panel does not open in Studio. Type `/analytics help` for the commands that work.
+- A change in Settings takes effect in the next new conversation. In a conversation that is already
+  open, choose **Reconnect agent**.
+- You can also turn an extension on or off for one conversation, in its **Extensions** panel. If you
+  leave the conversation while Studio applies that, it does not tell you how it ended. Open the panel
+  again to see the current setting.
 - Studio refuses an extension that needs another version of a library that Studio contains, and one
   that runs code whenever Python starts.
 - A file must be a Python wheel (`.whl`).
 - **Private Git repositories:** turn on **Private Git** in **Install settings** first. Studio then uses the
-  SSH keys and Git credential helpers that you already have. It cannot ask you for a password.
+  SSH keys and Git credential helpers that you already have. It cannot ask you for a password. An
+  extension that itself needs something from another private Git repository is refused.
 - On Windows you cannot install an extension from Git (#190).
 - You can undo one change, not several.
+- **Extensions of your terminal `aelix`:** Studio can change them only if that `aelix` has its own virtual
+  environment, for example from `uv tool install`. It cannot undo these changes.
 - After you update Studio, extensions that you installed by name or from Git may have to be
   downloaded again.
 - If your company network replaces certificates, an online install can fail, because you cannot
@@ -52,6 +114,7 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - Use it on your own network or VPN only. Do not open it to the internet.
 - If you also use AionUi on the same device, use a separate browser profile for each. Both can receive
   the same sign-in cookies.
+- Aelix Analytics reports are not complete in a browser. Open them in the desktop app.
 - The browser-only package does not contain the Aelix agent. To reset its password you have to stop it
   first.
 
@@ -66,35 +129,6 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 Studio is based on [AionUi](https://github.com/iOfficeAI/AionUi) and keeps many of its functions, such
 as scheduled tasks, chat channels and other agents. We have not tested all of them again for this Beta.
 Some help links still open AionUi pages.
-
-<!-- PENDING:start. Written on 2026-12-27. Each line names the work it depends on. That work counts only when it is in the release: merged, and with the host and adapter versions it needs. First list: delete a line when its work is in, or move it into a section above if the limit stays. Second list: move a line into a section above when its work is in, or delete it if the work is not. Then delete this block. -->
-
-## Pending: goes away when the named work is merged
-
-- You see what a delegated agent is doing, but you cannot answer its questions or stop it alone (#93).
-- Studio lists the extensions of your terminal `aelix` but cannot change them (#165).
-- You can branch a conversation only from its latest message (#6).
-- Sessions that you started in the terminal do not appear in Studio (#6).
-- A very long session does not open. In our test, one with 48,000 messages failed (#6).
-- Images that you sent while the agent was working are not shown after a reload (#105).
-- You turn an extension on or off for all new conversations, not for one (handochan/aelix-acp#80).
-- Set your own password before you open Studio to your network (#26).
-- In the terminal's `/resume` list, conversations from Studio have a title that starts with
-  `[Assistant Rules]` (#182).
-- In some of our automated tests, the second answer did not appear after a restart or a branch (#177).
-- Once, a delegated task still showed as running after the agent had restarted (#179).
-- We have not tested Aelix Analytics inside Studio (#10).
-
-## Pending: applies when the named work is merged
-
-- Studio refuses an extension that itself needs something from another private Git repository (#173).
-- An assistant made from an Aelix profile with a `tools:` list has only those tools. In a Team it can do
-  its own work, but it cannot message members, create them or use the task list (#146). If you want that,
-  make a separate profile for Teams and add the Team tools to its list, for example
-  `aionui-team__team_send_message` and `aionui-team__team_spawn_agent`. A profile that names Team tools
-  does not work outside a Team.
-
-<!-- PENDING:end -->
 
 ## Tell us
 

@@ -327,6 +327,18 @@ describe('S3 question rows', () => {
     expect(ids()).toEqual(['p-1', 'p-2']);
   });
 
+  it('does not bring back an answered question when the history is loaded again', async () => {
+    const host = createChatHost();
+    await openChat(host);
+    await ask(host, 'p-1');
+    await ask(host, 'p-2');
+    await remove(host, 'p-1');
+    const ids = () => cards().map((element) => element.getAttribute('data-question-id'));
+    expect(ids()).toEqual(['p-1', 'p-2']);
+    act(() => updateList([parent()]));
+    expect(ids()).toEqual(['p-2']);
+  });
+
   it('leaves the ordinary permission card and its answer as they are', async () => {
     const ordinary = {
       id: 'message-7',

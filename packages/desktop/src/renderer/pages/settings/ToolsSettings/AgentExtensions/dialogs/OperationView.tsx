@@ -133,7 +133,7 @@ const OperationView: React.FC<Props> = ({ operation, followUps, onCancel, onClos
         )}
         {finished && terminal && <TerminalResult operation={operation} />}
         {/* What is left in a terminal environment has to be repaired by hand: its reasons are always shown. */}
-        {operation.phase === 'failed' && operation.detail && (terminal || detailNamesPackage(operation.code)) && (
+        {operation.detail && (terminal || detailNamesPackage(operation.code)) && (
           <Folded
             name='detail'
             header={t('settings.agentExtensions.runtime.details')}

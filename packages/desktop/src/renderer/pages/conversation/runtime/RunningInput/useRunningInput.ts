@@ -23,6 +23,7 @@ import {
 } from '@/renderer/services/runtime/RunningInput';
 import { createRequestId } from '@/renderer/services/runtime/RunningInput/transport';
 import { decideSend, type HostTurnState, type StopState } from '@/renderer/services/runtime/RunningInput/decideSend';
+import { chatFileRefPath } from '@/common/types/chatFile';
 import type { ComposerDraft } from '@/renderer/components/chat/SendBox';
 import { emitter } from '@/renderer/utils/emitter';
 import {
@@ -464,7 +465,12 @@ export function useRunningInput({
           }
           prepared = { text: resolved.format(), hasImage: resolved.hasImage };
         }
-        const result = await relay.send(chosen, target, prepared.text, { requestId, hostTurnId: initial.hostTurnId });
+        const fileNames = references.files.map((file) => chatFileRefPath(file).split(/[\\/]/).at(-1));
+        const result = await relay.send(chosen, target, prepared.text, {
+          requestId,
+          hostTurnId: initial.hostTurnId,
+          text: draft.typed?.trim() || fileNames.join(', ') || message.trim(),
+        });
         if (result.status === 'skipped') {
           if (result.reason === 'invalid-text') Message.warning(t('acp.runningInput.invalidText'));
           else if (result.reason === 'too-large') Message.warning(t('acp.runningInput.inputTooLarge'));

@@ -1,0 +1,23 @@
+@property --running-input-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* The app shows scrollbars on hover only. So the lower edge fades as long as more notices follow (see FADE_PX). */
+.list {
+  mask-image: linear-gradient(to top, transparent, black var(--running-input-fade));
+  animation: more linear;
+  animation-timeline: scroll(self);
+}
+
+@keyframes more {
+  0%,
+  90% {
+    --running-input-fade: 20px;
+  }
+
+  100% {
+    --running-input-fade: 0px;
+  }
+}

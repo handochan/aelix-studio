@@ -700,11 +700,13 @@
         },
         "runs": {
           "install": "Bu, terminal CLI'sini (aelix) ve kurulum aracını (pip veya uv) çalıştırır. Araç paketi ve gerekenleri kurar; kaynak paketi ise derleme kodunu da çalıştırır.",
+          "checkout": "Studio depoyu Git ile alır ve paketi bu ortamın kurulum aracıyla (pip veya uv) derler; bu sırada paketin derleme kodu çalışır. Ardından terminal CLI'sini (aelix) çalıştırır; onun kurulum aracı da derlenen paketi ve gerekenleri kurar.",
           "remove": "Bu, paketi kaldırmak için terminal CLI'sini (aelix) ve kurulum aracını (pip veya uv) çalıştırır. Onunla kurulan bağımlılıklar kalır.",
           "change": "Bu, değişikliği uygulamak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır.",
           "state": "Bu, durumu okumak için terminal CLI'sini (aelix) ve içine kurulu uzantıları çalıştırır. Terminalinizde aelix'i başlattığınızdaki gibi bu uzantıların kodu çalışır. Yalnızca bu ekranı açmak hiçbir şey çalıştırmaz.",
           "release": "Buradaki dosyaları hâlâ değiştiriyor olabilir. Şimdi kilidi açıp başka bir değişiklik yaparsanız ikisi karışabilir ve bu aelix çalışmaz hâle gelebilir. Studio süreci sonlandırmaz."
         },
+        "privateGit": "Özel Git açık: depoyu almak için Git, SSH ajanınızı, anahtarlarınızı ve Git kimlik bilgisi yardımcılarını kullanabilir. Derleme ve kurulum bunları almaz.",
         "shared": "Ayar ortaktır: yalnızca bu aelix'te değil, aynı ayarları kullanan tüm terminal aelix'lerinde bir sonraki başlangıçtan itibaren geçerli olur.",
         "alsoInstalls": "Tüm terminal aelix'leri kurulu uzantıların ortak bir kaydını kullanır. uv tool ile kurulan şunlar da bir sonraki başlangıçta bu uzantıyı kurabilir: {{locations}}",
         "package": "aelix, {{package}} paketinin tamamını kaldırır.",
@@ -731,6 +733,7 @@
         "added": "eklendi ({{version}})",
         "removed": "kaldırıldı ({{version}})",
         "changed": "{{before}} → {{after}}",
+        "commit": "Derlenen commit: {{commit}}",
         "noRollback": "Bu değişiklikler kalır: Studio terminaldeki aelix'teki değişiklikleri geri almaz.",
         "cancelled": "Durduruldu. Kurulum aracının zaten değiştirdikleri kalır; aşağıdaki listeye bakın.",
         "unverified": {
@@ -840,9 +843,7 @@
       "SELECTION_NOT_CONFIRMED": "Değişiklik gönderildi ancak doğrulanamadı. Kaydedilmiş olabilir: durumu yeniden görün.",
       "TERMINAL_STILL_RUNNING": "Önceki bir kurulum veya kaldırmanın bu ortamda başlattığı bir şey hâlâ çalışıyor. Bitmesini bekleyin ya da listeden ortamın kilidini açın.",
       "TERMINAL_LOCK_CHANGED": "Siz yanıtlarken bu ortamda başka bir şey başladı, bu yüzden kilitli kalıyor. Şu anda çalışanlar listede görünür.",
-      "TERMINAL_PACKAGE_CHANGED": "Bu paket, liste okunduktan sonra değişti: artık size gösterilenlerden farklı uzantılar içeriyor. Hiçbir şey kaldırılmadı. Listeyi kontrol edip yeniden deneyin.",
-      "TERMINAL_GIT_SUBDIRECTORY": "Bir Git alt dizini henüz terminaldeki aelix'e kurulamaz. Depoyu alt dizin olmadan ya da bir wheel kurun.",
-      "TERMINAL_PRIVATE_GIT": "Özel Git açıkken terminaldeki aelix'e henüz Git'ten bir şey kurulamaz. Herkese açık bir depo kurmak için kurulum ayarlarından kapatın ya da bir wheel kurun."
+      "TERMINAL_PACKAGE_CHANGED": "Bu paket, liste okunduktan sonra değişti: artık size gösterilenlerden farklı uzantılar içeriyor. Hiçbir şey kaldırılmadı. Listeyi kontrol edip yeniden deneyin."
     }
   },
   "modelDescription": "Tüm asistanlarda kullanmak için LLM sağlayıcılarını ve API anahtarlarını yapılandırın. Özel modelleri yalnızca Aion CLI destekler; diğer aracılar kendi yerleşik modellerini kullanır.",
@@ -1997,6 +1998,9 @@
       "model": "Model",
       "tools": "Araçlar",
       "skills": "Beceriler",
+      "delegatesTo": "Görev devredebileceği profiller",
+      "allProfiles": "Açık olan tüm profiller",
+      "withoutTeamTools": "{{profile}} profili araçlarını sınırladığı için asistan bir Team içinde üyelere mesaj gönderemez veya üye ekleyemez. Gerekirse Team için ayrı bir profil kullanın.",
       "approvalMode": "Devredilen onay",
       "promptMode": "İstem modu",
       "prompt": "İstem",
@@ -2029,6 +2033,33 @@
       "savedValueDiffers": "kaydedilen değer seçiminizden farklı",
       "nativeMismatch": "Aelix bir fark bildirdi",
       "other": "{{reason}}"
+    },
+    "assistantProfile": {
+      "label": "Profil",
+      "none": "Profil yok",
+      "hint": "Yeni sohbetler bu profille başlar. Ayarları profil dosyasında kalır; dosyayı Aelix CLI ile düzenlersiniz.",
+      "badge": "Profil · {{profile}}",
+      "assistantName": "Aelix · {{profile}}",
+      "fromProfile": "Profil veya Aelix varsayılanı",
+      "create": "Asistan oluştur",
+      "createNamed": "{{profile}} profilinden asistan oluştur",
+      "createFailed": "Asistan oluşturulamadı. Listeyi yeniden yükleyip tekrar deneyin.",
+      "open": "Asistanı aç",
+      "openNamed": "{{profile}} profilinin asistanını aç",
+      "changed": "{{profile}} profili bu asistan için seçildikten sonra değişti. Yeni sürümü inceleyip kullanmayı seçtiğinizde yeni sohbetler başlatılabilir.",
+      "updated": "Bir Studio güncellemesi {{profile}} profilini değiştirdi. Yeni sürümü inceleyip kullanmayı seçtiğinizde yeni sohbetler başlatılabilir.",
+      "missing": "Aelix, {{profile}} profilini bulamıyor. Yeniden adlandırılmış veya silinmiş ya da dosyasında hata var. Profili geri yükleyin veya bu asistan için başka bir profil seçin.",
+      "unknown": "Profil listesi okunamadığı için {{profile}} profilinin değişip değişmediği bilinmiyor. Aelix bunu sohbet başlarken denetler.",
+      "listFailed": "Profil listesi okunamadığı için şu anda profil seçilemiyor.",
+      "extensions": "{{profile}} profili kendi uzantılarını yüklediği için bu profille sohbet başlatılamaz. Uzantıları profilden kaldırın veya başka bir profil seçin.",
+      "teamOnly": "{{profile}} profili Team araçlarını belirttiği için Team dışında bu profille sohbet başlatılamaz. Onu yalnızca Team içinde, diğer sohbetlerde ise ayrı bir profil kullanın.",
+      "unusable": "Aelix, {{profile}} profilini sohbette kullanamıyor. Profil bilinmeyen bir araç belirtiyor veya kendi uzantılarını yüklüyor olabilir. Profili kontrol edin veya bu asistan için başka bir profil seçin.",
+      "shadowed": "Bu projede {{profile}} adında ayrı bir profil var, bu yüzden Aelix bu asistanın profilini kullanmıyor. Projedeki profilin adını değiştirin veya sohbeti başka bir klasörde başlatın. Profili az önce geri yüklediyseniz yeniden denetleyin.",
+      "outdated": "Bu sohbet, asistanın profili değiştirilmeden önce oluşturuldu. Asistanın şimdiki profilini kullanmak için yeni bir sohbet başlatın.",
+      "useNew": "Yeni sürümü kullan",
+      "saveToUse": "Yeni sohbetlerin bu sürümle başlaması için asistanı kaydedin.",
+      "showSettings": "Ayarlarını göster",
+      "hideSettings": "Ayarlarını gizle"
     }
   }
 }

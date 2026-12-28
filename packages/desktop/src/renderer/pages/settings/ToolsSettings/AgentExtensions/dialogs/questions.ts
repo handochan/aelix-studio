@@ -51,6 +51,8 @@ export type TerminalAsk = {
    * them, and such an aelix installs what is recorded and missing when it starts in a terminal.
    */
   others?: string[];
+  /** Installing from Git what Studio checks out and builds itself: whether that Git gets the user's access. */
+  checkout?: { privateGit: boolean };
   /** Removing: the package aelix removes, and the other extensions in it, which go too. */
   removes?: { package: string; others: string[] };
   /** Unlocking: what still runs there. */

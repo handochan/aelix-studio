@@ -407,6 +407,10 @@
           "providerNetwork": {
             "title": "Não foi possível acessar o provedor",
             "body": "Um erro de rede interrompeu a conexão com o provedor de modelo. Verifique sua rede ou proxy e envie a mensagem novamente. Ela não é reenviada automaticamente."
+          },
+          "unknown": {
+            "title": "O agente não conseguiu terminar a resposta",
+            "body": "O motivo não é conhecido. Muitas vezes é a chave de API, o modelo escolhido ou a conexão com o provedor de modelo. Verifique-os em Configurações → Modelo e envie a mensagem novamente. Ela não é reenviada automaticamente."
           }
         }
       },

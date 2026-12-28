@@ -99,6 +99,7 @@ const RunningImageReceiptNotice: React.FC<RunningImageReceiptNoticeProps> = ({
       data-testid='running-input-notice'
       data-kind={receipt.status}
       data-images='true'
+      data-news={[receipt.requestId, receipt.status, phase !== 'active' && phase !== 'ended' && 'stopped'].join()}
     >
       <StatusIcon status={receipt.status} />
       <div className='flex-1 min-w-0 flex flex-col gap-4px'>

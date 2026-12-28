@@ -27,14 +27,20 @@ export type RunningInputRejectReason =
   | 'session-changed'
   | 'failed';
 
+/** An input as the user typed it. */
+export type RunningInputText = { requestId: string; text: string };
+
 /**
  * One row of the composer notice. Queued inputs are grouped by the turn that accepted
  * them and never carry a count or a consumption claim. Other states stay per request.
+ * `texts` are in the order they were sent. A rejected input has none, because the
+ * composer still holds it.
  */
-export type RunningInputNotice =
-  | { kind: 'queued'; key: string; requestIds: string[]; modes: RunningInputMode[]; phase: RunningInputTurnPhase }
-  | { kind: 'pending' | 'unknown'; key: string; requestIds: string[]; mode: RunningInputMode }
-  | { kind: 'rejected'; key: string; requestIds: string[]; mode: RunningInputMode; reason: RunningInputRejectReason };
+export type RunningInputNotice = { key: string; requestIds: string[]; texts: RunningInputText[] } & (
+  | { kind: 'queued'; modes: RunningInputMode[]; phase: RunningInputTurnPhase }
+  | { kind: 'pending' | 'unknown'; mode: RunningInputMode }
+  | { kind: 'rejected'; mode: RunningInputMode; reason: RunningInputRejectReason }
+);
 
 /** Identify a turn on its binding. A new binding never continues an old turn. */
 export const turnKey = (bindingId: string, turnId: string): string => JSON.stringify([bindingId, turnId]);
@@ -108,12 +114,14 @@ export function buildRunningInputNotices(
   for (const receipt of receipts) {
     const { requestId, mode } = receipt;
     if (receipt.pixels) continue;
+    const texts = receipt.text ? [{ requestId, text: receipt.text }] : [];
     if (receipt.status === 'queued') {
       const phase = phaseOf(receipt, channel, stopPhases);
       const key = turnKey(receipt.bindingId, receipt.turnId) + ':' + phase;
       const group = turns.get(key);
       if (group) {
         group.requestIds.push(requestId);
+        group.texts.push(...texts);
         if (!group.modes.includes(mode)) group.modes.push(mode);
         continue;
       }
@@ -121,15 +129,17 @@ export function buildRunningInputNotices(
         kind: 'queued' as const,
         key: 'turn:' + key,
         requestIds: [requestId],
+        texts,
         modes: [mode],
         phase,
       };
       turns.set(key, notice);
       notices.push(notice);
     } else if (receipt.status === 'rejected') {
-      notices.push({ kind: 'rejected', key: requestId, requestIds: [requestId], mode, reason: rejectReason(receipt) });
+      const reason = rejectReason(receipt);
+      notices.push({ kind: 'rejected', key: requestId, requestIds: [requestId], texts: [], mode, reason });
     } else if (receipt.status === 'pending' || receipt.status === 'unknown') {
-      notices.push({ kind: receipt.status, key: requestId, requestIds: [requestId], mode });
+      notices.push({ kind: receipt.status, key: requestId, requestIds: [requestId], texts, mode });
     }
   }
   return notices;

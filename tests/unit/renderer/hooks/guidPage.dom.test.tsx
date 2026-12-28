@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LayoutContext } from '@/renderer/hooks/context/LayoutContext';
 
 const {
@@ -346,6 +346,58 @@ describe('GuidPage', () => {
         deletable: false,
       },
     ];
+  });
+
+  describe('with an assistant that follows an Aelix profile', () => {
+    const P = 'settings.aelixNative.assistantProfile';
+    const ref = { name: 'reviewer', scope: 'user', revision: `sha256:${'1'.repeat(64)}` };
+    const listed = (revision: string) => [{ ref: { ...ref, revision }, description: '' }];
+    const { selectedAssistantId, selectedAssistant } = agentSelectionMock;
+
+    const openWithProfiles = (profiles: unknown) => {
+      swrMock.useSWRMock.mockImplementation((key: string | null) => ({
+        data: key === 'studio.aelixProfiles' ? profiles : null,
+      }));
+      agentSelectionMock.selectedAssistantId = 'assistant-reviewer';
+      agentSelectionMock.selectedAssistant = Object.assign({}, selectedAssistant, {
+        id: 'assistant-reviewer',
+        source: 'user',
+        agent_id: 'builtin-aelix',
+        aelix_profile: ref,
+      });
+      render(<GuidPage />);
+    };
+
+    afterEach(() => {
+      Object.assign(agentSelectionMock, { selectedAssistantId, selectedAssistant });
+      swrMock.useSWRMock.mockReset();
+    });
+
+    it.each([
+      ['changed', listed(`sha256:${'2'.repeat(64)}`)],
+      ['missing', []],
+    ])('holds Send, says that the profile is %s and leads to the assistant', (state, profiles) => {
+      openWithProfiles(profiles);
+      const reason = `${P}.${state}`;
+      expect(screen.getByTestId('guid-assistant-profile-notice')).toHaveTextContent(reason);
+      expect(capturedGuidSendDeps.at(-1)).toMatchObject({ profileHint: reason });
+      expect(capturedGuidActionRowProps.at(-1)).toMatchObject({ sendDisabledHint: reason });
+
+      fireEvent.click(screen.getByTestId('guid-open-assistant'));
+      expect(navigateMock).toHaveBeenCalledWith('/assistants', {
+        state: { openAssistantEditor: true, openAssistantId: 'assistant-reviewer' },
+      });
+    });
+
+    it.each([
+      ['is unchanged', listed(ref.revision)],
+      ['cannot be compared, which the runtime then does', null],
+    ])('starts builtin Aelix with the model of the profile while it %s', (_case, profiles) => {
+      openWithProfiles(profiles);
+      expect(screen.queryByTestId('guid-assistant-profile-notice')).not.toBeInTheDocument();
+      expect(capturedGuidSendDeps.at(-1)).toMatchObject({ profileHint: undefined, selectedBuiltinAelix: true });
+      expect(capturedGuidActionRowProps.at(-1)).toMatchObject({ unpickedModelLabel: `${P}.fromProfile` });
+    });
   });
 
   it('keeps the existing replace contract for ordinary Guid prefills', () => {

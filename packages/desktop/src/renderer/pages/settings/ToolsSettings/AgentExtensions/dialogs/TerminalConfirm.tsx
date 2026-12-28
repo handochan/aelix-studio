@@ -17,10 +17,11 @@ type Props = { question?: TerminalQuestion };
  * (Studio #165; ADR A8: consent at every press). It says what is done where and what runs for
  * it. Turning an extension off or on, and reading the state, run that CLI with the extensions
  * installed in it (2026-12-27 user decision): the text says so plainly, and that the setting is
- * one for every terminal `aelix`; an install names the other environments it may reach. A removal
- * names the package and what else goes with it. Studio can neither check nor undo a change there;
- * reading the state changes nothing. Unlocking an environment names what still runs there and what
- * can go wrong.
+ * one for every terminal `aelix`; an install names the other environments it may reach, and for a
+ * repository Studio checks out itself it says that Studio's Git and a build run first, and what
+ * that Git may use of the user's. A removal names the package and what else goes with it. Studio
+ * can neither check nor undo a change there; reading the state changes nothing. Unlocking an
+ * environment names what still runs there and what can go wrong.
  */
 const TerminalConfirm: React.FC<Props> = ({ question }) => {
   const { t } = useTranslation();
@@ -85,9 +86,18 @@ const TerminalConfirm: React.FC<Props> = ({ question }) => {
         )}
         <Alert
           type='warning'
-          content={t(`settings.agentExtensions.terminal.confirm.runs.${switches ? 'change' : kind}`)}
+          content={t(
+            `settings.agentExtensions.terminal.confirm.runs.${switches ? 'change' : change?.checkout ? 'checkout' : kind}`
+          )}
           data-testid='terminal-confirm-runs'
         />
+        {change?.checkout?.privateGit && (
+          <Alert
+            type='warning'
+            content={t('settings.agentExtensions.terminal.confirm.privateGit')}
+            data-testid='terminal-confirm-private-git'
+          />
+        )}
         {kind !== 'state' && kind !== 'release' && (
           <span className='text-12px text-t-secondary'>{t('settings.agentExtensions.terminal.confirm.noUndo')}</span>
         )}
