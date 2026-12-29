@@ -20,7 +20,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 
 - **Only one program can write to a session at a time.** While the terminal has a session open,
   Studio shows it read-only. Close the session in the terminal, then choose **Check again**. What you
-  added in the terminal then appears in the conversation.
+  added in the terminal then appears in the conversation. A Team is an exception: what you add to one of
+  its sessions in the terminal does not appear in the Team.
 - **On Intel Macs and on Windows, Studio only says that a session is "In use elsewhere".** It cannot
   tell whether the terminal or another Studio window has it. The same is true on Linux if your group
   can write to the folders you create, which is the default on Ubuntu (umask 0002).
@@ -45,8 +46,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **If you stop an answer before it is finished, the agent forgets your message, unless it has already used
   a tool.** Studio puts the message back into the message box if the box is empty. Send it again if you
   still need it. Studio does not do this in a Team, or if you quit the app or reload the window during
-  the answer. If you quit the app before an answer is finished, your message can also be gone from the
-  conversation after the next start. It stays in a Team, or if the agent has already used a tool.
+  the answer. If you quit the app before an answer is finished, your message is also gone from the
+  conversation after the next start. It stays if the agent has already used a tool, and in a Team. But a
+  Team does not go on with it, so send it again.
 - An HTML file that you open from the file list shows its own styles, pictures and scripts. Links to other
   pages, video, sound, and files that a script loads while it runs do not work there. Links, video and
   sound work if you open the page in your browser: **Show in folder** in the file menu leads you to it.
@@ -71,6 +73,14 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   scheduled task and a channel such as Telegram use the model that you last used with it. So first have one
   conversation in the app with that same assistant. An assistant with an Aelix profile (explained below)
   needs a `model:` line in the profile instead.
+- **Scheduled tasks and chat services ask before they run a command.** Studio marks the conversation that
+  waits in the list. Answer there. Without an answer the command does not run, and a task starts again at
+  its next time. To let an assistant run commands without asking, open it in the settings, choose
+  **Use fixed value** under **Permission**, and pick **YOLO**. All this is about Aelix, Aion CLI and
+  assistants on them. Other agents follow their own rules.
+- **A scheduled task runs only while Studio is running and the computer is awake.** If Studio was closed at
+  that time, the task runs once at the next start, even if it missed several times. If the computer was
+  asleep, Studio skips that run.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
   member, and it goes on. The tool does not run any more, even if you allow it then.
 - **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** An MCP
