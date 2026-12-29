@@ -15,6 +15,7 @@ const bridge = await vi.hoisted(async () => (await import('../_helpers/recordedB
 vi.mock('@/common', () => ({ ipcBridge: bridge.at('') }));
 
 import { useAcpConfigOptions, type AcpConfigOptionsPort } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import { TeamPermissionProvider, useTeamPermission } from '@/renderer/pages/team/hooks/TeamPermissionContext';
 import {
   onConversationRuntimeReady,
   resetEnsureConversationRuntimeStateForTests,
@@ -66,6 +67,77 @@ const show = (state: 'visible' | 'hidden') =>
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
     document.dispatchEvent(new Event('visibilitychange'));
   });
+
+/** The box of a member. The button stands for the leader's box, which has just switched the permission. */
+const TeamBoxes: React.FC = () => {
+  const team = useTeamPermission()!;
+  return (
+    <>
+      <p data-testid='leader' onClick={() => void team.propagateMode('yolo').catch(() => {})} />
+      <Pill port={team.configOptionsPort} />
+    </>
+  );
+};
+
+describe('a permission that the leader of a Team switches', () => {
+  const READ = 'team.getConfigOptions';
+  const SWITCH = 'team.setSessionMode';
+
+  beforeEach(() => {
+    bridge.reset();
+    mode = 'default';
+    chat = `member-${++count}`;
+    bridge.replies.set(READ, () => ({ config_options: options() }));
+  });
+  afterEach(cleanup);
+
+  const openTeam = async () => {
+    render(
+      <TeamPermissionProvider
+        team_id='team'
+        isLeaderAgent
+        leaderConversationId='leader'
+        allConversationIds={['leader', chat]}
+        runtimeStartingConversationIds={new Set()}
+      >
+        <TeamBoxes />
+      </TeamPermissionProvider>
+    );
+    await settle();
+  };
+
+  it.each<[string, () => unknown]>([
+    ['at once', () => void (mode = 'yolo')],
+    [
+      'also when the switch failed for another member',
+      () => {
+        mode = 'yolo';
+        throw new Error('incomplete');
+      },
+    ],
+  ])('is shown in the box of a member, %s', async (_when, answer) => {
+    bridge.replies.set(SWITCH, answer);
+    await openTeam();
+    expect(pill()).toBe('default');
+    const before = bridge.asked(READ).length;
+    fireEvent.click(screen.getByTestId('leader'));
+    await settle();
+    expect(pill()).toBe('yolo');
+    // The box of the leader knows it already.
+    expect(bridge.asked(READ).slice(before)).toEqual([{ team_id: 'team', conversation_id: chat }]);
+  });
+
+  it('is not asked for in the box of a member that has not started', async () => {
+    bridge.replies.set(READ, () => Promise.reject(new Error('The member does not run')));
+    bridge.replies.set(SWITCH, () => void (mode = 'yolo'));
+    await openTeam();
+    const before = bridge.asked(READ).length;
+    fireEvent.click(screen.getByTestId('leader'));
+    await settle();
+    expect(bridge.asked(SWITCH)).toHaveLength(1);
+    expect(bridge.asked(READ)).toHaveLength(before);
+  });
+});
 
 describe('a permission that another client switches', () => {
   beforeEach(() => {

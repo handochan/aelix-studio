@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TTeam } from '@/common/types/team/teamTypes';
@@ -11,6 +11,7 @@ const fixtures = vi.hoisted(() => ({
   removeTeam: vi.fn(),
   navigate: vi.fn(),
   globalMutate: vi.fn(),
+  create: () => {},
 }));
 
 const teams: TTeam[] = [
@@ -69,7 +70,12 @@ vi.mock('@renderer/components/layout/Sider/SiderItem', async () => {
   };
 });
 
-vi.mock('@renderer/pages/team/components/TeamCreateModal', () => ({ default: () => null }));
+vi.mock('@renderer/pages/team/components/TeamCreateModal', () => ({
+  default: ({ onCreated }: { onCreated: (team: TTeam) => void }) => {
+    fixtures.create = () => onCreated(teams[1]);
+    return null;
+  },
+}));
 vi.mock('@renderer/utils/ui/siderTooltip', () => ({ cleanupSiderTooltips: vi.fn() }));
 vi.mock('@renderer/utils/ui/focus', () => ({ blurActiveElement: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -134,7 +140,6 @@ describe('TeamSiderSection running state', () => {
   });
 
   it('shows a spinner for a running team in the expanded section', () => {
-    localStorage.setItem('team-section-expanded', 'true');
     renderSection(false);
 
     const spinnerSlot = screen.getByTestId('team-spinner-running-team');
@@ -144,7 +149,6 @@ describe('TeamSiderSection running state', () => {
   });
 
   it('keeps the regular team icon for an idle team in the expanded section', () => {
-    localStorage.setItem('team-section-expanded', 'true');
     renderSection(false);
 
     expect(screen.getByTestId('team-icon-idle-team')).toHaveAttribute('data-mock-icon', 'Peoples');
@@ -153,7 +157,6 @@ describe('TeamSiderSection running state', () => {
   });
 
   it('keeps an unpinned idle team unpinned', () => {
-    localStorage.setItem('team-section-expanded', 'true');
     localStorage.setItem('team-pinned-ids', JSON.stringify(['running-team']));
     renderSection(false);
 
@@ -178,6 +181,66 @@ describe('TeamSiderSection running state', () => {
   });
 });
 
+describe('TeamSiderSection list of Teams', () => {
+  const header = () => screen.getByTestId('team-section-toggle');
+  const toggle = () => within(header()).getByRole('button', { name: 'team.sider.title' });
+  const isOpen = () => {
+    const rows = screen.queryAllByTestId(/^sider-item-/).length;
+    expect(toggle()).toHaveAttribute('aria-expanded', String(rows > 0));
+    return rows > 0;
+  };
+  const reopen = () => {
+    cleanup();
+    renderSection(false);
+  };
+
+  beforeEach(() => localStorage.clear());
+  afterEach(cleanup);
+
+  it('is open until somebody folds it, whatever an earlier version has stored by itself', () => {
+    renderSection(false);
+    expect(isOpen()).toBe(true);
+    localStorage.setItem('team-section-expanded', 'false');
+    reopen();
+    expect(isOpen()).toBe(true);
+  });
+
+  it('stays as somebody has left it', () => {
+    renderSection(false);
+    fireEvent.click(header());
+    expect(isOpen()).toBe(false);
+    reopen();
+    expect(isOpen()).toBe(false);
+    fireEvent.click(header());
+    reopen();
+    expect(isOpen()).toBe(true);
+  });
+
+  it('opens for a new Team', () => {
+    renderSection(false);
+    fireEvent.click(header());
+    expect(isOpen()).toBe(false);
+    act(() => fixtures.create());
+    expect(isOpen()).toBe(true);
+    expect(fixtures.navigate).toHaveBeenCalledWith('/team/idle-team');
+  });
+
+  it('has an arrow that needs no pointer, and folds with the keyboard', () => {
+    renderSection(false);
+    const arrow = header().querySelector('[data-mock-icon="Right"]')!;
+    for (let el: Element | null = arrow; el && el !== header(); el = el.parentElement) {
+      expect(el.className).not.toMatch(/opacity-0/);
+    }
+    expect(toggle()).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(toggle(), { key: 'Enter' });
+    expect(isOpen()).toBe(false);
+    fireEvent.keyDown(toggle(), { key: ' ' });
+    expect(isOpen()).toBe(true);
+    fireEvent.keyDown(toggle(), { key: 'Tab' });
+    expect(isOpen()).toBe(true);
+  });
+});
+
 describe('TeamSiderSection waiting requests', () => {
   const rowOf = (name: string) => within(screen.getByTestId(`sider-item-${name}`).parentElement!);
   const title = () => within(screen.getByTestId('team-section-toggle'));
@@ -192,7 +255,6 @@ describe('TeamSiderSection waiting requests', () => {
   afterEach(cleanup);
 
   it('shows the number on the row of a pinned and of an unpinned team', () => {
-    localStorage.setItem('team-section-expanded', 'true');
     localStorage.setItem('team-pinned-ids', JSON.stringify(['idle-team']));
     renderSection(false);
 
@@ -202,6 +264,7 @@ describe('TeamSiderSection waiting requests', () => {
 
   it('shows the number of all teams on the title while the section is folded', () => {
     renderSection(false);
+    fireEvent.click(screen.getByTestId('team-section-toggle'));
     expect(title().getByText('3')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('team-section-toggle'));

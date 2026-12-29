@@ -7,7 +7,7 @@
 import { EditOne, FolderClose, Peoples, Plus, Pushpin, Right } from '@icon-park/react';
 import { Input, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
 import classNames from 'classnames';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
@@ -23,6 +23,7 @@ import type { SiderMenuItem } from './SiderItem';
 import { useSiderTeamRunning } from './useSiderTeamRunning';
 
 const TEAM_PINNED_KEY = 'team-pinned-ids';
+const TEAM_FOLDED_KEY = 'team-section-folded';
 
 type SiderTooltipProps = React.ComponentProps<typeof Tooltip>;
 
@@ -61,10 +62,13 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
   const { mutate: globalMutate } = useSWRConfig();
 
   const [createTeamVisible, setCreateTeamVisible] = useState(false);
-  const [expanded, setExpanded] = useState<boolean>(() => localStorage.getItem('team-section-expanded') === 'true');
-  useEffect(() => {
-    localStorage.setItem('team-section-expanded', String(expanded));
-  }, [expanded]);
+  // The list is open until somebody folds it, so that the first Team is seen. Only that choice is stored.
+  const [expanded, setExpanded] = useState<boolean>(() => localStorage.getItem(TEAM_FOLDED_KEY) !== 'true');
+  const foldTeams = useCallback((isFolded: boolean) => {
+    setExpanded(!isFolded);
+    if (isFolded) localStorage.setItem(TEAM_FOLDED_KEY, 'true');
+    else localStorage.removeItem(TEAM_FOLDED_KEY);
+  }, []);
 
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
     try {
@@ -189,17 +193,29 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
           <div
             className='group/label sider-section-label flex items-center px-12px h-28px select-none sticky top-0 z-10 mt-8px cursor-pointer'
             data-testid='team-section-toggle'
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => foldTeams(expanded)}
           >
-            <span className='text-14px text-t-tertiary sider-section-title group-hover/label:text-t-primary transition-colors font-[500] leading-none'>
-              {t('team.sider.title')}
-            </span>
-            <span className='ms-2px flex items-center justify-center opacity-0 group-hover/label:opacity-100 transition-opacity text-t-tertiary shrink-0'>
-              <Right
-                theme='outline'
-                size={12}
-                className={classNames('transition-transform duration-150', { 'rotate-90': expanded })}
-              />
+            <span
+              role='button'
+              tabIndex={0}
+              aria-expanded={expanded}
+              className='flex items-center'
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                foldTeams(expanded);
+              }}
+            >
+              <span className='text-14px text-t-tertiary sider-section-title group-hover/label:text-t-primary transition-colors font-[500] leading-none'>
+                {t('team.sider.title')}
+              </span>
+              <span className='ms-2px flex items-center justify-center text-t-tertiary shrink-0'>
+                <Right
+                  theme='outline'
+                  size={12}
+                  className={classNames('transition-transform duration-150', { 'rotate-90': expanded })}
+                />
+              </span>
             </span>
             {/* The rows that carry the marks are hidden while the section is folded. */}
             {!expanded && (
@@ -299,6 +315,7 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
         visible={createTeamVisible}
         onClose={() => setCreateTeamVisible(false)}
         onCreated={(team) => {
+          foldTeams(false);
           void refreshTeams();
           Promise.resolve(navigate(`/team/${team.id}`)).catch(console.error);
         }}

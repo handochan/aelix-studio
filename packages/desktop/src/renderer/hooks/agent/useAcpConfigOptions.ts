@@ -126,6 +126,13 @@ export function revalidateAcpConfigOptions(conversation_id: string): Promise<Acp
   return swrMutate(getRuntimeConfigOptionsKey(conversation_id));
 }
 
+const rereadRequests = new Set<(conversation_id: string) => void>();
+
+/** Lets the boxes of a chat read the options of its agent again. Nothing is asked for an agent that does not run. */
+export function rereadAcpConfigOptions(conversation_id: string): void {
+  rereadRequests.forEach((request) => request(conversation_id));
+}
+
 /** `quiet` is for a read of an agent that runs already, which is no news for the rest of the page. */
 export type AcpConfigOptionLoad = (
   conversation_id: string,
@@ -550,10 +557,15 @@ export function useAcpConfigOptions({
     const stopTurns = ipcBridge.acpConversation.responseStream.on((message) => {
       if (message.conversation_id === conversation_id && message.type === 'start') reread();
     });
+    const onRequest = (id: string) => {
+      if (id === conversation_id) reread();
+    };
+    rereadRequests.add(onRequest);
     window.addEventListener('focus', reread);
     document.addEventListener('visibilitychange', reread);
     return () => {
       stopTurns();
+      rereadRequests.delete(onRequest);
       window.removeEventListener('focus', reread);
       document.removeEventListener('visibilitychange', reread);
     };

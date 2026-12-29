@@ -1,5 +1,6 @@
 import { ipcBridge } from '@/common';
 import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
+import { rereadAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import { createTeamConfigOptionsPort, type TeamConfigOptionsPort } from './teamConfigOptions';
 
 type TeamPermissionContextValue = {
@@ -39,8 +40,15 @@ export const TeamPermissionProvider: React.FC<{
   const warmupPromiseRef = useRef<Promise<void> | null>(null);
 
   const propagateMode = useCallback(
-    (mode: string) => ipcBridge.team.setSessionMode.invoke({ team_id, session_mode: mode }),
-    [team_id]
+    async (mode: string) => {
+      try {
+        await ipcBridge.team.setSessionMode.invoke({ team_id, session_mode: mode });
+      } finally {
+        // The members have followed the leader, or some of them if it failed. Nothing reports that, so their boxes ask.
+        allConversationIds.filter((id) => id !== leaderConversationId).forEach(rereadAcpConfigOptions);
+      }
+    },
+    [allConversationIds, leaderConversationId, team_id]
   );
 
   const warmupSession = useCallback((): Promise<void> => {

@@ -7,6 +7,7 @@ import { BackendHttpError } from '@/common/adapter/httpBridge';
 import AionrsSendBox from '@/renderer/pages/conversation/platforms/aionrs/AionrsSendBox';
 import type { AionrsModelSelection } from '@/renderer/pages/conversation/platforms/aionrs/useAionrsModelSelection';
 import type { MobileActionSheetEntry } from '@/renderer/components/chat/MobileActionSheet/types';
+import { rereadAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import { TeamPermissionProvider } from '@/renderer/pages/team/hooks/TeamPermissionContext';
 import type { TeamSendBoxRuntime } from '@/renderer/pages/team/components/teamSendRuntime';
 
@@ -155,6 +156,7 @@ vi.mock('@/renderer/components/media/HorizontalFileList', () => ({
 vi.mock('@/renderer/hooks/agent/useAcpConfigOptions', () => ({
   classifyConfigSetError: () => 'unknown',
   useAcpConfigOptions: useAcpConfigOptionsMock,
+  rereadAcpConfigOptions: vi.fn(),
 }));
 vi.mock('@/renderer/hooks/context/ConversationContext', () => ({
   useConversationContextSafe: () => ({
@@ -383,6 +385,8 @@ describe('AionrsSendBox', () => {
     await act(async () => chooseAsk());
     expect(Message.error).toHaveBeenCalledOnce();
     expect(Message.success).not.toHaveBeenCalled();
+    // Another member may have followed already.
+    expect(vi.mocked(rereadAcpConfigOptions).mock.calls.map(([id]) => id)).toEqual(['aelix-worker']);
 
     useAcpConfigOptionsMock.mockReturnValue({ ...runtime, mode: { ...runtime.mode, currentValue: 'default' } });
     rerender(view());
