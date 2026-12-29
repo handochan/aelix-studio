@@ -11,6 +11,7 @@ import type { TChatConversation, TokenUsageData } from '@/common/config/storage'
 import { uuid } from '@/common/utils';
 import type { ThoughtData } from '@/renderer/components/chat/ThoughtDisplay';
 import { useMergeLiveMessage } from '@/renderer/pages/conversation/Messages/hooks';
+import { onReconnected, rereadConversation } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import { logStreamTerminalObserved } from '@/renderer/pages/conversation/runtime/useConversationRuntimeView';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { isConversationProcessing } from '@/renderer/pages/conversation/utils/conversationRuntime';
@@ -54,6 +55,8 @@ export const useAionrsMessage = (
   const activeMsgIdRef = useRef<string | null>(null);
   const messageBufferRef = useRef(new Map<string, string>());
   const processedCronMsgIdsRef = useRef(new Set<string>());
+  // Counts the turns that began here, so that an answer of the Host from before one of them is not applied to it.
+  const turnsBegunRef = useRef(0);
 
   // Use refs to avoid useEffect re-subscription when these states change
   const hasActiveToolsRef = useRef(hasActiveTools);
@@ -260,6 +263,7 @@ export const useAionrsMessage = (
           throttledSetThought(message.data as ThoughtData);
           break;
         case 'start':
+          turnsBegunRef.current += 1;
           setStreamRunning(true);
           streamRunningRef.current = true;
           // Don't reset waitingResponse here - let tool completion flow handle it
@@ -458,6 +462,32 @@ export const useAionrsMessage = (
     activeMsgIdRef.current = null;
   }, []);
 
+  const setWaitingForReply = useCallback((waiting: boolean) => {
+    if (waiting) turnsBegunRef.current += 1;
+    setWaitingResponse(waiting);
+  }, []);
+
+  // The start and the end of a turn are pushed once. After a gap only the Host knows whether one runs.
+  useEffect(() => {
+    let disposed = false;
+    const stop = onReconnected(() => {
+      const turnsBegun = turnsBegunRef.current;
+      void rereadConversation(conversation_id).then((conversation) => {
+        if (conversation === undefined || disposed || turnsBegun !== turnsBegunRef.current) return;
+        if (!isConversationProcessing(conversation)) return resetState();
+        setStreamRunning(true);
+        streamRunningRef.current = true;
+        // The end of a tool can have been missed as well. One that still runs tells of itself again.
+        setHasActiveTools(false);
+        hasActiveToolsRef.current = false;
+      });
+    });
+    return () => {
+      disposed = true;
+      stop();
+    };
+  }, [conversation_id, resetState]);
+
   return {
     thought,
     setThought,
@@ -466,7 +496,7 @@ export const useAionrsMessage = (
     turnStartedAtMs,
     tokenUsage,
     setActiveMsgId,
-    setWaitingResponse,
+    setWaitingResponse: setWaitingForReply,
     resetState,
   };
 };

@@ -17,7 +17,7 @@ import {
 } from '@/common/chat/chatLib';
 import { useCallback, useEffect, useRef } from 'react';
 import { createContext } from '@renderer/utils/ui/createContext';
-import { wsEmitter } from '@/common/adapter/httpBridge';
+import { onReconnected, rereadConversation } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { isConversationProcessing } from '@/renderer/pages/conversation/utils/conversationRuntime';
 import {
@@ -1058,8 +1058,15 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     });
     let top = newest;
     let stored = newest.items.map(normalizeDbMessage);
+    // The other agents never replace what is stored. So when the list knows none of these rows, more came in a gap.
+    const isAllNew = (messages: TMessage[]) =>
+      !agentKeepsHistory &&
+      listRef.current.length > 0 &&
+      findInList(messages, listRef.current).every((position) => position < 0);
     for (let page = 1; page < MAX_REFRESH_PAGES && top.has_more_before && top.oldest_cursor; page += 1) {
-      const missing = countMissingMessages(stored, listRef.current, paginationRef.current.gapAfterId);
+      const missing = isAllNew(stored)
+        ? MAX_MESSAGE_PAGE_LIMIT
+        : countMissingMessages(stored, listRef.current, paginationRef.current.gapAfterId);
       if (missing <= 0) break;
       // oxlint-disable-next-line no-await-in-loop -- each page starts at the previous one
       const older = await loadConversationMessagePage(key, {
@@ -1073,7 +1080,7 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       stored = top.items.map(normalizeDbMessage).concat(stored);
     }
     return { newest, top, stored: foldSupersededTips(stored) };
-  }, [key]);
+  }, [agentKeepsHistory, key]);
 
   /**
    * Put the history in front of a running turn when the chat shows nothing else: the agent of an imported session
@@ -1107,7 +1114,7 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
    * that background results start, which is no turn for the host.
    */
   const refreshMessages = useCallback(
-    async (isAfterTurn = false): Promise<void> => {
+    async (isAfterTurn = false, readConversation = getConversationOrNull): Promise<void> => {
       isOutdatedRef.current = true;
       await firstPageRef.current;
       refreshRef.current += 1;
@@ -1117,14 +1124,15 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
       let shownAtRequest = listRef.current;
       update((list) => (shownAtRequest = list));
       // This window can have missed the start or the end of a turn, so only the host knows.
-      const conversation = await getConversationOrNull(key);
-      if (refresh !== refreshRef.current) return;
+      const conversation = await readConversation(key);
+      if (refresh !== refreshRef.current || conversation === undefined) return;
       if (isConversationProcessing(conversation)) return addHistory();
 
       const { newest, top, stored } = await readStoredMessages();
       if (refresh !== refreshRef.current) return;
       if (hasNewWords(listRef.current, shownAtRequest)) return addHistory();
-      const canWrite = isWritingRef.current && conversation?.runtime?.has_task;
+      // The words of the other agents are known from the stream only, so a store that is behind never replaces them.
+      const canWrite = agentKeepsHistory ? isWritingRef.current && conversation?.runtime?.has_task : true;
       if (canWrite && isStoreBehind(stored, listRef.current)) return;
 
       const { gapAfterId, hasMoreBefore } = paginationRef.current;
@@ -1153,16 +1161,16 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
         }),
       }));
     },
-    [addHistory, key, readStoredMessages, setPagination, update]
+    [addHistory, agentKeepsHistory, key, readStoredMessages, setPagination, update]
   );
 
   const endTurn = useCallback(() => {
     isWritingRef.current = false;
-    if (!agentKeepsHistory || !isOutdatedRef.current) return;
+    if (!isOutdatedRef.current) return;
     void refreshMessages(true).catch(() => {
       console.error('[useMessageLstCache] Failed to refresh messages after the turn ended');
     });
-  }, [agentKeepsHistory, refreshMessages]);
+  }, [refreshMessages]);
 
   useEffect(() => {
     if (!key) return;
@@ -1190,20 +1198,20 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
   }, [agentKeepsHistory, key, loadMessages, setLoading, setPagination]);
 
   useEffect(() => {
-    if (!key || !agentKeepsHistory) return;
-    const refresh = () => {
-      void refreshMessages()
-        .catch(() => refreshMessages())
+    if (!key) return;
+    const refresh = (readConversation?: typeof rereadConversation) => {
+      void refreshMessages(false, readConversation)
+        .catch(() => refreshMessages(false, readConversation))
         .catch(() => {
           console.error('[useMessageLstCache] Failed to refresh messages');
         })
         .finally(() => setLoading(false));
     };
-    const stopReady = onConversationRuntimeReady(key, refresh);
-    // What was sent without a connection never reaches the list by itself.
-    const stopReconnected = wsEmitter('realtime.reconnected').on(refresh);
+    const stopReady = agentKeepsHistory ? onConversationRuntimeReady(key, () => refresh()) : undefined;
+    // What was sent without a connection never reaches the list by itself, whoever keeps the history.
+    const stopReconnected = onReconnected(() => refresh(rereadConversation));
     return () => {
-      stopReady();
+      stopReady?.();
       stopReconnected();
     };
   }, [agentKeepsHistory, key, refreshMessages, setLoading]);

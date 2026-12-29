@@ -20,6 +20,7 @@ import type { IResponseMessage } from '@/common/adapter/ipcBridge';
 import type { TokenUsageBreakdown, TokenUsageData } from '@/common/config/storage';
 import { useMergeLiveMessage } from '@/renderer/pages/conversation/Messages/hooks';
 import { readAcpCompaction } from '@/renderer/pages/conversation/Messages/acp/compaction';
+import { onReconnected, rereadConversation } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import { logStreamTerminalObserved } from '@/renderer/pages/conversation/runtime/useConversationRuntimeView';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { isConversationProcessing } from '@/renderer/pages/conversation/utils/conversationRuntime';
@@ -149,6 +150,9 @@ export const useAcpMessage = (
   // until a new 'start' signal arrives for the next turn
   const turnFinishedRef = useRef(false);
 
+  // Counts the turns that began here, so that an answer of the Host from before one of them is not applied to it.
+  const turnsBegunRef = useRef(0);
+
   // Track whether current turn has a thinking message in the conversation
   const hasThinkingMessageRef = useRef(false);
   const [hasThinkingMessage, setHasThinkingMessage] = useState(false);
@@ -251,6 +255,7 @@ export const useAcpMessage = (
     (action) => {
       const next = typeof action === 'function' ? action(aiProcessingRef.current) : action;
       if (next) {
+        turnsBegunRef.current += 1;
         setTurnStartedAtMs(beginConversationTurn(conversation_id));
       } else {
         endConversationTurn(conversation_id);
@@ -362,6 +367,7 @@ export const useAcpMessage = (
         }
         case 'start':
           // New turn starting — clear the finished guard and content flag
+          turnsBegunRef.current += 1;
           turnFinishedRef.current = false;
           hasContentInTurnRef.current = false;
           setRunning(true);
@@ -765,6 +771,30 @@ export const useAcpMessage = (
     activeThinkingRef.current = null;
     setHasThinkingMessage(false);
   }, [markTurnEnded]);
+
+  // The start and the end of a turn are pushed once. After a gap only the Host knows whether one runs.
+  useEffect(() => {
+    let disposed = false;
+    const stop = onReconnected(() => {
+      const turnsBegun = turnsBegunRef.current;
+      void rereadConversation(conversation_id).then((conversation) => {
+        if (conversation === undefined || disposed || turnsBegun !== turnsBegunRef.current) return;
+        if (!isConversationProcessing(conversation)) {
+          completeActiveThinking({ conversation_id, created_at: Date.now() });
+          resetState();
+        } else if (!runningRef.current) {
+          turnFinishedRef.current = false;
+          setRunning(true);
+          runningRef.current = true;
+          setTurnStartedAtMs(beginConversationTurn(conversation_id));
+        }
+      });
+    });
+    return () => {
+      disposed = true;
+      stop();
+    };
+  }, [completeActiveThinking, conversation_id, resetState]);
 
   const fetchSlashCommands = useCallback(() => {
     const runtimeReady = options?.prepareRuntime?.() ?? ensureConversationRuntime(conversation_id);
