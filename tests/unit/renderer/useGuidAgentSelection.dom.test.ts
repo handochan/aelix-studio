@@ -10,6 +10,7 @@ import { SWRConfig, useSWRConfig } from 'swr';
 import { NATIVE_AUTH_CATALOG_KEY } from '@/renderer/services/runtime/nativeAuth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
+import { getOwnDefaultMode } from '@/renderer/utils/model/agentRuntimeCatalog';
 import type { ManagedAgent } from '@/renderer/utils/model/agentTypes';
 import {
   buildAgentRuntimeModeState,
@@ -91,6 +92,27 @@ describe('useGuidAssistantSelection', () => {
         deletable: false,
       } satisfies Assistant,
     ];
+  });
+
+  it('starts another assistant of the same agent with the first mode, not with the one of the assistant before', async () => {
+    const [claude] = mockAssistants;
+    mockAssistants = [claude, { ...claude, id: 'assistant-other', sort_order: 2 }];
+    const available_modes = ['default', 'bypassPermissions'].map((id) => ({ id, name: id }));
+    mockManagedAgents = [
+      {
+        id: 'agent-claude',
+        backend: 'claude',
+        available_modes: { current_mode_id: 'bypassPermissions', available_modes },
+      } as unknown as ManagedAgent,
+    ];
+    const { result } = renderHook(() => useGuidAssistantSelection({ resetAssistant: false }));
+    await waitFor(() => expect(result.current.selectedAssistantId).toBe('assistant-claude'));
+    // The page applies the fixed permission of the first assistant.
+    act(() => result.current.setSelectedMode('bypassPermissions'));
+    expect(result.current.selectedMode).toBe('bypassPermissions');
+    act(() => result.current.setSelectedAssistantId('assistant-other'));
+    expect(result.current.selectedAssistantId).toBe('assistant-other');
+    expect(result.current.selectedMode).toBe('default');
   });
 
   it('derives availability and model info from assistant catalog data', async () => {
@@ -808,7 +830,8 @@ describe('useGuidAssistantSelection', () => {
         { id: 'global.anthropic.claude-opus-4-8', label: 'Opus 4.8' },
       ],
     });
-    expect(result.current.selectedMode).toBe('bypassPermissions');
+    // The same goes for the permission: the first mode of the agent, not the one of its last session.
+    expect(result.current.selectedMode).toBe('default');
     expect(result.current.currentAgentModeOptions).toEqual([
       { value: 'default', label: 'Default', description: undefined },
       { value: 'bypassPermissions', label: 'Bypass Permissions', description: undefined },
@@ -1183,6 +1206,15 @@ describe('assistant model helpers', () => {
         { value: 'full-access', label: 'Full Access', description: undefined },
       ],
     });
+  });
+
+  it('finds the own default of an agent by the id, else by the name, else it is the first mode', () => {
+    const plan = { value: 'plan', label: 'Plan' };
+    const auto = { value: 'auto', label: 'Default' };
+    expect(getOwnDefaultMode([plan, auto, { value: 'default', label: 'Ask' }])).toBe('default');
+    expect(getOwnDefaultMode([plan, auto])).toBe('auto');
+    expect(getOwnDefaultMode([{ value: 'build', label: 'build' }, plan])).toBe('build');
+    expect(getOwnDefaultMode([])).toBeUndefined();
   });
 
   it('builds slash commands from persisted agent available_commands metadata', () => {

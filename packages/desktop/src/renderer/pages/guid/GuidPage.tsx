@@ -39,6 +39,7 @@ import { useOpenFileSelector } from '@/renderer/hooks/file/useOpenFileSelector';
 import { appendSpeechTranscript } from '@/renderer/hooks/system/useSpeechInput';
 import { useLiveTranscriptInsertion } from '@/renderer/hooks/system/useLiveTranscriptInsertion';
 import { keepPickedModel, takePickedModel } from '@/renderer/services/runtime/aelixPickedModel';
+import { getOwnDefaultMode } from '@/renderer/utils/model/agentRuntimeCatalog';
 import { ArrowRightUp } from '@icon-park/react';
 import { Button, ConfigProvider } from '@arco-design/web-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -405,7 +406,12 @@ const GuidPage: React.FC = () => {
   const appliedAssistantDefaultsKeyRef = useRef<string | null>(null);
   const manualModelSelectionAssistantRef = useRef<string | null>(null);
   const manualThoughtLevelSelectionAssistantRef = useRef<string | null>(null);
+  const manualModeSelectionAssistantRef = useRef<string | null>(null);
   useEffect(() => {
+    // A picked permission holds for its assistant, also while the settings of that assistant are still on their way.
+    if (manualModeSelectionAssistantRef.current !== selectedAssistantId) {
+      manualModeSelectionAssistantRef.current = null;
+    }
     if (!selectedAssistantId || !selectedAssistantDetail) {
       appliedAssistantDefaultsKeyRef.current = null;
       manualModelSelectionAssistantRef.current = null;
@@ -489,12 +495,12 @@ const GuidPage: React.FC = () => {
         agentSelection.setSelectedAcpModel(agentSelection.startModelId, { persistPreference: false });
       }
 
-      if (resolvedDefaults.permissionMode) {
+      if (resolvedDefaults.permissionMode && manualModeSelectionAssistantRef.current !== selectedAssistantId) {
         const availableModeIds = new Set(agentSelection.currentAgentModeOptions.map((mode) => mode.value));
         if (availableModeIds.size === 0 || availableModeIds.has(resolvedDefaults.permissionMode)) {
           agentSelection.setSelectedMode(resolvedDefaults.permissionMode, { persistPreference: false });
         } else {
-          const fallbackMode = agentSelection.currentAgentModeOptions[0]?.value;
+          const fallbackMode = getOwnDefaultMode(agentSelection.currentAgentModeOptions);
           if (fallbackMode) {
             agentSelection.setSelectedMode(fallbackMode, { persistPreference: false });
           }
@@ -539,9 +545,10 @@ const GuidPage: React.FC = () => {
 
   const setGuidSelectedMode = useCallback(
     (mode: React.SetStateAction<string>) => {
+      manualModeSelectionAssistantRef.current = selectedAssistantId;
       agentSelection.setSelectedMode(mode, { persistPreference: !hasSelectedAssistant });
     },
-    [agentSelection, hasSelectedAssistant]
+    [agentSelection, hasSelectedAssistant, selectedAssistantId]
   );
   const setGuidSelectedAcpModel = useCallback(
     (model: React.SetStateAction<string | null>) => {
