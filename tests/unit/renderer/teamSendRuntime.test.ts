@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ITeamSlotWork, TeamSlotBlockedReason } from '@/common/types/team/teamTypes';
 import {
   buildTeamRetryStartHandler,
@@ -8,9 +8,23 @@ import {
 } from '@/renderer/pages/team/components/teamSendRuntime';
 import type { TeamRunViewState } from '@/renderer/pages/team/hooks/useTeamRunView';
 import { ipcBridge } from '@/common';
+import { BackendHttpError } from '@/common/adapter/httpBridge';
+
+const { stopAgent, pauseSlotWork, stopTurn } = vi.hoisted(() => ({
+  stopAgent: vi.fn(),
+  pauseSlotWork: vi.fn(),
+  stopTurn: vi.fn(),
+}));
 
 vi.mock('@/common', () => ({
-  ipcBridge: { team: { attachAgent: { invoke: vi.fn(() => Promise.resolve()) } } },
+  ipcBridge: {
+    team: {
+      attachAgent: { invoke: vi.fn(() => Promise.resolve()) },
+      stopAgent: { invoke: stopAgent },
+      pauseSlotWork: { invoke: pauseSlotWork },
+    },
+    conversation: { stop: { invoke: stopTurn } },
+  },
 }));
 
 const work = (overrides: Partial<ITeamSlotWork> = {}): ITeamSlotWork => ({
@@ -216,43 +230,108 @@ describe('buildTeamWorkStatusText', () => {
 });
 
 describe('buildTeamStopHandler', () => {
-  it('uses authoritative state and queued counts rather than child events', async () => {
-    const slotWork = work({ state: 'queued', queued_background_count: 2 });
-    const pauseSlotWork = vi.fn(async () => {});
-    const handler = buildTeamStopHandler({
+  const refusal = (status: number, body: unknown) =>
+    new BackendHttpError({ method: 'POST', path: '/api/teams/team-1/agents/lead/pause', status, body });
+  const badRequest = (error: string) => refusal(400, { success: false, code: 'BAD_REQUEST', error });
+  const notFound = (error: string) => refusal(404, { success: false, code: 'NOT_FOUND', error });
+  const busy = work({ state: 'running', active_turn_id: 'turn-1' });
+  const withoutRun = (slotWork?: ITeamSlotWork) => ({ ...view(slotWork), activeRun: undefined });
+
+  /** Press Stop, and say what became of it. */
+  const press = async (runView: TeamRunViewState) => {
+    const said: string[] = [];
+    await buildTeamStopHandler({
       team_id: 'team-1',
       slot_id: 'lead',
-      runView: view(slotWork),
-      pauseSlotWork,
-    });
+      conversation_id: 'chat-1',
+      runView,
+      onStopSucceeded: () => said.push('stopped'),
+      onStopFailed: () => said.push('could not'),
+      onRunStateStale: async () => {
+        said.push('read again');
+        return 'applied';
+      },
+    })();
+    return said;
+  };
 
-    await handler();
-
-    expect(pauseSlotWork).toHaveBeenCalledWith({
-      team_id: 'team-1',
-      team_run_id: 'run-1',
-      slot_id: 'lead',
-      reason: 'user_stop',
-    });
+  beforeEach(() => {
+    for (const request of [stopAgent, pauseSlotWork, stopTurn]) request.mockReset();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
-  it('converges locally before reconciling after a successful stop', async () => {
-    const pauseSlotWork = vi.fn(async () => {});
-    const onStopSucceeded = vi.fn();
-    const onRunStateStale = vi.fn(async () => 'applied' as const);
-    const handler = buildTeamStopHandler({
-      team_id: 'team-1',
-      slot_id: 'lead',
-      runView: view(work({ state: 'running', active_turn_id: 'turn-1' })),
-      pauseSlotWork,
-      onStopSucceeded,
-      onRunStateStale,
+  it.each([
+    ['with an active run', view(busy)],
+    ['without one', withoutRun(work({ state: 'running', active_turn_id: 'turn-1', team_run_id: null }))],
+    ['when only messages wait', withoutRun(work({ state: 'queued', queued_background_count: 2 }))],
+    ['when this window does not know about any work', withoutRun()],
+  ])('asks the Host to stop the agent %s', async (_case, runView) => {
+    stopAgent.mockResolvedValue({ outcome: 'stopped' });
+    expect(await press(runView)).toEqual(['stopped', 'read again']);
+    expect(stopAgent).toHaveBeenCalledWith({ team_id: 'team-1', slot_id: 'lead', reason: 'user_stop' });
+    expect(pauseSlotWork).not.toHaveBeenCalled();
+    expect(stopTurn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the agent did not take the Stop', badRequest('the agent goes on')],
+    ['there is no connection', new TypeError('Failed to fetch')],
+  ])('says that it could not when %s', async (_case, error) => {
+    stopAgent.mockRejectedValue(error);
+    expect(await press(view(busy))).toEqual(['could not', 'read again']);
+    expect(pauseSlotWork).not.toHaveBeenCalled();
+    expect(stopTurn).not.toHaveBeenCalled();
+  });
+
+  describe('with a Host that does not have this route', () => {
+    const inactive = badRequest('team run run-1 is not active');
+    const idle = { is_processing: false, turn_id: null };
+
+    beforeEach(() => {
+      stopAgent.mockRejectedValue(notFound('Route not found.'));
+      pauseSlotWork.mockResolvedValue(undefined);
+      stopTurn.mockResolvedValue({ runtime: idle });
     });
 
-    await handler();
+    it('stops the work of the active run', async () => {
+      expect(await press(view(busy))).toEqual(['stopped', 'read again']);
+      expect(pauseSlotWork).toHaveBeenCalledWith({
+        team_id: 'team-1',
+        team_run_id: 'run-1',
+        slot_id: 'lead',
+        reason: 'user_stop',
+      });
+      expect(stopTurn).not.toHaveBeenCalled();
+    });
 
-    expect(onStopSucceeded).toHaveBeenCalledOnce();
-    expect(onRunStateStale).toHaveBeenCalledOnce();
+    it.each([
+      ['has no active run', withoutRun(busy), 0],
+      ['has just lost its run', view(busy), 1],
+    ])('stops the turn of an agent that %s', async (_case, runView, pauses) => {
+      pauseSlotWork.mockRejectedValue(inactive);
+      expect(await press(runView)).toEqual(['stopped', 'read again']);
+      expect(pauseSlotWork).toHaveBeenCalledTimes(pauses);
+      expect(stopTurn).toHaveBeenCalledWith({ conversation_id: 'chat-1', turn_id: 'turn-1' });
+    });
+
+    it.each([
+      ['there is no turn to stop', withoutRun(work({ state: 'queued', queued_background_count: 1 })), idle],
+      ['the agent works on another turn already', withoutRun(busy), { is_processing: true, turn_id: 'turn-2' }],
+    ])('says that it could not when %s', async (_case, runView, runtime) => {
+      stopTurn.mockResolvedValue({ runtime });
+      expect(await press(runView)).toEqual(['could not', 'read again']);
+    });
+
+    it('says that it could not when the agent does not exist any more', async () => {
+      for (const request of [stopAgent, pauseSlotWork, stopTurn]) request.mockRejectedValue(notFound('lead'));
+      expect(await press(view(busy))).toEqual(['could not', 'read again']);
+    });
+
+    it('says that it could not when the Host refuses for another reason', async () => {
+      pauseSlotWork.mockRejectedValue(badRequest('the agent goes on'));
+      expect(await press(view(busy))).toEqual(['could not', 'read again']);
+      expect(stopTurn).not.toHaveBeenCalled();
+    });
   });
 });
 

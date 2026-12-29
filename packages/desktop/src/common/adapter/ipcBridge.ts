@@ -77,6 +77,8 @@ import type {
   ICancelTeamRunParams,
   IInterruptTeamAgentParams,
   IPauseTeamSlotParams,
+  IStopTeamAgentParams,
+  ITeamStopAgentResponse,
   ISendTeamAgentMessageParams,
   ISendTeamMessageParams,
   ITeamTeammateMessageEvent,
@@ -2452,6 +2454,13 @@ export const team = {
   ),
   cancelChildTurn: httpPost<void, ICancelTeamChildTurnParams>(
     (p) => `/api/teams/${p.team_id}/runs/${p.team_run_id}/agents/${p.slot_id}/cancel`,
+    (p) => ({
+      reason: p.reason,
+    })
+  ),
+  /** Stop whatever the agent works on, with a run or without one. A Host up to aelix.15 does not know this route. */
+  stopAgent: httpPost<ITeamStopAgentResponse, IStopTeamAgentParams>(
+    (p) => `/api/teams/${p.team_id}/agents/${p.slot_id}/pause`,
     (p) => ({
       reason: p.reason,
     })
