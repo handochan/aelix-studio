@@ -17,7 +17,7 @@ A new version may change the database. After that, an older version stops with *
 Aelix Studio is required** and does not open your conversations. Your data is not damaged. You need the
 newer version again, or a copy of your data from before the update.
 
-**Version 0.1.0-beta.1 changes the database.** No internal build from before it can open the data
+**Version 0.1.0-beta.1 changes the database.** Most internal builds from before it cannot open the data
 afterwards. If you want to keep that option, copy your data folder before you start the Beta for the
 first time.
 
