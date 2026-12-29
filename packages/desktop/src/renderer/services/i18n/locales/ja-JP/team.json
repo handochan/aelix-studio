@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} が承認を待っています（保留中 {{pending}} 件）"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}}: 作業中のため、まだ確認せずに実行しています。作業が終わるとリーダーの権限が適用されます。",
+    "waitsAsking": "{{names}}: 作業中のため、まだ確認しています。作業が終わるとリーダーの権限が適用されます。",
+    "runsWithoutAsking": "{{names}}: リーダーと異なり、確認せずに実行します。",
+    "asks": "{{names}}: リーダーと異なり、確認します。",
+    "apply": "リーダーの権限を適用"
   }
 }

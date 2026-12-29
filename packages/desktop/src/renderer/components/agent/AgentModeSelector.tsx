@@ -60,7 +60,8 @@ export interface AgentModeSelectorProps {
   /** Hide compact prefix on mobile */
   hideCompactLabelPrefixOnMobile?: boolean;
   /** Callback fired after a successful mode change (for team-mode propagation) */
-  onModeChanged?: (mode: string) => void | Promise<void>;
+  /** `false`: it is not in force everywhere yet, and the page says where. */
+  onModeChanged?: (mode: string) => void | Promise<void | boolean>;
   /** Dynamic modes from capabilities (overrides static list when non-empty) */
   dynamicModes?: AgentModeOption[];
   /** Optional runtime preparation before reading active-session mode. */
@@ -210,7 +211,7 @@ const AgentModeSelector: React.FC<AgentModeSelectorProps> = ({
         }
         // The leader's effective mode stays unchanged until the host reports
         // it. An accepted selection can still be applied to other Team slots.
-        await onModeChanged?.(mode);
+        if ((await onModeChanged?.(mode)) === false) return;
         if (deferred) {
           Message.info(t('agentMode.switchPendingNextTurn'));
         } else {

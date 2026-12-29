@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} wartet auf Freigabe ({{pending}} ausstehend)"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}}: arbeitet noch und führt Befehle ohne Nachfrage aus. Die Berechtigung des Leads gilt, sobald die Arbeit fertig ist.",
+    "waitsAsking": "{{names}}: arbeitet noch und fragt nach. Die Berechtigung des Leads gilt, sobald die Arbeit fertig ist.",
+    "runsWithoutAsking": "{{names}}: führt Befehle anders als der Lead ohne Nachfrage aus.",
+    "asks": "{{names}}: fragt anders als der Lead nach.",
+    "apply": "Berechtigung des Leads anwenden"
   }
 }

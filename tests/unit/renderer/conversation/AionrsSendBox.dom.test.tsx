@@ -64,7 +64,10 @@ vi.mock('@/common', () => ({
       stop: {
         invoke: vi.fn().mockResolvedValue(undefined),
       },
+      turnCompleted: { on: () => () => {} },
     },
+    acpConversation: { responseStream: { on: () => () => {} } },
+    realtime: { reconnected: { on: () => () => {} } },
   },
 }));
 
