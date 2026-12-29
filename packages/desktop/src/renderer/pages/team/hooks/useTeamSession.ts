@@ -10,6 +10,7 @@ import type {
   ITeamAgentStatusEvent,
   ITeamSessionChangedEvent,
   ITeamSessionStatusChangedEvent,
+  ITeamSlotWork,
   ITeamTaskChangedEvent,
   TeamAssistant,
   TeammateStatus,
@@ -18,6 +19,7 @@ import type {
 import { useCallback, useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { revalidateAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import { onReconnected } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { removeTeamAssistantWithCronCleanup } from '../utils/removeTeamAssistantWithCronCleanup';
 import {
@@ -33,6 +35,13 @@ type AgentStatusInfo = {
   status: TeammateStatus;
   last_message?: string;
 };
+
+/** The status of a member after a gap, by the work that the Host names for it. */
+function missedStatus(shown: TeammateStatus | undefined, { state, blocked_reason }: ITeamSlotWork): TeammateStatus {
+  if (blocked_reason === 'runtime_failed') return 'failed';
+  if (state === 'running' || state === 'starting') return 'active';
+  return shown === undefined || shown === 'active' || shown === 'failed' ? 'idle' : shown;
+}
 
 export function useTeamSession(team: TTeam, warmupPhase?: TeamWarmupPhase) {
   const { mutate: mutateTeam } = useSWR(team.id ? `team/${team.id}` : null, () =>
@@ -52,8 +61,40 @@ export function useTeamSession(team: TTeam, warmupPhase?: TeamWarmupPhase) {
   }, [team.id, warmupPhase]);
 
   useEffect(() => {
+    // Members whose status was pushed since the last reconnect.
+    const heard = new Set<string>();
+    let connection = 0;
+    const unsubReconnected = onReconnected(() => {
+      const asked = ++connection;
+      heard.clear();
+      // Members that came, went or got another name.
+      void mutateTeam();
+      // The status of a member is only pushed, but its work tells whether it is still busy or has failed.
+      void ipcBridge.team.getRunState
+        .invoke({ team_id: team.id })
+        .then(({ session_generation, slot_work = [] }) => {
+          if (asked !== connection) return;
+          setStatusMap((prev) => {
+            const next = new Map(prev);
+            for (const work of slot_work) {
+              const { slot_id } = work;
+              const status = missedStatus(prev.get(slot_id)?.status, work);
+              if (!heard.has(slot_id)) next.set(slot_id, { slot_id, status });
+            }
+            // The session itself is gone, for example because Studio was restarted. Then nobody works.
+            if (session_generation === null) {
+              for (const [slot_id, { status }] of prev) {
+                if (status === 'active' && !heard.has(slot_id)) next.set(slot_id, { slot_id, status: 'idle' });
+              }
+            }
+            return next;
+          });
+        })
+        .catch(() => {});
+    });
     const unsubStatus = ipcBridge.team.agentStatusChanged.on((event: ITeamAgentStatusEvent) => {
       if (event.team_id !== team.id) return;
+      heard.add(event.slot_id);
       setStatusMap((prev) => {
         const next = new Map(prev);
         next.set(event.slot_id, {
@@ -116,6 +157,8 @@ export function useTeamSession(team: TTeam, warmupPhase?: TeamWarmupPhase) {
     });
 
     return () => {
+      connection += 1;
+      unsubReconnected();
       unsubStatus();
       unsubSpawned();
       unsubRemoved();

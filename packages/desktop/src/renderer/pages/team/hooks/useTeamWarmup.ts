@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { ipcBridge } from '@/common';
+import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
+import { onReconnected } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import type {
   ITeamAgentRuntimeStatusEvent,
   ITeamSessionStatusChangedEvent,
@@ -37,6 +39,7 @@ export type TeamWarmupState = {
 
 export function useTeamWarmup(team_id: string): TeamWarmupState {
   const [phase, setPhase] = useState<TeamWarmupPhase>(team_id ? 'warming' : 'ready');
+  const phaseRef = useLatestRef(phase);
   const [runtimeStatus, setRuntimeStatus] = useState<Map<string, TeamWarmupMemberState>>(() => new Map());
   const [ensureAttempt, setEnsureAttempt] = useState(0);
 
@@ -75,10 +78,17 @@ export function useTeamWarmup(team_id: string): TeamWarmupState {
       }
     });
 
+    // What a member's runtime did in a gap is unknown here. Without an entry, the Team that is read again tells it.
+    // A failed start keeps its members, so that the page still names them.
+    const unsubReconnected = onReconnected(() => {
+      if (phaseRef.current !== 'error') setRuntimeStatus(new Map<string, TeamWarmupMemberState>());
+    });
+
     return () => {
       cancelled = true;
       unsubRuntime();
       unsubSessionStatus();
+      unsubReconnected();
     };
   }, [team_id]);
 
