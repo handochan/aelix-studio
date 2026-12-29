@@ -6,7 +6,7 @@
  * so existing renderer code works without changes.
  */
 
-import { STUDIO_CSRF_COOKIE_NAME } from '@aionui/web-host/webui-cookies';
+import { readStudioCsrfToken, STUDIO_CSRF_ROUTE } from '@aionui/web-host/webui-cookies';
 import { fetchFromDesktopOrBrowser } from './desktopBackendFetch';
 import { refreshSession, WS_CLOSE_POLICY_VIOLATION } from './sessionRefresh';
 
@@ -190,6 +190,8 @@ export type HttpRequestOptions = {
   refreshAuth?: boolean;
   /** Extra request headers merged on top of the default `Content-Type`. */
   headers?: Record<string, string>;
+  /** Add the WebUI token for the host's double-submit check. */
+  csrf?: boolean;
 };
 
 const REFRESH_ENDPOINT = '/api/auth/refresh';
@@ -202,15 +204,36 @@ function isAuthEndpoint(path: string): boolean {
   return path.startsWith(REFRESH_ENDPOINT) || path === '/login' || path === '/logout';
 }
 
-/** Read the browser-visible Studio token used for the host's double-submit check. */
-export function resolveCoreCsrfToken(): string {
+/** As long as a call to the agent may take: the question can wait for one of the browser's few connections. */
+const CSRF_TOKEN_TIMEOUT_MS = 125_000;
+
+/** Ask the server which token the browser sends now. */
+async function requestCsrfToken(): Promise<string> {
+  try {
+    const response = await fetch(STUDIO_CSRF_ROUTE, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(CSRF_TOKEN_TIMEOUT_MS),
+    });
+    const reply = response.ok ? ((await response.json()) as { token?: unknown }) : undefined;
+    return typeof reply?.token === 'string' ? reply.token : '';
+  } catch {
+    // Without the token the host refuses the request, as it does without a cookie.
+    return '';
+  }
+}
+
+/**
+ * The Studio token for the host's double-submit check. The page may be unable to read the cookie at
+ * an IPv6 address; only there it has to ask the server and wait. The cookie stays the only place that
+ * keeps the token, so resolve it anew for each request.
+ */
+export function resolveCoreCsrfToken(): string | Promise<string> {
   if (!isWebUiBrowserMode()) return '';
-  const prefix = STUDIO_CSRF_COOKIE_NAME + '=';
-  const candidates = document.cookie
-    .split(';')
-    .map((field) => field.trim())
-    .filter((field) => field.startsWith(prefix));
-  return candidates.length === 1 ? candidates[0].slice(prefix.length) : '';
+  const token = readStudioCsrfToken(document.cookie);
+  return token || !window.location.hostname.startsWith('[') ? token : requestCsrfToken();
 }
 
 function rethrowBackendTransportError(error: unknown, signal?: AbortSignal): never {
@@ -279,6 +302,12 @@ export async function httpRequest<T>(
   const lifetime = options?.signal;
   const signal = deadline && lifetime ? AbortSignal.any([deadline, lifetime]) : (deadline ?? lifetime);
   signal?.throwIfAborted();
+  if (options?.csrf) {
+    const token = resolveCoreCsrfToken();
+    const csrf = typeof token === 'string' ? token : await token;
+    if (csrf) headers['x-csrf-token'] = csrf;
+    signal?.throwIfAborted();
+  }
   let response = await sendHttpRequest(method, path, headers, serializedBody, options, signal);
 
   // Expired access cookie → 401. Attempt one silent session refresh, then replay

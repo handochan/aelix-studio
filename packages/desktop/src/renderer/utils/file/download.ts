@@ -47,7 +47,7 @@ async function supportsBinaryContentPost(baseUrl: string): Promise<boolean> {
 
 async function fetchBinaryContent(baseUrl: string, file: ChatFileRef): Promise<Response> {
   const headers = new Headers({ Accept: BINARY_CONTENT_TYPE, 'Content-Type': 'application/json' });
-  const csrf = resolveCoreCsrfToken();
+  const csrf = await resolveCoreCsrfToken();
   if (csrf) headers.set('x-csrf-token', csrf);
   return fetch(`${baseUrl}/api/fs/content`, { method: 'POST', headers, body: JSON.stringify({ file }) });
 }

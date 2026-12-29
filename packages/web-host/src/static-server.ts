@@ -25,7 +25,13 @@ import {
   parseOrigin,
   readSourceHeaders,
 } from './requestOrigin.js';
-import { toHostCookieHeader, toStudioSetCookie, usesSharedLoopbackHost } from './studio-auth/cookies.js';
+import {
+  readStudioCsrfToken,
+  STUDIO_CSRF_ROUTE,
+  toHostCookieHeader,
+  toStudioSetCookie,
+  usesSharedLoopbackHost,
+} from './studio-auth/cookies.js';
 import { handleNativeAuth, NATIVE_AUTH_ROUTE } from './studio-auth/facade.js';
 import { hostAgent, respondStudio } from './studio-auth/request.js';
 import { handleNativeResources, NATIVE_RESOURCES_ROUTE } from './studio-auth/resources/facade.js';
@@ -335,6 +341,14 @@ export async function startStaticServer(opts: StaticServerOptions): Promise<Stat
       }
       if (expectContinue) res.writeContinue();
       const cookieAuthority = browserCookieAuthority(req.headers.host);
+
+      if (pathname === STUDIO_CSRF_ROUTE) {
+        // The page may be unable to read this cookie at an IPv6 address, so it asks for the value that its
+        // request carries. Only a POST names its origin, which was checked above.
+        if (req.method !== 'POST') respondStudio(res, 405, { success: false, code: 'METHOD_NOT_ALLOWED' });
+        else respondStudio(res, 200, { token: cookieAuthority ? readStudioCsrfToken(req.headers.cookie) : '' });
+        return;
+      }
 
       if (nativeResources) {
         if (!cookieAuthority) delete req.headers.cookie;
