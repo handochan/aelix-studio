@@ -13,8 +13,13 @@ import {
   type IMessagePermission,
   type TMessage,
 } from '@/common/chat/chatLib';
+import {
+  extractConfirmationId,
+  isWaitingConfirmationStreamMessage,
+} from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
 import { useEffect, useState } from 'react';
+import { isQuestionRow } from './acp/SubagentProgress/ChildControls/QuestionRows';
 import { useUpdateMessageList } from './hooks';
 
 export const pendingConfirmationMsgId = (confirmationId: string) => `confirmation:${confirmationId}`;
@@ -54,12 +59,18 @@ export function buildPendingConfirmationMessage(
   };
 }
 
+/** The request that a card is about, or undefined for a message that is no card. */
+const callIdOf = (message: TMessage): string | undefined => {
+  if (message.type === 'permission') return message.content?.call_id;
+  if (message.type === 'ask') return message.content?.request_id;
+  // The scoped questions of Aelix have rows of their own, which stay when they are answered.
+  if (message.type !== 'acp_permission' || isQuestionRow(message)) return undefined;
+  // The live card of Claude, Codex and other ACP agents. After a reload the Host's list gives it as a `permission`.
+  return message.content?.tool_call?.tool_call_id;
+};
+
 export function hasPermissionMessageForCallId(list: TMessage[], callId: string): boolean {
-  return list.some(
-    (message) =>
-      (message.type === 'permission' && message.content?.call_id === callId) ||
-      (message.type === 'ask' && message.content?.request_id === callId)
-  );
+  return list.some((message) => callIdOf(message) === callId);
 }
 
 export function removePermissionMessage(list: TMessage[], target: { id?: string; call_id?: string }): TMessage[] {
@@ -83,6 +94,12 @@ type ConfirmationEvents = {
   arrive: (confirmation: IConfirmation<unknown>) => void;
 };
 
+/** The ids of the request that a frame brings, whichever of them the Host lists it under. */
+const requestIds = ({ type, data }: { type: string; data: unknown }): string[] => {
+  if (!isWaitingConfirmationStreamMessage(type) || !isRecord(data)) return [];
+  return [extractConfirmationId({ type, data }), data.call_id, data.id].filter((id) => typeof id === 'string');
+};
+
 const LIST_RETRY_MS = 2_000;
 const LIST_RETRY_MAX_MS = 30_000;
 
@@ -94,6 +111,7 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
   let retryDelay = LIST_RETRY_MS;
 
   const stream = ipcBridge.conversation.responseStream.on((event) => {
+    if (event.conversation_id === conversationId) for (const id of requestIds(event)) pending?.set(id, 'arrived');
     if (
       event.conversation_id !== conversationId ||
       event.type !== 'permission' ||
@@ -171,12 +189,11 @@ export function usePendingConfirmationsRecovery(conversation_id: string): boolea
         const pending = new Set([...arrived, ...confirmations.map(({ call_id }) => call_id)]);
         setManualCards([...pending].filter(isStudioManualCallId));
         updateMessageList((messages) => {
-          const next = messages.filter(
-            (msg) =>
-              msg.type !== 'permission' ||
-              !isStudioManualCallId(msg.content.call_id) ||
-              pending.has(msg.content.call_id)
-          );
+          // Cards are not stored. One that the Host does not list has ended, and this window has missed it.
+          const next = messages.filter((message) => {
+            const callId = callIdOf(message);
+            return callId === undefined || pending.has(callId);
+          });
           for (const confirmation of confirmations) {
             if (!hasPermissionMessageForCallId(next, confirmation.call_id)) {
               next.push(buildPendingConfirmationMessage(conversation_id, confirmation));

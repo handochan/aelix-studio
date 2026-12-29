@@ -35,6 +35,7 @@ const bridge = vi.hoisted(() => {
 });
 
 vi.mock('@/common', () => ({ ipcBridge: bridge.at('') }));
+vi.mock('@/common/adapter/httpBridge', () => ({ wsEmitter: (name: string) => bridge.at(name) }));
 vi.mock('@renderer/hooks/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }));
 
 type Requests = Record<string, number>;

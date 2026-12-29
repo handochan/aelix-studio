@@ -60,6 +60,17 @@ vi.mock('@/common', async () => {
     },
   };
 });
+vi.mock('@/common/adapter/httpBridge', async (original) => ({
+  ...(await original<typeof import('@/common/adapter/httpBridge')>()),
+  wsEmitter: (name: string) => ({
+    on: (run: (event: unknown) => void) => {
+      const channel = name.replace('realtime.', '');
+      const runs = host.listeners.get(channel) ?? new Set();
+      host.listeners.set(channel, runs.add(run));
+      return () => runs.delete(run);
+    },
+  }),
+}));
 vi.mock('@/renderer/utils/platform', () => ({ isElectronDesktop: () => host.desktop }));
 vi.mock('@/common/config/configService', () => ({ configService: { get: () => true } }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => host.navigate }));

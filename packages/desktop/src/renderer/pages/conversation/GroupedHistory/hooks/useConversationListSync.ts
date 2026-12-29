@@ -9,6 +9,8 @@ import { isStudioManualCallId } from '@/common/chat/chatLib';
 import type { TChatConversation } from '@/common/config/storage';
 import type { ToolCallUpdate } from '@/common/types/platform/acpTypes';
 import { createApprovalWatch } from '@/renderer/pages/conversation/GroupedHistory/utils/approvalWatch';
+import { onReconnected, rereadConversation } from '@/renderer/pages/conversation/runtime/afterReconnect';
+import { isTurnRunning } from '@/renderer/pages/conversation/utils/conversationRuntime';
 import { addEventListener } from '@/renderer/utils/emitter';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
@@ -288,6 +290,8 @@ let waitingConfirmationCountsState: ReadonlyMap<string, number> = new Map();
 const listedConfirmationCounts = new Map<string, number>();
 // Chats whose requests this window has heard of since it connected.
 const heardConfirmationConversationIds = new Set<string>();
+// Chats that have shown since then, by a frame, that they run.
+const streamedConversationIds = new Set<string>();
 // Chats with an open scoped question: from their S3 model while they are open (Studio #93),
 // from `approvalWatch` otherwise (Studio #193). A turn's end does not settle a background
 // child's question, so stream frames never change this set.
@@ -366,7 +370,7 @@ export const getSnapshotConversationName = (conversation_id: string): string | u
   return name ? name : undefined;
 };
 
-const refreshConversations = () => {
+const refreshConversations = (keepWhenUnreachable = false) => {
   void ipcBridge.database.getUserConversations
     .invoke({ limit: 10000 })
     .then((result) => {
@@ -402,6 +406,7 @@ const refreshConversations = () => {
     })
     .catch(() => {
       console.error('[WorkspaceGroupedHistory] Failed to load conversations');
+      if (keepWhenUnreachable) return;
       conversationsState = [];
       conversation_idsState = new Set();
       projectIdByIdState = new Map();
@@ -525,6 +530,15 @@ const publishWaitingCount = (conversation_id: string) => {
   listeners.forEach((listener) => listener());
 };
 
+/** After a reconnect, what was heard before the connection broke is either in the number that the Host gives or over. */
+const forgetHeardConfirmations = (conversation_id: string) => {
+  const ids = new Map(waitingConfirmationIdsByConversationState);
+  ids.delete(conversation_id);
+  waitingConfirmationIdsByConversationState = ids;
+  publishWaitingCount(conversation_id);
+  publishWaiting(conversation_id);
+};
+
 /**
  * Take over how many requests a Team list counts for a member. That matters for those from before
  * this window opened, or from while it was offline. Once the window has heard of the member's
@@ -535,13 +549,8 @@ export const noteListedConfirmations = (conversation_id: string, count: number):
   if (heardConfirmationConversationIds.has(conversation_id)) {
     return;
   }
-  // What was heard before the connection broke is either in that number or over.
-  const ids = new Map(waitingConfirmationIdsByConversationState);
-  ids.delete(conversation_id);
-  waitingConfirmationIdsByConversationState = ids;
   listedConfirmationCounts.set(conversation_id, count);
-  publishWaitingCount(conversation_id);
-  publishWaiting(conversation_id);
+  forgetHeardConfirmations(conversation_id);
 };
 
 const publishWaiting = (conversation_id: string) => {
@@ -713,6 +722,30 @@ const logLateStreamIgnored = (conversation_id: string, type: string) => {
     .catch(() => {});
 };
 
+/**
+ * After a reconnect: a chat that ended while this window could not hear it loses its marks, and one that came to wait
+ * for the user gets its mark. Only marked chats are read. A chat that started meanwhile is marked by its next frame,
+ * and the requests of a Team's members come with the Team list, see `noteListedConfirmations`.
+ */
+const rereadMarkedConversations = () => {
+  for (const { id } of conversationsState) {
+    if (!generatingConversationIdsState.has(id) && !waitingConfirmationIdsByConversationState.has(id)) continue;
+    void rereadConversation(id).then((conversation) => {
+      if (conversation === undefined) return;
+      const runtime = conversation?.runtime;
+      if (!streamedConversationIds.has(id) && !(runtime && isTurnRunning(runtime))) {
+        const wasGenerating = generatingConversationIdsState.has(id);
+        if (wasGenerating && conversation && activeConversationIdState !== id) markCompletionUnread(id);
+        clearGenerating(id, 'reconcile');
+      }
+      // What was heard since the reconnect is newer than this answer.
+      if (heardConfirmationConversationIds.has(id)) return;
+      forgetHeardConfirmations(id);
+      reconcileWaitingConfirmationFromRuntime(id, runtime?.pending_confirmations ?? 0);
+    });
+  }
+};
+
 const setActiveConversationState = (conversation_id: string | null) => {
   activeConversationIdState = conversation_id;
 };
@@ -725,7 +758,7 @@ const initializeConversationListSyncStore = () => {
   isStoreInitialized = true;
   refreshConversations();
 
-  addEventListener('chat.history.refresh', refreshConversations);
+  addEventListener('chat.history.refresh', () => refreshConversations());
   ipcBridge.conversation.listChanged.on((event) => {
     if (event.action === 'deleted') {
       clearGenerating(event.conversation_id, 'deleted');
@@ -804,14 +837,19 @@ const initializeConversationListSyncStore = () => {
       return;
     }
     if (decision.markGenerating) {
+      streamedConversationIds.add(conversation_id);
       markGenerating(conversation_id, 'stream');
       approvalWatch.add(conversation_id);
     }
   });
-  ipcBridge.realtime.reconnected.on(() => {
+  onReconnected(() => {
     heardConfirmationConversationIds.clear();
+    streamedConversationIds.clear();
     approvalWatch.resume();
     watchRecentConversations();
+    rereadMarkedConversations();
+    // New, renamed and deleted chats.
+    refreshConversations(true);
   });
   ipcBridge.conversation.turnCompleted.on((event) => {
     if (isTerminalTurnState(event.state) && activeConversationIdState !== event.session_id) {

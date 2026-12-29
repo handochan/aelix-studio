@@ -13,6 +13,7 @@ import {
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { isTurnRunning } from '@/renderer/pages/conversation/utils/conversationRuntime';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { onReconnected, rereadConversation } from './afterReconnect';
 import {
   conversationDeleted,
   getConversationRuntimeViewSnapshot,
@@ -102,19 +103,21 @@ export const useConversationRuntimeView = (conversation_id: string): UseConversa
     if (!conversation_id) return;
     let cancelled = false;
 
+    const apply = (runtime: TConversationRuntimeSummary | null): void => {
+      flushRuntimeViewLogs(hydrateSucceeded(conversation_id, runtime));
+      if (runtime) {
+        reconcileGeneratingFromRuntime(conversation_id, isTurnRunning(runtime));
+        reconcileWaitingConfirmationFromRuntime(conversation_id, runtime.pending_confirmations ?? 0);
+      }
+    };
+
     const read = async (): Promise<void> => {
       const before = getSnapshot();
       // A newer host event, local submission or deletion takes precedence over a delayed GET.
       const current = () => !cancelled && before === getSnapshot();
       try {
         const conversation = await readConversation(before);
-        if (!current()) return;
-        const runtime = getRuntimeOrNull(conversation?.runtime);
-        flushRuntimeViewLogs(hydrateSucceeded(conversation_id, runtime));
-        if (runtime) {
-          reconcileGeneratingFromRuntime(conversation_id, isTurnRunning(runtime));
-          reconcileWaitingConfirmationFromRuntime(conversation_id, runtime.pending_confirmations ?? 0);
-        }
+        if (current()) apply(getRuntimeOrNull(conversation?.runtime));
       } catch (error: unknown) {
         if (!current()) return;
         const reason = error instanceof Error ? error.message : String(error);
@@ -126,9 +129,18 @@ export const useConversationRuntimeView = (conversation_id: string): UseConversa
     if (view.hydrated && !pendingReads.has(view)) flushRuntimeViewLogs(hydrateStarted(conversation_id));
     reader.current = { id: conversation_id, read };
     void read();
+    // The end of a turn is pushed once. Without this, a chat whose turn ended in a gap would refuse the next message.
+    const stopRereading = onReconnected(() => {
+      const before = getSnapshot();
+      void rereadConversation(conversation_id).then((conversation) => {
+        if (!conversation?.runtime || cancelled || before !== getSnapshot()) return;
+        apply(conversation.runtime);
+      });
+    });
     return () => {
       cancelled = true;
       reader.current = null;
+      stopRereading();
     };
   }, [conversation_id, getSnapshot]);
 

@@ -167,7 +167,7 @@ describe('pending confirmations recovery', () => {
       expect(arrive).toHaveBeenCalledTimes(1);
       expect(arrive).toHaveBeenCalledWith(expect.objectContaining({ id, call_id: id }));
       complete([]);
-      await vi.waitFor(() => expect(list).toHaveBeenCalledWith([], new Set([id])));
+      await vi.waitFor(() => expect(list).toHaveBeenCalledWith([], new Set(['tool-ordinary', id])));
       expect(wire.confirm).not.toHaveBeenCalled();
     } finally {
       off();

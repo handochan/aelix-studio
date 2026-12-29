@@ -9,6 +9,7 @@
 import { readStudioCsrfToken, STUDIO_CSRF_ROUTE } from '@aionui/web-host/webui-cookies';
 import { fetchFromDesktopOrBrowser } from './desktopBackendFetch';
 import { refreshSession, WS_CLOSE_POLICY_VIOLATION } from './sessionRefresh';
+import { onPageReturn } from '../platform/pageReturn';
 
 // ---------------------------------------------------------------------------
 // Base URL
@@ -479,6 +480,15 @@ const REALTIME_RECONNECTED_EVENT = 'realtime.reconnected';
 const wsListeners = new Map<string, Set<WsCallback>>();
 const wsFrameListeners = new Map<string, Set<WsFrameCallback>>();
 let ws: WebSocket | null = null;
+/** The connection that `ws` is about to replace, unless it proves first that it is alive. Until then it is used. */
+let retiringWs: WebSocket | null = null;
+/**
+ * The Host does not know this message. It tells so to the sender of each such message and to nobody else, so its answer
+ * proves that the connection is alive.
+ */
+const WS_PROBE = JSON.stringify({ name: 'studio.still-there', data: {} });
+const WS_PROBE_ANSWER = 'REALTIME_UNSUPPORTED_MESSAGE';
+let watchesPage = false;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsReconnectAttempt = 0;
 let wsHasOpened = false;
@@ -510,6 +520,11 @@ function ensureWs(): void {
     return;
   }
 
+  if (!watchesPage && isWebUiBrowserMode()) {
+    watchesPage = true;
+    onPageReturn(renewWs);
+  }
+
   const url = getWsUrl();
   console.debug('[ensureWs] connecting');
   try {
@@ -523,7 +538,9 @@ function ensureWs(): void {
   const current = ws;
 
   current.addEventListener('open', () => {
+    if (ws !== current) return;
     console.debug('[ensureWs] CONNECTED');
+    dropRetiringWs();
     const isReconnect = wsHasOpened;
     wsHasOpened = true;
     wsReconnectAttempt = 0;
@@ -532,7 +549,11 @@ function ensureWs(): void {
 
   current.addEventListener('close', (e) => {
     console.debug('[ensureWs] CLOSED', e.code);
-    if (ws === current) ws = null;
+    if (retiringWs === current) retiringWs = null;
+    // Another connection has taken its place and takes care of itself.
+    if (ws !== current) return;
+    ws = null;
+    dropRetiringWs();
     if (e.code === WS_CLOSE_POLICY_VIOLATION) {
       // Auth policy violation (expired/missing session). Blindly reconnecting with
       // the same dead cookie is the #4124 loop — refresh once and only reconnect if
@@ -550,6 +571,7 @@ function ensureWs(): void {
   });
 
   current.addEventListener('message', (event: MessageEvent) => {
+    if (ws !== current && retiringWs !== current) return;
     const frame: unknown = event.data;
     if (typeof frame !== 'string') return;
     try {
@@ -560,6 +582,10 @@ function ensureWs(): void {
         payload?: unknown;
       };
       const eventName = msg.name ?? msg.event;
+      if (current === retiringWs && isProbeAnswer(eventName, msg.data)) {
+        keepRetiringWs();
+        return;
+      }
       if (typeof eventName === 'string' && eventName) {
         // Only echo event names registered locally by a bridge consumer.
         const subscribed = wsListeners.has(eventName) || wsFrameListeners.has(eventName);
@@ -570,6 +596,47 @@ function ensureWs(): void {
       // ignore non-JSON
     }
   });
+}
+
+function dropRetiringWs(): void {
+  const old = retiringWs;
+  retiringWs = null;
+  old?.close();
+}
+
+const isProbeAnswer = (eventName: string | undefined, data: unknown): boolean =>
+  eventName === 'realtime.error' && (data as { code?: unknown } | undefined)?.code === WS_PROBE_ANSWER;
+
+/** The old connection is alive, so it has missed nothing. The new one goes, and nobody needs to read anything again. */
+function keepRetiringWs(): void {
+  const unneeded = ws;
+  ws = retiringWs;
+  retiringWs = null;
+  if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+  wsReconnectTimer = null;
+  unneeded?.close();
+}
+
+/**
+ * Connect anew at once, because the present connection may be dead without a sign, see `onPageReturn`. It is asked at
+ * the same time. If it answers before the new one is open, it stays, so that a running answer loses no word.
+ */
+function renewWs(): void {
+  // Nobody listens yet, or the session has ended and the stream waits for the next sign-in.
+  if (!ws && !wsReconnectTimer) return;
+  if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+  wsReconnectTimer = null;
+  wsReconnectAttempt = 0;
+  dropRetiringWs();
+  const old = ws;
+  ws = null;
+  if (old?.readyState === WebSocket.OPEN) {
+    retiringWs = old;
+    old.send(WS_PROBE);
+  } else {
+    old?.close();
+  }
+  ensureWs();
 }
 
 function scheduleWsReconnect(): void {
@@ -608,11 +675,12 @@ async function handleWsAuthClose(): Promise<void> {
  */
 export function wsSend(name: string, data: unknown): boolean {
   ensureWs();
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
+  const open = ws?.readyState === WebSocket.OPEN ? ws : retiringWs;
+  if (open?.readyState !== WebSocket.OPEN) {
     return false;
   }
   try {
-    ws.send(JSON.stringify({ name, data }));
+    open.send(JSON.stringify({ name, data }));
     return true;
   } catch {
     console.error('[wsSend] send failed');

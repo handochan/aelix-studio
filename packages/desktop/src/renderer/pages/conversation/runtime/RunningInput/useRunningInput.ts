@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { wsEmitter } from '@/common/adapter/httpBridge';
 import { Message } from '@arco-design/web-react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -232,11 +231,6 @@ export function useRunningInput({
   useEffect(() => {
     return cancelPreparation;
   }, [cancelPreparation, draftVersion, modelVersion]);
-
-  useEffect(() => {
-    if (!enabled || host !== 'unknown') return;
-    return wsEmitter('realtime.reconnected').on(() => void refreshHost());
-  }, [enabled, host, refreshHost]);
 
   const modes = known?.modes ?? [];
   const mode = modes.includes(requestedMode) ? requestedMode : (modes[0] ?? requestedMode);
