@@ -40,7 +40,8 @@ On a phone:
 - The model, permission, tools and files are behind the **+** next to the message field.
 - **You get no notifications.** Open the conversation to see whether the agent waits for your approval.
 - If Studio still seems to wait for an answer after the connection was weak, reload the page. The agent may have
-  answered already.
+  answered already, or it waits for your approval. Copy the text in the message box first, because a reload
+  clears it.
 - The WebUI, its password and the network access can only be changed in Studio on the computer.
 
 ## Change the password
