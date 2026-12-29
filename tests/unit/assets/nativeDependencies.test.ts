@@ -26,8 +26,10 @@ type MachO = {
   program?: boolean;
   needs?: string[];
   weak?: string[];
+  others?: Array<[number, string]>;
   searchPaths?: string[];
   macos?: [number, number];
+  versionCommand?: 0x24 | 0x32;
 };
 
 function machO({
@@ -36,7 +38,9 @@ function machO({
   needs = [],
   weak = [],
   searchPaths = [],
+  others = [],
   macos = [13, 5],
+  versionCommand = 0x32,
 }: MachO): Buffer {
   const command = (kind: number, ...parts: Buffer[]): Buffer => {
     const body = padded(Buffer.concat(parts), 8);
@@ -46,8 +50,10 @@ function machO({
   const commands = [
     ...needs.map((name) => library(0xc, name)),
     ...weak.map((name) => library(0x80000018, name)),
+    ...others.map(([kind, name]) => library(kind, name)),
     ...searchPaths.map((name) => command(0x8000001c, uint32(12), Buffer.from(`${name}\0`))),
-    command(0x32, uint32(1, macos[0] * 65536 + macos[1] * 256, 0, 0)),
+    // The newer of the two commands names the system before its version.
+    command(versionCommand, uint32(...(versionCommand === 0x32 ? [1] : []), macos[0] * 65536 + macos[1] * 256, 0, 0)),
   ];
   const cpu = arch === 'x64' ? 0x1000007 : 0x100000c;
   return Buffer.concat([uint32(0xfeedfacf, cpu, 0, program ? 2 : 6, commands.length, 0, 0, 0), ...commands]);
@@ -68,13 +74,14 @@ function universal(...files: Buffer[]): Buffer {
 type Elf = {
   machine?: number;
   needs?: string[];
+  rpath?: string;
   runpath?: string;
   versions?: string[];
   weak?: string[];
   loader?: string;
 };
 
-function elf({ machine = 62, needs = [], runpath = '', versions = [], weak = [], loader = '' }: Elf): Buffer {
+function elf({ machine = 62, needs = [], rpath, runpath, versions = [], weak = [], loader = '' }: Elf): Buffer {
   const base = 0x400000;
   let strings = '\0';
   const add = (value: string): number => {
@@ -83,7 +90,8 @@ function elf({ machine = 62, needs = [], runpath = '', versions = [], weak = [],
   };
   const loaderAt = add(loader);
   const entries = needs.map((name) => [1, add(name)]);
-  if (runpath) entries.push([29, add(runpath)]);
+  if (rpath !== undefined) entries.push([15, add(rpath)]);
+  if (runpath !== undefined) entries.push([29, add(runpath)]);
   const used = [...versions.map((name) => [add(name), 0]), ...weak.map((name) => [add(name), 2])];
   const libraryName = add('libc.so.6');
 
@@ -178,7 +186,12 @@ describe('native dependencies of an installed app', () => {
   }
 
   describe('on macOS', () => {
-    const problems = (target = 'darwin-x64'): string[] => nativeDependencyProblems(app, target).problems;
+    const homebrew = '/usr/local/opt/libgit2/lib/libgit2.1.9.dylib';
+    const newFramework = '/System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels';
+    const problems = (): string[] => nativeDependencyProblems(app, 'darwin-x64').problems;
+    const info = (entry: string): void => write('Contents/Info.plist', `<plist><dict>\n${entry}\n</dict></plist>\n`);
+
+    beforeEach(() => info(`<key>LSMinimumSystemVersion</key>\n<string>${oldestSystems.macos}</string>`));
 
     it('accepts what macOS and the app itself provide', () => {
       const system = ['/usr/lib/libSystem.B.dylib', '/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit'];
@@ -190,7 +203,8 @@ describe('native dependencies of an installed app', () => {
           searchPaths: ['@executable_path/../Frameworks'],
         })
       );
-      const kit = { needs: ['@loader_path/Libraries/libgl.dylib'], weak: ['@rpath/Other.dylib'] };
+      // A file also starts on an older macOS without a framework that is optional for it.
+      const kit = { needs: ['@loader_path/Libraries/libgl.dylib'], weak: ['@rpath/Other.dylib', newFramework] };
       write(
         'Contents/Frameworks/Kit.framework/Versions/A/Kit',
         universal(machO({ ...kit, arch: 'arm64', macos: [14, 0] }), machO(kit))
@@ -201,7 +215,6 @@ describe('native dependencies of an installed app', () => {
       expect(nativeDependencyProblems(app, 'darwin-x64')).toEqual({ checked: 4, problems: [] });
     });
 
-    const homebrew = '/usr/local/opt/libgit2/lib/libgit2.1.9.dylib';
     it.each<[string, MachO, string]>([
       ['a library of the build machine', { needs: [homebrew] }, `needs ${homebrew}, which neither the`],
       ['the same library as an optional one', { weak: [homebrew] }, `needs ${homebrew}, which neither the`],
@@ -220,13 +233,51 @@ describe('native dependencies of an installed app', () => {
       [
         'a folder of the build machine',
         { searchPaths: ['/opt/build/lib'] },
-        'searches the folder /opt/build/lib of its',
+        'searches the folder "/opt/build/lib" outside the app',
       ],
+      [
+        'a framework that only a newer macOS has',
+        { needs: [newFramework] },
+        `needs ${newFramework}, which neither the`,
+      ],
+      [
+        'a library that macOS does not have',
+        { needs: ['/usr/lib/libnew.dylib'] },
+        'needs /usr/lib/libnew.dylib, which',
+      ],
+      ['a newer macOS in the older form', { macos: [14, 0], versionCommand: 0x24 }, 'needs macos 14.0, but the oldest'],
+      ['a library that is loaded late', { others: [[0x20, homebrew]] }, `needs ${homebrew}, which neither the`],
+      ['a library that is passed on', { others: [[0x8000001f, homebrew]] }, `needs ${homebrew}, which neither the`],
+      ['a library that needs this one', { others: [[0x80000023, homebrew]] }, `needs ${homebrew}, which neither the`],
     ])('reports %s', (_, file, problem) => {
       writeFileSync(join(temporary, 'beside.dylib'), machO({}));
       write('good', machO({}));
       write('host', machO({ program: true, searchPaths: ['@executable_path'], ...file }));
       expect(problems()).toEqual([expect.stringContaining(`host ${problem}`)]);
+    });
+
+    it('reports an app that names another oldest macOS or none', () => {
+      write('host', machO({}));
+      info('<key>LSMinimumSystemVersion</key>\n<string>11.0</string>');
+      expect(problems()).toEqual(['Info.plist names macos 11.0 as the oldest system instead of 13.5']);
+      info('<key>CFBundleName</key>\n<string>13.5</string>');
+      expect(problems()).toEqual(['Info.plist names macos undefined as the oldest system instead of 13.5']);
+    });
+
+    it('does not expect the bundled Python and the Host to search where only the app does', () => {
+      const host = 'Contents/Resources/bundled-aioncore/darwin-x64/aelix-studio-host';
+      const resources = 'Contents/Resources/studio-preview';
+      write('Contents/MacOS/Studio', machO({ program: true, searchPaths: ['@executable_path/../Frameworks'] }));
+      write('Contents/Frameworks/libffmpeg.dylib', machO({}));
+      write(`${resources}/python/bin/python3.12`, machO({ program: true, searchPaths: ['@executable_path/../lib'] }));
+      write(`${resources}/python/lib/libssl.dylib`, machO({}));
+      write(host, machO({ program: true, needs: ['@rpath/libffmpeg.dylib'] }));
+      write(`${resources}/native-site/module.so`, machO({ needs: ['@rpath/libssl.dylib', '@rpath/libffmpeg.dylib'] }));
+      expect(problems()).toEqual(
+        [host, `${resources}/native-site/module.so`].map(
+          (name) => `${name} needs @rpath/libffmpeg.dylib, which neither the package nor the system provides`
+        )
+      );
     });
   });
 
@@ -244,7 +295,8 @@ describe('native dependencies of an installed app', () => {
       const needs = ['libc.so.6', 'libgtk-3.so.0', 'libnss3.so', 'libatspi.so.0', 'libgbm.so.1', 'libasound.so.2'];
       const versions = ['GLIBC_2.4', 'GLIBC_2.31', 'GLIBCXX_3.4.28', 'CXXABI_1.3.12', 'NSS_9.9'];
       write('studio', elf({ machine, loader, needs: [...needs, 'libffmpeg.so'], runpath: '$ORIGIN', versions }));
-      write('libffmpeg.so', elf({ machine }));
+      write('libffmpeg.so', elf({ machine, runpath: '' }));
+      write('viewer', elf({ machine, needs: ['libffmpeg.so'], rpath: '$ORIGIN' }));
       write('python/lib/libpython3.so', elf({ machine, needs: ['$ORIGIN/../lib/libpython3.12.so.1.0'] }));
       write('python/lib/libpython3.12.so.1.0', elf({ machine, runpath: '$ORIGIN/../lib:/tools/deps/lib' }));
       write('optional.so', elf({ machine, needs: ['libc.so.6'], weak: ['GLIBC_2.39'] }));
@@ -270,7 +322,18 @@ describe('native dependencies of an installed app', () => {
       ],
       ['another loader', { loader: '/nix/store/ld-linux-x86-64.so.2' }, 'needs /nix/store/ld-linux-x86-64.so.2, which'],
       ['another processor', { machine: 183 }, 'is made for another processor'],
-      ['a folder of the build machine', { runpath: '$ORIGIN:/home/ci/lib' }, 'searches the folder /home/ci/lib of its'],
+      [
+        'a folder of the build machine',
+        { runpath: '$ORIGIN:/home/ci/lib' },
+        'searches the folder "/home/ci/lib" outside',
+      ],
+      ['the folder in which the app is started', { rpath: '$ORIGIN:' }, 'searches the folder "" outside the app'],
+      ['a newer C++ interface', { versions: ['CXXABI_1.3.13'] }, 'needs cxxabi 1.3.13, but the oldest promised system'],
+      [
+        'a newer glibc without a number',
+        { versions: ['GLIBC_2.4', 'GLIBC_ABI_DT_RELR'] },
+        'needs glibc ABI_DT_RELR, but',
+      ],
     ])('reports %s', (_, file, problem) => {
       write('inner/libinner.so', elf({}));
       write('host', elf(file));
@@ -341,6 +404,12 @@ describe('native dependencies of an installed app', () => {
       [
         'node.exe for something else than a module',
         'tool.dll',
+        { delayed: ['node.exe'] },
+        'needs node.exe, which neither',
+      ],
+      [
+        'a module that needs node.exe to start',
+        'module.node',
         { needs: ['node.exe'] },
         'needs node.exe, which neither',
       ],
@@ -356,8 +425,10 @@ describe('native dependencies of an installed app', () => {
   it('ignores the launchers of pip but no other file for another system', () => {
     write('host', elf({}));
     write('python/site-packages/pip/_vendor/distlib/w64-arm.exe', pe({ machine: 0xaa64 }));
-    write('tool.exe', pe({}));
-    expect(nativeDependencyProblems(app, 'linux-x64').problems).toEqual(['tool.exe is made for another system']);
+    write('python/site-packages/pip/w64.exe', pe({}));
+    expect(nativeDependencyProblems(app, 'linux-x64').problems).toEqual([
+      'python/site-packages/pip/w64.exe is made for another system',
+    ]);
   });
 
   it('reports a damaged file and an app without native files instead of accepting them', () => {
