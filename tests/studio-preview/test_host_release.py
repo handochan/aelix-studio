@@ -29,7 +29,7 @@ class HostReleaseSmokeTests(unittest.TestCase):
 
 
 class TimeLimitTests(unittest.TestCase):
-    """Only the Intel Mac runner gets longer, and each check ends itself before the acceptance stops it."""
+    """Only the Intel Mac runner gets longer, and the acceptance gives each check longer than the check gives itself."""
     def load(self, name):
         source = ROOT / 'scripts/studio-preview' / name
         with patch.object(sys, 'path', [str(ROOT / 'scripts/studio-preview'), *sys.path]):
@@ -41,16 +41,11 @@ class TimeLimitTests(unittest.TestCase):
     def test_limits_of_the_installed_checks(self):
         acceptance, provider = self.load('packaging/acceptance.py'), self.load('providerSmoke.py')
         permission = self.load('host-release/smoke.py')
-        for target, expected in (('darwin-x64', (780, 810, 600, 780)), ('darwin-arm64', (450, 480, 360, 480)),
-                                 ('linux-x64', (450, 480, 360, 480)), ('linux-arm64', (450, 480, 360, 480)),
-                                 ('win32-x64', (450, 480, 360, 480))):
+        for target in ('darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64'):
             with self.subTest(target=target):
-                intel = target == 'darwin-x64'
-                self.assertEqual(expected, (
-                    provider.qualification_budget(target),
-                    acceptance.DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT if intel else acceptance.PROVIDER_CAPTURE_TIMEOUT,
-                    permission.window_timeout(target),
-                    acceptance.DARWIN_X64_PERMISSION_CAPTURE_TIMEOUT if intel else acceptance.PERMISSION_CAPTURE_TIMEOUT))
+                self.assertEqual((provider.qualification_budget(target), acceptance.provider_capture_timeout(target),
+                                  permission.window_timeout(target), acceptance.permission_capture_timeout(target)),
+                                 (900, 990, 600, 780) if target == 'darwin-x64' else (450, 480, 360, 480))
 
 
 class InstalledForkTests(unittest.TestCase):

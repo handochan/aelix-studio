@@ -41,13 +41,6 @@ DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 900
 # 420s before its capture was evaluated (Studio #179). What the audit accepts is unchanged.
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 660
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
-# 30s more than the budget of providerSmoke.py, which gives the Intel Mac runner longer.
-PROVIDER_CAPTURE_TIMEOUT = 480
-DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT = 810
-# More than the flow in the window of host-release/smoke.py, for what that check does before and after it: 120s, and
-# 180s on the Intel Mac runner, where the flow gets longer too.
-PERMISSION_CAPTURE_TIMEOUT = 480
-DARWIN_X64_PERMISSION_CAPTURE_TIMEOUT = 780
 # This limit stops only node, which would leave the app open. So the check ends itself earlier: after at most 120
 # seconds for the launch, 300 for the check, 30 for the screenshot of a failure and 40 for closing the app.
 SESSION_HOLDER_TIMEOUT = 540
@@ -65,6 +58,17 @@ $size = ($files | Measure-Object -Property Length -Sum).Sum
   readBytes = [double]$p.ReadTransferCount; writeBytes = [double]$p.WriteTransferCount
 } | ConvertTo-Json -Compress
 """
+
+
+def provider_capture_timeout(target):
+    """Seconds for providerSmoke.py: more than its own budget, for what it does before and after it."""
+    # 30s more, and 90s on the Intel Mac runner, which needed up to 41s to hash the runtime before and after.
+    return 990 if target == 'darwin-x64' else 480
+
+
+def permission_capture_timeout(target):
+    """Seconds for host-release/smoke.py: more than its flow in the window, for what it does before and after it."""
+    return 780 if target == 'darwin-x64' else 480
 
 
 def installer_progress(process, destination, timeout):
@@ -733,8 +737,7 @@ def main(args):
             audits.run('provider', [str(venv_path(runtime, 'native')), '-B', str(Path(__file__).parents[1] / 'providerSmoke.py'),
                        '--runtime', str(runtime), '--helper-runtime', str(payload)],
                        required=(core, installed_python), env=environment, defer_failure=True,
-                       timeout=(DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT if target == 'darwin-x64'
-                                else PROVIDER_CAPTURE_TIMEOUT))
+                       timeout=provider_capture_timeout(target))
             permission_output = output.parent / 'permission/qualification.json'
             permission_output.parent.mkdir(parents=True, exist_ok=True)
             permission_command = [str(venv_path(runtime, 'native')), '-B', str(Path(__file__).parents[1] / 'host-release/smoke.py'),
@@ -742,8 +745,7 @@ def main(args):
             # Complete independent functional evidence, retaining every failed
             # audit. The final receipt and process still fail if any audit fails.
             audits.run('permission', permission_command, required=(core, installed_python), env=environment,
-                       timeout=(DARWIN_X64_PERMISSION_CAPTURE_TIMEOUT if target == 'darwin-x64'
-                                else PERMISSION_CAPTURE_TIMEOUT), defer_failure=True)
+                       timeout=permission_capture_timeout(target), defer_failure=True)
             if sys.platform == 'linux':
                 audits.positive_controls(environment, defer_failure=True)
             permission = json.loads(permission_output.read_text(encoding='utf-8'))

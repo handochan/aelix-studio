@@ -25,6 +25,8 @@ const offlineProvider = process.env.STUDIO_PROVIDER_SCENARIO === 'offline-provid
 const outputFile = (name) => path.join(output, offlineProvider ? `offline-${name}` : name);
 const firstWindowReport = { file: outputFile('first-window.json'), waits: [] };
 const executablePath = process.env.PROVIDER_APP_EXECUTABLE;
+// This runner is slower than the others, most of all while the helper check runs beside the offline turn.
+const intelMac = process.platform === 'darwin' && process.arch === 'x64';
 const appEnv = { ...process.env };
 delete appEnv.PROVIDER_DRIVER_PYTHON;
 delete appEnv.STUDIO_PROVIDER_OFFLINE_MODE;
@@ -163,7 +165,7 @@ async function qualifyHost() {
     const launched = await launchWithIdentity((remaining) => launch(Math.min(remaining, 60000)), {
       launchNumber: 1,
       // Keep the previous launch and first-window allowances, including the Intel Mac window budget.
-      launchTimeoutMs: process.platform === 'darwin' && process.arch === 'x64' ? 120000 : 90000,
+      launchTimeoutMs: intelMac ? 120000 : 90000,
       record({ status, identityStartedAt, identityFailedAt, identifiedAt, identityProtocol, identityRetry }) {
         if (status !== 'identified' && status !== 'failed') return;
         fs.writeFileSync(
@@ -300,7 +302,7 @@ async function qualifyHost() {
     await input.press('Enter');
     await expect(
       page.getByTestId('message-text-content').filter({ hasText: /^NATIVE_PROVIDER_FIRST_RESPONSE$/ })
-    ).toHaveCount(1, { timeout: 60000 });
+    ).toHaveCount(1, { timeout: intelMac ? 120000 : 60000 });
     await page.screenshot({ path: outputFile('first-response.png') });
     fs.writeFileSync(
       outputFile('host.json'),
