@@ -7,6 +7,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getAssistantMock = vi.fn();
+const getManagedAgentsMock = vi.fn();
+const loadCatalogMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -15,7 +17,13 @@ vi.mock('@/common', () => ({
         invoke: (...args: unknown[]) => getAssistantMock(...args),
       },
     },
+    acpConversation: { getManagedAgents: { invoke: () => getManagedAgentsMock() } },
   },
+}));
+
+vi.mock('@/renderer/services/runtime/nativeAuth', async (original) => ({
+  ...(await original<typeof import('@/renderer/services/runtime/nativeAuth')>()),
+  loadNativeAuthCatalog: loadCatalogMock,
 }));
 
 import { resolveDefaultTeamAgentModel } from '@/renderer/pages/team/components/teamCreateModelResolver';
@@ -23,6 +31,8 @@ import { resolveDefaultTeamAgentModel } from '@/renderer/pages/team/components/t
 describe('resolveDefaultTeamAgentModel', () => {
   beforeEach(() => {
     getAssistantMock.mockReset();
+    getManagedAgentsMock.mockReset().mockResolvedValue([]);
+    loadCatalogMock.mockReset().mockResolvedValue(null);
   });
 
   it('prefers the assistant fixed default model over agent-level fallbacks', async () => {
@@ -142,6 +152,76 @@ describe('resolveDefaultTeamAgentModel', () => {
         assistant_backend: 'antigravity',
       })
     ).resolves.toBe('');
+  });
+
+  describe('on Aelix', () => {
+    const profile = { name: 'reviewer', scope: 'user', revision: `sha256:${'1'.repeat(64)}` };
+    const assistant = (extra: object = {}) => ({
+      defaults: { model: { mode: 'auto' } },
+      preferences: {},
+      engine: { agent_id: 'builtin-aelix', agent: { type: 'acp', source: 'builtin', acp_backend: 'aelix' } },
+      ...extra,
+    });
+    /** The user is signed in at one provider. Native itself would take its second model. */
+    const signedIn = (defaultModel: string | null = 'two') => ({
+      defaultProvider: 'fixture',
+      providers: [
+        {
+          id: 'fixture',
+          name: 'Loopback',
+          configured: true,
+          source: 'stored',
+          defaultModel,
+          models: ['one', 'two'].map((id) => ({ id, name: id, endpoint: '', api: '', available: true })),
+        },
+      ],
+    });
+    const agentRow = (current_value: string) => ({
+      id: 'builtin-aelix',
+      config_options: [
+        { id: 'model', category: 'model', type: 'select', current_value, options: [{ value: current_value }] },
+      ],
+    });
+    const resolve = () => resolveDefaultTeamAgentModel({ assistant_id: 'mine', assistant_backend: 'aelix' });
+
+    it('gives a member the model with which the start page would start a chat', async () => {
+      getAssistantMock.mockResolvedValue(assistant());
+      loadCatalogMock.mockResolvedValue(signedIn());
+      getManagedAgentsMock.mockResolvedValue([{ id: 'other' }, agentRow('fixture/one')]);
+      await expect(resolve()).resolves.toBe('fixture/two');
+      // The agent knows a model that the settings do not see, for example that of an extension.
+      getManagedAgentsMock.mockResolvedValue([{ id: 'other' }, agentRow('extension/live')]);
+      await expect(resolve()).resolves.toBe('extension/live');
+    });
+
+    it.each([
+      ['its fixed model', { defaults: { model: { mode: 'fixed', value: 'fixture/fixed' } } }, 'fixture/fixed'],
+      ['the remembered model', { preferences: { last_model_id: 'fixture/last' } }, 'fixture/last'],
+      ['the model of its profile', { aelix_profile: profile }, 'default'],
+    ])('leaves a member %s', async (_which, extra, expected) => {
+      getAssistantMock.mockResolvedValue(assistant(extra));
+      loadCatalogMock.mockResolvedValue(signedIn());
+      await expect(resolve()).resolves.toBe(expected);
+      expect(loadCatalogMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the settings cannot be read', null],
+      ['no provider has a default', signedIn(null)],
+    ])('names no model while %s', async (_case, catalog) => {
+      getAssistantMock.mockResolvedValue(assistant());
+      loadCatalogMock.mockResolvedValue(catalog);
+      await expect(resolve()).resolves.toBe('default');
+    });
+
+    it('looks once for all members of a new Team, and again for the next one', async () => {
+      getAssistantMock.mockResolvedValue(assistant());
+      loadCatalogMock.mockResolvedValue(signedIn());
+      await expect(Promise.all([resolve(), resolve(), resolve()])).resolves.toEqual(Array(3).fill('fixture/two'));
+      expect(loadCatalogMock).toHaveBeenCalledTimes(1);
+      loadCatalogMock.mockResolvedValue(signedIn('one'));
+      await expect(resolve()).resolves.toBe('fixture/one');
+    });
   });
 
   it('keeps the default placeholder for aionrs assistants', async () => {
