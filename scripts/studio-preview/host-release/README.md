@@ -233,7 +233,7 @@ The current pin is `host-v0.2.2-aelix.16`. It adds:
 
 - a Stop in a Team that ends the work for good, and only the turn that the person saw (host #105);
 - no second run of a Team message that its agent already has, after a failed or interrupted turn (host #106, #107);
-- scheduled tasks, channels and new Teams that ask by default (host #107);
+- the permission rules for scheduled tasks, channels and Teams (host #107);
 - new Teams right after a failure of the model provider (host #107);
 - the Team tools for the first Team on a new Host (host #112);
 - discard and unstage that act on exactly the named file (host #111);
