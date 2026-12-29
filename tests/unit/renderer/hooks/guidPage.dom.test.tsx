@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LayoutContext } from '@/renderer/hooks/context/LayoutContext';
@@ -168,6 +168,13 @@ vi.mock('@/renderer/pages/guid/hooks/useGuidAssistantSelection', () => ({
   resolveAssistantSelectionKey: vi.fn(),
   pickDefaultAssistantSelectionKey: vi.fn(),
 }));
+
+// What the real selection reads, for the tests that run the page together with it.
+const sources = vi.hoisted(() => ({ assistants: [] as unknown[], agents: [] as unknown[] }));
+vi.mock('@/renderer/pages/guid/hooks/useCustomAgentsLoader', () => ({
+  useCustomAgentsLoader: () => ({ assistants: sources.assistants }),
+}));
+vi.mock('@/renderer/hooks/agent/useManagedAgents', () => ({ useManagedAgentRuntimeCatalog: () => sources.agents }));
 
 vi.mock('@/renderer/pages/guid/hooks/useGuidInput', () => ({
   useGuidInput: () => guidInputMock,
@@ -844,6 +851,187 @@ describe('GuidPage', () => {
 
     // Restore shared mock state for later tests.
     sendMock.isButtonDisabled = false;
+  });
+});
+
+describe('the permission of a new chat', () => {
+  type Permission = { mode: string; value?: string };
+  const SELECTION = '@/renderer/pages/guid/hooks/useGuidAssistantSelection';
+  const DEFAULTS = '@/renderer/pages/guid/utils/assistantDefaults';
+  let permission: Permission;
+  let remembered: string | null;
+  let hasDetail: boolean;
+
+  /** The modes of the agents, as they list them. */
+  const LISTS: Record<string, Array<[id: string, name: string]>> = {
+    'Codex CLI': [
+      ['read-only', 'Read Only'],
+      ['auto', 'Default'],
+      ['full-access', 'Full Access'],
+    ],
+    'Qwen Code': [
+      ['plan', 'Plan'],
+      ['default', 'Default'],
+      ['auto-edit', 'Auto Edit'],
+      ['auto', 'Auto'],
+      ['yolo', 'YOLO'],
+    ],
+    'Gemini CLI': [
+      ['default', 'Default'],
+      ['autoEdit', 'Auto Edit'],
+      ['yolo', 'YOLO'],
+      ['plan', 'Plan'],
+    ],
+    'Claude Code': [
+      ['default', 'Default'],
+      ['acceptEdits', 'Accept Edits'],
+      ['plan', 'Plan Mode'],
+      ['bypassPermissions', 'Bypass Permissions'],
+    ],
+    OpenCode: [
+      ['build', 'build'],
+      ['plan', 'plan'],
+    ],
+  };
+  /** A session of the agent, in any chat or Team, has ended up in this mode. The catalog is read anew after it. */
+  const lastSession = (current_mode_id: string, modes = ['default', 'yolo'].map((id) => [id, id])) => {
+    const available_modes = modes.map(([id, name]) => ({ id, name }));
+    sources.agents = [{ id: 'agent', backend: 'aelix', available_modes: { current_mode_id, available_modes } }];
+  };
+  const open = async () => {
+    const page = render(<GuidPage />);
+    await waitFor(() => expect(capturedGuidActionRowProps.at(-1)?.dynamicModes).not.toHaveLength(0));
+    const refresh = async () => {
+      page.rerender(<GuidPage />);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    await refresh();
+    return { ...page, refresh };
+  };
+  /** What the page shows and, always the same, what it sends. */
+  const shown = () => {
+    const mode = capturedGuidActionRowProps.at(-1)?.selectedMode;
+    expect(capturedGuidSendDeps.at(-1)?.selectedMode).toBe(mode);
+    return mode;
+  };
+  const pick = (mode: string) =>
+    act(() => (capturedGuidActionRowProps.at(-1)!.onModeSelect as (mode: string) => void)(mode));
+
+  beforeEach(async () => {
+    const selection = await vi.importActual<Record<string, () => typeof agentSelectionMock>>(SELECTION);
+    const defaults = await vi.importActual<Record<string, typeof resolveGuidAssistantDefaultsMock>>(DEFAULTS);
+    useGuidAssistantSelectionMock.mockImplementation(selection.useGuidAssistantSelection);
+    resolveGuidAssistantDefaultsMock.mockImplementation(defaults.resolveGuidAssistantDefaults);
+    permission = { mode: 'auto' };
+    remembered = 'default';
+    hasDetail = true;
+    swrMock.useSWRMock.mockImplementation((key: unknown) => {
+      if (!hasDetail || typeof key !== 'string' || !key.startsWith('guid.assistant.detail')) return { data: undefined };
+      const { defaults: fixture, preferences } = assistantDetailFixture;
+      const detail = { ...assistantDetailFixture, defaults: { ...fixture, permission } };
+      return { data: { ...detail, preferences: { ...preferences, last_permission_value: remembered } } };
+    });
+    sources.assistants = [
+      { ...agentSelectionMock.assistants[0], id: 'mine', agent_id: 'agent', agent: { type: 'acp', source: 'builtin' } },
+    ];
+    lastSession('default');
+    capturedGuidActionRowProps.length = 0;
+    capturedGuidSendDeps.length = 0;
+  });
+  afterEach(() => {
+    useGuidAssistantSelectionMock.mockImplementation(() => agentSelectionMock);
+    resolveGuidAssistantDefaultsMock.mockReset();
+    swrMock.useSWRMock.mockReset();
+  });
+
+  it.each<[string, Permission, string | null, string, string]>([
+    ['the remembered one', { mode: 'auto' }, 'default', 'yolo', 'default'],
+    ['the remembered one, also when it is full auto', { mode: 'auto' }, 'yolo', 'default', 'yolo'],
+    ['the fixed one of the assistant', { mode: 'fixed', value: 'yolo' }, 'default', 'default', 'yolo'],
+    ['the own default of the agent when nothing is known', { mode: 'auto' }, null, 'yolo', 'default'],
+  ])('is %s, whatever the last session of the agent used', async (_which, setting, stored, last, expected) => {
+    permission = setting;
+    remembered = stored;
+    // The page is open while a Team member or another chat works in the other mode.
+    lastSession(expected);
+    const { refresh, unmount } = await open();
+    expect(shown()).toBe(expected);
+    lastSession(last);
+    await refresh();
+    expect(shown()).toBe(expected);
+    // Somebody leaves the page and comes back.
+    unmount();
+    await open();
+    expect(shown()).toBe(expected);
+  });
+
+  it.each([
+    ['yolo', 'default'],
+    ['default', 'yolo'],
+  ])('is the one that was picked here over a remembered "%s", whatever arrives later', async (stored, picked) => {
+    remembered = stored;
+    const { refresh } = await open();
+    pick(picked);
+    expect(shown()).toBe(picked);
+    lastSession(stored);
+    await refresh();
+    expect(shown()).toBe(picked);
+    // A longer list of modes makes the page apply the defaults of the assistant again.
+    lastSession(stored, LISTS['Gemini CLI']);
+    await refresh();
+    expect(shown()).toBe(picked);
+  });
+
+  it('is the one that was picked here before the settings of the assistant arrived', async () => {
+    hasDetail = false;
+    remembered = 'yolo';
+    const { refresh } = await open();
+    pick('default');
+    lastSession('yolo');
+    await refresh();
+    hasDetail = true;
+    await refresh();
+    expect(shown()).toBe('default');
+  });
+
+  it('follows the remembered one when another client changes it', async () => {
+    const { refresh } = await open();
+    remembered = 'yolo';
+    await refresh();
+    expect(shown()).toBe('yolo');
+  });
+
+  it.each([
+    ['Codex CLI', 'full-access', 'auto'],
+    ['Qwen Code', 'yolo', 'default'],
+    ['Gemini CLI', 'yolo', 'default'],
+    ['Claude Code', 'bypassPermissions', 'default'],
+    ['OpenCode', 'plan', 'build'],
+  ])('is the own default of %s, neither its last nor simply its first mode', async (agent, last, ownDefault) => {
+    remembered = null;
+    lastSession(last, LISTS[agent]);
+    const { unmount } = await open();
+    expect(shown()).toBe(ownDefault);
+    unmount();
+    // The first chat starts before the list is known. What is remembered of it need not be in the list.
+    remembered = 'default';
+    sources.agents = [{ id: 'agent', backend: 'aelix' }];
+    capturedGuidActionRowProps.length = 0;
+    const page = render(<GuidPage />);
+    expect(shown()).toBe('default');
+    expect(capturedGuidActionRowProps.at(-1)?.dynamicModes).toHaveLength(0);
+    lastSession(last, LISTS[agent]);
+    page.rerender(<GuidPage />);
+    await waitFor(() => expect(shown()).toBe(ownDefault));
+  });
+
+  it('goes back to the own default when the agent no longer offers it', async () => {
+    remembered = 'yolo';
+    const { refresh } = await open();
+    expect(shown()).toBe('yolo');
+    lastSession('full-access', LISTS['Codex CLI']);
+    await refresh();
+    expect(shown()).toBe('auto');
   });
 });
 

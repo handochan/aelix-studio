@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { delimiter, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -83,6 +84,33 @@ describe('release packaging configuration', () => {
       { from: 'node_modules/electron/dist/LICENSE', to: 'LICENSE.electron.txt' },
       { from: 'node_modules/electron/dist/LICENSES.chromium.html', to: 'LICENSES.chromium.html' },
     ]);
+  });
+
+  it('declares every library that Electron needs from a Linux system', () => {
+    const { deb } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      deb: { depends: string[] };
+    };
+    const builder = createRequire(createRequire(import.meta.url).resolve('electron-builder'));
+    const target = readFileSync(builder.resolve('app-builder-lib/out/targets/FpmTarget.js'), 'utf8');
+    const own = /getDefaultDepends\(target\) \{\s*switch \(target\) \{\s*case "deb":\s*return \[([^\]]+)\]/.exec(
+      target
+    );
+    // The list replaces the one of electron-builder, which would otherwise be lost or change unseen.
+    const names = own?.[1].match(/[\w.-]+/g) ?? [];
+    expect(names).toHaveLength(9);
+    expect(deb.depends.slice(0, -1)).toEqual([...names, 'libgbm1', 'libasound2t64 | libasound2']);
+  });
+
+  it('lets a system refuse the app when it is older than the oldest promised one', () => {
+    const { mac, deb } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      mac: { minimumSystemVersion: string };
+      deb: { depends: string[] };
+    };
+    const { oldestSystems } = JSON.parse(readProjectFile('scripts/studio-preview/baseline.json')) as {
+      oldestSystems: { macos: string; glibc: string };
+    };
+    expect(mac.minimumSystemVersion).toBe(oldestSystems.macos);
+    expect(deb.depends.at(-1)).toBe(`libc6 (>= ${oldestSystems.glibc})`);
   });
 
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {

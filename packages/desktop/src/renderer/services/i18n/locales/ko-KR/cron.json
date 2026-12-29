@@ -113,6 +113,8 @@
       "aionrsModelRequired": "Aion CLI의 모델을 선택하세요",
       "aionrsNoProvider": "사용 가능한 모델 없음",
       "assistantChatFirst": "먼저 이 어시스턴트와 한 번 대화하세요. 그 전에는 사용할 모델이 정해지지 않아 작업이 실패할 수 있습니다.",
+      "permissionAsks": "작업은 명령을 실행하기 전에 승인을 요청합니다. 답이 없으면 그 명령은 실행되지 않습니다. 권한이 \"{{mode}}\" 고정값인 어시스턴트는 묻지 않습니다.",
+      "permissionFullAuto": "이 어시스턴트는 권한이 \"{{mode}}\" 고정값이라 작업이 묻지 않고 명령을 실행합니다.",
       "assistantLockedExistingConversation": "동일 대화 작업은 원래 실행 어시스턴트를 유지해야 합니다. 다른 어시스턴트를 사용하려면 새 작업을 만드세요.",
       "teamTaskExecutionModeLockedReason": "Team 예약 작업은 소속 Team 대화에서 계속 실행되어야 하므로 실행 모드를 변경할 수 없습니다."
     },

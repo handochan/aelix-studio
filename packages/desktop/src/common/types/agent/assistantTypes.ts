@@ -61,6 +61,16 @@ export function isAionrsAssistant(assistant?: Pick<Assistant, 'agent'> | null): 
   return assistant?.agent?.type === 'aionrs';
 }
 
+/**
+ * Whether the agent of an assistant asks before it runs a command as long as its permission has the mode `default`.
+ * Known only of the two agents that come with Studio: others follow their own rules, and some never ask.
+ */
+export function asksBeforeCommands(
+  assistant?: Pick<Assistant, 'agent_id' | 'aelix_profile' | 'agent'> | null
+): boolean {
+  return startsBuiltinAelix(assistant ?? undefined) || isAionrsAssistant(assistant);
+}
+
 export interface Assistant {
   id: string;
   source: AssistantSource;

@@ -115,6 +115,8 @@
       "aionrsModelRequired": "请为 Aion CLI 选择模型",
       "aionrsNoProvider": "暂无可用模型",
       "assistantChatFirst": "请先与此助手对话一次。在此之前它还没有自己的模型，任务可能会失败。",
+      "permissionAsks": "任务在执行命令前会先询问。如果没有人回应，该命令不会执行。权限固定值为“{{mode}}”的助手不会询问。",
+      "permissionFullAuto": "此助手的权限固定值为“{{mode}}”，任务会直接执行命令，不再询问。",
       "assistantLockedExistingConversation": "持续会话任务必须保留原执行助手。如需更换助手，请新建任务。",
       "teamTaskExecutionModeLockedReason": "Team 定时任务必须在所属 Team 会话中持续执行，因此不能修改执行模式。"
     },

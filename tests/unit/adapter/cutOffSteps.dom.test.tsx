@@ -301,3 +301,96 @@ describe('a step that nothing ends any more', () => {
     expect(bridge.asked(CHAT)).toHaveLength(before);
   });
 });
+
+describe('the end of a turn that fails', () => {
+  const CARD = 'conversation.agentError.codes.USER_AGENT_TURN_FAILED_AFTER_DISPATCH.causes.unknown.title';
+  /** The Host gives every frame of a turn the same `msg_id`, the error at its end, too. */
+  const send = (type: string, data: unknown) =>
+    act(async () => {
+      bridge.emit('conversation.responseStream', { conversation_id: 'chat', type, msg_id: 'turn', data });
+      await vi.advanceTimersByTimeAsync(5);
+    });
+  const fail = () =>
+    send('error', {
+      message: 'The turn failed after the Agent accepted it',
+      protocol_code: -33002,
+      data: {
+        kind: 'turn_failed_after_dispatch',
+        retryable: false,
+        cause: { kind: 'unknown', retryable: false },
+      },
+      code: 'USER_AGENT_TURN_FAILED_AFTER_DISPATCH',
+      ownership: 'user_agent',
+      detail: 'ACP request failed',
+      retryable: false,
+      feedback_recommended: false,
+    });
+  const steps = () => document.querySelectorAll('.tool-group-summary').length;
+  /** What the open page shows, without a new read from the store. */
+  const page = () => document.body.textContent ?? '';
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    bridge.reset();
+    says(working);
+    bridge.replies.set(PAGE, () => chat(say('question')));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it.each<Agent>(['aelix in a team', 'other'])('keeps the step that has run (%s)', async (agent) => {
+    open(agent);
+    await settle();
+    for (const status of ['pending', 'in_progress', 'completed']) {
+      await send('acp_tool_call', step('bash', status).content);
+    }
+    expect(steps()).toBe(1);
+    await fail();
+    expect(steps()).toBe(1);
+    expect(screen.getAllByText(CARD)).toHaveLength(1);
+    // The card asks to check the step, so it comes behind it.
+    const [group, card] = [document.querySelector('.tool-group-summary')!, screen.getByText(CARD)];
+    expect(group.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the step of Aion CLI', async () => {
+    open('other');
+    await settle();
+    for (const status of ['running', 'completed']) await send('tool_call', { call_id: 'one', name: 'bash', status });
+    await fail();
+    expect(steps()).toBe(1);
+    expect(screen.getAllByText(CARD)).toHaveLength(1);
+  });
+
+  it('keeps the words that were already there', async () => {
+    open();
+    await settle();
+    await send('content', 'half an answer');
+    await fail();
+    expect(page()).toContain('half an answer');
+    expect(screen.getAllByText(CARD)).toHaveLength(1);
+  });
+
+  it('settles a step that reports after the error, and shows no second one', async () => {
+    open();
+    await settle();
+    await send('acp_tool_call', step('bash').content);
+    await fail();
+    expect(shown()).toBe('1 spinning, 0 cut off');
+    await send('acp_tool_call', step('bash', 'completed').content);
+    expect(steps()).toBe(1);
+    expect(shown()).toBe('0 spinning, 0 cut off');
+  });
+
+  it('still shows one card when the same notice comes twice', async () => {
+    open();
+    await settle();
+    await send('acp_tool_call', step('bash', 'completed').content);
+    await fail();
+    await fail();
+    expect(steps()).toBe(1);
+    expect(screen.getAllByText(CARD)).toHaveLength(1);
+  });
+});

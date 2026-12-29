@@ -22,6 +22,7 @@ import WorkspaceCollapse from '../components/WorkspaceCollapse';
 import CliSessions from './CliSessions';
 import ConversationRow from './ConversationRow';
 import SortableConversationRow from './SortableConversationRow';
+import WaitingMark from './WaitingMark';
 import { useBatchSelection } from './hooks/useBatchSelection';
 import { useConversationActions } from './hooks/useConversationActions';
 import { useConversations } from './hooks/useConversations';
@@ -60,7 +61,17 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
   } = useConversations();
 
   const SectionLabel = useCallback(
-    ({ sectionKey, label, trailing }: { sectionKey: string; label: string; trailing?: React.ReactNode }) => {
+    ({
+      sectionKey,
+      label,
+      trailing,
+      waits = false,
+    }: {
+      sectionKey: string;
+      label: string;
+      trailing?: React.ReactNode;
+      waits?: boolean;
+    }) => {
       const isCollapsed = collapsedSections.has(sectionKey);
       return (
         <div
@@ -77,6 +88,7 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
               className={classNames('transition-transform duration-150', { 'rotate-90': !isCollapsed })}
             />
           </span>
+          {isCollapsed && waits && <WaitingMark testId={`section-waiting-${sectionKey}`} className='ms-6px' />}
           {trailing && (
             <div className='ms-auto' onClick={(e) => e.stopPropagation()}>
               {trailing}
@@ -215,6 +227,10 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
     const rowProps = getConversationRowProps(conversation);
     return <ConversationRow key={conversation.id} {...rowProps} dimIcon={dimIcon} />;
   };
+
+  /** Whether a chat of this closed folder or section waits for an answer. Its own mark is hidden with it. */
+  const waitsIn = (list: TChatConversation[]) =>
+    !batchMode && list.some((conversation) => isConversationWaitingConfirmation(conversation.id));
 
   // Collect all sortable IDs for the pinned section
   const pinnedIds = useMemo(() => pinnedConversations.map((c) => c.id), [pinnedConversations]);
@@ -401,7 +417,13 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
         >
           {pinnedConversations.length > 0 && (
             <div className='min-w-0'>
-              {!collapsed && <SectionLabel sectionKey='pinned' label={t('conversation.history.pinnedSection')} />}
+              {!collapsed && (
+                <SectionLabel
+                  sectionKey='pinned'
+                  label={t('conversation.history.pinnedSection')}
+                  waits={waitsIn(pinnedConversations)}
+                />
+              )}
               {!collapsedSections.has('pinned') && (
                 <SortableContext items={pinnedIds} strategy={verticalListSortingStrategy}>
                   <div className='min-w-0'>
@@ -426,7 +448,13 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
         {/* L1: Projects section — workspace folders, peer to conversations */}
         {projectGroups.length > 0 && (
           <div className='min-w-0'>
-            {!collapsed && <SectionLabel sectionKey='projects' label={t('conversation.history.projectsSection')} />}
+            {!collapsed && (
+              <SectionLabel
+                sectionKey='projects'
+                label={t('conversation.history.projectsSection')}
+                waits={waitsIn(projectGroups.flatMap((group) => group.conversations))}
+              />
+            )}
             {!collapsedSections.has('projects') &&
               projectGroups.map((group) => {
                 const projectMenu = (
@@ -449,6 +477,9 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
                   <div key={group.workspace} className='min-w-0'>
                     <WorkspaceCollapse
                       expanded={expandedWorkspaces.includes(group.workspace)}
+                      closedMark={
+                        waitsIn(group.conversations) && <WaitingMark testId={`folder-waiting-${group.workspace}`} />
+                      }
                       onToggle={() => handleToggleWorkspace(group.workspace)}
                       siderCollapsed={collapsed}
                       stickyHeader
@@ -519,7 +550,13 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
         {conversationOnlySections.length > 0 && (
           <div className='min-w-0'>
             {!collapsed && (
-              <SectionLabel sectionKey='conversations' label={t('conversation.history.conversationsSection')} />
+              <SectionLabel
+                sectionKey='conversations'
+                label={t('conversation.history.conversationsSection')}
+                waits={conversationOnlySections.some(({ items }) =>
+                  items.some(({ conversation }) => conversation && waitsIn([conversation]))
+                )}
+              />
             )}
             {!collapsedSections.has('conversations') &&
               conversationOnlySections.map((section) => (

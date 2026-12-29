@@ -20,7 +20,7 @@ import {
   buildAgentRuntimeModelInfo,
   buildAgentRuntimeSlashCommands,
   buildAgentRuntimeThoughtLevelOption,
-  getReportedCurrentModelId,
+  getOwnDefaultMode,
   type AgentRuntimeCatalog,
   type AgentRuntimeDerivedOption,
 } from '@/renderer/utils/model/agentRuntimeCatalog';
@@ -30,9 +30,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import useSWR from 'swr';
 import {
   aelixModelId,
+  aelixStartModel,
   loadNativeAuthCatalog,
   NATIVE_AUTH_CATALOG_KEY,
-  nativeStartModel,
 } from '@/renderer/services/runtime/nativeAuth';
 import { recheckAelixAfterSessionFailure } from '@/renderer/services/runtime/aelixAvailability';
 import { useCustomAgentsLoader } from './useCustomAgentsLoader';
@@ -362,25 +362,8 @@ export const useGuidAssistantSelection = ({
   const modelSetupRequired = modelSelectionRequired && offersNoModel;
   const startModelId = useMemo(() => {
     if (!startsBuiltinAelix(selectedAssistant) || followsProfile || nativeCatalogLoading) return null;
-    const offered = (modelId: string | null): modelId is string =>
-      Boolean(selectedAgentRuntimeModelInfo?.available_models.some(({ id }) => id === modelId));
-    // The agent also uses what the helper does not see: the models of extensions, and a key that stands only in
-    // the shell profile. If the last session ran on such a model, the page stays with it.
-    const lastModelId = getReportedCurrentModelId(selectedManagedAgentRuntimeCatalog);
-    const helperSeesIt = nativeCatalog?.providers.some(({ id, models }) =>
-      models.some((model) => model.available && aelixModelId(id, model.id) === lastModelId)
-    );
-    if (offered(lastModelId) && !helperSeesIt) return lastModelId;
-    const modelId = nativeCatalog ? nativeStartModel(nativeCatalog) : null;
-    return offered(modelId) ? modelId : null;
-  }, [
-    followsProfile,
-    nativeCatalog,
-    nativeCatalogLoading,
-    selectedAgentRuntimeModelInfo,
-    selectedAssistant,
-    selectedManagedAgentRuntimeCatalog,
-  ]);
+    return aelixStartModel(nativeCatalog, selectedManagedAgentRuntimeCatalog);
+  }, [followsProfile, nativeCatalog, nativeCatalogLoading, selectedAssistant, selectedManagedAgentRuntimeCatalog]);
 
   const modelSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {
@@ -426,11 +409,19 @@ export const useGuidAssistantSelection = ({
     });
   }, [selectedAssistant, selectedAssistantId, selectedAssistantModels, selectedAgentRuntimeModelInfo]);
 
+  // An assistant starts with the own default of its agent, until the page applies its fixed or remembered mode. The
+  // current mode of the catalog belongs to the last session of the agent, so it does not count here.
+  const modeSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {
-    const fallbackMode =
-      selectedAgentRuntimeModeState.currentMode || selectedAgentRuntimeModeState.options[0]?.value || 'default';
-    _setSelectedMode(fallbackMode);
-  }, [selectedAgentRuntimeModeState]);
+    const modes = currentAgentModeOptions.map((option) => option.value);
+    const ownDefault = getOwnDefaultMode(currentAgentModeOptions) ?? 'default';
+    const selectionScope = selectedAssistantId ?? '';
+    const scopeChanged = modeSelectionScopeRef.current !== selectionScope;
+    modeSelectionScopeRef.current = selectionScope;
+    _setSelectedMode((previousMode) =>
+      !scopeChanged && (modes.length === 0 || modes.includes(previousMode)) ? previousMode : ownDefault
+    );
+  }, [currentAgentModeOptions, selectedAssistantId]);
 
   const thoughtLevelSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {

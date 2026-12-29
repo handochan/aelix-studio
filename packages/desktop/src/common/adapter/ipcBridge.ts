@@ -2463,6 +2463,7 @@ export const team = {
     (p) => `/api/teams/${p.team_id}/agents/${p.slot_id}/pause`,
     (p) => ({
       reason: p.reason,
+      turn_id: p.turn_id,
     })
   ),
   pauseSlotWork: httpPost<void, IPauseTeamSlotParams>(

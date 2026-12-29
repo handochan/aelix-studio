@@ -5,7 +5,9 @@
  */
 
 import { ipcBridge } from '@/common';
-import { assistantRuntimeKey, type AssistantDetail } from '@/common/types/agent/assistantTypes';
+import { assistantRuntimeKey, BUILTIN_AELIX_AGENT_ID, type AssistantDetail } from '@/common/types/agent/assistantTypes';
+import { aelixStartModel, loadNativeAuthCatalog } from '@/renderer/services/runtime/nativeAuth';
+import { fetchManagedAgents } from '@/renderer/utils/model/agentTypes';
 
 /**
  * Resolve the `model` value a team agent should send to `POST /api/teams`.
@@ -17,6 +19,8 @@ import { assistantRuntimeKey, type AssistantDetail } from '@/common/types/agent/
  *
  * This resolver reads assistant-owned defaults first and then falls back to
  * backend-safe defaults when the selected assistant has no explicit model.
+ * On Aelix, which does no work without a model, that is the one with which the
+ * start page starts a chat.
  *
  * For ACP backends (claude, codex, acp) the model is resolved from the
  * agent's handshake data or cached model info so the backend receives a
@@ -34,6 +38,11 @@ export async function resolveDefaultTeamAgentModel(params: {
     const assistantModel = resolveAssistantModel(assistantDetail);
     if (assistantModel) {
       return assistantModel;
+    }
+
+    // An Aelix profile may bring its own model, so nothing is set for it.
+    if (assistantDetail.engine.agent_id === BUILTIN_AELIX_AGENT_ID && !assistantDetail.aelix_profile) {
+      return (await resolveAelixStartModel()) ?? 'default';
     }
 
     return resolveBackendDefaultModel(assistantRuntimeKey({ agent: assistantDetail.engine.agent }));
@@ -64,6 +73,23 @@ function resolveAssistantModel(detail: AssistantDetail): string | undefined {
   }
 
   return undefined;
+}
+
+let startModel: Promise<string | null> | undefined;
+
+/** All members of a new Team are resolved at once and share one look at the catalogs. */
+function resolveAelixStartModel(): Promise<string | null> {
+  startModel ??= Promise.all([loadNativeAuthCatalog(), fetchManagedAgents()])
+    .then(([catalog, agents]) =>
+      aelixStartModel(
+        catalog,
+        agents.find(({ id }) => id === BUILTIN_AELIX_AGENT_ID)
+      )
+    )
+    .finally(() => {
+      startModel = undefined;
+    });
+  return startModel;
 }
 
 function resolveBackendDefaultModel(assistant_backend?: string): Promise<string> {

@@ -280,6 +280,58 @@ describe('GuidActionRow send gating', () => {
   });
 });
 
+describe('GuidActionRow permission mode on a phone', () => {
+  const dynamicModes = [
+    { value: 'default', label: 'Ask' },
+    { value: 'yolo', label: 'Full auto' },
+  ];
+
+  it('shows on the page that the new chat will not ask, and leaves the asking mode in the sheet', () => {
+    environment.isMobile = true;
+    const modelSelectorNode = <span data-testid='model-selector' />;
+    const { unmount } = renderActionRow({ dynamicModes, selectedMode: 'default', modelSelectorNode });
+    expect(screen.queryByTestId('agent-mode-selector')).not.toBeInTheDocument();
+    unmount();
+
+    const fullAuto = renderActionRow({ dynamicModes, selectedMode: 'yolo', modelSelectorNode });
+    expect(screen.getByTestId('agent-mode-selector')).toBeInTheDocument();
+    expect(screen.queryByTestId('model-selector')).not.toBeInTheDocument();
+    fullAuto.unmount();
+    environment.isMobile = false;
+  });
+
+  it.each([
+    ['auto', false],
+    ['read-only', true],
+    ['full-access', true],
+  ])('says on the page when Codex starts in "%s", unless it is its own default: %s', (selectedMode, isShown) => {
+    environment.isMobile = true;
+    const codexModes = [
+      { value: 'read-only', label: 'Read Only' },
+      { value: 'auto', label: 'Default' },
+      { value: 'full-access', label: 'Full Access' },
+    ];
+    const { unmount } = renderActionRow({ dynamicModes: codexModes, selectedMode });
+    expect(screen.queryAllByTestId('agent-mode-selector')).toHaveLength(isShown ? 1 : 0);
+    unmount();
+    environment.isMobile = false;
+  });
+
+  it('keeps both selectors on the desktop in every mode', () => {
+    environment.isMobile = false;
+    const modelSelectorNode = <span data-testid='model-selector' />;
+    for (const selectedMode of ['default', 'yolo']) {
+      const { unmount } = renderActionRow({ dynamicModes, selectedMode, modelSelectorNode });
+      expect(screen.getByTestId('agent-mode-selector')).toBeInTheDocument();
+      expect(screen.getByTestId('model-selector')).toBeInTheDocument();
+      unmount();
+    }
+    // An agent without modes still offers its models.
+    renderActionRow({ dynamicModes: [], modelSelectorNode });
+    expect(screen.getByTestId('model-selector')).toBeInTheDocument();
+  });
+});
+
 describe('GuidActionRow model of an Aelix profile', () => {
   it('says in the mobile sheet that the profile sets the model until the user picks one', () => {
     environment.isMobile = true;

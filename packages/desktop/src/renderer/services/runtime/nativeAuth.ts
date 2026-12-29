@@ -1,4 +1,9 @@
 import type { NativeAuthCatalog, NativeAuthCommand, NativeAuthReply } from '@aionui/web-host';
+import {
+  buildAgentRuntimeModelInfo,
+  getReportedCurrentModelId,
+  type AgentRuntimeCatalog,
+} from '@/renderer/utils/model/agentRuntimeCatalog';
 
 export const NATIVE_AUTH_CATALOG_KEY = 'studio.nativeAuth.catalog';
 
@@ -13,6 +18,26 @@ export const nativeStartProvider = (catalog: NativeAuthCatalog): NativeAuthCatal
 export function nativeStartModel(catalog: NativeAuthCatalog): string | null {
   const provider = nativeStartProvider(catalog);
   return provider?.defaultModel ? aelixModelId(provider.id, provider.defaultModel) : null;
+}
+
+/**
+ * The model with which something new on Aelix starts while none is picked, fixed or remembered: a chat of the start
+ * page and a member of a Team. Null when there is none that can be used. `agent` is the catalog row of Aelix.
+ */
+export function aelixStartModel(
+  catalog: NativeAuthCatalog | null | undefined,
+  agent: AgentRuntimeCatalog | null | undefined
+): string | null {
+  const usable = (catalog?.providers ?? []).flatMap(({ id, models }) =>
+    models.filter(({ available }) => available).map((model) => aelixModelId(id, model.id))
+  );
+  const advertised = buildAgentRuntimeModelInfo(agent)?.available_models.map(({ id }) => id) ?? [];
+  // The agent also uses what the helper does not see: the models of extensions, and a key that stands only in
+  // the shell profile. If the last session ran on such a model, the start stays with it.
+  const lastModelId = getReportedCurrentModelId(agent);
+  if (lastModelId && advertised.includes(lastModelId) && !usable.includes(lastModelId)) return lastModelId;
+  const modelId = catalog ? nativeStartModel(catalog) : null;
+  return modelId && (usable.includes(modelId) || advertised.includes(modelId)) ? modelId : null;
 }
 
 export async function loadNativeAuthCatalog(): Promise<NativeAuthCatalog | null> {

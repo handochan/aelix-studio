@@ -112,6 +112,8 @@
       "aionrsModelRequired": "Por favor, selecione um modelo para a CLI do Aion",
       "aionrsNoProvider": "Nenhum modelo disponível",
       "assistantChatFirst": "Converse primeiro uma vez com este assistente. Até lá, ele não tem um modelo próprio e a tarefa pode falhar.",
+      "permissionAsks": "A tarefa pede confirmação antes de executar um comando. Se ninguém responder, o comando não é executado. Um assistente cuja permissão tem o valor fixo \"{{mode}}\" não pergunta.",
+      "permissionFullAuto": "A permissão deste assistente tem o valor fixo \"{{mode}}\", então a tarefa executa comandos sem perguntar.",
       "assistantLockedExistingConversation": "Tarefas de conversa em andamento devem manter o assistente original. Crie uma nova tarefa para usar outro assistente.",
       "teamTaskExecutionModeLockedReason": "Tarefas agendadas de Team devem continuar executando na conversa de Team proprietária, por isso o modo de execução não pode ser alterado."
     },

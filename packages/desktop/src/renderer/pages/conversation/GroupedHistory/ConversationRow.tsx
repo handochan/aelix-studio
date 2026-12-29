@@ -196,12 +196,14 @@ const ConversationRow: React.FC<ConversationRowProps> = (props) => {
         )}
         <span className='size-22px flex items-center justify-center shrink-0 relative'>
           {showWaitingConfirmation ? (
-            <Attention
-              theme='filled'
-              size='16'
-              className='line-height-0 flex-shrink-0 text-warning animate-wiggle'
+            <span
+              role='img'
+              aria-label={t('acp.subagents.approval.waiting')}
               data-testid={`conversation-waiting-confirmation-${conversation.id}`}
-            />
+              className='line-height-0'
+            >
+              <Attention theme='filled' size='16' className='line-height-0 flex-shrink-0 text-warning animate-wiggle' />
+            </span>
           ) : isGenerating && !batchMode ? (
             <Spin size={16} />
           ) : (

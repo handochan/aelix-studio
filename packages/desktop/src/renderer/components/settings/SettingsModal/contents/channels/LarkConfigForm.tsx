@@ -6,7 +6,7 @@
 
 import type { IChannelPairingRequest, IChannelPluginStatus, IChannelUser } from '@/common/types/channel/channel';
 import { assistants, channel } from '@/common/adapter/ipcBridge';
-import { isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
+import { asksBeforeCommands, isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
 import { parseError, resolveLocaleKey } from '@/common/utils';
 import { openExternalUrl } from '@/renderer/utils/platform';
 import { resolveAssistantName } from '@/renderer/utils/model/assistantDisplay';
@@ -593,6 +593,9 @@ const LarkConfigForm: React.FC<LarkConfigFormProps> = ({ pluginStatus, modelSele
           description={
             <div className='flex flex-col gap-4px'>
               <span>{t('settings.lark.agentDesc', 'Used for Lark conversations')}</span>
+              {asksBeforeCommands(selectedAssistant) && (
+                <span>{t('settings.assistant.channelPermission', { mode: t('agentMode.yolo') })}</span>
+              )}
               {hasBrokenSavedAssistant && (
                 <span className='text-orange-6'>
                   {t(

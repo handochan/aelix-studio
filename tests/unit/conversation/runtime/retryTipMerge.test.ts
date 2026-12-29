@@ -153,3 +153,46 @@ describe('codex retry tip history fold', () => {
     expect(folded.filter((message) => message.type === 'tips')).toHaveLength(4);
   });
 });
+
+/** Every frame of a turn has the same `msg_id`, whatever it is about. */
+describe('a notice in a turn with steps, words and requests', () => {
+  const frame = (type: string, data: unknown): IResponseMessage =>
+    ({ type, msg_id: TURN_MSG_ID, conversation_id: 'conv-1', data }) as unknown as IResponseMessage;
+  const typesAfter = (...frames: IResponseMessage[]): string[] => {
+    let list: TMessage[] = [];
+    for (const one of frames) {
+      list = composeMessageWithIndex(transformMessage(one), list, buildMessageIndex(list));
+    }
+    return list.map(({ type }) => type);
+  };
+  const error = frame('error', { message: 'The turn failed', code: 'USER_AGENT_TURN_FAILED_AFTER_DISPATCH' });
+  const warning = frame('tips', { content: 'The model is slow', type: 'warning' });
+  const work: Array<[string, IResponseMessage]> = [
+    ['acp_tool_call', frame('acp_tool_call', { update: { tool_call_id: 'one', status: 'completed' } })],
+    ['tool_call', frame('tool_call', { call_id: 'one', name: 'bash', status: 'completed' })],
+    ['acp_terminal_output', frame('acp_terminal_output', { terminal_id: 'one', output: 'done' })],
+    ['text', frame('content', 'half an answer')],
+  ];
+  const requests: Array<[string, IResponseMessage]> = [
+    ['acp_permission', frame('acp_permission', { options: [], tool_call: { tool_call_id: 'one' } })],
+    ['permission', frame('permission', { id: 'one', call_id: 'one', options: [] })],
+    ['ask', frame('ask', { request_id: 'one', questions: [] })],
+  ];
+
+  it.each(work)('never takes the place of %s', (type, row) => {
+    expect(typesAfter(row, error)).toEqual([type, 'tips']);
+    expect(typesAfter(row, warning)).toEqual([type, 'tips']);
+  });
+
+  it.each(requests)('ends %s that still waits when the turn fails', (_type, request) => {
+    expect(typesAfter(request, error)).toEqual(['tips']);
+  });
+
+  it.each(requests)('leaves %s alone when it is only a warning', (type, request) => {
+    expect(typesAfter(request, warning)).toEqual([type, 'tips']);
+  });
+
+  it('is one row when the same turn sends another notice', () => {
+    expect(typesAfter(error, error)).toEqual(['tips']);
+  });
+});

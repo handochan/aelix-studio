@@ -47,6 +47,8 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
   // 窄屏专用：助手选择器以下拉列表形式，锚在“添加成员”按钮上按需唤出。
   const [assistantDropdownOpen, setAssistantDropdownOpen] = useState(false);
   const nameInputRef = useRef<RefInputType | null>(null);
+  // Closing the dialog ends the attempt that still looks up the models of its members.
+  const attemptRef = useRef(0);
 
   const hasOneLeader = useMemo(
     () => Boolean(leaderSelectionId && selectedMembers.some((member) => member.selectionId === leaderSelectionId)),
@@ -68,6 +70,8 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
     ) : null;
 
   const handleClose = () => {
+    attemptRef.current += 1;
+    setLoading(false);
     setName('');
     setSelectedMembers([]);
     setLeaderSelectionId(undefined);
@@ -108,6 +112,8 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
       return;
     }
     const user_id = user?.id ?? 'system_default_user';
+    attemptRef.current += 1;
+    const attempt = attemptRef.current;
     setLoading(true);
     try {
       const resolvedModels = await Promise.all(
@@ -125,6 +131,7 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
           }
         })
       );
+      if (attemptRef.current !== attempt) return;
       const modelBySelectionId = new Map(resolvedModels);
       const agents: TeamAssistantInput[] = selectedMembers.map((member) => ({
         role: member.selectionId === leaderSelectionId ? 'leader' : 'teammate',
@@ -153,7 +160,7 @@ const TeamCreateModal: React.FC<Props> = ({ visible, onClose, onCreated }) => {
     } catch (error) {
       Message.error(getConversationCreateErrorMessage(error, t));
     } finally {
-      setLoading(false);
+      if (attemptRef.current === attempt) setLoading(false);
     }
   };
   // 助手选择器：桌面端嵌在左栏，窄屏端复用同一份放进底部面板。空态文案与逻辑完全一致。

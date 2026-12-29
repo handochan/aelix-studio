@@ -78,6 +78,25 @@ class SourceWheelAuditTests(unittest.TestCase):
                 self.audit.compare_payload(wheel, root / 'site')
 
 
+class InstalledNativeFileTests(unittest.TestCase):
+    """The acceptance of an installer on every target checks what the installed programs need."""
+
+    def test_checks_the_installed_app_with_the_packages_that_the_installer_declares(self):
+        spec = importlib.util.spec_from_file_location('native_acceptance', SOURCE.with_name('acceptance.py'))
+        acceptance = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(acceptance)
+        checker = acceptance.ROOT / 'packages/shared-scripts/src/native-dependencies.js'
+        self.assertTrue(checker.is_file())
+        for target, declared in (('linux-x64', 'libgtk-3-0, libnss3'), ('darwin-x64', ''), ('win32-x64', '')):
+            with self.subTest(target=target), \
+                    patch.object(acceptance.subprocess, 'check_output', return_value=declared + '\n') as read, \
+                    patch.object(acceptance.subprocess, 'run') as run:
+                acceptance.qualify_native_files(Path('app'), target, Path('installer'))
+                run.assert_called_once_with(['node', str(checker), 'app', target, declared], check=True, timeout=300)
+                self.assertEqual([call.args[0] for call in read.call_args_list],
+                                 [['dpkg-deb', '--field', 'installer', 'Depends']] if declared else [])
+
+
 class InstalledLicenseTests(unittest.TestCase):
     """The acceptance of an installer on every target checks the license files of the installed app."""
 

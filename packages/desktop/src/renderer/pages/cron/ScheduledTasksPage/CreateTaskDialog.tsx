@@ -27,8 +27,10 @@ import { createCronSchedule } from '@renderer/pages/cron/cronUtils';
 import { getConversationCreateErrorMessage } from '@renderer/pages/conversation/utils/conversationCreateError';
 import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import { resolveAssistantName } from '@renderer/utils/model/assistantDisplay';
+import { buildAgentRuntimeModeState } from '@renderer/utils/model/agentRuntimeCatalog';
 import { resolveCronAgentConfig } from './resolveCronAgentConfig';
 import {
+  asksBeforeCommands,
   assistantRuntimeKey,
   BUILTIN_AELIX_AGENT_ID,
   isAionrsAssistant,
@@ -369,7 +371,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
   // one. An assistant with an Aelix profile is left out: the profile can name the model, and the last one does not count.
   const needsOwnModel = selectedAssistant?.agent_id === BUILTIN_AELIX_AGENT_ID && !selectedAssistant.aelix_profile;
   const { data: assistantDetail } = useSWR(
-    visible && needsOwnModel ? `guid.assistant.detail.${selectedAssistant.id}.${localeKey}` : null,
+    visible && selectedAssistant ? `guid.assistant.detail.${selectedAssistant.id}.${localeKey}` : null,
     (): Promise<AssistantDetail | null> =>
       ipcBridge.assistants.get.invoke({ id: selectedAssistant!.id, locale: localeKey }).catch((): null => null)
   );
@@ -521,6 +523,27 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
       ? t('cron.page.form.assistantChatFirst')
       : undefined;
 
+  // A run asks, whatever the last chat was allowed to do, unless the settings of the assistant fix its permission to
+  // full auto. What another fixed mode or another agent does is not known here, so nothing is said about it.
+  const getPermissionNote = (): string | undefined => {
+    if (!canEditAgentConfig || !selectedAssistant || !assistantDetail) return undefined;
+    const agent = managedAgentRuntimeCatalog.find((item) => item.id === selectedAssistant.agent_id);
+    const fullAuto = resolveAutoApproveModeFromAgentMetadata(selectedAssistant);
+    const mode = t(`agentMode.${fullAuto}`, {
+      defaultValue:
+        buildAgentRuntimeModeState(agent).options.find(({ value }) => value === fullAuto)?.label ?? fullAuto,
+    });
+    const { permission } = assistantDetail.defaults;
+    const fixed = permission.mode === 'fixed' ? permission.value : undefined;
+    // The Host still takes old names of full auto and turns them into the agent's own one.
+    if (fixed && [fullAuto, 'yolo', 'yoloNoSandbox', 'full-access'].includes(fixed)) {
+      return t('cron.page.form.permissionFullAuto', { mode });
+    }
+    const asks = asksBeforeCommands(selectedAssistant) && (!fixed || fixed === 'default');
+    return asks ? t('cron.page.form.permissionAsks', { mode }) : undefined;
+  };
+  const permissionNote = getPermissionNote();
+
   const handleFrequencyChange = (value: FrequencyType) => {
     setFrequency(value);
     if (value !== 'custom') {
@@ -662,7 +685,12 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
             rules={canEditAgentConfig ? [{ required: true, message: t('cron.page.form.assistantRequired') }] : []}
             // Not a second child: the form checks a field only when it is the only child.
             extra={
-              assistantNote && <p className='mb-0 mt-8px text-12px leading-18px text-t-secondary'>{assistantNote}</p>
+              (assistantNote || permissionNote) && (
+                <div className='mt-8px flex flex-col gap-4px text-12px leading-18px text-t-secondary'>
+                  {assistantNote && <p className='m-0'>{assistantNote}</p>}
+                  {permissionNote && <p className='m-0'>{permissionNote}</p>}
+                </div>
+              )
             }
           >
             <Select

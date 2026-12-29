@@ -48,6 +48,15 @@ def managed_python(directory, system=None):
     return executable
 
 
+def wheel_platform(target, glibc):
+    """Choose Linux wheels for the oldest system that the install guide promises.
+
+    Without this, uv takes the wheels for the newest system that the build machine can run.
+    """
+    arch = {'linux-x64': 'x86_64', 'linux-arm64': 'aarch64'}.get(target)
+    return ['--python-platform', arch + '-manylinux_' + glibc.replace('.', '_')] if arch else []
+
+
 def leave_out_dbm(python, system=None):
     """Leave the unused _dbm module out of the Linux packages.
 
@@ -209,7 +218,7 @@ def main(output=OUTPUT, expected_target=None):
     constraints = Path(__file__).parent / 'packaging/build-requirements.txt'
     dependency_lock = Path(__file__).parent / 'packaging/native-requirements.lock'
     run(uv, '--no-config', 'pip', 'sync', '--python', native, '--index-url', 'https://pypi.org/simple',
-        '--require-hashes', '--only-binary', ':all:', dependency_lock)
+        '--require-hashes', '--only-binary', ':all:', *wheel_platform(target, config['oldestSystems']['glibc']), dependency_lock)
     run(uv, '--no-config', 'pip', 'install', '--python', native, '--no-index', '--no-deps', *native_wheels)
     run(uv, '--no-config', 'pip', 'check', '--python', native)
     for bootstrap in config.get('platformBootstrap', {}).get(target, []):

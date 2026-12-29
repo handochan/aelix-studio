@@ -125,6 +125,8 @@
       "aionrsModelRequired": "Aion CLI için bir model seçin",
       "aionrsNoProvider": "Kullanılabilir model yok",
       "assistantChatFirst": "Önce bu asistanla bir kez sohbet edin. O zamana kadar kendi modeli yoktur ve görev başarısız olabilir.",
+      "permissionAsks": "Görev, bir komutu çalıştırmadan önce sorar. Kimse yanıt vermezse komut çalıştırılmaz. İzni \"{{mode}}\" sabit değerinde olan bir asistan sormaz.",
+      "permissionFullAuto": "Bu asistanın izni \"{{mode}}\" sabit değerinde, bu yüzden görev komutları sormadan çalıştırır.",
       "assistantLockedExistingConversation": "Aynı konuşma görevleri özgün yürütme asistanını korumalıdır. Başka bir asistan kullanmak için yeni bir görev oluşturun.",
       "teamTaskExecutionModeLockedReason": "Team zamanlanmış görevleri ait oldukları Team konuşmasında çalışmaya devam etmelidir, bu nedenle yürütme modu değiştirilemez."
     },

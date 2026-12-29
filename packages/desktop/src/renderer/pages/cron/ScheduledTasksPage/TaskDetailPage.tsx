@@ -21,6 +21,8 @@ import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
 import { useAgentLogos } from '@renderer/utils/model/agentLogo';
 import { formatCronRunConversationTitle, formatSchedule, formatNextRun } from '@renderer/pages/cron/cronUtils';
 import { useCronJobConversations } from '@renderer/pages/cron/useCronJobs';
+import { useConversationHistoryContext } from '@renderer/hooks/context/ConversationHistoryContext';
+import WaitingMark from '@renderer/pages/conversation/GroupedHistory/WaitingMark';
 import { repairCronJobTimeZone } from '@renderer/pages/cron/repairCronJobTimeZone';
 import { getActivityTime } from '@/renderer/utils/chat/timeline';
 import { mutate } from 'swr';
@@ -54,6 +56,7 @@ const TaskDetailPage: React.FC = () => {
   const isNewConversationMode = job?.target.execution_mode === 'new_conversation';
   const isManualOnly = job?.schedule.kind === 'cron' && !job.schedule.expr;
   const { conversations, refetch: refetchConversations } = useCronJobConversations(job_id);
+  const { isConversationWaitingConfirmation } = useConversationHistoryContext();
   const { presetAssistants } = useConversationAssistants();
   const logos = useAgentLogos();
   const assistantIdentity = job ? getJobAgentMeta(job, presetAssistants, logos) : null;
@@ -473,6 +476,9 @@ const TaskDetailPage: React.FC = () => {
                             onClick={(event) => event.stopPropagation()}
                             onChange={() => toggleConversationSelected(conv.id)}
                           />
+                        )}
+                        {isConversationWaitingConfirmation(conv.id) && (
+                          <WaitingMark testId={`run-waiting-${conv.id}`} />
                         )}
                         <span className='min-w-0 flex-1 truncate text-14px text-t-primary'>{conv.name || conv.id}</span>
                         <span className='shrink-0 text-13px text-t-secondary'>

@@ -72,6 +72,12 @@ class PreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'one _dbm module'):
                 prepare.leave_out_dbm(python, system='linux')
 
+    def test_linux_wheels_fit_the_oldest_promised_system(self):
+        for target, platform in (('linux-x64', 'x86_64-manylinux_2_31'), ('linux-arm64', 'aarch64-manylinux_2_31')):
+            self.assertEqual(prepare.wheel_platform(target, '2.31'), ['--python-platform', platform])
+        for target in ('darwin-arm64', 'darwin-x64', 'win32-x64'):
+            self.assertEqual(prepare.wheel_platform(target, '2.31'), [])
+
     def test_host_architecture_aliases_and_unsupported_platform(self):
         for system, machine, expected in (
                 ('win32', 'AMD64', 'win32-x64'), ('linux', 'aarch64', 'linux-arm64'),

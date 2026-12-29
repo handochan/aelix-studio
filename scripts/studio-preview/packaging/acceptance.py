@@ -516,6 +516,15 @@ def qualify_license_files(app, resources):
         raise ValueError('Installed notices do not name: ' + ', '.join(unnamed))
 
 
+def qualify_native_files(app, target, artifact):
+    """Every installed program must find its libraries on the oldest promised system, not only on this build machine."""
+    declared = ''
+    if target.startswith('linux-'):
+        declared = subprocess.check_output(['dpkg-deb', '--field', str(artifact), 'Depends'], text=True).strip()
+    subprocess.run(['node', str(ROOT / 'packages/shared-scripts/src/native-dependencies.js'), str(app), target, declared],
+                   check=True, timeout=300)
+
+
 def qualify_without_berkeley_db(app, python):
     """No installed Linux binary may contain Berkeley DB, and dbm must work without it."""
     for file in app.rglob('*'):
@@ -612,6 +621,7 @@ def main(args):
             target = host_target()
             if manifest['target'] != target or manifest['nativePatches']:
                 raise ValueError('Unsupported installed runtime')
+            qualify_native_files(app, target, artifact)
             prepared = json.loads((runtime / 'receipt.json').read_text(encoding='utf-8'))
             core = payload.parent / 'bundled-aioncore' / target / ('aelix-studio-host.exe' if sys.platform == 'win32' else 'aelix-studio-host')
             original_core = runtime / prepared['aioncoreBinary']

@@ -12,7 +12,7 @@ import { ACTIVE_LEASE_RENEW_INTERVAL_MS } from '@/renderer/pages/conversation/ho
 import { ensureConversationRuntime } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 
 export type SessionLockView = {
-  ensure: (options?: { fresh?: boolean }) => ReturnType<typeof ensureConversationRuntime>;
+  ensure: (options?: { fresh?: boolean; quiet?: boolean }) => ReturnType<typeof ensureConversationRuntime>;
   onLeaseExpired: (listener: () => Promise<void>) => () => void;
 };
 
@@ -22,7 +22,7 @@ function createSessionView(conversationId: string | undefined) {
   let active: ViewLifetime | undefined;
   let onExpired: (() => Promise<void>) | undefined;
   const view: SessionLockView = {
-    ensure: ({ fresh } = {}) => {
+    ensure: ({ fresh, quiet } = {}) => {
       if (!conversationId || !active) {
         return Promise.reject(new DOMException('Conversation view has departed', 'AbortError'));
       }
@@ -30,6 +30,7 @@ function createSessionView(conversationId: string | undefined) {
         viewId: active.id,
         signal: active.lifetime.signal,
         fresh,
+        quiet,
       });
     },
     onLeaseExpired: (listener) => {

@@ -261,16 +261,22 @@ describe('buildTeamStopHandler', () => {
   });
 
   it.each([
-    ['with an active run', view(busy)],
-    ['without one', withoutRun(work({ state: 'running', active_turn_id: 'turn-1', team_run_id: null }))],
-    ['when only messages wait', withoutRun(work({ state: 'queued', queued_background_count: 2 }))],
-    ['when this window does not know about any work', withoutRun()],
-  ])('asks the Host to stop the agent %s', async (_case, runView) => {
+    ['with an active run', view(busy), 'turn-1'],
+    ['without one', withoutRun(work({ state: 'running', active_turn_id: 'turn-1', team_run_id: null })), 'turn-1'],
+    ['when only messages wait', withoutRun(work({ state: 'queued', queued_background_count: 2 })), undefined],
+    ['when this window does not know about any work', withoutRun(), undefined],
+  ])('asks the Host to stop the agent %s, and names the turn that it shows', async (_case, runView, turn_id) => {
     stopAgent.mockResolvedValue({ outcome: 'stopped' });
     expect(await press(runView)).toEqual(['stopped', 'read again']);
-    expect(stopAgent).toHaveBeenCalledWith({ team_id: 'team-1', slot_id: 'lead', reason: 'user_stop' });
+    expect(stopAgent).toHaveBeenCalledWith({ team_id: 'team-1', slot_id: 'lead', reason: 'user_stop', turn_id });
     expect(pauseSlotWork).not.toHaveBeenCalled();
     expect(stopTurn).not.toHaveBeenCalled();
+  });
+
+  it('says nothing and leaves the agent as it is when that turn is over', async () => {
+    stopAgent.mockResolvedValue({ outcome: 'turn_ended' });
+    // The agent is not marked as paused. The next look at the Host shows the new turn with its own button.
+    expect(await press(view(busy))).toEqual(['read again']);
   });
 
   it.each([
@@ -314,12 +320,15 @@ describe('buildTeamStopHandler', () => {
       expect(stopTurn).toHaveBeenCalledWith({ conversation_id: 'chat-1', turn_id: 'turn-1' });
     });
 
-    it.each([
-      ['there is no turn to stop', withoutRun(work({ state: 'queued', queued_background_count: 1 })), idle],
-      ['the agent works on another turn already', withoutRun(busy), { is_processing: true, turn_id: 'turn-2' }],
-    ])('says that it could not when %s', async (_case, runView, runtime) => {
-      stopTurn.mockResolvedValue({ runtime });
-      expect(await press(runView)).toEqual(['could not', 'read again']);
+    it('says that it could not when there is no turn to stop', async () => {
+      const waiting = work({ state: 'queued', queued_background_count: 1 });
+      expect(await press(withoutRun(waiting))).toEqual(['could not', 'read again']);
+      expect(stopTurn).not.toHaveBeenCalled();
+    });
+
+    it('says nothing when the agent works on another turn already', async () => {
+      stopTurn.mockResolvedValue({ runtime: { is_processing: true, turn_id: 'turn-2' } });
+      expect(await press(withoutRun(busy))).toEqual(['read again']);
     });
 
     it('says that it could not when the agent does not exist any more', async () => {
