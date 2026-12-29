@@ -240,6 +240,11 @@ describe('native dependencies of an installed app', () => {
         { needs: [newFramework] },
         `needs ${newFramework}, which neither the`,
       ],
+      [
+        'a library that macOS does not have',
+        { needs: ['/usr/lib/libnew.dylib'] },
+        'needs /usr/lib/libnew.dylib, which',
+      ],
       ['a newer macOS in the older form', { macos: [14, 0], versionCommand: 0x24 }, 'needs macos 14.0, but the oldest'],
       ['a library that is loaded late', { others: [[0x20, homebrew]] }, `needs ${homebrew}, which neither the`],
       ['a library that is passed on', { others: [[0x8000001f, homebrew]] }, `needs ${homebrew}, which neither the`],
@@ -259,16 +264,20 @@ describe('native dependencies of an installed app', () => {
       expect(problems()).toEqual(['Info.plist names macos undefined as the oldest system instead of 13.5']);
     });
 
-    it('does not expect the bundled Python to search where only the app does', () => {
+    it('does not expect the bundled Python and the Host to search where only the app does', () => {
+      const host = 'Contents/Resources/bundled-aioncore/darwin-x64/aelix-studio-host';
       const resources = 'Contents/Resources/studio-preview';
       write('Contents/MacOS/Studio', machO({ program: true, searchPaths: ['@executable_path/../Frameworks'] }));
       write('Contents/Frameworks/libffmpeg.dylib', machO({}));
       write(`${resources}/python/bin/python3.12`, machO({ program: true, searchPaths: ['@executable_path/../lib'] }));
       write(`${resources}/python/lib/libssl.dylib`, machO({}));
+      write(host, machO({ program: true, needs: ['@rpath/libffmpeg.dylib'] }));
       write(`${resources}/native-site/module.so`, machO({ needs: ['@rpath/libssl.dylib', '@rpath/libffmpeg.dylib'] }));
-      expect(problems()).toEqual([
-        `${resources}/native-site/module.so needs @rpath/libffmpeg.dylib, which neither the package nor the system provides`,
-      ]);
+      expect(problems()).toEqual(
+        [host, `${resources}/native-site/module.so`].map(
+          (name) => `${name} needs @rpath/libffmpeg.dylib, which neither the package nor the system provides`
+        )
+      );
     });
   });
 
