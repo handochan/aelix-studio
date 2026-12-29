@@ -99,7 +99,11 @@ const open = (canReuseCallIds = true) =>
   );
 /** A live request for `bash`, as Aelix sends it. */
 const ask = (tool_call_id: string, command: string) => {
-  const options = request('').options.map(({ label, value }) => ({ name: label, option_id: value, kind: '' }));
+  const options = request('').options.map(({ label, value }) => ({
+    name: label,
+    option_id: value,
+    kind: value.replace('-', '_'),
+  }));
   const tool_call = { tool_call_id, title: 'bash', kind: 'execute', raw_input: { command } };
   const data = { session_id: '', options, tool_call };
   bridge.emit('conversation.responseStream', { conversation_id: 'chat', type: 'acp_permission', msg_id: 'turn', data });
@@ -128,7 +132,11 @@ describe('the card of a request that came while the chat was closed', () => {
     ['a change of a file', request('call', 'edit', 'edit'), step('call', edit, { title: 'edit', kind: 'edit' })],
   ])('says the same as the live card for %s', async (_case, listed, waiting) => {
     const { title, kind, raw_input, tool_call_id } = waiting.content.update;
-    const options = listed.options.map(({ label, value }) => ({ name: label, option_id: value, kind: '' }));
+    const options = listed.options.map(({ label, value }) => ({
+      name: label,
+      option_id: value,
+      kind: value.replace('-', '_'),
+    }));
     const live = { session_id: '', options, tool_call: { tool_call_id, title, kind, raw_input } };
     render(
       <MessageAcpPermission
@@ -260,6 +268,47 @@ describe('the card of a request that came while the chat was closed', () => {
     await settle();
     expect(cards()[0]).toContain('THE_END');
     expect(cards()[0]).not.toContain('truncated');
+  });
+
+  describe('the answers', () => {
+    const ONCE = 'acp.subagents.approval.options.allowOnce';
+    const REJECT = 'acp.subagents.approval.options.reject';
+    const answerTexts = () => screen.queryAllByTestId(/^message-(acp-)?permission-option-/).map((o) => o.textContent);
+    const draw = (...options: { name: string; kind: string }[]) => {
+      const content = {
+        session_id: '',
+        tool_call: { tool_call_id: 'call', title: 'bash' },
+        options: options.map((option) => ({ ...option, option_id: option.name })),
+      };
+      render(<MessageAcpPermission message={{ id: 'live', type: 'acp_permission', content } as never} />);
+    };
+
+    it('are in the language of the window on a card from the list', async () => {
+      bridge.replies.set(PAGE, () => page(step('call', { command: 'rm notes.txt' })));
+      open();
+      await settle();
+      expect(answerTexts()).toEqual([ONCE, REJECT]);
+    });
+
+    it('are in the language of the window for each kind that is known', () => {
+      draw(
+        { name: 'Allow once', kind: 'allow_once' },
+        { name: 'Always Allow', kind: 'allow_always' },
+        { name: 'Reject', kind: 'reject_once' },
+        { name: 'Always reject', kind: 'reject_always' }
+      );
+      expect(answerTexts()).toEqual([
+        ONCE,
+        'codex.permissions.allow_always',
+        REJECT,
+        'codex.permissions.reject_always',
+      ]);
+    });
+
+    it('keep the words of the agent when these say more than the kind', () => {
+      draw({ name: 'Yes, and auto-accept edits', kind: 'allow_always' }, { name: 'Ask me later', kind: 'later' });
+      expect(answerTexts()).toEqual(['Yes, and auto-accept edits', 'Ask me later']);
+    });
   });
 
   describe('after a gap in the connection', () => {

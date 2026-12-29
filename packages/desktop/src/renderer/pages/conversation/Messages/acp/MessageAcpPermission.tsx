@@ -7,6 +7,7 @@
 import type { IMessageAcpPermission } from '@/common/chat/chatLib';
 import { conversation } from '@/common/adapter/ipcBridge';
 import {
+  answerKey,
   classifyAcpPermission,
   normalizePermissionOperationKind,
   PermissionRequestPanel,
@@ -32,10 +33,11 @@ const AgentPermission: React.FC<MessageAcpPermissionProps> = ({ message }) => {
       options.map((option, index) => {
         const fallbackId = `option_${index}`;
         const value = option?.option_id || fallbackId;
+        const key = answerKey(option?.kind || '', option?.name);
         return {
           id: `${value}:${index}`,
           value,
-          label: option?.name || `${t('messages.option')} ${index + 1}`,
+          label: key ? t(key) : option?.name || `${t('messages.option')} ${index + 1}`,
           intent: classifyAcpPermission(option?.kind || ''),
           testId: `message-acp-permission-option-${value}`,
         };

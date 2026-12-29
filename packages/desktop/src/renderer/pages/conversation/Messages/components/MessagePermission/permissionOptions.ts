@@ -78,6 +78,23 @@ export const normalizePermissionOperationKind = (kind?: string): PermissionOpera
   }
 };
 
+/** The answers that all agents know, with the plain words that they use for them. */
+const KNOWN_ANSWERS = {
+  allow_once: { key: 'acp.subagents.approval.options.allowOnce', words: /^(allow|allow once)$/i },
+  allow_always: { key: 'codex.permissions.allow_always', words: /^(always allow|allow always)$/i },
+  reject_once: { key: 'acp.subagents.approval.options.reject', words: /^(reject|reject once|deny)$/i },
+  reject_always: { key: 'codex.permissions.reject_always', words: /^(always reject|reject always|always deny)$/i },
+} as const;
+
+/**
+ * The text for an answer of a known kind. Words that say more than the kind stay as they are: "Yes, and auto-accept
+ * edits" is also an `allow_always`. The Host's list has no kinds, so there the ID of the option has to be one.
+ */
+export const answerKey = (kind: string, words: string | undefined) => {
+  const known = KNOWN_ANSWERS[kind.replace('-', '_') as keyof typeof KNOWN_ANSWERS];
+  return known && words && known.words.test(words.trim()) ? known.key : undefined;
+};
+
 /** What a tool call wants to do, in full: its command, or all of its input. An agent can also send a plain text. */
 export const requestDetail = (input: unknown): { detail?: string; detailLabelKey?: string } => {
   if (typeof input === 'string' && input) return { detail: input, detailLabelKey: 'messages.requestDetails' };

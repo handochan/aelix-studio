@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { extensionCardDescription } from './extensionCard';
 import { PermissionRequestPanel } from './PermissionRequestPanel';
 import {
+  answerKey,
   classifyLegacyPermission,
   studioManualIntent,
   normalizePermissionOperationKind,
@@ -66,6 +67,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
         const label = option?.label || `${t('messages.option')} ${index + 1}`;
         const intent = manual ? studioManualIntent(value) : classifyLegacyPermission(value);
         if (!intent) return [];
+        const known = answerKey(value, label);
         return [
           {
             id: `${value || fallbackId}:${index}`,
@@ -76,7 +78,9 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
                     `conversation.aelixControls.manualApproval.${purpose}.${intent === 'allow-once' ? 'allow' : 'reject'}`
                   )
                 : t(intent === 'allow-once' ? 'common.confirm' : 'common.cancel')
-              : t(label, { ...option?.params, defaultValue: label }),
+              : known
+                ? t(known)
+                : t(label, { ...option?.params, defaultValue: label }),
             intent,
             testId: `message-permission-option-${value || fallbackId}`,
           },
@@ -118,6 +122,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
 
 export { PermissionRequestPanel } from './PermissionRequestPanel';
 export {
+  answerKey,
   classifyAcpPermission,
   classifyLegacyPermission,
   getPermissionOptionsIdentity,
