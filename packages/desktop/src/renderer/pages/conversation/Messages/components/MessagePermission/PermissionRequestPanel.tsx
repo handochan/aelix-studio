@@ -5,7 +5,7 @@
  */
 
 import { Button, Card, Spin, Typography } from '@arco-design/web-react';
-import { Attention, CheckOne } from '@icon-park/react';
+import { Attention, CheckOne, Forbid } from '@icon-park/react';
 import classNames from 'classnames';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +33,8 @@ type PermissionRequestPanelProps = {
   caution?: string;
   /** The answer has to wait, because the card is not complete yet. */
   isPreparing?: boolean;
+  /** The request has ended without an answer from here. */
+  isOver?: boolean;
   options: PermissionPanelOption[];
   onConfirm: (optionValue: string) => Promise<void>;
 };
@@ -47,6 +49,7 @@ export const PermissionRequestPanel: React.FC<PermissionRequestPanelProps> = ({
   detailLabelKey,
   caution,
   isPreparing = false,
+  isOver = false,
   options,
   onConfirm,
 }) => {
@@ -139,9 +142,16 @@ export const PermissionRequestPanel: React.FC<PermissionRequestPanelProps> = ({
           </div>
         )}
 
-        {isPreparing && <Spin size={16} data-testid={`${testIdPrefix}-preparing`} />}
+        {isOver && !hasResponded && !isResponding && (
+          <div className={styles.feedback} role='status' aria-live='polite' data-testid={`${testIdPrefix}-over`}>
+            <Forbid theme='outline' size='16' aria-hidden='true' />
+            <span>{t('acp.subagents.approval.result.closed')}</span>
+          </div>
+        )}
 
-        {!hasResponded && !isPreparing && (
+        {isPreparing && !isOver && <Spin size={16} data-testid={`${testIdPrefix}-preparing`} />}
+
+        {!hasResponded && !isPreparing && (!isOver || isResponding) && (
           <>
             <fieldset className={styles.optionsFieldset} disabled={isResponding}>
               <legend id={optionsLabelId} className={styles.optionsLegend}>

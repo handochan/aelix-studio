@@ -19,6 +19,7 @@ import {
   type PermissionPanelOption,
 } from './permissionOptions';
 import { pendingConfirmationMsgId } from '../../usePendingConfirmationsRecovery';
+import { useIsRequestOver } from './useIsRequestOver';
 import { useRequestedInput } from './useRequestedInput';
 
 type MessagePermissionProps = {
@@ -58,6 +59,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
   const isRebuilt = !manual && !action && message.msg_id === pendingConfirmationMsgId(content.id);
   const { input, isReady } = useRequestedInput(message, isRebuilt);
   const requested = requestDetail(input);
+  const isOver = useIsRequestOver(manual ? undefined : call_id, content);
 
   const panelOptions = useMemo<PermissionPanelOption[]>(
     () =>
@@ -114,6 +116,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
       detailLabelKey={requested.detailLabelKey}
       caution={input === null ? t('messages.requestDetailsUnknown') : undefined}
       isPreparing={message.isOutdated || !isReady}
+      isOver={isOver}
       options={panelOptions}
       onConfirm={handleConfirm}
     />
@@ -121,6 +124,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
 });
 
 export { PermissionRequestPanel } from './PermissionRequestPanel';
+export { useIsRequestOver, useIsStepOver } from './useIsRequestOver';
 export {
   answerKey,
   classifyAcpPermission,

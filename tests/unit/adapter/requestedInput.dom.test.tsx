@@ -311,6 +311,113 @@ describe('the card of a request that came while the chat was closed', () => {
     });
   });
 
+  describe('when the request is over', () => {
+    const OVER = 'acp.subagents.approval.result.closed';
+    /** A frame of the step that asks. */
+    const report = (status: string) =>
+      act(async () => {
+        const data = {
+          update: { session_update: 'tool_call_update', tool_call_id: 'call', status, title: 'bash', kind: 'execute' },
+        };
+        bridge.emit('conversation.responseStream', {
+          conversation_id: 'chat',
+          type: 'acp_tool_call',
+          msg_id: 'call',
+          data,
+        });
+      });
+    const show = async (kind: string) => {
+      bridge.replies.set(PAGE, () => page(step('call', { command: 'rm notes.txt' })));
+      if (kind === 'live') bridge.replies.set(LIST, () => []);
+      open();
+      await settle();
+      if (kind === 'live') await act(async () => ask('call', 'rm notes.txt'));
+      await settle();
+      expect(answers()).toBe(2);
+    };
+
+    it.each(['rebuilt', 'live'])('says so and takes no answer once its step has ended (%s card)', async (kind) => {
+      await show(kind);
+      // Stopped, or refused because nobody answered in time.
+      await report('failed');
+      await settle();
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0]).toContain(OVER);
+      expect(answers()).toBe(0);
+    });
+
+    it('says so for Aion CLI, whose steps are of another type', async () => {
+      const listed = { ...request('call', 'exec wants to use: bash', 'exec', 'bash'), id: 'own', description: 'rm' };
+      bridge.replies.set(LIST, () => [listed]);
+      bridge.replies.set(PAGE, () => page());
+      open();
+      await settle();
+      expect(answers()).toBe(2);
+      const data = { call_id: 'aionrs-call', name: 'bash', status: 'error', args: {} };
+      await act(async () =>
+        bridge.emit('conversation.responseStream', { conversation_id: 'chat', type: 'tool_call', msg_id: 'turn', data })
+      );
+      await settle();
+      expect(cards()[0]).toContain(OVER);
+      expect(answers()).toBe(0);
+    });
+
+    it('says so when it was answered in another window', async () => {
+      await show('live');
+      await act(async () => bridge.emit('conversation.confirmation.remove', { conversation_id: 'chat', id: 'call' }));
+      expect(cards()[0]).toContain(OVER);
+      expect(answers()).toBe(0);
+    });
+
+    it.each([
+      ['another step', 'next'],
+      ['the same step once more', 'call'],
+    ])('takes an answer for the next request of the turn, about %s', async (_case, id) => {
+      await show('live');
+      // Answered in another window, and the step has ended. The next request comes with the `msg_id` of the turn, too.
+      await act(async () => bridge.emit('conversation.confirmation.remove', { conversation_id: 'chat', id: 'call' }));
+      await report('failed');
+      await settle();
+      expect(answers()).toBe(0);
+      await act(async () => ask(id, 'touch two.txt'));
+      await settle();
+      expect(cards().at(-1)).toContain('touch two.txt');
+      expect(cards().at(-1)).not.toContain(OVER);
+      expect(answers()).toBe(2);
+    });
+
+    it('takes an answer for the second of two calls of one answer', async () => {
+      await show('live');
+      await act(async () => bridge.emit('conversation.confirmation.remove', { conversation_id: 'chat', id: 'call' }));
+      // No step comes in between, because both were named before the first request.
+      await act(async () => ask('next', 'touch two.txt'));
+      await settle();
+      expect(cards().at(-1)).toContain('touch two.txt');
+      expect(cards().at(-1)).not.toContain(OVER);
+      expect(answers()).toBe(2);
+    });
+
+    it('keeps the answer that was given here', async () => {
+      await show('live');
+      await act(async () => screen.getByTestId('message-acp-permission-option-allow-once').click());
+      await act(async () => bridge.emit('conversation.confirmation.remove', { conversation_id: 'chat', id: 'call' }));
+      await report('completed');
+      await settle();
+      expect(cards()[0]).toContain('messages.responseSentSuccessfully');
+      expect(cards()[0]).not.toContain(OVER);
+    });
+
+    it('takes an answer when an agent asks once more about a step that has ended', async () => {
+      bridge.replies.set(PAGE, () => page(step('call', { command: 'rm' }, { status: 'failed', stored: 'error' })));
+      bridge.replies.set(LIST, () => []);
+      open();
+      await settle();
+      await act(async () => ask('call', 'rm without a sandbox'));
+      await settle();
+      expect(answers()).toBe(2);
+    });
+  });
+
   describe('after a gap in the connection', () => {
     /** The card of a request that came before the gap: from the Host's list, or live. */
     const before = async (kind: string, canReuseCallIds?: boolean) => {

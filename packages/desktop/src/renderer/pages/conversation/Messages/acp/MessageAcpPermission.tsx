@@ -12,6 +12,7 @@ import {
   normalizePermissionOperationKind,
   PermissionRequestPanel,
   requestDetail,
+  useIsRequestOver,
 } from '../components/MessagePermission';
 import { QuestionCard, isQuestionRow } from './SubagentProgress';
 import React, { useCallback, useMemo } from 'react';
@@ -57,6 +58,8 @@ const AgentPermission: React.FC<MessageAcpPermissionProps> = ({ message }) => {
     [message.conversation_id, message.id, toolCallId]
   );
 
+  const isOver = useIsRequestOver(toolCallId, content);
+
   if (!tool_call) {
     return null;
   }
@@ -80,6 +83,7 @@ const AgentPermission: React.FC<MessageAcpPermissionProps> = ({ message }) => {
       detail={detail}
       detailLabelKey={detailLabelKey}
       isPreparing={message.isOutdated}
+      isOver={isOver || message.isClosed}
       options={panelOptions}
       onConfirm={handleConfirm}
     />

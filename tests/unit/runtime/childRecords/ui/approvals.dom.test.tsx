@@ -214,6 +214,18 @@ describe('S3 approval card', () => {
     expect(screen.queryByText('Fixture progress B')).toBeNull();
   });
 
+  it('takes no answer once its step was refused, because nobody answered in time', async () => {
+    const host = createChatHost();
+    await openChat(host);
+    await ask(host);
+    const callId = toolCallOf(questionFrame('p-1')).tool_call_id as string;
+    const refused = parentCard(callId, []);
+    if (refused.type === 'acp_tool_call') refused.content.update.status = 'failed';
+    act(() => updateList((list) => [...list, refused]));
+    expect(result()).toHaveAttribute('data-question-result', 'closed');
+    expect(screen.queryByTestId('message-acp-permission-option-allow-once')).toBeNull();
+  });
+
   it('says when an answer was not accepted, and offers the choice again', async () => {
     const host = createChatHost();
     host.onAnswer = () => fail(403, 'CSRF_INVALID');

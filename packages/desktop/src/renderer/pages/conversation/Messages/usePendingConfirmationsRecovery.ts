@@ -210,7 +210,12 @@ export function usePendingConfirmationsRecovery(conversation_id: string, canReus
       },
       remove: (id) => {
         setManualCards((cards) => cards?.filter((card) => card !== id));
-        updateMessageList((list) => removePermissionMessage(list, { id, call_id: id }));
+        updateMessageList((list) =>
+          removePermissionMessage(list, { id, call_id: id }).map((message) =>
+            // A live card stays, with the answer that was given here.
+            message.type === 'acp_permission' && callIdOf(message) === id ? { ...message, isClosed: true } : message
+          )
+        );
       },
       arrive: (confirmation) => {
         setManualCards((cards = []) => [...cards, confirmation.call_id]);
