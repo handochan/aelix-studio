@@ -5,6 +5,7 @@
  */
 
 import { bridge } from '@/common/platform/bridge';
+import { onPageReturn } from '@/common/platform/pageReturn';
 import { WEBUI_DEFAULT_PORT } from '@/common/config/constants';
 import { refreshSession } from './sessionRefresh';
 import type { ElectronBridgeAPI } from '@/common/types/platform/electron';
@@ -167,7 +168,7 @@ if (win.electronAPI) {
     });
 
     currentSocket.addEventListener('message', (event: MessageEvent) => {
-      if (!emitterRef) {
+      if (!emitterRef || socket !== currentSocket) {
         return;
       }
 
@@ -231,11 +232,12 @@ if (win.electronAPI) {
       }
     });
 
-    currentSocket.addEventListener('close', (event: CloseEvent) => {
-      // Only null the outer reference if it still points at this socket.
-      if (socket === currentSocket) {
-        socket = null;
+    currentSocket.addEventListener('close', () => {
+      // A replacement has taken its place and reconnects by itself.
+      if (socket !== currentSocket) {
+        return;
       }
+      socket = null;
 
       // Only credit the backoff if the connection actually held for a while.
       // Otherwise an accept-then-immediately-drop server keeps the delay at its
@@ -249,6 +251,9 @@ if (win.electronAPI) {
     });
 
     currentSocket.addEventListener('error', () => {
+      if (socket !== currentSocket) {
+        return;
+      }
       // The host can reject an expired session before the HTTP upgrade, in
       // which case the browser delivers an error without a WebSocket frame.
       if (!opened && !window.location.hash.includes('/login')) void refreshSession();
@@ -304,8 +309,7 @@ if (win.electronAPI) {
 
   connect();
 
-  // Expose reconnection control for login flow
-  win.__websocketReconnect = () => {
+  const reconnectNow = () => {
     shouldReconnect = true;
     reconnectDelay = BASE_RECONNECT_DELAY;
     if (reconnectTimer !== null) {
@@ -314,4 +318,19 @@ if (win.electronAPI) {
     }
     connect();
   };
+
+  // Expose reconnection control for login flow
+  win.__websocketReconnect = reconnectNow;
+
+  // This connection tells that the session has ended, which leads to the sign-in page. Like the one for the events of
+  // the app, it can die without a sign while nobody looks at the page.
+  onPageReturn(() => {
+    // The session has ended already.
+    if (!shouldReconnect) return;
+    const old = socket;
+    socket = null;
+    connectedAt = 0;
+    old?.close();
+    reconnectNow();
+  });
 }
