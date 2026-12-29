@@ -62,6 +62,8 @@ type DefaultsSectionProps = {
   editableSkillOptions: EditableSkillOption[];
   selectedSkillValues: string[];
   enabledMcpServers: IMcpServer[];
+  /** Servers that stay in the list but cannot be picked for the agent of this assistant. */
+  unusableMcpIds?: string[];
   selectedMcpIds: string[];
   setSelectedMcpIds: (value: string[]) => void;
   handleSkillSelectionChange: (values: string[]) => void;
@@ -100,6 +102,7 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
   editableSkillOptions,
   selectedSkillValues,
   enabledMcpServers,
+  unusableMcpIds = [],
   selectedMcpIds,
   setSelectedMcpIds,
   handleSkillSelectionChange,
@@ -481,8 +484,16 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
                 {autoDefaultOptionLabel}
               </Select.Option>
               {enabledMcpServers.map((server) => (
-                <Select.Option key={server.id} value={server.id} data-label={server.name}>
+                <Select.Option
+                  key={server.id}
+                  value={server.id}
+                  data-label={server.name}
+                  disabled={unusableMcpIds.includes(server.id)}
+                >
                   {server.name}
+                  {unusableMcpIds.includes(server.id) && (
+                    <span className='ms-8px text-12px text-t-tertiary'>{t('mcp.notForAelix')}</span>
+                  )}
                 </Select.Option>
               ))}
             </Select>

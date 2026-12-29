@@ -1704,6 +1704,7 @@ export type I18nKey =
   | 'mcp.noServers'
   | 'mcp.noServersFound'
   | 'mcp.noTools'
+  | 'mcp.notForAelix'
   | 'mcp.parameters'
   | 'mcp.parametersJson'
   | 'mcp.priority.high'

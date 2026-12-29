@@ -23,10 +23,11 @@ import { fetchProviders } from '@/renderer/hooks/agent/useModelProviderList';
 import { aelixCanRun, aionCliCanAnswer, canMoveToAelix } from '@/renderer/hooks/assistant/useAionCliModel';
 import { isButler } from '@/renderer/hooks/assistant/useButlerAvailability';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
+import { unusableMcpServerIds } from '@/renderer/hooks/mcp/unusableServers';
 import { getSkillImportErrorMessage } from '@/renderer/pages/settings/SkillsSettings/skillImportMessages';
 import { emitter } from '@/renderer/utils/emitter';
 import { assistantOrderAfterToggle, selectableAssistants } from '@/renderer/utils/model/assistantSelection';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { mutate as swrMutate } from 'swr';
 
@@ -133,6 +134,11 @@ export const useAssistantEditor = ({
   const [defaultMcpMode, setDefaultMcpMode] = useState<AssistantMcpDefaultMode>('auto');
   const [availableMcpServers, setAvailableMcpServers] = useState<IMcpServer[]>([]);
   const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
+  // What the chosen agent cannot use is neither shown as selected nor saved, even if it was stored before.
+  const usableMcpIds = useMemo(() => {
+    const unusable = unusableMcpServerIds(availableMcpServers, editAgent === BUILTIN_AELIX_AGENT_ID);
+    return selectedMcpIds.filter((id) => !unusable.includes(id));
+  }, [availableMcpServers, editAgent, selectedMcpIds]);
   const [isCreating, setIsCreating] = useState(false);
   const [missingFields, setMissingFields] = useState<MissingAssistantFields>(NOTHING_MISSING);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
@@ -545,7 +551,7 @@ export const useAssistantEditor = ({
             ? { mode: 'fixed', value: defaultThoughtLevelValue.trim() }
             : { mode: defaultThoughtLevelMode },
         skills: { mode: defaultSkillsMode, value: selectedSkills },
-        mcps: { mode: defaultMcpMode, value: selectedMcpIds },
+        mcps: { mode: defaultMcpMode, value: usableMcpIds },
       };
       const profile = supportsAelixProfiles(assistants) && {
         aelix_profile: editAgent === BUILTIN_AELIX_AGENT_ID ? editAelixProfile : null,
@@ -757,7 +763,7 @@ export const useAssistantEditor = ({
     defaultMcpMode,
     setDefaultMcpMode,
     availableMcpServers,
-    selectedMcpIds,
+    selectedMcpIds: usableMcpIds,
     setSelectedMcpIds,
     isCreating,
     missingFields,

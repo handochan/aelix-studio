@@ -26,6 +26,7 @@
   "noParameters": "Bu aracın parametresi yok",
   "noServers": "Yapılandırılmış MCP sunucusu yok",
   "noServersFound": "Kriterlere uygun sunucu bulunamadı",
+  "notForAelix": "Aelix için henüz kullanılamıyor",
   "noTools": "Mevcut araç yok",
   "noExecutions": "Yürütme geçmişi yok",
   "searchServers": "Sunucularda ara...",

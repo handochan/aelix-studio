@@ -82,6 +82,17 @@
   cursor: not-allowed;
 }
 
+/* An option that cannot be picked. Its description says why, so that stays readable. */
+.item.unavailable {
+  cursor: not-allowed;
+}
+
+.unavailable .label,
+.unavailable .radio,
+.unavailable .checkbox {
+  opacity: 0.5;
+}
+
 .icon {
   width: 20px;
   height: 20px;

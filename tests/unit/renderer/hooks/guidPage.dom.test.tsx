@@ -7,7 +7,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IMcpServer } from '@/common/config/storage';
 import { LayoutContext } from '@/renderer/hooks/context/LayoutContext';
+import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 
 const {
   modelSelectionMock,
@@ -1032,6 +1034,64 @@ describe('the permission of a new chat', () => {
     lastSession('full-access', LISTS['Codex CLI']);
     await refresh();
     expect(shown()).toBe('auto');
+  });
+});
+
+describe('the servers of a new chat', () => {
+  const servers = [
+    { id: 'browser', name: 'aionui-browser', builtin: true },
+    { id: 'image', name: 'aionui-image-generation', builtin: true },
+    // Somebody's own server may have the same name.
+    { id: 'own', name: 'aionui-browser', builtin: false },
+  ] as IMcpServer[];
+  const original = { id: agentSelectionMock.selectedAssistantId, assistant: agentSelectionMock.selectedAssistant };
+  const choose = (agent_id: string) =>
+    Object.assign(agentSelectionMock, { selectedAssistant: { ...original.assistant, agent_id } });
+  const seen = () => {
+    const row = capturedGuidActionRowProps.at(-1)!;
+    const send = capturedGuidSendDeps.at(-1)!;
+    return {
+      listed: (row.mcpServers as IMcpServer[]).map(({ id }) => id),
+      unusable: row.unusableMcpServerIds,
+      shown: row.selectedMcpServerIds,
+      sent: send.selectedMcpServerIds,
+      sentByDefault: send.assistantDefaultMcpIds,
+    };
+  };
+
+  beforeEach(() => {
+    capturedGuidActionRowProps.length = 0;
+    capturedGuidSendDeps.length = 0;
+    vi.mocked(ensureBackendMcpCatalog).mockResolvedValue({ allServers: servers } as never);
+    swrMock.useSWRMock.mockReturnValue({ data: assistantDetailFixture });
+    const stored = { disabledBuiltinSkillIds: [], skillIds: [], mcpIds: ['browser', 'image', 'own'] };
+    resolveGuidAssistantDefaultsMock.mockReturnValue(stored);
+  });
+  afterEach(() => {
+    agentSelectionMock.selectedAssistant = original.assistant;
+    vi.mocked(ensureBackendMcpCatalog).mockResolvedValue({ allServers: [] } as never);
+  });
+
+  it('leave out the built-in browser for Aelix, also when it is stored, and keep it for other agents', async () => {
+    choose('builtin-aelix');
+    const { rerender } = render(<GuidPage />);
+    const usable = ['image', 'own'];
+    await waitFor(() => expect(seen().unusable).toEqual(['browser']));
+    await waitFor(() => expect(seen().shown).toEqual(usable));
+    expect(seen()).toEqual({
+      listed: ['browser', 'image', 'own'],
+      unusable: ['browser'],
+      shown: usable,
+      sent: usable,
+      sentByDefault: usable,
+    });
+
+    choose('agent-claude');
+    rerender(<GuidPage />);
+    const all = ['browser', 'image', 'own'];
+    await waitFor(() =>
+      expect(seen()).toEqual({ listed: all, unusable: [], shown: all, sent: all, sentByDefault: all })
+    );
   });
 });
 

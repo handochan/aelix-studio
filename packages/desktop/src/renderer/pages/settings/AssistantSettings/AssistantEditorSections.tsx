@@ -22,6 +22,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { BUILTIN_AELIX_AGENT_ID, isBuiltinAelixAssistant } from '@/common/types/agent/assistantTypes';
+import { unusableMcpServerIds } from '@/renderer/hooks/mcp/unusableServers';
 import AelixProfileField from './editor/AelixProfileField';
 import IdentitySection from './editor/IdentitySection';
 import PromptsSection from './editor/PromptsSection';
@@ -611,6 +612,7 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
         editableSkillOptions={editableSkillOptions}
         selectedSkillValues={selectedSkillValues}
         enabledMcpServers={availableMcpServers}
+        unusableMcpIds={unusableMcpServerIds(availableMcpServers, editAgent === BUILTIN_AELIX_AGENT_ID)}
         selectedMcpIds={selectedMcpIds}
         setSelectedMcpIds={setSelectedMcpIds}
         handleSkillSelectionChange={handleSkillSelectionChange}

@@ -26,6 +26,7 @@
   "noParameters": "此工具沒有參數",
   "noServers": "未配置 MCP 伺服器",
   "noServersFound": "未找到符合條件的伺服器",
+  "notForAelix": "暫不支援 Aelix",
   "noTools": "無可用工具",
   "noExecutions": "無執行歷程",
   "searchServers": "搜尋伺服器...",

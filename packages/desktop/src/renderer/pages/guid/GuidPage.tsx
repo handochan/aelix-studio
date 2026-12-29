@@ -31,6 +31,7 @@ import { useGuidModelSelection } from './hooks/useGuidModelSelection';
 import { useGuidSend } from './hooks/useGuidSend';
 import { useTypewriterPlaceholder } from './hooks/useTypewriterPlaceholder';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
+import { unusableMcpServerIds } from '@/renderer/hooks/mcp/unusableServers';
 import { resolveGuidAssistantDefaults } from './utils/assistantDefaults';
 import { keepDraftOnClose, takeWaitingDraft } from './utils/waitingDraft';
 import SpeechInputButton from '@/renderer/components/chat/SpeechInputButton';
@@ -178,6 +179,19 @@ const GuidPage: React.FC = () => {
     () => resolveGuidAssistantDefaults(selectedAssistantDetail),
     [selectedAssistantDetail]
   );
+  // Such a server stays in the list, but a choice of it, made for another agent or stored, does not count here.
+  const unusableMcpIds = useMemo(
+    () => unusableMcpServerIds(availableMcpServers, startsBuiltinAelix(agentSelection.selectedAssistant)),
+    [agentSelection.selectedAssistant, availableMcpServers]
+  );
+  const selectedMcpServerIds = useMemo(
+    () => guidSelectedMcpServerIds?.filter((id) => !unusableMcpIds.includes(id)),
+    [guidSelectedMcpServerIds, unusableMcpIds]
+  );
+  const assistantDefaultMcpIds = useMemo(
+    () => resolvedAssistantDefaults.mcpIds.filter((id) => !unusableMcpIds.includes(id)),
+    [resolvedAssistantDefaults.mcpIds, unusableMcpIds]
+  );
   const selectedSkillNames = useMemo(() => {
     const disabledBuiltinSkillSet = new Set(
       guidDisabledBuiltinSkills ?? resolvedAssistantDefaults.disabledBuiltinSkillIds
@@ -313,8 +327,8 @@ const GuidPage: React.FC = () => {
     assistantDefaultSkillIds: resolvedAssistantDefaults.skillIds,
     assistantDefaultDisabledBuiltinSkillIds: resolvedAssistantDefaults.disabledBuiltinSkillIds,
     availableMcpServers,
-    selectedMcpServerIds: guidSelectedMcpServerIds,
-    assistantDefaultMcpIds: resolvedAssistantDefaults.mcpIds,
+    selectedMcpServerIds,
+    assistantDefaultMcpIds,
     isGoogleAuth: modelSelection.isGoogleAuth,
 
     // Mention state reset
@@ -719,7 +733,8 @@ const GuidPage: React.FC = () => {
       enabledSkills={guidEnabledSkills ?? []}
       onToggleSkill={handleToggleSkill}
       mcpServers={availableMcpServers}
-      selectedMcpServerIds={guidSelectedMcpServerIds ?? []}
+      unusableMcpServerIds={unusableMcpIds}
+      selectedMcpServerIds={selectedMcpServerIds ?? []}
       onToggleMcpServer={handleToggleMcpServer}
       speechInputNode={
         <SpeechInputButton onLiveTranscript={handleLiveTranscript} onTranscript={handleSpeechTranscript} />

@@ -198,8 +198,9 @@ const MobileActionSheet: React.FC<MobileActionSheetProps> = ({ open, onClose, ti
                     return (
                       <div
                         key={option.key}
-                        className={styles.item}
-                        onClick={() => handleSubSelect(option.key)}
+                        className={`${styles.item} ${option.disabled ? styles.unavailable : ''}`}
+                        aria-disabled={option.disabled}
+                        onClick={option.disabled ? undefined : () => handleSubSelect(option.key)}
                         data-testid={`mobile-action-sheet-option-${option.key}`}
                       >
                         <div className={styles.body}>
