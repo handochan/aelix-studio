@@ -44,7 +44,8 @@ On a phone:
 ## Change the password
 
 In **Settings → Remote**, click the pencil next to the password and enter a new one with at least 8
-characters. You do not need the old one. Every browser has to sign in again.
+characters. You do not need the old one. Every browser has to sign in again. If a page that is still open does
+not show the sign-in page, reload it.
 
 ## Turn it off
 
