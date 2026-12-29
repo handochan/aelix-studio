@@ -1,5 +1,5 @@
 import { fetchFromDesktopOrBrowser } from '@/common/adapter/desktopBackendFetch';
-import { httpRequest, resolveCoreCsrfToken } from '@/common/adapter/httpBridge';
+import { httpRequest } from '@/common/adapter/httpBridge';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import { uploadFileViaHttp } from '@renderer/services/FileService';
 import { buildFileStreamUrl } from '@renderer/utils/file/fileUrls';
@@ -44,7 +44,6 @@ type Metadata = { size: number; path: string; last_modified: number; is_director
 
 async function metadata(ref: ChatFileRef, lifetime: AbortSignal, report: Report): Promise<Metadata> {
   return withNetworkDeadline(lifetime, { stage: 'metadata', loaded: 0 }, report, async (signal) => {
-    const csrf = resolveCoreCsrfToken();
     const result = await httpRequest<Metadata>(
       'POST',
       '/api/fs/content/metadata',
@@ -53,7 +52,7 @@ async function metadata(ref: ChatFileRef, lifetime: AbortSignal, report: Report)
         omitDiagnostics: true,
         refreshAuth: false,
         signal,
-        headers: csrf ? { 'x-csrf-token': csrf } : undefined,
+        csrf: true,
       }
     );
     if (

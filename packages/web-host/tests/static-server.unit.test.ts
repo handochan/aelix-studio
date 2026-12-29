@@ -241,6 +241,82 @@ describe('static-server', () => {
     expect(heard).toEqual([undefined, 'aionui-session=studio; aionui-refresh=studio', 'aionui-session=rotated']);
   });
 
+  describe('the token of a page that may be unable to read its cookie', () => {
+    const ROUTE = '/api/studio/csrf-token';
+    const COOKIE = 'aelix-studio-session=private; aelix-studio-csrf-token=shown; aelix-studio-refresh=private';
+    const heard: http.IncomingHttpHeaders[] = [];
+    beforeEach(async () => {
+      heard.length = 0;
+      const backend = await startMockBackend((req, res) => {
+        heard.push(req.headers);
+        res.end();
+      });
+      stopBackend = backend.close;
+      handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    });
+
+    /** Raw, because `fetch` decides about `sec-fetch-site` itself. */
+    const ask = (headers: http.OutgoingHttpHeaders, method = 'POST', route = ROUTE, authority?: string) =>
+      new Promise<{ status?: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+        const { host } = new URL(handle!.localUrl);
+        const options = { host: '127.0.0.1', port: handle!.port, method, path: route };
+        const req = http.request({ ...options, headers: { host: authority ?? host, ...headers } }, (res) => {
+          let body = '';
+          res.on('data', (chunk: Buffer) => (body += chunk.toString()));
+          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+
+    it('is the value that its own request carries, and is never stored', async () => {
+      const origin = handle!.localUrl;
+      const { status, headers, body } = await ask({ origin, cookie: COOKIE, 'sec-fetch-site': 'same-origin' });
+      expect([status, JSON.parse(body)]).toEqual([200, { token: 'shown' }]);
+      expect(headers).toMatchObject({ 'cache-control': 'no-store', 'content-type': 'application/json' });
+      expect(headers).not.toHaveProperty('set-cookie');
+      expect(Object.keys(headers).filter((name) => name.startsWith('access-control-'))).toEqual([]);
+
+      const tokenOf = async (cookie?: string) => JSON.parse((await ask({ origin, ...(cookie && { cookie }) })).body);
+      expect(await tokenOf('aelix-studio-csrf-token=next')).toEqual({ token: 'next' });
+      expect(await tokenOf('aelix-studio-csrf-token=one; aelix-studio-csrf-token=two')).toEqual({ token: '' });
+      expect(await tokenOf('aionui-csrf-token=other; aelix-studio-session=private')).toEqual({ token: '' });
+      expect(await tokenOf()).toEqual({ token: '' });
+      expect(heard).toEqual([]);
+    });
+
+    it.each<[string, (studio: string) => http.OutgoingHttpHeaders]>([
+      ['another origin', () => ({ origin: 'http://[::1]:1' })],
+      ['a page in a closed frame', () => ({ origin: 'null' })],
+      ['no origin', () => ({})],
+      ['another port of this computer', (origin) => ({ origin, 'sec-fetch-site': 'same-site' })],
+      ['another site', (origin) => ({ origin, 'sec-fetch-site': 'cross-site' })],
+    ])('is not for a request from %s', async (_source, from) => {
+      const { status, body } = await ask({ cookie: COOKIE, ...from(handle!.localUrl) });
+      expect([status, body]).toEqual([403, '']);
+    });
+
+    it.each(['GET', 'HEAD', 'PUT', 'DELETE'])('is not for %s', async (method) => {
+      const { status, body } = await ask({ origin: handle!.localUrl, cookie: COOKIE }, method);
+      expect(status).toBe(405);
+      expect(body).not.toContain('shown');
+      expect(heard).toEqual([]);
+    });
+
+    it('does not exist at a loopback address that Studio shares', async () => {
+      const authority = '127.0.0.1:' + handle!.port;
+      const { body } = await ask({ origin: 'http://' + authority, cookie: COOKIE }, 'POST', ROUTE, authority);
+      expect(JSON.parse(body)).toEqual({ token: '' });
+    });
+
+    it('is not added to a request that comes without it', async () => {
+      await ask({ origin: handle!.localUrl, cookie: COOKIE }, 'POST', '/api/conversations/c-1/acp-extensions');
+      expect(heard).toHaveLength(1);
+      expect(heard[0].cookie).toBe('aionui-session=private; aionui-csrf-token=shown');
+      expect(heard[0]).not.toHaveProperty('x-csrf-token');
+    });
+  });
+
   it('redirects shared loopback navigation and withholds auth cookies on its raw alias', async () => {
     let backendCookie: string | undefined;
     const backend = await startMockBackend((req, res) => {

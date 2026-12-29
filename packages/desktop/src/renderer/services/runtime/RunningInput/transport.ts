@@ -210,6 +210,9 @@ export async function requestRelay(
   }
 }
 
+/** Longer than the Host's own limit of 120 s, so that its answer still arrives. */
+const CALL_TIMEOUT_MS = 125_000;
+
 async function sendRelay(
   path: string,
   body: string | undefined,
@@ -217,10 +220,17 @@ async function sendRelay(
   maxResponseBytes: number | undefined
 ): Promise<RelayReply> {
   const headers: Record<string, string> = {};
+  let timeoutMs = CALL_TIMEOUT_MS;
   if (body !== undefined) {
     headers['content-type'] = 'application/json';
-    const csrf = resolveCoreCsrfToken();
-    if (csrf) headers['x-csrf-token'] = csrf;
+    let token = resolveCoreCsrfToken();
+    if (typeof token !== 'string') {
+      // The wait for the token is part of the call.
+      const asked = Date.now();
+      token = await token;
+      timeoutMs = Math.max(0, timeoutMs - (Date.now() - asked));
+    }
+    if (token) headers['x-csrf-token'] = token;
   }
 
   const {
@@ -236,7 +246,7 @@ async function sendRelay(
       body,
     },
     lifetime,
-    125_000,
+    timeoutMs,
     maxResponseBytes
   );
   const ok = maxResponseBytes === undefined ? status >= 200 && status <= 299 : status === 200;
