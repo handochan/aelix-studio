@@ -44,5 +44,15 @@ it.each([
   ['claude', false],
 ])('reads the messages of %s again after its agent loaded the session: %s', (backend, agentKeepsHistory) => {
   render(<AcpChat conversation_id='conversation-1' backend={backend} />);
-  expect(useMessageLstCache).toHaveBeenLastCalledWith('conversation-1', agentKeepsHistory);
+  expect(useMessageLstCache).toHaveBeenLastCalledWith('conversation-1', agentKeepsHistory, expect.any(Boolean));
+});
+
+it.each([
+  ['aelix', undefined, true],
+  // A member of a Team has no background agents.
+  ['aelix', { loading: false }, false],
+  ['claude', undefined, false],
+])('knows whether %s works between turns (Team: %o): %s', (backend, teamRuntime, worksBetweenTurns) => {
+  render(<AcpChat conversation_id='conversation-1' backend={backend} teamRuntime={teamRuntime as never} />);
+  expect(useMessageLstCache).toHaveBeenLastCalledWith('conversation-1', expect.any(Boolean), worksBetweenTurns);
 });

@@ -180,6 +180,9 @@ const ToolItemDetail: React.FC<{
             <span className='m-l-4px opacity-80 text-13px'>{displayItem.description}</span>
           )}
         </span>
+        {item.status === 'canceled' && !subagents && (
+          <span className='flex-shrink-0 text-13px'>{t('messages.canceledExecution')}</span>
+        )}
         {hasDetail && (
           <span className='flex-shrink-0 cursor-pointer hover:color-#4E5969 transition-colors' onClick={toggleExpanded}>
             {expanded ? <IconDown style={{ fontSize: 12 }} /> : <IconRight style={{ fontSize: 12 }} />}
@@ -264,7 +267,9 @@ const ToolGroup: React.FC<{ messages: ToolMessage[]; inRecords: string }> = Reac
       visible.map((item) => {
         const extension = extensionsByCall.get(item.key);
         const subagents = extension ? presentSubagentTool(extension, item.status) : null;
-        const compaction = readAcpCompaction(extension);
+        const reported = readAcpCompaction(extension);
+        const compaction: AcpCompaction | null =
+          reported?.state === 'running' && item.status === 'canceled' ? { ...reported, state: 'aborted' } : reported;
         // S3 (Studio #93): the child records bound to this card, by its ACP tool-call identity.
         const card = isChildCard(item.key, extension) ? { id: item.key, ...readCardChild(extension) } : null;
         return { item: subagents ? { ...item, status: subagents.parentStatus } : item, subagents, compaction, card };
