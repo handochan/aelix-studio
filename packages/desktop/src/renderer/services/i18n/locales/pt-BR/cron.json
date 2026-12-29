@@ -102,7 +102,7 @@
       "existingConversation": "Conversa em andamento",
       "newConversationHint": "Comece do zero a cada execução",
       "existingConversationHint": "Continue construindo em uma conversa",
-      "executionModeEditHint": "O modo de execução não pode ser alterado após a criação. Exclua e recrie a tarefa para mudar de modo.",
+      "executionModeEditHint": "Você pode mudar o modo de execução ao editar a tarefa. Tarefas de Team mantêm o modo.",
       "advancedSettings": "Configurações Avançadas",
       "workspace": "Projeto",
       "workspaceHint": "Opcional: defina a pasta de um projeto para operações de arquivo",
@@ -114,6 +114,8 @@
       "assistantChatFirst": "Converse primeiro uma vez com este assistente. Até lá, ele não tem um modelo próprio e a tarefa pode falhar.",
       "permissionAsks": "A tarefa pede confirmação antes de executar um comando. Se ninguém responder, o comando não é executado. Um assistente cuja permissão tem o valor fixo \"{{mode}}\" não pergunta.",
       "permissionFullAuto": "A permissão deste assistente tem o valor fixo \"{{mode}}\", então a tarefa executa comandos sem perguntar.",
+      "permissionFollowsConversation": "Se você alterar a permissão na conversa desta tarefa, ela valerá a partir da próxima execução.",
+      "modeUnconfirmed": "A tarefa \"{{name}}\" foi salva, mas não foi possível confirmar o modo de execução. Abra a tarefa para verificar.",
       "assistantLockedExistingConversation": "Tarefas de conversa em andamento devem manter o assistente original. Crie uma nova tarefa para usar outro assistente.",
       "teamTaskExecutionModeLockedReason": "Tarefas agendadas de Team devem continuar executando na conversa de Team proprietária, por isso o modo de execução não pode ser alterado."
     },

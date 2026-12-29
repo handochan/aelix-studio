@@ -5,7 +5,7 @@
  */
 
 import userEvent from '@testing-library/user-event';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
@@ -17,7 +17,10 @@ let currentAgents: object[] = [];
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { mode?: string }) => (options?.mode ? `${key} (${options.mode})` : key),
+    t: (key: string, options?: { mode?: string; name?: string }) => {
+      const value = options?.mode ?? options?.name;
+      return value ? `${key} (${value})` : key;
+    },
     i18n: { language: 'zh-CN' },
   }),
 }));
@@ -39,6 +42,7 @@ vi.mock('@/common', () => ({
       addJob: { invoke: vi.fn() },
       createJob: { invoke: vi.fn() },
       updateJob: { invoke: vi.fn() },
+      removeJob: { invoke: vi.fn() },
     },
     conversation: {
       get: { invoke: vi.fn() },
@@ -151,7 +155,8 @@ describe('CreateTaskDialog', () => {
     vi.clearAllMocks();
     currentAssistants = assistants();
     vi.mocked(ipcBridge.cron.addJob.invoke).mockResolvedValue(job());
-    vi.mocked(ipcBridge.cron.updateJob.invoke).mockResolvedValue(job());
+    vi.mocked(ipcBridge.cron.updateJob.invoke).mockReset().mockResolvedValue(job());
+    vi.mocked(ipcBridge.cron.removeJob.invoke).mockReset().mockResolvedValue(undefined);
     vi.mocked(ipcBridge.cron.createJob.invoke).mockResolvedValue(job());
     vi.mocked(ipcBridge.conversation.get.invoke).mockRejectedValue(new Error('not found'));
   });
@@ -313,11 +318,24 @@ describe('CreateTaskDialog', () => {
       ['the agent follows its own rules', onAnother, details(auto)],
       ['the agent follows its own rules in its first mode', onAnother, details(fixed('default'))],
       ['the assistant cannot be read', onAelix, null],
-      ['the task continues its own chat', onAelix, details(auto), ongoingConversationJob()],
     ])('says nothing when %s', async (_case, agent, assistantDetails, task) => {
       await open(agent, assistantDetails, task);
       expect(ipcBridge.assistants.get.invoke).toHaveBeenCalled();
       expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it('says that a task in one conversation follows the permission there, also after the switch to that mode', async () => {
+      const user = userEvent.setup();
+      const FOLLOWS = 'cron.page.form.permissionFollowsConversation';
+      await open(onAelix, details(auto), ongoingConversationJob());
+      expect(screen.getAllByText(NOTE).map((note) => note.textContent)).toEqual([FOLLOWS]);
+      cleanup();
+
+      await open(onAelix, details(auto));
+      await user.click(screen.getByText('cron.page.form.existingConversation'));
+      expect(screen.getAllByText(NOTE).map((note) => note.textContent)).toEqual([ASKS, FOLLOWS]);
+      await user.click(screen.getByText('cron.page.form.newConversation'));
+      expect(screen.getAllByText(NOTE).map((note) => note.textContent)).toEqual([ASKS]);
     });
   });
 
@@ -555,6 +573,198 @@ describe('CreateTaskDialog', () => {
       agentValue: 'assistant-1',
     });
     await waitFor(() => expect(ipcBridge.cron.addJob.invoke).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('CreateTaskDialog with a task that continues one conversation', () => {
+  const add = () => vi.mocked(ipcBridge.cron.addJob.invoke);
+  const update = () => vi.mocked(ipcBridge.cron.updateJob.invoke);
+  const remove = () => vi.mocked(ipcBridge.cron.removeJob.invoke);
+  const PROMPT = 'cron.page.form.promptPlaceholder';
+  const chooseAssistant = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(screen.getByTestId('cron-assistant-select'));
+    const option = await waitFor(() => {
+      const found = [...document.querySelectorAll('.arco-select-option')].find((el) => el.textContent?.includes(name));
+      if (!found) throw new Error('assistant option not found');
+      return found;
+    });
+    fireEvent.click(option);
+  };
+  /** Fills in a new task and picks its mode. */
+  const fill = async (mode: 'newConversation' | 'existingConversation') => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<CreateTaskDialog visible onClose={onClose} />);
+    await user.type(await screen.findByPlaceholderText('cron.page.form.namePlaceholder'), 'follow up');
+    await user.type(screen.getByPlaceholderText(PROMPT), 'Go on');
+    await chooseAssistant(user, '问好助手');
+    await user.click(screen.getByText(`cron.page.form.${mode}`));
+    return { onClose, save: () => user.click(screen.getByTestId('modal-ok')) };
+  };
+  const conversationWith = (id: string) =>
+    void vi.mocked(ipcBridge.conversation.get.invoke).mockResolvedValue({
+      extra: {},
+      assistant: { id },
+    } as TChatConversation);
+  const toOneConversation = (text: string) => ({
+    job_id: 'job-1',
+    updates: { target: { payload: { kind: 'message', text }, execution_mode: 'existing' } },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentAssistants = [...assistants(), bareAssistant()];
+    add().mockReset().mockResolvedValue(job());
+    update().mockReset().mockResolvedValue(job());
+    remove().mockReset().mockResolvedValue(undefined);
+    vi.mocked(ipcBridge.conversation.get.invoke).mockResolvedValue({ extra: {} } as TChatConversation);
+  });
+
+  it('is saved at once: it is created without a conversation and then changed', async () => {
+    const { onClose, save } = await fill('existingConversation');
+    await save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(add()).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'follow up', prompt: 'Go on', execution_mode: 'new_conversation' })
+    );
+    expect(add().mock.calls[0][0].agent_config).toMatchObject({ assistant_id: 'assistant-1' });
+    expect(update()).toHaveBeenCalledExactlyOnceWith(toOneConversation('Go on'));
+    expect(remove()).not.toHaveBeenCalled();
+    expect(Message.success).toHaveBeenCalledExactlyOnceWith('cron.page.createSuccess');
+  });
+
+  it('leaves the other mode with one step', async () => {
+    const { onClose, save } = await fill('newConversation');
+    await save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(add()).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ execution_mode: 'new_conversation' }));
+    expect(update()).not.toHaveBeenCalled();
+  });
+
+  it('leaves nothing behind when the change fails, keeps what was typed, and can be saved again', async () => {
+    update().mockRejectedValueOnce(new Error('no reply'));
+    const { onClose, save } = await fill('existingConversation');
+    await save();
+    await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith('error'));
+    expect(remove()).toHaveBeenCalledExactlyOnceWith({ job_id: 'job-1' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(Message.success).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText(PROMPT)).toHaveValue('Go on');
+    expect(executionModeInputs().map((input) => input.checked)).toEqual([false, true]);
+
+    await save();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(add()).toHaveBeenCalledTimes(2);
+    expect(remove()).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the task that may have the wrong mode when it cannot be removed either', async () => {
+    update().mockRejectedValueOnce(new Error('no reply'));
+    remove().mockRejectedValueOnce(new Error('no reply'));
+    const { onClose, save } = await fill('existingConversation');
+    await save();
+    const content = 'cron.page.form.modeUnconfirmed (follow up)';
+    await waitFor(() => expect(Message.error).toHaveBeenCalledWith(expect.objectContaining({ content })));
+    // Everything typed is in that task. An open form would invite to make it twice.
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(Message.success).not.toHaveBeenCalled();
+  });
+
+  it('changes and removes nothing when the task cannot even be created', async () => {
+    add().mockReset().mockRejectedValue(new Error('refused'));
+    const { onClose, save } = await fill('existingConversation');
+    await save();
+    await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith('error'));
+    expect(update()).not.toHaveBeenCalled();
+    expect(remove()).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['saves both', false],
+    ['says so when only the assistant could be saved', true],
+  ])('takes another assistant together with the change to this mode: %s', async (_case, isRefused) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    if (isRefused) update().mockResolvedValueOnce(job()).mockRejectedValueOnce(new Error('no reply'));
+    render(<CreateTaskDialog visible onClose={onClose} editJob={job()} />);
+    await screen.findByDisplayValue('original prompt');
+    await chooseAssistant(user, '代码助手');
+    await user.click(screen.getByText('cron.page.form.existingConversation'));
+    expect(screen.getByTestId('cron-assistant-select')).not.toHaveClass('arco-select-disabled');
+    await user.click(screen.getByTestId('modal-ok'));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(resolveCronAgentConfig).mock.calls[0][0]).toMatchObject({ agentValue: 'bare-codex' });
+    expect(update()).toHaveBeenCalledTimes(2);
+    const [first, second] = update().mock.calls.map(([call]) => call);
+    expect(first.updates.target?.execution_mode).toBe('new_conversation');
+    expect(first.updates.metadata).toHaveProperty('agent_config');
+    expect(second).toEqual(toOneConversation('original prompt'));
+    expect(Message.success).toHaveBeenCalledTimes(isRefused ? 0 : 1);
+    expect(Message.error).toHaveBeenCalledTimes(isRefused ? 1 : 0);
+    expect(remove()).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the former conversation and its assistant, whatever was picked before', async () => {
+    const user = userEvent.setup();
+    const task = job();
+    task.metadata.conversation_id = 'former-conversation';
+    render(<CreateTaskDialog visible onClose={() => {}} editJob={task} />);
+    await screen.findByDisplayValue('original prompt');
+    const select = screen.getByTestId('cron-assistant-select');
+    await waitFor(() => expect(select).not.toHaveClass('arco-select-disabled'));
+    await chooseAssistant(user, '代码助手');
+    expect(select).toHaveTextContent('代码助手');
+    await user.click(screen.getByText('cron.page.form.existingConversation'));
+    expect(select).toHaveClass('arco-select-disabled');
+    expect(select).toHaveTextContent('问好助手');
+    expect(screen.getByText('cron.page.form.assistantLockedExistingConversation')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('modal-ok'));
+    await waitFor(() => expect(update()).toHaveBeenCalledTimes(1));
+    const [{ updates }] = update().mock.calls[0];
+    expect(updates.target?.execution_mode).toBe('existing');
+    expect(updates.metadata).not.toHaveProperty('agent_config');
+  });
+
+  it.each<[string, () => void, boolean]>([
+    ['cannot go back when that conversation is with another assistant', () => conversationWith('bare-codex'), false],
+    ['can go back to a conversation with the saved assistant', () => conversationWith('assistant-1'), true],
+    [
+      'can continue in a new one when that conversation is gone',
+      () => void vi.mocked(ipcBridge.conversation.get.invoke).mockRejectedValue(new Error('not found')),
+      true,
+    ],
+  ])('%s', async (_case, arrange, isOffered) => {
+    const user = userEvent.setup();
+    arrange();
+    const task = job();
+    task.metadata.conversation_id = 'former-conversation';
+    render(<CreateTaskDialog visible onClose={() => {}} editJob={task} />);
+    await screen.findByDisplayValue('original prompt');
+    const [fresh, ongoing] = executionModeInputs();
+    // Both are locked until the conversation is known.
+    await waitFor(() => expect(fresh).toBeEnabled());
+    expect(ongoing.disabled).toBe(!isOffered);
+    const REASON = 'cron.page.form.assistantLockedExistingConversation';
+    expect(screen.queryAllByText(REASON)).toHaveLength(isOffered ? 0 : 1);
+
+    await user.click(screen.getByText('cron.page.form.existingConversation'));
+    await user.click(screen.getByTestId('modal-ok'));
+    await waitFor(() => expect(update()).toHaveBeenCalledTimes(1));
+    expect(update().mock.calls[0][0].updates.target?.execution_mode).toBe(isOffered ? 'existing' : 'new_conversation');
+  });
+
+  it('changes to new conversations in one step', async () => {
+    const user = userEvent.setup();
+    render(<CreateTaskDialog visible onClose={() => {}} editJob={ongoingConversationJob()} />);
+    await user.click(await screen.findByText('cron.page.form.newConversation'));
+    await user.click(screen.getByTestId('modal-ok'));
+    await waitFor(() => expect(update()).toHaveBeenCalledTimes(1));
+    const [{ updates }] = update().mock.calls[0];
+    expect(updates.target?.execution_mode).toBe('new_conversation');
+    expect(updates.metadata).not.toHaveProperty('agent_config');
   });
 });
 

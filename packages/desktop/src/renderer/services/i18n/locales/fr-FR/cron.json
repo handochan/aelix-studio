@@ -102,7 +102,7 @@
       "existingConversation": "Conversation en cours",
       "newConversationHint": "Repartir de zéro à chaque exécution",
       "existingConversationHint": "Continuer dans une seule conversation",
-      "executionModeEditHint": "Le mode d'exécution ne peut pas être modifié après création. Supprimez et recréez la tâche pour changer de mode.",
+      "executionModeEditHint": "Vous pouvez changer le mode d'exécution en modifiant la tâche. Les tâches d'équipe conservent leur mode.",
       "advancedSettings": "Paramètres avancés",
       "workspace": "Espace de travail",
       "workspaceHint": "Optionnel : définir un dossier de travail pour les opérations sur fichiers",
@@ -114,6 +114,8 @@
       "assistantChatFirst": "Discutez d'abord une fois avec cet assistant. D'ici là, il n'a pas de modèle à lui et la tâche peut échouer.",
       "permissionAsks": "La tâche demande votre accord avant d'exécuter une commande. Sans réponse, la commande n'est pas exécutée. Un assistant dont l'autorisation a la valeur fixe « {{mode}} » ne demande rien.",
       "permissionFullAuto": "L'autorisation de cet assistant a la valeur fixe « {{mode}} » : la tâche exécute les commandes sans rien demander.",
+      "permissionFollowsConversation": "Si vous modifiez l'autorisation dans la conversation de cette tâche, elle s'applique dès la prochaine exécution.",
+      "modeUnconfirmed": "La tâche « {{name}} » a été enregistrée, mais son mode d'exécution n'a pas pu être confirmé. Ouvrez la tâche pour le vérifier.",
       "assistantLockedExistingConversation": "Les tâches de conversation en cours doivent conserver leur assistant d'origine. Créez une nouvelle tâche pour utiliser un autre assistant.",
       "teamTaskExecutionModeLockedReason": "Les tâches planifiées par l'équipe doivent continuer à s'exécuter dans la conversation de l'équipe propriétaire, le mode d'exécution ne peut donc pas être modifié."
     },
