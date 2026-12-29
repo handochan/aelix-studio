@@ -145,7 +145,8 @@ export interface ToolCallUpdate extends BaseSessionUpdate {
   update: {
     sessionUpdate: 'tool_call' | 'tool_call_update';
     tool_call_id: string;
-    status: 'pending' | 'in_progress' | 'completed' | 'failed';
+    /** `canceled` is not from the agent: this window closes a step with it that nothing ends any more. */
+    status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'canceled';
     title: string;
     kind: 'read' | 'edit' | 'execute';
     rawInput?: Record<string, unknown>;

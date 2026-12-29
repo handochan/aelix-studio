@@ -15,7 +15,7 @@ import {
   preferTextMessageVersion,
   sanitizeAcpToolCallContent,
 } from '@/common/chat/chatLib';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { createContext } from '@renderer/utils/ui/createContext';
 import { onReconnected, rereadConversation } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
@@ -25,11 +25,13 @@ import {
   pendingConversationRuntime,
 } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import {
+  closeCutOffSteps,
   countMissingMessages,
   findInList,
   getPageRowKey,
   hasNewWords,
   isOpen,
+  isOpenStep,
   isStoreBehind,
   showStoredMessages,
 } from './acp/storedMessages';
@@ -1000,8 +1002,10 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
  * `agentKeepsHistory`: the agent stores the conversation itself, and other
  * clients can continue it. The host rewrites the stored messages when the agent
  * loads its session, so they are read again.
+ *
+ * `worksBetweenTurns`: the agent answers the results of its background agents by itself. For the host that is no turn.
  */
-export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
+export const useMessageLstCache = (key: string, agentKeepsHistory = false, worksBetweenTurns = false) => {
   const update = useUpdateMessageList();
   const list = useMessageList();
   const setLoading = useUpdateMessageListLoading();
@@ -1164,12 +1168,31 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
     [addHistory, agentKeepsHistory, key, readStoredMessages, setPagination, update]
   );
 
+  // Counts the moments at which the list is up to date, and a turn can be over.
+  const [checks, checkSteps] = useReducer((count: number) => count + 1, 0);
+  const firstMessageId = list[0]?.id;
+  useEffect(() => {
+    const shown = listRef.current;
+    if (!key || !shown.some(isOpenStep)) return;
+    // Another client can have started a turn, so only the host knows. It is asked after the steps, not before them.
+    void getConversationOrNull(key)
+      .then((conversation) => {
+        const runtime = conversation?.runtime;
+        const agent = { isAelix: agentKeepsHistory, worksBetweenTurns };
+        if (runtime) update((current) => closeCutOffSteps(current, shown, runtime, agent));
+      })
+      // Without a connection the steps stay as they are. The reconnect checks them again.
+      .catch(() => {});
+  }, [agentKeepsHistory, checks, firstMessageId, key, update, worksBetweenTurns]);
+
   const endTurn = useCallback(() => {
     isWritingRef.current = false;
-    if (!isOutdatedRef.current) return;
-    void refreshMessages(true).catch(() => {
-      console.error('[useMessageLstCache] Failed to refresh messages after the turn ended');
-    });
+    if (!isOutdatedRef.current) return checkSteps();
+    void refreshMessages(true)
+      .catch(() => {
+        console.error('[useMessageLstCache] Failed to refresh messages after the turn ended');
+      })
+      .finally(checkSteps);
   }, [refreshMessages]);
 
   useEffect(() => {
@@ -1205,7 +1228,10 @@ export const useMessageLstCache = (key: string, agentKeepsHistory = false) => {
         .catch(() => {
           console.error('[useMessageLstCache] Failed to refresh messages');
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          setLoading(false);
+          checkSteps();
+        });
     };
     const stopReady = agentKeepsHistory ? onConversationRuntimeReady(key, () => refresh()) : undefined;
     // What was sent without a connection never reaches the list by itself, whoever keeps the history.
