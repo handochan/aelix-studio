@@ -718,13 +718,13 @@ body[arco-theme='dark'] .sendbox-panel .send-button-custom--disabled svg * {
     display: none;
   }
 
-  /* Sendbox input — 14px to match desktop body type (per product call;
-     accept the iOS auto-zoom trade-off). One-line resting height; autoSize
+  /* Sendbox input — 16px, because an iPhone zooms the page in for less (see
+     themes/base.css). One-line resting height; autoSize
      still expands the textarea as soon as the user wraps. The wrapping
      container shares the same floor, and we trim the gap below the textarea
      (default inline 8px → 4px) so the toolbar sits closer. */
   .sendbox-input--mobile {
-    font-size: 14px !important;
+    font-size: 16px !important;
     line-height: 22px !important;
     min-height: 22px !important;
   }
@@ -746,11 +746,11 @@ body[arco-theme='dark'] .sendbox-panel .send-button-custom--disabled svg * {
     margin-bottom: 4px !important;
   }
 
-  /* Mobile placeholder shares the input's 14px font for consistency. */
+  /* Mobile placeholder shares the input's 16px font for consistency. */
   .sendbox-input--mobile::placeholder,
   .sendbox-input--mobile::-webkit-input-placeholder,
   .sendbox-highlight-textarea.sendbox-input--mobile::placeholder {
-    font-size: 14px !important;
+    font-size: 16px !important;
   }
 
   /* Tighter mobile sendbox: reduce outer padding so the bottom input takes

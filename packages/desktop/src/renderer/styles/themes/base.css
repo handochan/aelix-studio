@@ -42,6 +42,12 @@ body,
   html {
     -webkit-text-size-adjust: 100%;
   }
+
+  /* An iPhone zooms the page in when a field with text below 16px gets the focus. The hidden fields of the code
+     editor and the terminal follow their own text. */
+  :root :is(input, textarea, select):not(.inputarea, .xterm-helper-textarea) {
+    font-size: 16px !important;
+  }
 }
 
 @keyframes bg-animate {
