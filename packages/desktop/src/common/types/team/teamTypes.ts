@@ -137,6 +137,10 @@ export type ICancelTeamChildTurnParams = ICancelTeamRunParams & {
 
 export type IPauseTeamSlotParams = ICancelTeamChildTurnParams;
 
+export type IStopTeamAgentParams = Pick<IPauseTeamSlotParams, 'team_id' | 'slot_id' | 'reason'>;
+
+export type ITeamStopAgentResponse = { outcome: 'stopped' | 'nothing_to_stop' };
+
 export type ITeamRunEvent = {
   team_id: string;
   team_run_id: string;

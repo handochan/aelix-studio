@@ -348,6 +348,7 @@ const MessageItem: React.FC<{
     prev.message.content === next.message.content &&
     prev.message.position === next.message.position &&
     prev.message.type === next.message.type &&
+    prev.message.isClosed === next.message.isClosed &&
     prev.highlighted === next.highlighted &&
     prev.rowWidthClass === next.rowWidthClass &&
     prev.showCopyRow === next.showCopyRow &&

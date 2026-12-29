@@ -49,18 +49,11 @@ type BuildTeamSendRuntimeOptions = {
   sessionStopped?: boolean;
 };
 
-type PauseSlotWorkParams = {
-  team_id: string;
-  team_run_id: string;
-  slot_id: string;
-  reason: 'user_stop';
-};
-
 type BuildTeamStopHandlerOptions = {
   team_id: string;
   slot_id: string;
+  conversation_id: string;
   runView: TeamRunViewState;
-  pauseSlotWork: (params: PauseSlotWorkParams) => Promise<void>;
   onStopSucceeded?: () => void;
   onStopFailed?: () => void;
   onRunStateStale?: () => Promise<TeamRunReconcileResult>;
@@ -129,47 +122,44 @@ export const isStaleTeamRunPauseError = (error: unknown): boolean => {
   );
 };
 
-export const buildTeamStopHandler = ({
+/** Stop the agent through a Host up to aelix.15. Its Stop of a Team needs the active run, so the agent's turn is next. */
+const stopWithOlderHost = async ({
   team_id,
   slot_id,
+  conversation_id,
   runView,
-  pauseSlotWork,
-  onStopSucceeded,
-  onStopFailed,
-  onRunStateStale,
-}: BuildTeamStopHandlerOptions): (() => Promise<void>) => {
-  return async () => {
-    const activeRun = runView.activeRun;
-    if (!activeRun) return;
-
-    const work = runView.slotWorkBySlot[slot_id];
-    const hasSlotWork =
-      Boolean(work?.active_turn_id) ||
-      (work?.queued_foreground_count ?? 0) > 0 ||
-      (work?.queued_background_count ?? 0) > 0 ||
-      work?.state === 'starting' ||
-      work?.state === 'running' ||
-      work?.state === 'paused';
-    if (!hasSlotWork) return;
-
+}: BuildTeamStopHandlerOptions): Promise<void> => {
+  const team_run_id = runView.activeRun?.team_run_id;
+  if (team_run_id) {
     try {
-      await pauseSlotWork({
-        team_id,
-        team_run_id: activeRun.team_run_id,
-        slot_id,
-        reason: 'user_stop',
+      return await ipcBridge.team.pauseSlotWork.invoke({ team_id, team_run_id, slot_id, reason: 'user_stop' });
+    } catch (error) {
+      if (!isStaleTeamRunPauseError(error)) throw error;
+    }
+  }
+  const turn_id = runView.slotWorkBySlot[slot_id]?.active_turn_id;
+  if (!turn_id) throw new Error('This Host cannot stop work that has neither a run nor a turn');
+  const { runtime } = await ipcBridge.conversation.stop.invoke({ conversation_id, turn_id });
+  // The Host accepts a Stop for a turn that is over. Then another one runs, and nothing has stopped it.
+  if (runtime.is_processing && runtime.turn_id !== turn_id) throw new Error('The agent works on another turn');
+};
+
+/** The Stop of one agent. It stops the work or calls `onStopFailed`, whatever this window knows about the run. */
+export const buildTeamStopHandler = (options: BuildTeamStopHandlerOptions): (() => Promise<void>) => {
+  const { team_id, slot_id, onStopSucceeded, onStopFailed, onRunStateStale } = options;
+  return async () => {
+    try {
+      await ipcBridge.team.stopAgent.invoke({ team_id, slot_id, reason: 'user_stop' }).catch((error: unknown) => {
+        // An older Host does not know the route. If the agent is gone instead, the older ways fail, too.
+        if (!isBackendHttpError(error) || error.status !== 404) throw error;
+        return stopWithOlderHost(options);
       });
       onStopSucceeded?.();
-      void onRunStateStale?.();
     } catch (error) {
-      console.warn('[TeamChatView] pause slot work failed', error);
-      if (isStaleTeamRunPauseError(error)) {
-        const reconciled = await onRunStateStale?.();
-        if (!reconciled || reconciled === 'failed') onStopFailed?.();
-        return;
-      }
+      console.warn('[TeamChatView] stop agent failed', error);
       onStopFailed?.();
     }
+    void onRunStateStale?.();
   };
 };
 

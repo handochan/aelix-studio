@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { extensionCardDescription } from './extensionCard';
 import { PermissionRequestPanel } from './PermissionRequestPanel';
 import {
+  answerKey,
   classifyLegacyPermission,
   studioManualIntent,
   normalizePermissionOperationKind,
@@ -18,6 +19,7 @@ import {
   type PermissionPanelOption,
 } from './permissionOptions';
 import { pendingConfirmationMsgId } from '../../usePendingConfirmationsRecovery';
+import { useIsRequestOver } from './useIsRequestOver';
 import { useRequestedInput } from './useRequestedInput';
 
 type MessagePermissionProps = {
@@ -57,6 +59,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
   const isRebuilt = !manual && !action && message.msg_id === pendingConfirmationMsgId(content.id);
   const { input, isReady } = useRequestedInput(message, isRebuilt);
   const requested = requestDetail(input);
+  const isOver = useIsRequestOver(manual ? undefined : call_id, content);
 
   const panelOptions = useMemo<PermissionPanelOption[]>(
     () =>
@@ -66,6 +69,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
         const label = option?.label || `${t('messages.option')} ${index + 1}`;
         const intent = manual ? studioManualIntent(value) : classifyLegacyPermission(value);
         if (!intent) return [];
+        const known = answerKey(value, label);
         return [
           {
             id: `${value || fallbackId}:${index}`,
@@ -76,7 +80,9 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
                     `conversation.aelixControls.manualApproval.${purpose}.${intent === 'allow-once' ? 'allow' : 'reject'}`
                   )
                 : t(intent === 'allow-once' ? 'common.confirm' : 'common.cancel')
-              : t(label, { ...option?.params, defaultValue: label }),
+              : known
+                ? t(known)
+                : t(label, { ...option?.params, defaultValue: label }),
             intent,
             testId: `message-permission-option-${value || fallbackId}`,
           },
@@ -110,6 +116,7 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
       detailLabelKey={requested.detailLabelKey}
       caution={input === null ? t('messages.requestDetailsUnknown') : undefined}
       isPreparing={message.isOutdated || !isReady}
+      isOver={isOver}
       options={panelOptions}
       onConfirm={handleConfirm}
     />
@@ -117,7 +124,9 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
 });
 
 export { PermissionRequestPanel } from './PermissionRequestPanel';
+export { useIsRequestOver, useIsStepOver } from './useIsRequestOver';
 export {
+  answerKey,
   classifyAcpPermission,
   classifyLegacyPermission,
   getPermissionOptionsIdentity,

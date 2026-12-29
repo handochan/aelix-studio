@@ -22,7 +22,7 @@
  * is also why `list_workspace_files` can't be removed yet.
  */
 
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import type { FileOrFolderItem } from '@/renderer/utils/file/fileTypes';
 
@@ -38,10 +38,14 @@ export type ProjectMentionSearch = {
   /** Ranked hits mapped to send-box items (project chat-ref), capped to `limit`.
    *  Empty when inactive. */
   items: FileOrFolderItem[];
+  /** The text that `items` were found for. It follows the typed one after the debounce. Null without a search. */
+  itemsQuery: string | null;
   /** True while the fs/search stream is in flight (drives the menu's loading UI). */
   loading: boolean;
   /** pe_id → folder name for the `PE · REL` secondary label (multi-folder). */
   peNames: PeNameMap;
+  /** Search for the text again if the shared stream was lost, for example to the search panel. */
+  takeBack: () => void;
 };
 
 export const useProjectMentionSearch = ({
@@ -72,10 +76,21 @@ export const useProjectMentionSearch = ({
     }
   }, [active, isOpen, query, runSearch, cancel]);
 
+  const takeBack = useCallback(() => {
+    if (active && !owned) runSearch(query);
+  }, [active, owned, query, runSearch]);
+
   const items = useMemo<FileOrFolderItem[]>(
     () => (active && owned ? view.hits.slice(0, limit).map(searchHitToMentionItem) : []),
     [active, owned, limit, view.hits]
   );
 
-  return { active, items, loading: active && owned && view.status === 'searching', peNames };
+  return {
+    active,
+    items,
+    itemsQuery: active && owned ? view.query : null,
+    loading: active && owned && view.status === 'searching',
+    peNames,
+    takeBack,
+  };
 };

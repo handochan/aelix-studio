@@ -285,8 +285,8 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
             onStop: buildTeamStopHandler({
               team_id,
               slot_id,
+              conversation_id: conversation.id,
               runView: teamRunView,
-              pauseSlotWork: (params) => ipcBridge.team.pauseSlotWork.invoke(params),
               onStopSucceeded: () => onTeamSlotPaused?.(slot_id),
               onStopFailed: () => {
                 Message.error(

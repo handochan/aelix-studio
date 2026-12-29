@@ -115,6 +115,10 @@ interface IMessage<T extends TMessageType, Content extends Record<string, any>> 
    */
   isOutdated?: boolean;
   /**
+   * A card whose request was answered in another window.
+   */
+  isClosed?: boolean;
+  /**
    * Backend turn anchor (codex `Turn.id`) stamped on rows persisted while that
    * turn streamed. Presence means a mid-history fork can anchor at (or after)
    * this message; absent on legacy/copied rows, live-streamed frames (until
@@ -856,6 +860,8 @@ const transformMessageInner = (message: IResponseMessage): TMessage | undefined 
         position: 'left',
         conversation_id: message.conversation_id,
         created_at,
+        // The requests of a turn share one `msg_id`, so this one can take the place of a card that is closed.
+        isClosed: undefined,
         content: message.data as any,
       };
     }

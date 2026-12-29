@@ -12,7 +12,7 @@ import {
   type QuestionResult,
 } from '@/renderer/services/runtime/ChildRecords';
 import { useMessageList } from '../../../hooks';
-import { normalizePermissionOperationKind } from '../../../components/MessagePermission';
+import { normalizePermissionOperationKind, useIsStepOver } from '../../../components/MessagePermission';
 import styles from '../../../components/MessagePermission/PermissionRequestPanel.module.css';
 import { useChildRecordsActions, useChildRecordsState } from '../ChildRecordsContext';
 import { optionKey, questionCardId, questionDetail, questionOrigin, visibleText } from './questionText';
@@ -70,7 +70,10 @@ const QuestionCard: React.FC<{ id: string }> = ({ id }) => {
   const actions = useChildRecordsActions();
   const list = useMessageList();
   const legendId = useId();
-  const question = state?.questions.find((candidate) => candidate.id === id);
+  const listed = state?.questions.find((candidate) => candidate.id === id);
+  // A question that nobody answered in time is refused, and the Host does not say so. An answer would come too late.
+  const isTooLate = useIsStepOver(listed?.callId) && listed?.status === 'open';
+  const question = isTooLate ? { ...listed, status: 'settled' as const, result: 'closed' as const } : listed;
   const origin = useMemo(() => (question?.child ? questionOrigin(list, question) : null), [list, question]);
   // An input can hold a whole file, and the state changes with every record of every child.
   const input = question?.input ?? null;

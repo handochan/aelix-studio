@@ -22,6 +22,8 @@ export type UseSessionMentionSearchParams = {
 export function useSessionMentionSearch(params: UseSessionMentionSearchParams) {
   const { query, conversationId, projectId, enabled } = params;
   const [items, setItems] = useState<SessionMentionTarget[]>([]);
+  /** The text that `items` were found for. */
+  const [itemsQuery, setItemsQuery] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   // Guards against a slow earlier request overwriting a newer result.
@@ -30,6 +32,7 @@ export function useSessionMentionSearch(params: UseSessionMentionSearchParams) {
   useEffect(() => {
     if (!enabled) {
       setItems([]);
+      setItemsQuery(null);
       setNextCursor(undefined);
       setLoading(false);
       return;
@@ -47,12 +50,14 @@ export function useSessionMentionSearch(params: UseSessionMentionSearchParams) {
         .then((data) => {
           if (seq !== requestSeqRef.current) return;
           setItems(data?.items ?? []);
+          setItemsQuery(query);
           setNextCursor(data?.next_cursor);
         })
         .catch(() => {
           if (seq !== requestSeqRef.current) return;
           // A picker that cannot load degrades to empty; the user can still type.
           setItems([]);
+          setItemsQuery(query);
           setNextCursor(undefined);
         })
         .finally(() => {
@@ -90,5 +95,5 @@ export function useSessionMentionSearch(params: UseSessionMentionSearchParams) {
       });
   }, [conversationId, enabled, loading, nextCursor, projectId, query]);
 
-  return { items, loading, loadMore, hasMore: Boolean(nextCursor) };
+  return { items, itemsQuery, loading, loadMore, hasMore: Boolean(nextCursor) };
 }

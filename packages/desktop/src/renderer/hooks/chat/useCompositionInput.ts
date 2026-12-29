@@ -19,9 +19,15 @@ export const useCompositionInput = () => {
     },
   };
 
+  /**
+   * True for a key that the input method has taken. Safari ends the composition before it reports the key, so there only
+   * the key code 229 tells it. The same key can follow once more as an ordinary one.
+   */
+  const isImeKey = (e: React.KeyboardEvent): boolean => isComposing.current || e.keyCode === 229;
+
   const createKeyDownHandler = (onEnterPress: () => void, onKeyDownIntercept?: (e: React.KeyboardEvent) => boolean) => {
     return (e: React.KeyboardEvent) => {
-      if (isComposing.current) return;
+      if (isImeKey(e)) return;
       if (onKeyDownIntercept?.(e)) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -31,7 +37,7 @@ export const useCompositionInput = () => {
   };
 
   return {
-    isComposing,
+    isImeKey,
     isComposingState,
     compositionHandlers,
     createKeyDownHandler,
