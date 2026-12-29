@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} onay bekliyor ({{pending}} bekleyen)"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}}: hâlâ çalışıyor ve komutları sormadan yürütüyor. İş bitince liderin izni uygulanır.",
+    "waitsAsking": "{{names}}: hâlâ çalışıyor ve komutlardan önce soruyor. İş bitince liderin izni uygulanır.",
+    "runsWithoutAsking": "{{names}}: liderden farklı olarak komutları sormadan yürütüyor.",
+    "asks": "{{names}}: liderden farklı olarak komutlardan önce soruyor.",
+    "apply": "Liderin iznini uygula"
   }
 }

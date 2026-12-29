@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} attend une approbation ({{pending}} en attente)"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}} : travaille encore et exécute des commandes sans demander. L'autorisation du chef s'appliquera à la fin du travail.",
+    "waitsAsking": "{{names}} : travaille encore et demande avant d'exécuter des commandes. L'autorisation du chef s'appliquera à la fin du travail.",
+    "runsWithoutAsking": "{{names}} : exécute des commandes sans demander, contrairement au chef.",
+    "asks": "{{names}} : demande avant d'exécuter des commandes, contrairement au chef.",
+    "apply": "Appliquer l'autorisation du chef"
   }
 }

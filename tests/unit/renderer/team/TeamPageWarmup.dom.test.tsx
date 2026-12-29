@@ -106,7 +106,10 @@ vi.mock('@/common', () => ({
       childTurnCancelled: makeTeamEventChannel('childTurnCancelled'),
       slotWorkChanged: makeTeamEventChannel('slotWorkChanged'),
       listChanged: makeTeamEventChannel('listChanged'),
+      // Every agent of the Team is watched for its permission.
+      getConfigOptions: { invoke: vi.fn(async () => ({ config_options: [] })) },
     },
+    acpConversation: { responseStream: makeTeamEventChannel('acpResponseStream') },
     cron: { removeJob: { invoke: vi.fn() } },
     assistant: { list: { invoke: vi.fn(async () => []) } },
     conversation: {

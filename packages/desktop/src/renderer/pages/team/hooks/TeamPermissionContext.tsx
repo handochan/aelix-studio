@@ -1,6 +1,7 @@
 import { ipcBridge } from '@/common';
 import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
-import { rereadAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import BoxMode from '../permission/BoxMode';
+import { useFollowers, type Follower } from '../permission/useFollowers';
 import { createTeamConfigOptionsPort, type TeamConfigOptionsPort } from './teamConfigOptions';
 
 type TeamPermissionContextValue = {
@@ -12,8 +13,12 @@ type TeamPermissionContextValue = {
   leaderConversationId: string;
   /** All agent conversation IDs in this team (for centralized confirmation listening) */
   allConversationIds: string[];
-  /** Propagate a permission mode change from the leader to all member agents */
-  propagateMode: (mode: string) => Promise<void>;
+  /** Propagate a permission mode change from the leader to all member agents. `false`: some follow later. */
+  propagateMode: (mode: string) => Promise<boolean>;
+  /** The members that do not have the permission of the leader */
+  followers: Follower[];
+  /** Give a member the permission that the leader has now */
+  followNow: (conversation_id: string) => Promise<void>;
   /** Trigger session warmup (idempotent, returns cached promise) */
   warmupSession: () => Promise<void>;
   /** Read/write runtime config options through the team-owned session */
@@ -39,16 +44,10 @@ export const TeamPermissionProvider: React.FC<{
 }) => {
   const warmupPromiseRef = useRef<Promise<void> | null>(null);
 
-  const propagateMode = useCallback(
-    async (mode: string) => {
-      try {
-        await ipcBridge.team.setSessionMode.invoke({ team_id, session_mode: mode });
-      } finally {
-        // The members have followed the leader, or some of them if it failed. Nothing reports that, so their boxes ask.
-        allConversationIds.filter((id) => id !== leaderConversationId).forEach(rereadAcpConfigOptions);
-      }
-    },
-    [allConversationIds, leaderConversationId, team_id]
+  const { followers, followNow, propagateMode, chooseForMember, onBoxMode } = useFollowers(
+    team_id,
+    leaderConversationId,
+    allConversationIds
   );
 
   const warmupSession = useCallback((): Promise<void> => {
@@ -75,13 +74,16 @@ export const TeamPermissionProvider: React.FC<{
       warmupSession,
       getConfigOptions: (targetTeamId, conversation_id) =>
         ipcBridge.team.getConfigOptions.invoke({ team_id: targetTeamId, conversation_id }),
-      setConfigOption: (conversation_id, option_id, value) =>
-        ipcBridge.team.setConfigOption.invoke({ team_id, conversation_id, option_id, value }),
+      setConfigOption: (conversation_id, option_id, value) => {
+        const set = () => ipcBridge.team.setConfigOption.invoke({ team_id, conversation_id, option_id, value });
+        const isMode = option_id === 'permission_mode' || option_id === 'mode';
+        return isMode && conversation_id !== leaderConversationId ? chooseForMember(conversation_id, set) : set();
+      },
       isConfigOptionBlocked: (conversation_id, _option_id, category) =>
         starting.has(conversation_id) ||
         (conversation_id === leaderConversationId && category === 'mode' && starting.size > 0),
     });
-  }, [leaderConversationId, startingKey, team_id, warmupSession]);
+  }, [chooseForMember, leaderConversationId, startingKey, team_id, warmupSession]);
 
   const value = useMemo<TeamPermissionContextValue>(
     () => ({
@@ -90,13 +92,31 @@ export const TeamPermissionProvider: React.FC<{
       leaderConversationId,
       allConversationIds,
       propagateMode,
+      followers,
+      followNow,
       warmupSession,
       configOptionsPort,
     }),
-    [isLeaderAgent, leaderConversationId, allConversationIds, propagateMode, warmupSession, configOptionsPort]
+    [
+      isLeaderAgent,
+      leaderConversationId,
+      allConversationIds,
+      propagateMode,
+      followers,
+      followNow,
+      warmupSession,
+      configOptionsPort,
+    ]
   );
 
-  return <TeamPermissionContext.Provider value={value}>{children}</TeamPermissionContext.Provider>;
+  return (
+    <TeamPermissionContext.Provider value={value}>
+      {allConversationIds.map((id) => (
+        <BoxMode key={id} conversation_id={id} configOptionsPort={configOptionsPort} onBoxMode={onBoxMode} />
+      ))}
+      {children}
+    </TeamPermissionContext.Provider>
+  );
 };
 
 /**

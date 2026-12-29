@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} 승인 대기 중 ({{pending}}건 대기)"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}}: 일하는 중이라 아직 승인 없이 실행합니다. 일을 마치면 리더의 권한을 적용합니다.",
+    "waitsAsking": "{{names}}: 일하는 중이라 아직 승인을 요청합니다. 일을 마치면 리더의 권한을 적용합니다.",
+    "runsWithoutAsking": "{{names}}: 리더와 달리 승인 없이 실행합니다.",
+    "asks": "{{names}}: 리더와 달리 승인을 요청합니다.",
+    "apply": "리더의 권한 적용"
   }
 }

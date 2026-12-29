@@ -25,6 +25,8 @@ import { usePendingConfirmationsRecovery } from '@renderer/pages/conversation/Me
 import HOC from '@renderer/utils/ui/HOC';
 import React, { useMemo } from 'react';
 import type { TeamSendBoxRuntime } from '@/renderer/pages/team/components/teamSendRuntime';
+import { useTeamPermission } from '@/renderer/pages/team/hooks/TeamPermissionContext';
+import FollowNotice from '@/renderer/pages/team/permission/FollowNotice';
 import AionrsSendBox from './AionrsSendBox';
 import type { AionrsModelSelection } from './useAionrsModelSelection';
 
@@ -59,6 +61,7 @@ const AionrsChat: React.FC<{
   assistantId,
   forkCapability,
 }) => {
+  const teamPermission = useTeamPermission();
   useMessageLstCache(conversation_id);
   usePendingConfirmationsRecovery(conversation_id, true);
   usePlanRecovery(conversation_id);
@@ -93,6 +96,7 @@ const AionrsChat: React.FC<{
             <MessageList className='flex-1' emptySlot={emptySlot} />
           </FlexFullContainer>
           <ConversationPlanBar conversation_id={conversation_id} />
+          {conversation_id === teamPermission?.leaderConversationId && <FollowNotice />}
           <AionrsSendBox
             conversation_id={conversation_id}
             modelSelection={modelSelection}
