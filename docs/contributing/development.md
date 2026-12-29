@@ -154,8 +154,9 @@ The owner publishes in this order:
    real computer.
 
    If the tag run fails, use **Re-run failed jobs** within seven days, because the WebUI packages are kept
-   for that long. If code or notes must change, delete the draft, move the tag to the new commit and push
-   it again. Both are possible only before you publish.
+   for that long. If **Stage release draft** was cancelled or reached its time limit, delete its unfinished
+   draft, if there is one, before you run it again. If code or notes must change, delete the draft if there is one, move the
+   tag to the new commit and push it again. Both are possible only before you publish.
 
 8. Publish the draft. Leave **Set as a pre-release** on.
 9. Set `PUBLISH_RELEASE` back to `false`, then update the homepage. When it is live, set **Website** in the **About**
