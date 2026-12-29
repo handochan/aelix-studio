@@ -259,7 +259,7 @@ class ProviderStageTests(unittest.TestCase):
                 self.assertEqual(self.provider.provider_host_timeout(deadline, target), budget)
 
     def test_the_offline_check_runs_with_its_own_limit(self):
-        for target, limit in (('darwin-x64', 240), ('darwin-arm64', 120)):
+        for target, limit in (('darwin-x64', 300), ('darwin-arm64', 120)):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 driver = AsyncMock(side_effect=RuntimeError('stopped here'))
@@ -272,7 +272,7 @@ class ProviderStageTests(unittest.TestCase):
 
     def test_the_offline_turn_gets_longer_only_on_intel_macs(self):
         for target, elapsed, limit in (('linux-x64', 0, 120), ('win32-x64', 0, 120), ('darwin-arm64', 0, 120),
-                                       ('linux-x64', 400, 50), ('darwin-x64', 0, 240), ('darwin-x64', 700, 200)):
+                                       ('linux-x64', 400, 50), ('darwin-x64', 0, 300), ('darwin-x64', 700, 200)):
             with self.subTest(target=target, elapsed=elapsed), \
                     patch.object(self.provider.time, 'monotonic', return_value=elapsed):
                 deadline = self.provider.qualification_budget(target)

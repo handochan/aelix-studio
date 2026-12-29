@@ -61,7 +61,8 @@ def offline_provider_timeout(deadline, target=None):
     """Bound the desktop turn in offline mode, which runs beside the helper."""
     # 18 passing runs took 50 to 98s on the Intel Mac runner. Two slow ones, where the helper needed 220s instead of
     # 120s, were stopped in the middle of the turn at the old limit of 120s for all (52585145156, 52621211606).
-    return phase_timeout(deadline, 240 if (target or host_target()) == 'darwin-x64' else 120)
+    # The turn begins after at most 106s and may take 120s, which leaves time to save the evidence and close the app.
+    return phase_timeout(deadline, 300 if (target or host_target()) == 'darwin-x64' else 120)
 
 
 def provider_host_timeout(deadline, target=None):
