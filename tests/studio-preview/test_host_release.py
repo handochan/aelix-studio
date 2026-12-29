@@ -28,6 +28,31 @@ class HostReleaseSmokeTests(unittest.TestCase):
                          dict(isolated, DISPLAY=':91', XAUTHORITY='/owned-xvfb/auth'))
 
 
+class TimeLimitTests(unittest.TestCase):
+    """Only the Intel Mac runner gets longer, and each check ends itself before the acceptance stops it."""
+    def load(self, name):
+        source = ROOT / 'scripts/studio-preview' / name
+        with patch.object(sys, 'path', [str(ROOT / 'scripts/studio-preview'), *sys.path]):
+            spec = importlib.util.spec_from_file_location('time_limits_' + source.stem, source)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        return module
+
+    def test_limits_of_the_installed_checks(self):
+        acceptance, provider = self.load('packaging/acceptance.py'), self.load('providerSmoke.py')
+        permission = self.load('host-release/smoke.py')
+        for target, expected in (('darwin-x64', (780, 810, 600, 780)), ('darwin-arm64', (450, 480, 360, 480)),
+                                 ('linux-x64', (450, 480, 360, 480)), ('linux-arm64', (450, 480, 360, 480)),
+                                 ('win32-x64', (450, 480, 360, 480))):
+            with self.subTest(target=target):
+                intel = target == 'darwin-x64'
+                self.assertEqual(expected, (
+                    provider.qualification_budget(target),
+                    acceptance.DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT if intel else acceptance.PROVIDER_CAPTURE_TIMEOUT,
+                    permission.window_timeout(target),
+                    acceptance.DARWIN_X64_PERMISSION_CAPTURE_TIMEOUT if intel else acceptance.PERMISSION_CAPTURE_TIMEOUT))
+
+
 class InstalledForkTests(unittest.TestCase):
     def setUp(self):
         source = ROOT / 'scripts/studio-preview/providerSmoke.py'

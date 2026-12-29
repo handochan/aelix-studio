@@ -43,7 +43,11 @@ LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 660
 EXTENSIONS_SIGNATURE_TIMEOUT = 60
 # 30s more than the budget of providerSmoke.py, which gives the Intel Mac runner longer.
 PROVIDER_CAPTURE_TIMEOUT = 480
-DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT = 660
+DARWIN_X64_PROVIDER_CAPTURE_TIMEOUT = 810
+# More than the flow in the window of host-release/smoke.py, for what that check does before and after it: 120s, and
+# 180s on the Intel Mac runner, where the flow gets longer too.
+PERMISSION_CAPTURE_TIMEOUT = 480
+DARWIN_X64_PERMISSION_CAPTURE_TIMEOUT = 780
 # This limit stops only node, which would leave the app open. So the check ends itself earlier: after at most 120
 # seconds for the launch, 300 for the check, 30 for the screenshot of a failure and 40 for closing the app.
 SESSION_HOLDER_TIMEOUT = 540
@@ -738,7 +742,8 @@ def main(args):
             # Complete independent functional evidence, retaining every failed
             # audit. The final receipt and process still fail if any audit fails.
             audits.run('permission', permission_command, required=(core, installed_python), env=environment,
-                       timeout=480, defer_failure=True)
+                       timeout=(DARWIN_X64_PERMISSION_CAPTURE_TIMEOUT if target == 'darwin-x64'
+                                else PERMISSION_CAPTURE_TIMEOUT), defer_failure=True)
             if sys.platform == 'linux':
                 audits.positive_controls(environment, defer_failure=True)
             permission = json.loads(permission_output.read_text(encoding='utf-8'))

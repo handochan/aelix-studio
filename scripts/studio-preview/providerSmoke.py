@@ -53,7 +53,16 @@ def phase_timeout(deadline, limit):
 
 def qualification_budget(target=None):
     """Seconds for all phases. packaging/acceptance.py stops the whole qualification 30s later."""
-    return 630 if (target or host_target()) == 'darwin-x64' else 450
+    # The Intel Mac runner gets the sum of the helper's 300s and the 480s of the desktop and LAN flow. On a slow one
+    # they took 224s and 344s, so 630s for both left little (52585145156).
+    return 780 if (target or host_target()) == 'darwin-x64' else 450
+
+
+def offline_provider_timeout(deadline, target=None):
+    """Bound the desktop turn in offline mode, which runs beside the helper."""
+    # 18 passing runs took 50 to 98s on the Intel Mac runner. Two slow ones, where the helper needed 220s instead of
+    # 130s, were stopped at the old limit of 120s for all in the middle of the turn (52585145156, 52621211606).
+    return phase_timeout(deadline, 240 if (target or host_target()) == 'darwin-x64' else 120)
 
 
 def provider_host_timeout(deadline, target=None):
@@ -365,7 +374,7 @@ async def qualify_offline_provider(output, helper_runtime, binary, deadline):
             await run_provider_driver(
                 'providerHostSmoke.mjs', dict(env, PROVIDER_DRIVER_PYTHON=sys.executable,
                                               STUDIO_PROVIDER_SCENARIO='offline-provider'),
-                phase_timeout(deadline, 120), 'offline-provider-ui')
+                offline_provider_timeout(deadline), 'offline-provider-ui')
             if (fixture.accepted, fixture.rejected) != (OFFLINE_ACCEPTED_REQUESTS, 0):
                 raise AssertionError('Expected one accepted provider reply and zero rejections in offline mode')
             report = json.loads(receipt.read_text(encoding='utf-8'))
