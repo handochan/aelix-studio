@@ -34,9 +34,9 @@ INSTALL_PROBE_TIMEOUT = 5
 # hit the qualifier's 180s deadline in PR Checks run 44986691773 (Studio #116).
 # The upgrade qualification adds real pip installs, an index lookup and Git fetches.
 EXTENSIONS_CAPTURE_TIMEOUT = 300
-# Studio #126 measured 108s for runtime checks, 55s for proxy installs, and
-# 256s for online upgrades on macOS Intel, nearly 420s before qualifier cleanup.
-DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 600
+# Twelve passing macOS Intel jobs needed 476 to 571s for the phases alone. When the machine was slower during this check,
+# the last phase, the online upgrades, was still going at the old limit of 600s. What the check accepts is unchanged.
+DARWIN_X64_EXTENSIONS_CAPTURE_TIMEOUT = 900
 # Three passing linux-x64 jobs of 2026-12-28 needed 280 to 380s for the phases alone. A fourth reached the old limit of
 # 420s before its capture was evaluated (Studio #179). What the audit accepts is unchanged.
 LINUX_EXTENSIONS_CAPTURE_TIMEOUT = 660
