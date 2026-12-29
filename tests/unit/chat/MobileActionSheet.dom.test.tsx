@@ -86,6 +86,25 @@ describe('MobileActionSheet', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('shows a disabled option of a submenu with its reason, and ignores a tap on it', () => {
+    const onSelect = vi.fn();
+    const options = [
+      { key: 'a', label: 'server a' },
+      { key: 'b', label: 'server b', description: 'not yet', disabled: true },
+    ];
+    const submenu = { title: 'MCP', multiSelect: true, options, onSelect };
+    render(<MobileActionSheet open onClose={vi.fn()} entries={[{ key: 'mcp', label: 'MCP', submenu }]} />);
+    fireEvent.click(screen.getByTestId('mobile-action-sheet-mcp'));
+
+    const option = screen.getByTestId('mobile-action-sheet-option-b');
+    expect(option).toHaveTextContent('not yet');
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(option);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('mobile-action-sheet-option-a'));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('a');
+  });
+
   it('runs an action entry and closes the sheet', () => {
     const onClick = vi.fn();
     const onClose = vi.fn();

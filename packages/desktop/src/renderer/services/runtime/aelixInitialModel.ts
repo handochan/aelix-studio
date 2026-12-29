@@ -7,7 +7,9 @@ import {
   hasObservedValue,
   waitForConfigOptionIdle,
 } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import { isConversationProcessing } from '@/renderer/pages/conversation/utils/conversationRuntime';
 import { ensureConversationRuntime } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
+import { emitter } from '@/renderer/utils/emitter';
 
 export class AelixInitialModelUnconfirmed extends Error {}
 
@@ -80,6 +82,34 @@ export async function confirmAelixInitialModel(
     throw new AelixInitialModelUnconfirmed('Aelix did not confirm the selected model', { cause: error });
   }
   throw new AelixInitialModelUnconfirmed('Aelix did not confirm the selected model');
+}
+
+/** Whether a chat holds nothing: no message, no running turn, and this window does not show it. Unknown counts as no. */
+async function isUntouched(conversationId: string): Promise<boolean> {
+  try {
+    const [messages, conversation] = await Promise.all([
+      ipcBridge.database.getConversationMessages.invoke({ conversation_id: conversationId, limit: 1 }),
+      ipcBridge.conversation.get.invoke({ id: conversationId }),
+    ]);
+    const isShown = window.location.hash.includes(`/conversation/${conversationId}`);
+    return messages.items.length === 0 && !isConversationProcessing(conversation) && !isShown;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Remove a new chat that could not start with its model, so that it does not stay in the list as an empty one. The next
+ * attempt makes a new chat. The list shows it from the start, so somebody may already use it, also in another client:
+ * then it stays.
+ */
+export async function removeUnstartedConversation(conversationId: string): Promise<void> {
+  if (await isUntouched(conversationId)) {
+    await ipcBridge.conversation.remove.invoke({ id: conversationId }).catch(() => {
+      console.error('[Aelix] Failed to remove a chat that did not start');
+    });
+  }
+  emitter.emit('chat.history.refresh');
 }
 
 /** Recheck the live session directly before dispatching an outstanding first prompt. */

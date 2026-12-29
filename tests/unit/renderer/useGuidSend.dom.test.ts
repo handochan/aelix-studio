@@ -10,11 +10,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendHttpError } from '@/common/adapter/httpBridge';
 import type { IMcpServer } from '@/common/config/storage';
 import { useGuidSend, type GuidSendDeps } from '@/renderer/pages/guid/hooks/useGuidSend';
+import { emitter } from '@/renderer/utils/emitter';
 
 const createConversationInvokeMock = vi.fn();
 const swrMutateMock = vi.fn();
 const ensureRuntimeMock = vi.fn();
 const setConfigOptionMock = vi.fn();
+const removeConversationMock = vi.fn();
+const getConversationMock = vi.fn();
+const getMessagesMock = vi.fn();
 
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -23,7 +27,10 @@ vi.mock('@/common', () => ({
         invoke: (...args: unknown[]) => createConversationInvokeMock(...args),
       },
       ensureRuntime: { invoke: (...args: unknown[]) => ensureRuntimeMock(...args) },
+      remove: { invoke: (...args: unknown[]) => removeConversationMock(...args) },
+      get: { invoke: (...args: unknown[]) => getConversationMock(...args) },
     },
+    database: { getConversationMessages: { invoke: (...args: unknown[]) => getMessagesMock(...args) } },
     acpConversation: { setConfigOption: { invoke: (...args: unknown[]) => setConfigOptionMock(...args) } },
   },
 }));
@@ -86,6 +93,10 @@ describe('useGuidSend', () => {
     sessionStorage.clear();
     ensureRuntimeMock.mockReset();
     setConfigOptionMock.mockReset();
+    removeConversationMock.mockReset().mockResolvedValue(true);
+    getConversationMock.mockReset().mockResolvedValue({ id: 'conv-1' });
+    getMessagesMock.mockReset().mockResolvedValue({ items: [] });
+    window.location.hash = '#/guid';
     createConversationInvokeMock.mockReset();
     createConversationInvokeMock.mockResolvedValue({ id: 'conv-1' });
     swrMutateMock.mockReset();
@@ -176,6 +187,62 @@ describe('useGuidSend', () => {
     await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith(message));
     expect(deps.setInput).not.toHaveBeenCalled();
     expect(deps.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is removed', () => Promise.resolve(true)],
+    ['stays if it cannot be removed, and the reason is still named', () => Promise.reject(new Error('gone'))],
+  ])('leaves no empty chat when the first session does not open: it %s', async (_case, answer) => {
+    const deps = { ...createDeps(), selectedBuiltinAelix: true, selectedAcpModel: 'fixture/chosen' };
+    ensureRuntimeMock.mockRejectedValue(new Error('no reply'));
+    removeConversationMock.mockImplementation(answer);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(Message.error).mockClear();
+    vi.mocked(emitter.emit).mockClear();
+    const { result } = renderHook(() => useGuidSend(deps));
+    act(() => result.current.sendMessageHandler());
+    await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith('agent.model.switchFailed'));
+    expect(removeConversationMock).toHaveBeenCalledExactlyOnceWith({ id: 'conv-1' });
+    // The list is read again after the chat is gone.
+    expect(vi.mocked(emitter.emit).mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      removeConversationMock.mock.invocationCallOrder[0]
+    );
+  });
+
+  it.each<[string, () => void]>([
+    ['it already has a message', () => getMessagesMock.mockResolvedValue({ items: [{ id: 'm1' }] })],
+    [
+      'a turn runs in it',
+      () => getConversationMock.mockResolvedValue({ id: 'conv-1', runtime: { is_processing: true, turn_id: 't1' } }),
+    ],
+    ['this window shows it', () => void (window.location.hash = '#/conversation/conv-1')],
+    ['its messages cannot be read', () => getMessagesMock.mockRejectedValue(new Error('offline'))],
+    ['it cannot be read', () => getConversationMock.mockRejectedValue(new Error('offline'))],
+  ])('leaves a chat alone whose start was reported as failed, if %s', async (_case, arrange) => {
+    const deps = { ...createDeps(), selectedBuiltinAelix: true, selectedAcpModel: 'fixture/chosen' };
+    ensureRuntimeMock.mockRejectedValue(new Error('no reply'));
+    arrange();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(Message.error).mockClear();
+    vi.mocked(emitter.emit).mockClear();
+    const { result } = renderHook(() => useGuidSend(deps));
+    act(() => result.current.sendMessageHandler());
+    await waitFor(() => expect(Message.error).toHaveBeenCalledExactlyOnceWith('agent.model.switchFailed'));
+    expect(removeConversationMock).not.toHaveBeenCalled();
+    // Once after the chat was made, once after the failed start.
+    expect(emitter.emit).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a chat that opens with the picked model', async () => {
+    const deps = { ...createDeps(), selectedBuiltinAelix: true, selectedAcpModel: 'fixture/chosen' };
+    const options = [{ value: 'fixture/chosen' }];
+    ensureRuntimeMock.mockResolvedValue({
+      config_options: [{ id: 'model', category: 'model', type: 'select', current_value: 'fixture/chosen', options }],
+    });
+    const { result } = renderHook(() => useGuidSend(deps));
+    await act(() => result.current.handleSend());
+    expect(deps.navigate).toHaveBeenCalledWith('/conversation/conv-1');
+    expect(removeConversationMock).not.toHaveBeenCalled();
   });
 
   it('blocks the queued first prompt when ACP only advertises a fallback model', async () => {

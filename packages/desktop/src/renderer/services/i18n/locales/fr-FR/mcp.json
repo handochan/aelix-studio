@@ -26,6 +26,7 @@
   "noParameters": "Cet outil n'a pas de paramètres",
   "noServers": "Aucun serveur MCP configuré",
   "noServersFound": "Aucun serveur trouvé correspondant à vos critères",
+  "notForAelix": "Pas encore disponible pour Aelix",
   "noTools": "Aucun outil disponible",
   "noExecutions": "Aucun historique d'exécution",
   "searchServers": "Rechercher des serveurs...",

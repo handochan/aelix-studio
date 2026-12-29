@@ -116,6 +116,8 @@ type GuidActionRowProps = {
   enabledSkills: string[];
   onToggleSkill: (name: string, isAuto: boolean) => void;
   mcpServers: IMcpServer[];
+  /** Servers that stay in the list but cannot be picked for the selected assistant. */
+  unusableMcpServerIds?: string[];
   selectedMcpServerIds: string[];
   onToggleMcpServer: (serverId: string) => void;
 
@@ -157,6 +159,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
   enabledSkills,
   onToggleSkill,
   mcpServers,
+  unusableMcpServerIds = [],
   selectedMcpServerIds,
   onToggleMcpServer,
   loading,
@@ -428,8 +431,13 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
           options: mcpServers.map((server) => ({
             key: server.id,
             label: server.name,
-            description: server.tools?.length ? `${server.tools.length} ${t('mcp.tools')}` : undefined,
+            description: unusableMcpServerIds.includes(server.id)
+              ? t('mcp.notForAelix')
+              : server.tools?.length
+                ? `${server.tools.length} ${t('mcp.tools')}`
+                : undefined,
             active: selectedMcpServerIds.includes(server.id),
+            disabled: unusableMcpServerIds.includes(server.id),
           })),
           onSelect: (id) => onToggleMcpServer(id),
         },
@@ -460,6 +468,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
     enabledSkills,
     onToggleSkill,
     mcpServers,
+    unusableMcpServerIds,
     selectedMcpServerIds,
     onToggleMcpServer,
     activeSkillCount,
@@ -579,6 +588,9 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
             {filteredMcpServers.map((server) => (
               <Menu.Item
                 key={`mcp-${server.id}`}
+                disabled={unusableMcpServerIds.includes(server.id)}
+                // An item is as high as one line. The reason needs a second one.
+                className={unusableMcpServerIds.includes(server.id) ? '!h-auto' : undefined}
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleMcpServer(server.id);
@@ -586,6 +598,7 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
               >
                 <Checkbox
                   checked={selectedMcpServerIds.includes(server.id)}
+                  disabled={unusableMcpServerIds.includes(server.id)}
                   onClick={(e: React.MouseEvent) => e.stopPropagation()}
                   onChange={() => onToggleMcpServer(server.id)}
                 >
@@ -594,6 +607,11 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
                     {server.tools?.length ? ` (${server.tools.length} ${t('mcp.tools')})` : ''}
                   </span>
                 </Checkbox>
+                {unusableMcpServerIds.includes(server.id) && (
+                  <div className='ps-27px pb-8px text-12px leading-16px text-t-tertiary whitespace-normal'>
+                    {t('mcp.notForAelix')}
+                  </div>
+                )}
               </Menu.Item>
             ))}
           </SubmenuSearchList>

@@ -11,6 +11,8 @@ export interface MobileActionSheetOption {
   label: ReactNode;
   description?: ReactNode;
   active?: boolean;
+  /** Stays visible, but a tap does nothing. */
+  disabled?: boolean;
 }
 
 export interface MobileActionSheetSubMenu {

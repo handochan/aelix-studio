@@ -26,6 +26,7 @@
   "noParameters": "이 도구에는 매개변수가 없습니다",
   "noServers": "구성된 MCP 서버 없음",
   "noServersFound": "조건에 맞는 서버를 찾을 수 없음",
+  "notForAelix": "Aelix에서는 아직 쓸 수 없습니다",
   "noTools": "사용 가능한 도구 없음",
   "noExecutions": "실행 기록 없음",
   "searchServers": "서버 검색...",

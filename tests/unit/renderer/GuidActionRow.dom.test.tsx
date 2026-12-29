@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import GuidActionRow from '@/renderer/pages/guid/components/GuidActionRow';
 import type { IMcpServer } from '@/common/config/storage';
+import type { MobileActionSheetEntry } from '@/renderer/components/chat/MobileActionSheet';
 import { ipcBridge } from '@/common';
 
 const environment = vi.hoisted(() => ({ isMobile: false, isDesktop: true }));
@@ -36,12 +37,20 @@ vi.mock('@/renderer/components/agent/AgentModeSelector', () => ({
 }));
 
 vi.mock('@/renderer/components/chat/MobileActionSheet', () => ({
-  default: ({ entries }: { entries: Array<{ key: string; label: string; meta?: string; onClick?: () => void }> }) => (
+  default: ({ entries }: { entries: MobileActionSheetEntry[] }) => (
     <div data-testid='mobile-action-sheet'>
       {entries.map((entry) => (
-        <button key={entry.key} type='button' data-testid={entry.key} data-meta={entry.meta} onClick={entry.onClick}>
-          {entry.label}
-        </button>
+        <div key={entry.key}>
+          <button type='button' data-testid={entry.key} data-meta={entry.meta} onClick={entry.onClick}>
+            {entry.label}
+          </button>
+          {entry.key === 'mcp' &&
+            entry.submenu?.options.map((option) => (
+              <div key={option.key} data-testid={`sheet-${option.key}`} aria-disabled={option.disabled}>
+                {option.label} {option.description}
+              </div>
+            ))}
+        </div>
       ))}
     </div>
   ),
@@ -83,13 +92,15 @@ vi.mock('@arco-design/web-react', () => {
       Item: ({
         children,
         className,
+        disabled,
         onClick,
       }: {
         children?: React.ReactNode;
         className?: string;
+        disabled?: boolean;
         onClick?: (e: React.MouseEvent) => void;
       }) => (
-        <div role='menuitem' className={className} onClick={onClick}>
+        <div role='menuitem' className={className} aria-disabled={disabled} onClick={disabled ? undefined : onClick}>
           {children}
         </div>
       ),
@@ -121,14 +132,16 @@ vi.mock('@arco-design/web-react', () => {
     Checkbox: ({
       children,
       checked,
+      disabled,
       onChange,
     }: {
       children?: React.ReactNode;
       checked?: boolean;
+      disabled?: boolean;
       onChange?: () => void;
     }) => (
       <label>
-        <input type='checkbox' checked={checked ?? false} onChange={() => onChange?.()} />
+        <input type='checkbox' checked={checked ?? false} disabled={disabled} onChange={() => onChange?.()} />
         {children}
       </label>
     ),
@@ -418,6 +431,32 @@ describe('GuidActionRow skill/MCP submenu search', () => {
     expect(screen.getByText('server-2')).toBeInTheDocument();
     expect(screen.queryByText('server-3')).not.toBeInTheDocument();
     expect(screen.getByText('skill-3')).toBeInTheDocument();
+  });
+
+  it('shows a server that the assistant cannot use, says why, and does not let it be picked', () => {
+    const onToggleMcpServer = vi.fn();
+    const servers = { mcpServers: makeMcpServers(2), unusableMcpServerIds: ['mcp-1'], onToggleMcpServer };
+    const { unmount } = renderActionRow({ ...servers, allSkills: [] });
+    const [usable, unusable] = ['server-0', 'server-1'].map(
+      (name) => screen.getByText(name).closest('[role=menuitem]')!
+    );
+    expect(unusable).toHaveTextContent('mcp.notForAelix');
+    expect(unusable).toHaveAttribute('aria-disabled', 'true');
+    expect(within(unusable as HTMLElement).getByRole('checkbox')).toBeDisabled();
+    expect(usable).not.toHaveTextContent('mcp.notForAelix');
+    expect(within(usable as HTMLElement).getByRole('checkbox')).toBeEnabled();
+    fireEvent.click(unusable);
+    expect(onToggleMcpServer).not.toHaveBeenCalled();
+    fireEvent.click(usable);
+    expect(onToggleMcpServer).toHaveBeenCalledExactlyOnceWith('mcp-0');
+    unmount();
+
+    environment.isMobile = true;
+    renderActionRow({ ...servers, allSkills: [] });
+    environment.isMobile = false;
+    expect(screen.getByTestId('sheet-mcp-1')).toHaveTextContent('server-1 mcp.notForAelix');
+    expect(screen.getByTestId('sheet-mcp-1')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('sheet-mcp-0')).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('shows an empty state when no skill matches', () => {

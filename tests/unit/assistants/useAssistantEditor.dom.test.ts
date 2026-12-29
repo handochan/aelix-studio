@@ -66,6 +66,8 @@ vi.mock('@/renderer/hooks/mcp/catalog', () => ({
 
 import { useAssistantEditor } from '@/renderer/hooks/assistant/useAssistantEditor';
 import { ipcBridge } from '@/common';
+import type { IMcpServer } from '@/common/config/storage';
+import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 import { BackendHttpError } from '@/common/adapter/httpBridge';
 import type { AssistantListItem } from '@/renderer/pages/settings/AssistantSettings/types';
 import { mutate as swrMutate } from 'swr';
@@ -471,6 +473,34 @@ describe('useAssistantEditor', () => {
     expect(result.current.defaultPermissionValue).toBe('');
     expect((result.current as any).defaultThoughtLevelMode).toBe('auto');
     expect((result.current as any).defaultThoughtLevelValue).toBe('');
+  });
+
+  it('neither shows nor saves the built-in browser server for an assistant on Aelix', async () => {
+    const allServers = [
+      { id: 'browser', name: 'aionui-browser', enabled: true, builtin: true },
+      { id: 'mcp-a', name: 'Server A', enabled: true, builtin: false },
+    ] as IMcpServer[];
+    vi.mocked(ensureBackendMcpCatalog).mockResolvedValueOnce({ userServers: [], builtinServers: [], allServers });
+    (ipcBridge.assistants.create.invoke as any).mockResolvedValue({ id: 'new-id' });
+    const { result } = renderHook(() => useAssistantEditor(defaultParams));
+    await act(async () => {
+      await result.current.handleCreate();
+    });
+    act(() => {
+      result.current.setEditName('On Aelix');
+      result.current.setEditAgent('agent-claude');
+      result.current.setDefaultMcpMode('fixed');
+      result.current.setSelectedMcpIds(['browser', 'mcp-a']);
+    });
+    expect(result.current.selectedMcpIds).toEqual(['browser', 'mcp-a']);
+    act(() => result.current.setEditAgent('builtin-aelix'));
+    expect(result.current.selectedMcpIds).toEqual(['mcp-a']);
+
+    await act(async () => {
+      await result.current.handleSave();
+    });
+    const [request] = vi.mocked(ipcBridge.assistants.create.invoke).mock.calls.at(-1)!;
+    expect(request.defaults?.mcps).toEqual({ mode: 'fixed', value: ['mcp-a'] });
   });
 
   it('allows builtin assistants to persist main agent plus default model and permission', async () => {

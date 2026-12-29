@@ -17,7 +17,11 @@ import type { NavigateFunction } from 'react-router-dom';
 import { mutate as swrMutate } from 'swr';
 import { getConversationCreateErrorMessage } from '@/renderer/pages/conversation/utils/conversationCreateError';
 import { getHttpAelixRefusalBody } from '@/renderer/pages/conversation/Messages/acp/aelixErrorGuidance';
-import { AelixInitialModelUnconfirmed, confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
+import {
+  AelixInitialModelUnconfirmed,
+  confirmAelixInitialModel,
+  removeUnstartedConversation,
+} from '@/renderer/services/runtime/aelixInitialModel';
 
 export type GuidSendDeps = {
   // Input state
@@ -268,7 +272,12 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
       }
       if (initialModel) {
         emitter.emit('chat.history.refresh');
-        await confirmAelixInitialModel(conversation.id, initialModel);
+        try {
+          await confirmAelixInitialModel(conversation.id, initialModel);
+        } catch (error) {
+          await removeUnstartedConversation(conversation.id);
+          throw error;
+        }
       }
 
       if (isCustomWorkspace) {

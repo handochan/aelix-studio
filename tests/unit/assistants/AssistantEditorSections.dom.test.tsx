@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigProvider } from '@arco-design/web-react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import type { IMcpServer } from '@/common/config/storage';
 import AssistantEditorSections from '@/renderer/pages/settings/AssistantSettings/AssistantEditorSections';
 import type { AssistantEditorViewModel } from '@/renderer/pages/settings/AssistantSettings/types';
 
@@ -454,6 +455,32 @@ describe('AssistantEditorSections', () => {
 
     const defaultsCard = screen.getByTestId('assistant-card-defaults');
     expect(within(defaultsCard).getByText('User MCP、Disabled MCP、Builtin MCP')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['builtin-aelix', true],
+    ['agent-claude', false],
+  ])('lists the built-in browser server for %s, not selectable: %s', async (editAgent, isDisabled) => {
+    const availableServers = [
+      { id: 'browser', name: 'aionui-browser', enabled: true, builtin: true },
+      { id: 'mcp-a', name: 'Server A', enabled: true, builtin: false },
+    ] as IMcpServer[];
+    const base = createEditor();
+    renderWithProviders(
+      <AssistantEditorSections
+        editor={createEditor({
+          agent: { ...base.agent, value: editAgent },
+          defaults: { ...base.defaults, mcps: { ...base.defaults.mcps, availableServers } },
+        })}
+        activeAssistant={null}
+      />
+    );
+    fireEvent.click(screen.getByTestId('select-assistant-default-mcp'));
+    const option = (await screen.findByText(/aionui-browser/)).closest('.arco-select-option')!;
+    expect(option.classList.contains('arco-select-option-disabled')).toBe(isDisabled);
+    expect(option.textContent?.includes('mcp.notForAelix')).toBe(isDisabled);
+    const other = screen.getByText('Server A').closest('.arco-select-option')!;
+    expect(other).not.toHaveClass('arco-select-option-disabled');
   });
 
   it('uses provider-backed models for aionrs even when detected agent metadata exposes model options', () => {

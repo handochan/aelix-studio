@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   createConversation: vi.fn(),
   ensureRuntime: vi.fn(),
   setConfigOption: vi.fn(),
+  removeConversation: vi.fn(),
 }));
 vi.mock('@/renderer/services/runtime/nativeAuth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/renderer/services/runtime/nativeAuth')>()),
@@ -34,7 +35,13 @@ vi.mock('@/common', () => ({
       setConfigOption: { invoke: mocks.setConfigOption },
     },
     assistants: { list: { invoke: mocks.assistants } },
-    conversation: { create: { invoke: mocks.createConversation }, ensureRuntime: { invoke: mocks.ensureRuntime } },
+    conversation: {
+      create: { invoke: mocks.createConversation },
+      ensureRuntime: { invoke: mocks.ensureRuntime },
+      remove: { invoke: mocks.removeConversation },
+      get: { invoke: async () => ({ id: 'native-conversation' }) },
+    },
+    database: { getConversationMessages: { invoke: async () => ({ items: [] as unknown[] }) } },
   },
 }));
 vi.mock('react-i18next', () => ({
@@ -115,6 +122,7 @@ describe('native provider settings', () => {
     ]);
     mocks.createConversation.mockResolvedValue({ id: 'native-conversation' });
     mocks.ensureRuntime.mockResolvedValue({ config_options: [modelOption('anthropic/fallback')] });
+    mocks.removeConversation.mockReset().mockResolvedValue(true);
     mocks.setConfigOption.mockResolvedValue({
       confirmation: 'observed',
       config_options: [modelOption('anthropic/test-model')],
@@ -414,6 +422,8 @@ describe('native provider settings', () => {
     fireEvent.click(await screen.findByRole('button', { name: english.nativeAuth.startConversation }));
     expect(await screen.findByText(agentEnglish.model.switchFailed)).toBeVisible();
     expect(mocks.navigate).not.toHaveBeenCalled();
+    // It did not start, so it does not stay in the list as an empty chat.
+    expect(mocks.removeConversation).toHaveBeenCalledExactlyOnceWith({ id: 'native-conversation' });
   });
 
   it('reports unavailable when only legacy custom Aelix agents exist', async () => {

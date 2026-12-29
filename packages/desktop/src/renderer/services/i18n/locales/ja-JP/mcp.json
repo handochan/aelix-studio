@@ -26,6 +26,7 @@
   "noParameters": "このツールにはパラメーターがありません",
   "noServers": "MCP サーバーが設定されていません",
   "noServersFound": "条件に一致するサーバーが見つかりません",
+  "notForAelix": "Aelix ではまだ使用できません",
   "noTools": "利用可能なツールがありません",
   "noExecutions": "実行履歴がありません",
   "searchServers": "サーバーを検索...",
