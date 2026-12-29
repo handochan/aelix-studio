@@ -564,6 +564,7 @@ describe('release workflows', () => {
   type Job = { if?: string; needs?: string[]; permissions?: Record<string, string>; steps?: Step[] } & {
     with?: Record<string, unknown>;
     concurrency?: Record<string, unknown>;
+    'timeout-minutes'?: number;
   };
   const load = (path: string) =>
     yaml.load(readProjectFile(path)) as {
@@ -627,6 +628,21 @@ describe('release workflows', () => {
     const runs = (job: Job) => job.steps?.map(({ run }) => run);
     expect(runs(release.jobs['code-quality'])).toContain(script);
     expect(runs(manual.jobs['rehearse-release'])).toContain(`${script} --rehearse`);
+  });
+
+  it('checks the code in a rehearsal with the commands of a tag build', () => {
+    const checks = (job: Job) =>
+      job.steps?.map(({ run }) => run).filter((run) => run && /^(?:bun run (?:lint|format:check)|bunx )/.test(run));
+    const webui = load('.github/workflows/pack-web-cli.yml');
+    expect(checks(release.jobs['code-quality'])).toHaveLength(4);
+    expect(checks(webui.jobs['code-quality'])).toEqual(checks(release.jobs['code-quality']));
+    expect(manual.jobs['pack-web-cli'].with).toEqual({ skip_code_quality: '${{ !inputs.rehearse_release }}' });
+  });
+
+  it('ends a stuck job of a tag build instead of waiting for six hours', () => {
+    const own = Object.values(release.jobs).filter(({ steps }) => steps);
+    expect(own).toHaveLength(2);
+    for (const job of own) expect(job['timeout-minutes']).toBeLessThanOrEqual(45);
   });
 
   it('rehearses with the staging steps of a real release, and cannot publish', () => {
@@ -867,7 +883,7 @@ describe.skipIf(process.platform === 'win32')('release draft', { timeout: 60_000
     // Without the pauses between the reads.
     const failed = create(fake, { NODE_OPTIONS: '--import=data:text/javascript,Atomics.wait=()=>{}' });
     expect(failed.status).toBe(1);
-    expect(failed.stdout.match(/Reading again/g)).toHaveLength(4);
+    expect(failed.stdout.match(/Reading again/g)).toHaveLength(8);
     expect(failed.stdout).toContain('The draft of this run is deleted');
     expect(releases()).toEqual([older]);
   });
