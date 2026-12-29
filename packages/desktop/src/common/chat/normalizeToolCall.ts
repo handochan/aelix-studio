@@ -93,6 +93,8 @@ function normalizeAcpStatus(status: string): NormalizedToolStatus {
       return 'error';
     case 'in_progress':
       return 'running';
+    case 'canceled':
+      return 'canceled';
     case 'pending':
     default:
       return 'pending';

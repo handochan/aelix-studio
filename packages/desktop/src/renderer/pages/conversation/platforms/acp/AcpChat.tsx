@@ -79,11 +79,12 @@ const AcpChat: React.FC<{
   forkCapability,
   promptCapability,
 }) => {
-  useMessageLstCache(conversation_id, backend === 'aelix');
+  const teamPermission = useTeamPermission();
+  const hasBackgroundAgents = backend === 'aelix' && !teamRuntime && !teamSendMessage && !teamPermission;
+  useMessageLstCache(conversation_id, backend === 'aelix', hasBackgroundAgents);
   const manualApprovalPending = usePendingConfirmationsRecovery(conversation_id, backend === 'aelix');
   usePlanRecovery(conversation_id);
   useLateForkCapability(conversation_id, forkCapability);
-  const teamPermission = useTeamPermission();
   const messageState = useAcpMessage(conversation_id, {
     skipWarmup: Boolean(teamPermission),
     prepareRuntime: teamPermission?.warmupSession ?? sessionView?.ensure,
@@ -123,10 +124,7 @@ const AcpChat: React.FC<{
     >
       <ConversationArtifactProvider conversation_id={conversation_id}>
         {/* S3 child records use the same relay as running input, so the same chats read them. */}
-        <ChildRecordsProvider
-          conversationId={conversation_id}
-          enabled={backend === 'aelix' && !teamRuntime && !teamSendMessage && !teamPermission}
-        >
+        <ChildRecordsProvider conversationId={conversation_id} enabled={hasBackgroundAgents}>
           <QuestionRows />
           <div className={`${CHAT_SURFACE_CONTAINER_CLASS} flex-1 flex flex-col px-20px min-h-0`}>
             <FlexFullContainer>

@@ -5,7 +5,9 @@
  */
 
 import type { TMessage } from '@/common/chat/chatLib';
+import type { TConversationRuntimeSummary } from '@/common/config/storage';
 import { runningImagesRequestId } from '@/renderer/services/runtime/RunningInput/History/marker';
+import { isChildCard } from './SubagentProgress/cardChildren';
 
 /**
  * True for a row that the host wrote when the agent loaded its session. Each
@@ -86,11 +88,53 @@ export const isOpen = (message: TMessage): boolean => {
 };
 
 const hasEnded = (tool: TMessage): boolean =>
-  tool.type === 'acp_tool_call' && Boolean(tool.content?.update?.status) && !isOpen(tool);
+  tool.type === 'acp_tool_call' &&
+  Boolean(tool.content?.update?.status) &&
+  !isOpen(tool) &&
+  tool.content.update.status !== 'canceled';
 
 /** The words of a text or thinking block. */
 const wordsOf = (message: TMessage): string | undefined =>
   message.type === 'text' || message.type === 'thinking' ? message.content.content : undefined;
+
+export const isOpenStep = (message: TMessage): boolean => message.type === 'acp_tool_call' && isOpen(message);
+
+/** The card of a delegated agent or one of its tools. Both can go on after the answer of the turn. */
+const isDelegated = (message: TMessage): boolean =>
+  message.type === 'acp_tool_call' &&
+  (isChildCard(message.content.update.tool_call_id, message.content._meta) ||
+    typeof message.content._meta?.parentToolCallId === 'string');
+
+const isForAgent = (message: TMessage): boolean =>
+  message.position === 'right' || (message.type === 'text' && Boolean(message.content.teammateMessage));
+
+/**
+ * Close the steps that nothing ends any more, because the app was quit while they ran or their turn was stopped.
+ * `runtime` is what the host says after `list` was read.
+ *
+ * While the agent can be at work, only the older turns of Aelix are known to be over: it neither thinks nor speaks
+ * before all steps of its last answer have ended. So no step still runs from before a message that has words behind it.
+ */
+export function closeCutOffSteps(
+  current: TMessage[],
+  list: TMessage[],
+  { is_processing, has_task }: TConversationRuntimeSummary,
+  { isAelix, worksBetweenTurns }: { isAelix: boolean; worksBetweenTurns: boolean }
+): TMessage[] {
+  const canWork = is_processing || (has_task && worksBetweenTurns);
+  const words = isAelix ? list.findLastIndex((message) => wordsOf(message) !== undefined && !isForAgent(message)) : -1;
+  const end = canWork ? list.findLastIndex((message, i) => i < words && isForAgent(message)) : list.length;
+  const cutOff = new Set(
+    list.filter((message, i) => i < end && isOpenStep(message) && !(has_task && isDelegated(message)))
+  );
+  if (cutOff.size === 0) return current;
+  // A step that has reported since is another object, and stays as it is.
+  return current.map((message) =>
+    cutOff.has(message) && message.type === 'acp_tool_call'
+      ? { ...message, content: { ...message.content, update: { ...message.content.update, status: 'canceled' } } }
+      : message
+  );
+}
 
 /**
  * The stored row under the ID that the list knows it by, so that an opened card
