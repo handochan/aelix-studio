@@ -11,7 +11,7 @@ import {
   nativeStartProvider,
   requestNativeAuth,
 } from '@/renderer/services/runtime/nativeAuth';
-import { confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
+import { confirmAelixInitialModel, removeUnstartedConversation } from '@/renderer/services/runtime/aelixInitialModel';
 import { keepPickedModel } from '@/renderer/services/runtime/aelixPickedModel';
 import { recheckAelixAfterSessionFailure } from '@/renderer/services/runtime/aelixAvailability';
 import { emitter } from '@/renderer/utils/emitter';
@@ -201,6 +201,7 @@ export default function NativeProviders({
     setBusy(true);
     setError('');
     let startingRuntime = false;
+    let unstartedId: string | undefined;
     try {
       let assistant = (await ipcBridge.assistants.list.invoke()).find(isBuiltinAelixAssistant);
       // The rejection may be recorded after the key was corrected, or the key fixed outside Studio.
@@ -221,16 +222,19 @@ export default function NativeProviders({
         assistant: { id: assistant.id, conversation_overrides: { model: modelId } },
         extra: { studio_initial_model: modelId },
       });
+      unstartedId = conversation.id;
       emitter.emit('chat.history.refresh');
       startingRuntime = true;
       const runtime = await ensureConversationRuntime(conversation.id, { fresh: true });
       startingRuntime = false;
       await confirmAelixInitialModel(conversation.id, modelId, async () => runtime.config_options);
+      unstartedId = undefined;
       keepPickedModel();
       onOpenConversation?.();
       void navigate(`/conversation/${conversation.id}`);
     } catch (error) {
       setError({ startFailure: error, startingRuntime });
+      if (unstartedId) await removeUnstartedConversation(unstartedId);
     } finally {
       if (mounted.current) setBusy(false);
     }
