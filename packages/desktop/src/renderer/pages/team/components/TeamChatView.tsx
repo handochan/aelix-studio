@@ -1,9 +1,13 @@
 import { ipcBridge } from '@/common';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import type { IConversationMcpStatus, IProvider, TChatConversation, TProviderWithModel } from '@/common/config/storage';
-import { Message, Spin } from '@arco-design/web-react';
+import { Alert, Button, Message, Spin } from '@arco-design/web-react';
 import React, { Suspense, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { useSWRConfig } from 'swr';
+import { useProvidersQuery } from '@/renderer/hooks/agent/useModelProviderList';
+import { aionCliCanAnswer } from '@/renderer/hooks/assistant/useAionCliModel';
 import { useAionrsModelSelection } from '@/renderer/pages/conversation/platforms/aionrs/useAionrsModelSelection';
 import { isLegacyReadOnlyConversationType } from '@/renderer/pages/conversation/utils/conversationRuntime';
 import type { ITeamRunAck } from '@/common/types/team/teamTypes';
@@ -16,6 +20,7 @@ import {
 import type { TeamSendBoxRuntime } from './teamSendRuntime';
 import type { TeamRunReconcileResult, TeamRunViewState } from '../hooks/useTeamRunView';
 import TeamChatEmptyState from './TeamChatEmptyState';
+import { simplifyWarmupError } from './TeamWarmupOverlay';
 import { useTeamTabs } from '@/renderer/pages/team/hooks/TeamTabsContext';
 import { usePresetAssistantInfo } from '@/renderer/hooks/agent/usePresetAssistantInfo';
 import { resolveConversationBackend } from '@/renderer/pages/conversation/utils/conversationAssistantIdentity';
@@ -74,13 +79,15 @@ const AionrsTeamChat: React.FC<{
   loadedMcpServers,
   loadedMcpStatuses,
 }) => {
+  const { mutate } = useSWRConfig();
   const onSelectModel = useCallback(
     async (_provider: IProvider, modelName: string) => {
       const selected = { ..._provider, use_model: modelName } as TProviderWithModel;
       const ok = await ipcBridge.conversation.update.invoke({ id: conversation.id, updates: { model: selected } });
+      if (ok) void mutate(['team-conversation', conversation.id]);
       return Boolean(ok);
     },
-    [conversation.id]
+    [conversation.id, mutate]
   );
 
   const modelSelection = useAionrsModelSelection({ initialModel: conversation.model, onSelectModel });
@@ -101,6 +108,58 @@ const AionrsTeamChat: React.FC<{
   );
 };
 
+/**
+ * Which member could not start, why, and what helps. The Host gives no reason for a missing model, so Studio
+ * looks itself. The next try is up to the user, with the button at the text box.
+ */
+const MemberStartFailure: React.FC<{
+  conversation: TChatConversation;
+  name: string;
+  isLeader?: boolean;
+  error?: string;
+}> = ({ conversation, name, isLeader, error }) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { data: providers } = useProvidersQuery();
+  const known = conversation.type === 'aionrs' && providers ? providers : undefined;
+  const noModel = known !== undefined && !aionCliCanAnswer(known);
+  // Without a model at the start, a member keeps a placeholder, also after the user has added one.
+  const chosenModel = conversation.type === 'aionrs' ? conversation.model : undefined;
+  const notChosen = known !== undefined && !known.some((p) => p.id === chosenModel?.id && p.enabled !== false);
+  const lines = noModel
+    ? [t('settings.noConfiguredModels'), t('team.warmup.missingModelHint')]
+    : [
+        notChosen ? undefined : simplifyWarmupError(error),
+        t(isLeader || notChosen ? 'team.warmup.leaderFailedHint' : 'team.warmup.memberFailedHint'),
+      ];
+  return (
+    <Alert
+      type='warning'
+      className='shrink-0'
+      data-testid='team-member-start-failure'
+      title={t(isLeader ? 'team.warmup.leaderFailedTitle' : 'team.warmup.memberFailedTitle', { name })}
+      content={
+        <div className='flex flex-col items-start gap-8px'>
+          <div>
+            {lines.filter(Boolean).map((line) => (
+              <div key={line}>{line}</div>
+            ))}
+          </div>
+          {noModel ? (
+            <Button
+              size='mini'
+              onClick={() => void navigate('/settings/model', { state: { aionCli: true } })}
+              data-testid='team-open-model-settings'
+            >
+              {t('conversation.agentError.actions.openModelSettings')}
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
+  );
+};
+
 type TeamChatViewProps = {
   conversation: TChatConversation;
   hideSendBox?: boolean;
@@ -111,6 +170,8 @@ type TeamChatViewProps = {
   assistant_backend?: string;
   agent_icon?: string;
   isLeader?: boolean;
+  /** What the Host said when this member last failed to start. */
+  startError?: string;
   teamRunView?: TeamRunViewState;
   onTeamRunAck?: (ack: ITeamRunAck) => void;
   onRunStateStale?: () => Promise<TeamRunReconcileResult>;
@@ -130,6 +191,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
   assistant_backend,
   agent_icon,
   isLeader,
+  startError,
   teamRunView = EMPTY_TEAM_RUN_VIEW,
   onTeamRunAck,
   onRunStateStale,
@@ -292,7 +354,19 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
     }
   })();
 
-  return <Suspense fallback={<Spin loading className='flex flex-1 items-center justify-center' />}>{content}</Suspense>;
+  return (
+    <>
+      {isRuntimeFailed ? (
+        <MemberStartFailure
+          conversation={conversation}
+          name={resolvedAssistantName ?? resolvedAssistantBackend}
+          isLeader={isLeader}
+          error={startError}
+        />
+      ) : null}
+      <Suspense fallback={<Spin loading className='flex flex-1 items-center justify-center' />}>{content}</Suspense>
+    </>
+  );
 };
 
 export default TeamChatView;

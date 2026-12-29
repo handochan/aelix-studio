@@ -9,6 +9,7 @@ import { Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 import { useProfileProblemOf } from '@/renderer/hooks/assistant/useAelixProfiles';
+import { useAionCliWithoutModel } from '@/renderer/hooks/assistant/useAionCliModel';
 import type { TeamWarmupMemberState, TeamWarmupPhase } from '../hooks/useTeamWarmup';
 import TeamAgentIdentity from './TeamAgentIdentity';
 
@@ -49,6 +50,8 @@ export function simplifyWarmupError(raw: string | undefined): string | undefined
   // 折叠重复的通用包裹前缀
   s = s.replace(/\b(invalid request|bad request|internal error):\s*/gi, '');
   s = s.trim();
+  // The general answer of the host, which says no more than the title above it.
+  if (/^agent runtime failed to start$/i.test(s)) return undefined;
   return s || raw.trim();
 }
 
@@ -56,6 +59,7 @@ const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, 
   const { t } = useTranslation();
   const isFailure = phase === 'error';
   const profileProblemOf = useProfileProblemOf(isFailure);
+  const aionCliWithoutModel = useAionCliWithoutModel();
   if (phase === 'ready') return null;
 
   // 收集**所有**失败成员（后端并发重建可能同时报多个 failed，各带自己的 error）。
@@ -64,8 +68,12 @@ const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, 
     .filter((a) => runtimeStatus.get(a.slot_id)?.status === 'failed')
     .map((a) => ({
       assistant: a,
-      // What the host reported, and what is wrong with the member's profile. Either can be the cause.
-      reason: [simplifyWarmupError(runtimeStatus.get(a.slot_id)?.error), profileProblemOf(a.assistant_id)]
+      // What the host reported, and what Studio knows itself: the member's profile, or no model for Aion CLI.
+      reason: [
+        simplifyWarmupError(runtimeStatus.get(a.slot_id)?.error),
+        profileProblemOf(a.assistant_id),
+        aionCliWithoutModel && a.assistant_backend === 'aionrs' ? t('settings.noConfiguredModels') : undefined,
+      ]
         .filter(Boolean)
         .join('\n'),
     }));
@@ -79,6 +87,7 @@ const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, 
   const singleIsLeader = single?.assistant.role === 'leader';
   // 引导：任一失败成员是可移除的 teammate 时，才提「移除」这条路（Leader 不可移除）。
   const anyRemovable = failedMembers.some((m) => m.assistant.role !== 'leader');
+  const modelMissing = aionCliWithoutModel && failedMembers.some((m) => m.assistant.assistant_backend === 'aionrs');
 
   return (
     <div
@@ -192,13 +201,15 @@ const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, 
               </div>
             ) : null}
             <div className='text-12px text-t-tertiary text-center leading-relaxed'>
-              {anyRemovable
-                ? t('team.warmup.memberFailedHint', {
-                    defaultValue: 'Switch its model above, or remove the member from the bar on top, then retry.',
-                  })
-                : t('team.warmup.leaderFailedHint', {
-                    defaultValue: 'Switch its model in the column header above, then retry.',
-                  })}
+              {modelMissing
+                ? t('team.warmup.missingModelHint')
+                : anyRemovable
+                  ? t('team.warmup.memberFailedHint', {
+                      defaultValue: 'Switch its model above, or remove the member from the bar on top, then retry.',
+                    })
+                  : t('team.warmup.leaderFailedHint', {
+                      defaultValue: 'Switch its model in the column header above, then retry.',
+                    })}
             </div>
             {onRetry && (
               <button

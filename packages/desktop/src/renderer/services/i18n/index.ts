@@ -83,6 +83,14 @@ function getElectronSystemLanguageHint(): string | null {
   return navigator.language || null;
 }
 
+/** The first language of this browser that the app has. The setting of Studio is known only after the sign-in. */
+function getBrowserLanguageHint(): string | null {
+  if (typeof window === 'undefined' || window.electronAPI) return null;
+  const wanted = navigator.languages?.length ? navigator.languages : [navigator.language];
+  // An unknown language is normalized to the default one, which only a wish for English may choose.
+  return wanted.find((tag) => tag && (/^en\b/i.test(tag) || normalizeLanguageCode(tag) !== DEFAULT_LANGUAGE)) ?? null;
+}
+
 function getInitialLanguage(): SupportedLanguage {
   const backendStartupFailed =
     typeof window !== 'undefined' && (window as Window & { __backendStartupFailed?: boolean }).__backendStartupFailed;
@@ -91,7 +99,7 @@ function getInitialLanguage(): SupportedLanguage {
   const systemLanguage = backendStartupFailed ? getElectronSystemLanguageHint() : null;
   const hint = backendStartupFailed
     ? injectedLanguage || localStorageLanguage || systemLanguage
-    : localStorageLanguage || injectedLanguage;
+    : localStorageLanguage || injectedLanguage || getBrowserLanguageHint();
   return normalizeLanguageCode(hint || DEFAULT_LANGUAGE);
 }
 
@@ -137,15 +145,24 @@ i18n
     console.error('Failed to initialize i18n:', error);
   });
 
-// Load initial language from configService (single source of truth).
+// A language picked by hand that is not saved yet: on the sign-in page nobody is signed in who could save it.
+let unsavedLanguage: SupportedLanguage | null = null;
+
+// Load the language from configService (single source of truth).
 // Wait until configService.whenReady() so we observe the authoritative value
 // fetched from the backend rather than the empty cache that exists during
-// module load.
-async function initLanguage(): Promise<void> {
+// module load. In a browser the backend answers only after the sign-in, so the
+// app asks again then.
+export async function applySavedLanguage(): Promise<void> {
   try {
     await configService.whenReady();
+    if (unsavedLanguage) {
+      await changeLanguage(unsavedLanguage);
+      return;
+    }
     const savedLanguage = configService.get('language');
-    const language = savedLanguage || normalizeLanguageCode(navigator.language || DEFAULT_LANGUAGE);
+    const language =
+      savedLanguage || normalizeLanguageCode(getBrowserLanguageHint() || navigator.language || DEFAULT_LANGUAGE);
     await ensureAndSwitch(i18n, language, loadLocaleModules);
     // Sync to localStorage so next page load can use it as a fast hint
     if (typeof localStorage !== 'undefined') {
@@ -177,7 +194,7 @@ i18n.on('languageChanged', (lang: string) => {
 applyDocumentDirection(initialLanguage);
 
 // Initialize on module load
-void initLanguage();
+void applySavedLanguage();
 
 // Listen for language changes broadcast by the main process (from other renderers).
 // This enables real-time sync between desktop and WebUI — when one changes language,
@@ -198,7 +215,9 @@ ipcBridge.systemSettings.languageChanged.on(async ({ language }) => {
 export async function changeLanguage(lang: string): Promise<void> {
   await ensureAndSwitch(i18n, lang, loadLocaleModules);
   const normalized = normalizeLanguageCode(lang);
+  unsavedLanguage = normalized;
   await configService.set('language', normalized);
+  unsavedLanguage = null;
   // Keep localStorage in sync so WebUI can use it as a fast hint on next load
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem('i18nextLng', normalized);

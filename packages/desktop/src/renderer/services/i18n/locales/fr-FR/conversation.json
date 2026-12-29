@@ -121,7 +121,7 @@
     "presetAssistants": "Assistants prédéfinis"
   },
   "noAgentsAvailable": "Aucun agent disponible",
-  "noModelConfigured": "Aucun modèle configuré. Veuillez configurer dans les paramètres.",
+  "noModelConfigured": "Aion CLI n’a pas encore de modèle. Ajoutez-en un dans Paramètres → Modèle avant d'envoyer.",
   "createFailed": "Échec de la création de la conversation",
   "createError": {
     "pathVariants": {

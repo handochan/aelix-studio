@@ -20,7 +20,9 @@ import { useTranslation } from 'react-i18next';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   buildChannelAssistantBinding,
+  enableChannel,
   getDefaultChannelAssistant,
+  presetChannelAssistant,
   resolveChannelAssistantSelection,
 } from './assistantBinding';
 
@@ -195,7 +197,9 @@ const WeixinConfigForm: React.FC<WeixinConfigFormProps> = ({ pluginStatus, model
   };
 
   // Load assistants + saved selection
+  const switchedOn = pluginStatus?.enabled === true;
   useEffect(() => {
+    let current = true;
     const load = async () => {
       try {
         const [assistantList, saved] = await Promise.all([
@@ -203,9 +207,12 @@ const WeixinConfigForm: React.FC<WeixinConfigFormProps> = ({ pluginStatus, model
           channel.getPlatformSettings.invoke({ platform: 'weixin' }),
         ]);
 
+        const binding = await presetChannelAssistant('weixin', saved.assistant ?? undefined, assistantList, switchedOn);
+        if (!current) return;
+
         setAvailableAssistants(assistantList);
 
-        const selection = resolveChannelAssistantSelection(saved.assistant ?? undefined, assistantList);
+        const selection = resolveChannelAssistantSelection(binding, assistantList);
         const nextAssistant =
           assistantList.find((assistant) => assistant.id === selection.assistantId) ||
           (!selection.hasBrokenSavedAssistant ? getDefaultChannelAssistant(assistantList) : undefined) ||
@@ -218,7 +225,10 @@ const WeixinConfigForm: React.FC<WeixinConfigFormProps> = ({ pluginStatus, model
       }
     };
     void load();
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [switchedOn]);
 
   const persistSelectedAssistant = async (assistant: Assistant) => {
     try {
@@ -235,7 +245,7 @@ const WeixinConfigForm: React.FC<WeixinConfigFormProps> = ({ pluginStatus, model
 
   const enableWeixinPlugin = async (accountId: string, botToken: string) => {
     // enablePlugin returns void; success if no throw
-    await channel.enablePlugin.invoke({
+    await enableChannel({
       plugin_id: 'weixin',
       config: { credentials: { account_id: accountId, bot_token: botToken } },
     });

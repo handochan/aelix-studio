@@ -118,6 +118,7 @@
     "unknownError": "시작하지 못함",
     "memberFailedHint": "위에서 모델을 바꾸거나 맨 위 팀원 목록에서 제거한 뒤 다시 시도하세요.",
     "leaderFailedHint": "위에서 모델을 바꾼 뒤 다시 시도하세요.",
+    "missingModelHint": "설정 → 모델에서 추가하고, 이 팀원의 모델로 선택한 뒤 다시 시도하세요.",
     "retry": "다시 시도"
   },
   "reorderMember": "드래그하여 팀원 순서 변경",

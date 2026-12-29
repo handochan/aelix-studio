@@ -12,6 +12,10 @@ network. The agent still works on this computer, so keep Studio running.
    change it or quit Studio. The username is `admin`.
 3. Click the address next to **Access URL** and sign in. It is normally `http://[::1]:25982`.
 
+The first time, the sign-in page uses the language of your browser. After you sign in, you see the language
+of Studio. If you pick a language on the sign-in page, it stays, and Studio itself uses it too from its next
+start.
+
 At first, only this computer can open the address. The WebUI stays on: it opens again when you start
 Studio.
 

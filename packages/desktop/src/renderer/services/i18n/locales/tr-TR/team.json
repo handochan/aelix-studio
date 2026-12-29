@@ -118,6 +118,7 @@
     "unknownError": "failed to start",
     "memberFailedHint": "Switch its model above, or remove it from the bar on top, then retry.",
     "leaderFailedHint": "Switch its model above, then retry.",
+    "missingModelHint": "Ayarlar → Model bölümünde bir tane ekleyin, bu üye için seçin ve yeniden deneyin.",
     "retry": "Retry"
   },
   "reorderMember": "Üye sırasını değiştirmek için sürükleyin",

@@ -118,6 +118,7 @@
     "unknownError": "failed to start",
     "memberFailedHint": "Switch its model above, or remove it from the bar on top, then retry.",
     "leaderFailedHint": "Switch its model above, then retry.",
+    "missingModelHint": "در تنظیمات ← مدل یکی اضافه کنید، آن را برای این عضو انتخاب کنید و دوباره امتحان کنید.",
     "retry": "Retry"
   },
   "reorderMember": "برای تغییر ترتیب عضو بکشید",

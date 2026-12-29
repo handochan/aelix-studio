@@ -58,21 +58,22 @@ export const TeamPermissionProvider: React.FC<{
     return warmupPromiseRef.current;
   }, [team_id]);
 
-  const configOptionsPort = useMemo(
-    () =>
-      createTeamConfigOptionsPort({
-        team_id,
-        warmupSession,
-        getConfigOptions: (targetTeamId, conversation_id) =>
-          ipcBridge.team.getConfigOptions.invoke({ team_id: targetTeamId, conversation_id }),
-        setConfigOption: (conversation_id, option_id, value) =>
-          ipcBridge.team.setConfigOption.invoke({ team_id, conversation_id, option_id, value }),
-        isConfigOptionBlocked: (conversation_id, _option_id, category) =>
-          runtimeStartingConversationIds.has(conversation_id) ||
-          (conversation_id === leaderConversationId && category === 'mode' && runtimeStartingConversationIds.size > 0),
-      }),
-    [leaderConversationId, runtimeStartingConversationIds, team_id, warmupSession]
-  );
+  // By content: every status of a member brings a new set, and with a new port every member reads its options again.
+  const startingKey = [...runtimeStartingConversationIds].join('\n');
+  const configOptionsPort = useMemo(() => {
+    const starting = new Set(startingKey ? startingKey.split('\n') : []);
+    return createTeamConfigOptionsPort({
+      team_id,
+      warmupSession,
+      getConfigOptions: (targetTeamId, conversation_id) =>
+        ipcBridge.team.getConfigOptions.invoke({ team_id: targetTeamId, conversation_id }),
+      setConfigOption: (conversation_id, option_id, value) =>
+        ipcBridge.team.setConfigOption.invoke({ team_id, conversation_id, option_id, value }),
+      isConfigOptionBlocked: (conversation_id, _option_id, category) =>
+        starting.has(conversation_id) ||
+        (conversation_id === leaderConversationId && category === 'mode' && starting.size > 0),
+    });
+  }, [leaderConversationId, startingKey, team_id, warmupSession]);
 
   const value = useMemo<TeamPermissionContextValue>(
     () => ({

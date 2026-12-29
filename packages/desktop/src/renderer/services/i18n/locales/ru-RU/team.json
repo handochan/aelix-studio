@@ -118,6 +118,7 @@
     "unknownError": "failed to start",
     "memberFailedHint": "Switch its model above, or remove it from the bar on top, then retry.",
     "leaderFailedHint": "Switch its model above, then retry.",
+    "missingModelHint": "Добавьте её в разделе «Настройки → Модель», выберите для этого участника и повторите попытку.",
     "retry": "Retry"
   },
   "reorderMember": "Перетащите, чтобы изменить порядок участников",

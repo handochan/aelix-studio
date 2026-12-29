@@ -125,7 +125,7 @@
     "presetAssistants": "Предустановленные ассистенты"
   },
   "noAgentsAvailable": "Нет доступных агентов",
-  "noModelConfigured": "Модель не настроена. Настройте в параметрах.",
+  "noModelConfigured": "У Aion CLI пока нет модели. Перед отправкой добавьте её в разделе «Настройки → Модель».",
   "createFailed": "Не удалось создать диалог",
   "createError": {
     "pathVariants": {

@@ -12,6 +12,7 @@ import {
   requestNativeAuth,
 } from '@/renderer/services/runtime/nativeAuth';
 import { confirmAelixInitialModel } from '@/renderer/services/runtime/aelixInitialModel';
+import { keepPickedModel } from '@/renderer/services/runtime/aelixPickedModel';
 import { recheckAelixAfterSessionFailure } from '@/renderer/services/runtime/aelixAvailability';
 import { emitter } from '@/renderer/utils/emitter';
 import classNames from 'classnames';
@@ -23,8 +24,11 @@ import { matchesOption } from './optionSearch';
 /** Reuses Provider settings while keeping native credentials outside Aion's Provider DB. */
 export default function NativeProviders({
   onOpenConversation,
+  onReady,
 }: {
   onOpenConversation?: () => void;
+  /** The form has its full height, or shows why it cannot be filled. */
+  onReady?: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -53,6 +57,16 @@ export default function NativeProviders({
   const model = selected?.models.some(({ id }) => id === picked) ? picked : (selected?.defaultModel ?? '');
   const pending = operation?.phase === 'pending';
   const disabled = busy || pending;
+  const ready = Boolean(catalog || error);
+
+  useEffect(() => {
+    if (ready) onReady?.();
+  }, [ready, onReady]);
+
+  // Only a pick by hand goes with the user to the start page, not the model that the form starts with.
+  useEffect(() => {
+    keepPickedModel(picked && model === picked ? aelixModelId(provider, picked) : undefined);
+  }, [provider, picked, model]);
 
   const show = useCallback((next: NativeAuthCatalog) => {
     setCatalog(next);
@@ -176,6 +190,13 @@ export default function NativeProviders({
     };
   }, [operation?.operationId, operation?.phase, refresh]);
 
+  /** For the button and for Enter in the key field. */
+  const saveKey = (revision: string): void => {
+    if (disabled || !selected || !key.trim() || !confirmed()) return;
+    setKey('');
+    void perform({ action: 'setKey', provider, key, revision, exclusive: true });
+  };
+
   const startConversation = async (): Promise<void> => {
     setBusy(true);
     setError('');
@@ -205,6 +226,7 @@ export default function NativeProviders({
       const runtime = await ensureConversationRuntime(conversation.id, { fresh: true });
       startingRuntime = false;
       await confirmAelixInitialModel(conversation.id, modelId, async () => runtime.config_options);
+      keepPickedModel();
       onOpenConversation?.();
       void navigate(`/conversation/${conversation.id}`);
     } catch (error) {
@@ -294,18 +316,11 @@ export default function NativeProviders({
               placeholder={t('settings.nativeAuth.key')}
               value={key}
               onChange={setKey}
+              onPressEnter={() => saveKey(catalog.revision)}
               disabled={disabled || !selected}
               autoComplete='off'
             />
-            <Button
-              disabled={disabled || !selected || !key.trim()}
-              onClick={() => {
-                if (!confirmed()) return;
-                const secret = key;
-                setKey('');
-                void perform({ action: 'setKey', provider, key: secret, revision: catalog.revision, exclusive: true });
-              }}
-            >
+            <Button disabled={disabled || !selected || !key.trim()} onClick={() => saveKey(catalog.revision)}>
               {t('settings.nativeAuth.saveKey')}
             </Button>
             <Button

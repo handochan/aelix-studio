@@ -121,7 +121,7 @@
     "presetAssistants": "프리셋 어시스턴트"
   },
   "noAgentsAvailable": "사용 가능한 에이전트가 없습니다",
-  "noModelConfigured": "모델이 설정되지 않았습니다. 설정 페이지에서 설정하세요.",
+  "noModelConfigured": "Aion CLI에는 아직 모델이 없습니다. 보내기 전에 설정 → 모델에서 Aion CLI용 모델을 추가하세요.",
   "createFailed": "대화 생성에 실패했습니다",
   "createError": {
     "pathVariants": {

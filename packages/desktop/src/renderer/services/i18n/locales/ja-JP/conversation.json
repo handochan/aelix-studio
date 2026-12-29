@@ -121,7 +121,7 @@
     "presetAssistants": "プリセットアシスタント"
   },
   "noAgentsAvailable": "利用可能なエージェントはありません",
-  "noModelConfigured": "モデルが設定されていません。設定ページで設定してください。",
+  "noModelConfigured": "Aion CLI にはまだモデルがありません。送信する前に、設定 → モデル で Aion CLI 用のモデルを追加してください。",
   "createFailed": "会話の作成に失敗しました",
   "createError": {
     "pathVariants": {

@@ -641,7 +641,7 @@
     "presetAssistants": "Preset Assistants"
   },
   "noAgentsAvailable": "No agents available",
-  "noModelConfigured": "No model configured. Please configure in settings.",
+  "noModelConfigured": "Aion CLI'nin henüz modeli yok. Göndermeden önce Ayarlar → Model bölümünde onun için bir model ekleyin.",
   "createFailed": "Failed to create conversation",
   "createError": {
     "pathVariants": {

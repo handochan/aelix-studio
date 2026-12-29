@@ -3,7 +3,7 @@
  * Copyright 2025 AionUi (aionui.com)
  * SPDX-License-Identifier: Apache-2.0
  *
- * Assistants that follow an Aelix profile, as Team members.
+ * Assistants as Team members that cannot start: the profile of Aelix changed, or Aion CLI has no model.
  */
 
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
@@ -13,9 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 
-const listAssistants = vi.hoisted(() => vi.fn<() => Promise<Assistant[]>>());
+const { listAssistants, listProviders } = vi.hoisted(() => ({
+  listAssistants: vi.fn<() => Promise<Assistant[]>>(),
+  listProviders: vi.fn<() => Promise<unknown[]>>(),
+}));
 
-vi.mock('@/common', () => ({ ipcBridge: { assistants: { list: { invoke: listAssistants } } } }));
+vi.mock('@/common', () => ({
+  ipcBridge: { assistants: { list: { invoke: listAssistants } }, mode: { listProviders: { invoke: listProviders } } },
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -29,6 +34,7 @@ vi.mock('@/renderer/hooks/assistant/useAssistantOrder', () => ({ useAssistantOrd
 
 vi.mock('@/renderer/pages/team/components/TeamAgentIdentity', () => ({ default: () => null }));
 
+import TeamAssistantPicker from '@/renderer/pages/team/components/memberPicker/TeamAssistantPicker';
 import TeamWarmupOverlay from '@/renderer/pages/team/components/TeamWarmupOverlay';
 import { useTeamAssistantOptions } from '@/renderer/pages/team/hooks/useTeamAssistantOptions';
 import { aelixAssistant, installProfileHelper, REVIEWER, REVIEWER_EDITED, WRITER } from './helper';
@@ -48,6 +54,7 @@ describe('Aelix profile assistants in a Team', () => {
   beforeEach(() => {
     helper = installProfileHelper([REVIEWER, WRITER]);
     listAssistants.mockReset().mockResolvedValue([plainAelix, reviewer, writer]);
+    listProviders.mockReset().mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -91,6 +98,67 @@ describe('Aelix profile assistants in a Team', () => {
     await renderOptions();
     await act(async () => {});
     expect(helper.request).not.toHaveBeenCalled();
+  });
+
+  describe('on Aion CLI', () => {
+    const aionCli = aelixAssistant({
+      id: 'bare:aion',
+      name: 'Aion CLI',
+      source: 'generated',
+      aelix_profile: null,
+      agent: { id: 'aion', type: 'aionrs' } as Assistant['agent'],
+    });
+    const helperOnAionCli = { ...aionCli, id: 'assistant-helper', name: 'Helper', source: 'builtin' as const };
+
+    beforeEach(() => {
+      listAssistants.mockResolvedValue([plainAelix, aionCli, helperOnAionCli]);
+    });
+
+    it('cannot be chosen while Aion CLI has no model, and say so beside their names', async () => {
+      const { result, option } = await renderOptions();
+      const refused = { team_selectable: false, team_block_reason: 'settings.noConfiguredModels' };
+      await waitFor(() => expect(option(aionCli.id)).toMatchObject(refused));
+      expect(option(helperOnAionCli.id)).toMatchObject(refused);
+      expect(option(plainAelix.id)).toMatchObject({ team_selectable: true });
+      expect(option(plainAelix.id)?.block_note).toBeUndefined();
+
+      const choose = vi.fn();
+      render(<TeamAssistantPicker assistants={result.current.assistants} onSelect={choose} testIdPrefix='pick' />);
+      const row = screen.getByTestId(`pick-option-${aionCli.id}`);
+      expect(row).toHaveTextContent('cron.page.form.aionrsNoProvider');
+      row.click();
+      expect(choose).not.toHaveBeenCalled();
+      expect(screen.getByTestId(`pick-option-${plainAelix.id}`)).not.toHaveTextContent('aionrsNoProvider');
+    });
+
+    it.each([
+      ['has a model', async () => [{ id: 'p', name: 'Local', platform: 'custom', enabled: true, models: ['one'] }]],
+      ['is not known to have none', () => Promise.reject(new Error('unreachable'))],
+    ])('can be chosen when Aion CLI %s', async (_case, answer) => {
+      listProviders.mockImplementation(answer);
+      const { option } = await renderOptions();
+      await waitFor(() => expect(listProviders).toHaveBeenCalled());
+      await act(async () => {});
+      expect(option(aionCli.id)).toMatchObject({ team_selectable: true });
+      expect(option(aionCli.id)?.block_note).toBeUndefined();
+    });
+
+    it('are named with the missing model and the way out when they stop the whole Team', async () => {
+      const failed = { slot_id: 'a', role: 'leader', assistant_name: 'Aion CLI', assistant_backend: 'aionrs' };
+      render(
+        <TeamWarmupOverlay
+          phase='error'
+          assistants={[failed as TeamAssistant]}
+          runtimeStatus={new Map([['a', { status: 'failed', error: 'Agent runtime failed to start' }]])}
+          colorOf={() => 'currentColor'}
+        />,
+        { wrapper }
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('team-warmup-error')).toHaveTextContent('settings.noConfiguredModels')
+      );
+      expect(screen.getByText('team.warmup.missingModelHint')).toBeInTheDocument();
+    });
   });
 
   describe('when a member did not start', () => {

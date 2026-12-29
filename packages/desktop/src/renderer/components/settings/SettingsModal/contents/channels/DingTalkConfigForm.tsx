@@ -19,7 +19,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buildChannelAssistantBinding,
+  enableChannel,
   getDefaultChannelAssistant,
+  presetChannelAssistant,
   resolveChannelAssistantSelection,
 } from './assistantBinding';
 
@@ -123,7 +125,9 @@ const DingTalkConfigForm: React.FC<DingTalkConfigFormProps> = ({ pluginStatus, m
   }, [loadPendingPairings, loadAuthorizedUsers]);
 
   // Load available assistants + saved selection
+  const switchedOn = pluginStatus?.enabled === true;
   useEffect(() => {
+    let current = true;
     const loadAssistantsAndSelection = async () => {
       try {
         const [assistantList, saved] = await Promise.all([
@@ -131,9 +135,17 @@ const DingTalkConfigForm: React.FC<DingTalkConfigFormProps> = ({ pluginStatus, m
           channel.getPlatformSettings.invoke({ platform: 'dingtalk' }),
         ]);
 
+        const binding = await presetChannelAssistant(
+          'dingtalk',
+          saved.assistant ?? undefined,
+          assistantList,
+          switchedOn
+        );
+        if (!current) return;
+
         setAvailableAssistants(assistantList);
 
-        const selection = resolveChannelAssistantSelection(saved.assistant ?? undefined, assistantList);
+        const selection = resolveChannelAssistantSelection(binding, assistantList);
         const nextAssistant =
           assistantList.find((assistant) => assistant.id === selection.assistantId) ||
           (!selection.hasBrokenSavedAssistant ? getDefaultChannelAssistant(assistantList) : undefined) ||
@@ -147,7 +159,10 @@ const DingTalkConfigForm: React.FC<DingTalkConfigFormProps> = ({ pluginStatus, m
     };
 
     void loadAssistantsAndSelection();
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [switchedOn]);
 
   const persistSelectedAssistant = async (assistant: Assistant) => {
     try {
@@ -229,7 +244,7 @@ const DingTalkConfigForm: React.FC<DingTalkConfigFormProps> = ({ pluginStatus, m
   // Auto-enable plugin after successful test
   const handleAutoEnable = async () => {
     try {
-      await channel.enablePlugin.invoke({
+      await enableChannel({
         plugin_id: 'dingtalk',
         config: {
           credentials: {

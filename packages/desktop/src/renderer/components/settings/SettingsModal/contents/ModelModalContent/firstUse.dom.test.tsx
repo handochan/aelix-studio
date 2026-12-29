@@ -19,6 +19,7 @@ import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeAuthCatalog, NativeAuthCommand } from '@aionui/web-host';
 import { supportedLanguages } from '@/common/config/i18n-config.json';
+import { configService } from '@/common/config/configService';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 
 /** Every Host call answers with nothing unless the test gives an answer for it. */
@@ -59,8 +60,7 @@ vi.mock('@/renderer/hooks/context/ThemeContext', () => ({
 }));
 
 import GuidPage from '@/renderer/pages/guid/GuidPage';
-import { SettingsViewModeProvider } from '../../settingsViewContext';
-import ModelModalContent from './index';
+import ModeSettings from '@/renderer/pages/settings/ModeSettings';
 
 const LOCALES = 'packages/desktop/src/renderer/services/i18n/locales';
 const textsOf = (language: string): Record<string, Record<string, unknown>> =>
@@ -117,7 +117,13 @@ const catalog = (configured: boolean): NativeAuthCatalog => ({
       source: configured ? 'stored' : null,
       oauth: false,
       defaultModel: 'fast',
-      models: [{ id: 'fast', name: 'Fast', endpoint: '', api: 'openai-completions', available: configured }],
+      models: ['Fast', 'Slow'].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+        endpoint: '',
+        api: 'openai-completions',
+        available: configured,
+      })),
     },
   ],
 });
@@ -132,29 +138,37 @@ const detail = {
   prompts: { recommended: [] as string[], recommended_i18n: {} },
 };
 
-const renderApp = (i18n: I18n) =>
+const renderApp = (i18n: I18n, start: { pathname: string; state?: unknown } = { pathname: '/guid' }) =>
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <I18nextProvider i18n={i18n}>
-        <MemoryRouter initialEntries={['/guid']}>
+        <MemoryRouter initialEntries={[start]}>
           <Link to='/guid'>first screen</Link>
           <Link to='/settings/model'>settings</Link>
+          <Link to='/settings/about'>settings elsewhere</Link>
           <Routes>
             <Route path='/guid' element={<GuidPage />} />
             <Route path='/conversation/chat' element={<p>the chat</p>} />
-            <Route
-              path='/settings/model'
-              element={
-                <SettingsViewModeProvider value='page'>
-                  <ModelModalContent />
-                </SettingsViewModeProvider>
-              }
-            />
+            <Route path='/settings/model' element={<ModeSettings />} />
+            <Route path='/settings/about' element={<p>another page</p>} />
           </Routes>
         </MemoryRouter>
       </I18nextProvider>
     </SWRConfig>
   );
+
+/** What the runtime of a conversation reports once it uses a model. */
+const runtimeWith = (model: string) => ({
+  config_options: [
+    { id: 'model', category: 'model', type: 'select', current_value: model, options: [{ value: model }] },
+  ],
+});
+
+/** Picks a model by hand in Settings → Model. */
+const pickModel = async (form: HTMLElement, name: string, t: (key: string) => string): Promise<void> => {
+  fireEvent.click(within(form).getByLabelText(t('settings.nativeAuth.model')));
+  fireEvent.click(await screen.findByText(name));
+};
 
 describe('the way of a new user to a first model', () => {
   const requests: NativeAuthCommand[] = [];
@@ -168,19 +182,10 @@ describe('the way of a new user to a first model', () => {
     host.answers['mode.listProviders'] = [];
     host.answers['assistants.get'] = detail;
     host.answers['conversation.create'] = { id: 'chat' };
-    host.answers['conversation.ensureRuntime'] = {
-      config_options: [
-        {
-          id: 'model',
-          category: 'model',
-          type: 'select',
-          current_value: 'openai/fast',
-          options: [{ value: 'openai/fast' }],
-        },
-      ],
-    };
+    host.answers['conversation.ensureRuntime'] = runtimeWith('openai/fast');
     host.calls.length = 0;
     sessionStorage.clear();
+    configService.reset();
     let configured = false;
     requests.length = 0;
     window.__studioNativeAuth = {
@@ -196,9 +201,14 @@ describe('the way of a new user to a first model', () => {
     cleanup();
     vi.unstubAllGlobals();
     delete window.__studioNativeAuth;
+    // jsdom has none of its own.
+    Reflect.deleteProperty(window.Element.prototype, 'scrollIntoView');
   });
 
-  it.each(['en-US', 'ko-KR'])('leads to a provider for Aelix and back (%s)', async (language) => {
+  it.each([
+    ['en-US', 'Fast', 'which the form starts with'],
+    ['ko-KR', 'Slow', 'which the user picked there'],
+  ])('leads to a provider for Aelix and back (%s) with the model %s, %s', async (language, model) => {
     const i18n = await translate(language);
     const t = (key: string): string => i18n.t(key);
     renderApp(i18n);
@@ -255,11 +265,13 @@ describe('the way of a new user to a first model', () => {
       await within(form).findByText(i18n.t('settings.nativeAuth.keySaved', { provider: 'OpenAI' }))
     ).toBeInTheDocument();
     expect(requests.filter(({ action }) => action === 'setKey')).toHaveLength(1);
+    if (model !== 'Fast') await pickModel(form, model, t);
+    host.answers['conversation.ensureRuntime'] = runtimeWith(`openai/${model.toLowerCase()}`);
 
     // Back on the first screen the text is still there, Aelix has the model of the settings, and Enter sends.
     fireEvent.click(screen.getByText('first screen'));
     expect(await screen.findByDisplayValue('My first question')).toBe(screen.getByTestId('guid-input'));
-    expect(await screen.findByText('Fast')).toBeInTheDocument();
+    expect(await screen.findByText(model)).toBeInTheDocument();
     expect(screen.queryByTestId('guid-missing-model')).not.toBeInTheDocument();
     expect(screen.queryByText(t('conversation.welcome.selectModelToSend'))).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByTestId('guid-input'), { key: 'Enter' });
@@ -270,18 +282,112 @@ describe('the way of a new user to a first model', () => {
         expect.objectContaining({
           assistant: expect.objectContaining({
             id: 'bare:builtin-aelix',
-            conversation_overrides: expect.objectContaining({ model: 'openai/fast' }),
+            conversation_overrides: expect.objectContaining({ model: `openai/${model.toLowerCase()}` }),
           }),
-          extra: expect.objectContaining({ studio_initial_model: 'openai/fast' }),
+          extra: expect.objectContaining({ studio_initial_model: `openai/${model.toLowerCase()}` }),
         }),
       ],
     ]);
     expect(sessionStorage.getItem('acp_initial_message_chat')).toContain('My first question');
   });
 
+  describe('a model that the user picks in the settings', () => {
+    const label = () => document.querySelector('.guid-model-label')?.textContent;
+    let t: (key: string) => string;
+    const visit = async (link: 'settings' | 'settings elsewhere' | 'first screen') => {
+      fireEvent.click(screen.getByText(link));
+      if (link === 'first screen') return screen.findByTestId('guid-input');
+      if (link === 'settings elsewhere') return screen.findByText('another page');
+      const form = await screen.findByTestId('native-provider-settings');
+      await within(form).findByText('/home/auth.json');
+      return form;
+    };
+
+    beforeEach(async () => {
+      window.__studioNativeAuth = { request: async () => ({ ok: true, data: catalog(true) }) };
+      host.answers['assistants.get'] = { ...detail, preferences: { last_model_id: 'openai/fast' } };
+      const i18n = await translate('en-US');
+      t = (key) => i18n.t(key);
+      renderApp(i18n);
+      await waitFor(() => expect(label()).toBe('Fast'));
+      await pickModel(await visit('settings'), 'Slow', t);
+    });
+
+    it('comes before the remembered one, for this visit of the start page', async () => {
+      await visit('first screen');
+      await waitFor(() => expect(label()).toBe('Slow'));
+      // The form starts with its own default again, so nothing is picked by hand any more.
+      await visit('settings');
+      await visit('first screen');
+      await waitFor(() => expect(label()).toBe('Fast'));
+    });
+
+    it('waits for Aelix within the visit, and does not come back later', async () => {
+      await visit('first screen');
+      await waitFor(() => expect(label()).toBe('Slow'));
+      fireEvent.click(screen.getByText('Aion CLI'));
+      await pickModel(await visit('settings'), 'Slow', t);
+
+      await visit('first screen');
+      await waitFor(() => expect(label()).not.toBe('Slow'));
+      fireEvent.click(await screen.findByText('Aelix'));
+      await waitFor(() => expect(label()).toBe('Slow'));
+
+      fireEvent.click(screen.getByText('Aion CLI'));
+      await pickModel(await visit('settings'), 'Slow', t);
+      await visit('first screen');
+      await screen.findByText('Aion CLI');
+      await visit('settings elsewhere');
+      await visit('first screen');
+      fireEvent.click(await screen.findByText('Aelix'));
+      await waitFor(() => expect(label()).toBe('Fast'));
+    });
+
+    it('is used up by a conversation that is started there', async () => {
+      host.answers['conversation.ensureRuntime'] = runtimeWith('openai/slow');
+      fireEvent.click(screen.getByRole('button', { name: t('settings.nativeAuth.startConversation') }));
+      expect(await screen.findByText('the chat')).toBeInTheDocument();
+      await visit('first screen');
+      await waitFor(() => expect(label()).toBe('Fast'));
+    });
+
+    it('is not one for the next person who signs in', async () => {
+      for (const changed of host.userChanges) changed();
+      await visit('first screen');
+      await waitFor(() => expect(label()).toBe('Fast'));
+    });
+  });
+
+  it('opens at the part for Aion CLI once, also when the form fails and is read again', async () => {
+    const shown = vi.fn();
+    window.Element.prototype.scrollIntoView = shown;
+    let answers = false;
+    window.__studioNativeAuth = {
+      request: async () => (answers ? { ok: true, data: catalog(false) } : { ok: false, code: 'UNAVAILABLE' }),
+    };
+    const i18n = await translate('en-US');
+    renderApp(i18n, { pathname: '/settings/model', state: { aionCli: true } });
+    const refresh = await screen.findByRole('button', { name: i18n.t('settings.nativeAuth.refresh') });
+    await waitFor(() => expect(shown).toHaveBeenCalledOnce());
+    answers = true;
+    fireEvent.click(refresh);
+    expect(await screen.findByText('/home/auth.json')).toBeInTheDocument();
+    expect(shown).toHaveBeenCalledOnce();
+  });
+
+  it('does not take the model that the form starts with for a pick', async () => {
+    window.__studioNativeAuth = { request: async () => ({ ok: true, data: catalog(true) }) };
+    host.answers['assistants.get'] = { ...detail, preferences: { last_model_id: 'openai/slow' } };
+    renderApp(await translate('en-US'));
+    expect(await screen.findByText('Slow')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('settings'));
+    expect(await within(await screen.findByTestId('native-provider-settings')).findByText('Fast')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('first screen'));
+    expect(await screen.findByText('Slow')).toBeInTheDocument();
+  });
+
   it('always shows a model for Aelix, also after a pick by hand and a look at another assistant', async () => {
     const signedIn = catalog(true);
-    signedIn.providers[0].models.push({ ...signedIn.providers[0].models[0], id: 'slow', name: 'Slow' });
     window.__studioNativeAuth = { request: async () => ({ ok: true, data: signedIn }) };
     host.answers['assistants.list'] = [
       assistant('bare:builtin-aelix', 'Aelix', 'builtin-aelix', 'acp'),
@@ -346,8 +452,21 @@ describe('the way of a new user to a first model', () => {
     fireEvent.click(screen.getByText('Aelix'));
     await waitFor(() => expect(notice).toHaveTextContent(i18n.t('conversation.welcome.addModelToSend')));
     fireEvent.click(screen.getByText('Aion CLI'));
+    await waitFor(() => expect(notice).toHaveTextContent('Aion CLI has no model yet'));
+    // The page opens at the part for Aion CLI, once the form above it has its height.
+    const shown = vi.fn();
+    window.Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      shown(this.nextElementSibling?.textContent, screen.queryByText('/home/auth.json') !== null);
+    };
     fireEvent.click(within(await screen.findByTestId('guid-missing-model')).getByRole('button'));
     expect(await screen.findByTestId('native-provider-settings')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(shown).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Aion CLI has no model yet'), true)
+    );
+    fireEvent.click(screen.getByText('first screen'));
+    fireEvent.click(await screen.findByText('settings'));
+    expect(await screen.findByText('/home/auth.json')).toBeInTheDocument();
+    expect(shown).toHaveBeenCalledOnce();
     expect(host.calls.filter(([name]) => name === 'conversation.create')).toEqual([]);
   });
 
