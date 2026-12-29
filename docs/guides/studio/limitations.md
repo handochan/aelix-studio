@@ -75,9 +75,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   needs a `model:` line in the profile instead.
 - **Scheduled tasks and chat services ask before they run a command.** Studio marks the conversation that
   waits in the list. Answer there. Without an answer the command does not run, and a task starts again at
-  its next time. To let an assistant run commands without asking, open it in the settings, choose
-  **Use fixed value** under **Permission**, and pick **YOLO**. All this is about Aelix, Aion CLI and
-  assistants on them. Other agents follow their own rules.
+  its next time. To let an assistant run commands without asking, open it in the settings and choose
+  **YOLO** under **Permission**. All this is about Aelix, Aion CLI and assistants on them. Other agents
+  follow their own rules.
 - **A scheduled task runs only while Studio is running and the computer is awake.** If Studio was closed at
   that time, the task runs once at the next start, even if it missed several times. If the computer was
   asleep, Studio skips that run.
