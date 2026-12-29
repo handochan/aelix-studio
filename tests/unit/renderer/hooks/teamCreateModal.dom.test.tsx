@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -385,6 +385,38 @@ describe('TeamCreateModal', () => {
         assistant_id: 'remote-runner',
       }),
     ]);
+  });
+
+  it('makes no Team after "Cancel" while the models are looked up', async () => {
+    let answer: (model: string) => void = () => {};
+    resolveDefaultTeamAgentModelMock.mockReturnValueOnce(new Promise<string>((resolve) => (answer = resolve)));
+    const onClose = vi.fn();
+    const onCreated = vi.fn();
+    render(<TeamCreateModal visible onClose={onClose} onCreated={onCreated} />);
+    const fill = (name: string) => {
+      fireEvent.change(screen.getByPlaceholderText('Team name'), { target: { value: name } });
+      fireEvent.click(screen.getByTestId('team-create-agent-option-bare-aionrs'));
+    };
+    const confirm = () => screen.getByRole('button', { name: 'Confirm Create' });
+    fill('First Team');
+    fireEvent.click(confirm());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // The dialog can be used again at once. The late answer neither makes the first Team nor touches the second one.
+    let answerSecond: (model: string) => void = () => {};
+    resolveDefaultTeamAgentModelMock.mockReturnValueOnce(new Promise<string>((resolve) => (answerSecond = resolve)));
+    fill('Second Team');
+    expect(confirm()).not.toHaveClass('arco-btn-loading');
+    fireEvent.click(confirm());
+    await act(async () => answer('fixture/one'));
+    expect(createTeamInvokeMock).not.toHaveBeenCalled();
+    expect(confirm()).toHaveClass('arco-btn-loading');
+
+    await act(async () => answerSecond('fixture/two'));
+    expect(createTeamInvokeMock).toHaveBeenCalledTimes(1);
+    expect(createTeamInvokeMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'Second Team' }));
+    expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
   it('model_resolution_failure_blocks_create_and_names_assistant', async () => {
