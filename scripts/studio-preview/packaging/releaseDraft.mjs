@@ -38,11 +38,11 @@ function stop(message) {
 }
 
 /**
- * For a moment after a change, GitHub can still answer with the state before it. Read again a few times while the
- * answer shows that, and return the last one for the strict comparison. Any other difference does not wait.
+ * For a moment after a change, GitHub can still answer with the state before it. Read again for up to three minutes
+ * while the answer shows that, and return the last one for the strict comparison. Any other difference does not wait.
  */
 function readCurrent(read, isCurrent) {
-  for (const seconds of [1, 2, 4, 8]) {
+  for (const seconds of [1, 2, 4, 8, 15, 30, 60, 60]) {
     const answer = read();
     if (isCurrent(answer)) return answer;
     console.log(`GitHub does not show the latest change yet. Reading again in ${seconds} s.`);
