@@ -160,6 +160,16 @@ const sanitizeMessageForList = (message: TMessage): TMessage =>
     ? ({ ...message, content: sanitizeAcpToolCallContent(message.content) } as TMessage)
     : message;
 
+/**
+ * Whether a message takes the place of the last one with its `msg_id`, which every frame of a turn shares. A notice is a
+ * newer version of a notice only: the error that ends a turn comes behind its last step or its last words. A request
+ * that still waits ends with the turn, so the error does take its place.
+ */
+const takesPlaceOf = (message: TMessage, existing: TMessage): boolean => {
+  if (message.type !== 'tips' || existing.type === 'tips') return true;
+  return message.content.type === 'error' && ['permission', 'acp_permission', 'ask'].includes(existing.type);
+};
+
 // 使用索引优化的消息合并函数
 // Index-optimized message compose function
 export function composeMessageWithIndex(
@@ -411,8 +421,8 @@ export function composeMessageWithIndex(
   // replace the existing item in place instead of appending duplicates.
   if (message.msg_id) {
     const existingIdx = index.msgIdIndex.get(message.msg_id);
-    if (existingIdx !== undefined && existingIdx < list.length) {
-      const existingMsg = list[existingIdx];
+    const existingMsg = existingIdx === undefined ? undefined : list[existingIdx];
+    if (existingIdx !== undefined && existingMsg && takesPlaceOf(message, existingMsg)) {
       const newList = list.slice();
       newList[existingIdx] = {
         ...existingMsg,
