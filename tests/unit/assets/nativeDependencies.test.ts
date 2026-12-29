@@ -189,6 +189,9 @@ describe('native dependencies of an installed app', () => {
     const homebrew = '/usr/local/opt/libgit2/lib/libgit2.1.9.dylib';
     const newFramework = '/System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels';
     const problems = (): string[] => nativeDependencyProblems(app, 'darwin-x64').problems;
+    const info = (entry: string): void => write('Contents/Info.plist', `<plist><dict>\n${entry}\n</dict></plist>\n`);
+
+    beforeEach(() => info(`<key>LSMinimumSystemVersion</key>\n<string>${oldestSystems.macos}</string>`));
 
     it('accepts what macOS and the app itself provide', () => {
       const system = ['/usr/lib/libSystem.B.dylib', '/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit'];
@@ -246,6 +249,14 @@ describe('native dependencies of an installed app', () => {
       write('good', machO({}));
       write('host', machO({ program: true, searchPaths: ['@executable_path'], ...file }));
       expect(problems()).toEqual([expect.stringContaining(`host ${problem}`)]);
+    });
+
+    it('reports an app that names another oldest macOS or none', () => {
+      write('host', machO({}));
+      info('<key>LSMinimumSystemVersion</key>\n<string>11.0</string>');
+      expect(problems()).toEqual(['Info.plist names macos 11.0 as the oldest system instead of 13.5']);
+      info('<key>CFBundleName</key>\n<string>13.5</string>');
+      expect(problems()).toEqual(['Info.plist names macos undefined as the oldest system instead of 13.5']);
     });
 
     it('does not expect the bundled Python to search where only the app does', () => {

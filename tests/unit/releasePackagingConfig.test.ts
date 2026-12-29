@@ -98,7 +98,19 @@ describe('release packaging configuration', () => {
     // The list replaces the one of electron-builder, which would otherwise be lost or change unseen.
     const names = own?.[1].match(/[\w.-]+/g) ?? [];
     expect(names).toHaveLength(9);
-    expect(deb.depends).toEqual([...names, 'libgbm1', 'libasound2t64 | libasound2']);
+    expect(deb.depends.slice(0, -1)).toEqual([...names, 'libgbm1', 'libasound2t64 | libasound2']);
+  });
+
+  it('lets a system refuse the app when it is older than the oldest promised one', () => {
+    const { mac, deb } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      mac: { minimumSystemVersion: string };
+      deb: { depends: string[] };
+    };
+    const { oldestSystems } = JSON.parse(readProjectFile('scripts/studio-preview/baseline.json')) as {
+      oldestSystems: { macos: string; glibc: string };
+    };
+    expect(mac.minimumSystemVersion).toBe(oldestSystems.macos);
+    expect(deb.depends.at(-1)).toBe(`libc6 (>= ${oldestSystems.glibc})`);
   });
 
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {

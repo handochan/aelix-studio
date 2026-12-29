@@ -342,6 +342,14 @@ function nativeDependencyProblems(app, target, declared = '') {
       }
     }
   }
+  if (format === 'macho') {
+    // macOS does not open an app on a system that is older than the one named here.
+    const info = fs.readFileSync(path.join(root, 'Contents/Info.plist'), 'utf8');
+    const named = /<key>LSMinimumSystemVersion<\/key>\s*<string>(.*)<\/string>/.exec(info)?.[1];
+    if (named !== oldestSystems.macos) {
+      problems.push(`Info.plist names macos ${named} as the oldest system instead of ${oldestSystems.macos}`);
+    }
+  }
   return { checked: files.length, problems };
 }
 
