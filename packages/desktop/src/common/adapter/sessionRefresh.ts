@@ -82,7 +82,8 @@ async function performRefresh(): Promise<boolean> {
   try {
     // The host receives the mapped Studio cookie and its matching header.
     const headers: Record<string, string> = {};
-    const csrfToken = resolveCoreCsrfToken();
+    const token = resolveCoreCsrfToken();
+    const csrfToken = typeof token === 'string' ? token : await token;
     if (csrfToken) {
       headers['x-csrf-token'] = csrfToken;
     }

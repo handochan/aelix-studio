@@ -49,10 +49,11 @@ export async function uploadFileViaHttp(
     formData.append('conversation_id', conversation_id);
   }
 
+  const csrf = options?.csrf ? await resolveCoreCsrfToken() : '';
+
   return new Promise<string>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${getBaseUrl()}/api/fs/upload`);
-    const csrf = options?.csrf ? resolveCoreCsrfToken() : '';
     if (csrf) xhr.setRequestHeader('x-csrf-token', csrf);
 
     // Wire AbortSignal → xhr.abort. Closing the XHR tears down the underlying

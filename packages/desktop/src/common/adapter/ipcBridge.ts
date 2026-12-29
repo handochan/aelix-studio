@@ -114,7 +114,6 @@ import {
   httpPost,
   httpPut,
   httpRequest,
-  resolveCoreCsrfToken,
   stubProvider,
   withResponseMap,
   wsEmitter,
@@ -567,10 +566,7 @@ export const conversation = {
     >(
       (p) => `/api/conversations/${p.conversation_id}/confirmations/${encodeURIComponent(p.call_id)}/confirm`,
       (p) => ({ msg_id: p.msg_id, data: p.data, always_allow: p.always_allow ?? false }),
-      (p) =>
-        isStudioManualCallId(p.call_id)
-          ? { headers: { 'x-csrf-token': resolveCoreCsrfToken() }, refreshAuth: false }
-          : {}
+      (p) => (isStudioManualCallId(p.call_id) ? { csrf: true, refreshAuth: false } : {})
     ),
     list: httpGet<IConfirmation<unknown>[], { conversation_id: string }>(
       (p) => `/api/conversations/${p.conversation_id}/confirmations`
