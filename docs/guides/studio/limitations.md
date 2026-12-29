@@ -9,9 +9,11 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   be able to run it at all. See the [install guide](install.md#4-install).
 - **There are no automatic updates.** Studio does not look for new versions. Check the
   [releases page](https://github.com/handochan/aelix-studio/releases).
-- **We tested on few systems:** macOS 15 and 26, Windows Server 2022 and Ubuntu 24.04, with test
-  accounts and a simulated model provider. Real accounts were tested only with an earlier internal build
-  on a Mac with Apple silicon: OpenRouter with an API key and OpenAI Codex with a sign-in.
+- **We tested on few systems:** macOS 15, macOS 26 on Apple silicon, Windows Server 2022 and Ubuntu 24.04, with
+  test accounts and a simulated model provider. We used the app by hand only on a Mac with Apple silicon. On
+  the other systems, automatic tests installed it, got an answer and allowed a tool. Real accounts were tested
+  only with an earlier internal build on a Mac with Apple silicon: OpenRouter with an API key and OpenAI Codex
+  with a sign-in.
 - **On Windows, the Aelix agent itself is still experimental.**
 - The web pages and previews inside the app use a browser engine (Chromium 138) that no longer gets
   security updates. Do not open pages or HTML files there that you do not trust.
@@ -76,11 +78,16 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **Scheduled tasks and chat services ask before they run a command.** Studio marks the conversation that
   waits in the list. Answer there. Without an answer the command does not run, and a task starts again at
   its next time. To let an assistant run commands without asking, open it in the settings and choose
-  **YOLO** under **Permission**. All this is about Aelix, Aion CLI and assistants on them. Other agents
-  follow their own rules.
+  **YOLO** under **Permission**. A task that keeps building in one conversation follows the permission of
+  that conversation. All this is about Aelix, Aion CLI and assistants on them. Other agents follow their own
+  rules. We tried it with scheduled tasks, but not with a real chat service.
+- **A Team asks, too.** It has its own permission. If all members are on Aelix or Aion CLI, what you choose
+  under **Permission** in the leader's message box applies to all of them. With other agents in the Team, check
+  the permission in each member's message box. For Aelix and Aion CLI, the permission in the settings of an
+  assistant does not count in a Team.
 - **A scheduled task runs only while Studio is running and the computer is awake.** If Studio was closed at
   that time, the task runs once at the next start, even if it missed several times. If the computer was
-  asleep, Studio skips that run.
+  asleep, Studio skips that run, and the list of tasks shows an error for it.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request, and the member
   goes on. If you stop the member instead, it goes on with your next message. The tool does not run any more,
   even if you allow it then.
@@ -92,6 +99,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   Studio for the first time, even if delegation is off in the terminal. What delegated agents do adds to
   your model costs. To switch delegation off for a conversation, clear `agent` under **Tools** in the
   message box and save.
+- **Aelix cannot use the built-in MCP server `aionui-browser` yet.** The lists show it, but you cannot choose
+  it for Aelix or for an assistant on Aelix.
 - An [Aelix profile](https://github.com/handochan/aelix-ai/blob/main/docs/guides/agent-profiles.md) is a
   text file with instructions and a list of tools for an agent. A profile with `agent` in its `tools:` list
   does not work in a Team or in a conversation with an MCP server. The conversation does not start.

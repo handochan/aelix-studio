@@ -17,11 +17,11 @@ need an account or an API key at a model provider, such as OpenAI, Anthropic or 
 
 ## 1. Check your computer
 
-|         | You need                                                   | We tested on        |
-| ------- | ---------------------------------------------------------- | ------------------- |
-| macOS   | macOS 13.5 or later, Apple silicon or Intel                | macOS 15 and 26     |
-| Windows | Windows 10 or later, 64-bit Intel or AMD                   | Windows Server 2022 |
-| Linux   | Ubuntu 20.04, Debian 11 or later, 64-bit Intel, AMD or Arm | Ubuntu 24.04        |
+|         | You need                                                   | We tested on                            |
+| ------- | ---------------------------------------------------------- | --------------------------------------- |
+| macOS   | macOS 13.5 or later, Apple silicon or Intel                | macOS 15, and macOS 26 on Apple silicon |
+| Windows | Windows 10 or later, 64-bit Intel or AMD                   | Windows Server 2022                     |
+| Linux   | Ubuntu 20.04, Debian 11 or later, 64-bit Intel, AMD or Arm | Ubuntu 24.04                            |
 
 The minimum versions come from the parts inside the app. We have not tried the oldest ones. There
 is no package for Windows on Arm, and no `.rpm` or AppImage for Linux.
@@ -160,7 +160,9 @@ there.
 
 By default the agent asks before every tool it uses, for example before it runs a command or changes
 a file. Read the question, then allow it once or refuse it. You can switch a conversation to
-**YOLO**, where it does not ask. Use that only in a folder you can afford to lose.
+**YOLO**, where it does not ask. Use that only in a folder you can afford to lose. Studio remembers
+the choice: your next conversation with the same assistant starts in **YOLO**, too. The start page shows the
+permission, and you can change it there.
 
 Next steps:
 
