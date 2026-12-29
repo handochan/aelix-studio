@@ -72,6 +72,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   needs a `model:` line in the profile instead.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
   member, and it goes on. The tool does not run any more, even if you allow it then.
+- **In a Team, an approval request that you see again after a reload shows the tool but not the file.** If you
+  are not sure what it is for, refuse it.
 - **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** An MCP
   server is a separate program or service that gives the agent more tools. The limit is about the ones that
   you choose for a conversation. Studio remembers your choice, so check it when you start the next one. In a
