@@ -19,8 +19,9 @@ const getConversationInvokeMock = vi.fn();
 const removeConversationInvokeMock = vi.fn();
 const updateConversationInvokeMock = vi.fn();
 const navigateMock = vi.fn();
-const { useCronJobConversationsMock } = vi.hoisted(() => ({
+const { useCronJobConversationsMock, waiting } = vi.hoisted(() => ({
   useCronJobConversationsMock: vi.fn(),
+  waiting: new Set<string>(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -92,6 +93,10 @@ vi.mock('@renderer/pages/conversation/hooks/useConversationAssistants', () => ({
   useConversationAssistants: () => ({
     presetAssistants: assistants(),
   }),
+}));
+
+vi.mock('@renderer/hooks/context/ConversationHistoryContext', () => ({
+  useConversationHistoryContext: () => ({ isConversationWaitingConfirmation: (id: string) => waiting.has(id) }),
 }));
 
 vi.mock('@renderer/pages/cron/useCronJobs', () => ({
@@ -342,6 +347,23 @@ describe('TaskDetailPage', () => {
     fireEvent.click(await screen.findByText('Standalone run'));
 
     expect(navigateMock).toHaveBeenCalledWith('/conversation/conv-standalone');
+  });
+
+  it('marks the run that waits for an answer', async () => {
+    const runs = ['Waiting run', 'Finished run'].map((name) => conversation({ id: name, name }));
+    useCronJobConversationsMock.mockReturnValue({ conversations: runs });
+    waiting.add('Waiting run');
+    render(
+      <MemoryRouter initialEntries={['/scheduled/job-1']}>
+        <Routes>
+          <Route path='/scheduled/:job_id' element={<TaskDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const row = (await screen.findByText('Waiting run')).parentElement;
+    const mark = screen.getByRole('img', { name: 'acp.subagents.approval.waiting' });
+    expect(row).toContainElement(mark);
+    waiting.clear();
   });
 
   it('batch deletes execution history conversations without deleting the scheduled task', async () => {

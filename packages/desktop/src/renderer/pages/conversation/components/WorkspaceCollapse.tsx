@@ -19,6 +19,8 @@ interface WorkspaceCollapseProps {
   children: React.ReactNode;
   /** 额外的类名 */
   className?: string;
+  /** Takes the place of the folder icon while the folder is closed, for something inside that needs attention */
+  closedMark?: React.ReactNode;
   /** 侧栏是否折叠 - 折叠时隐藏组标题并移除缩进 */
   siderCollapsed?: boolean;
   /** 标题尾部插槽 - 例如 hover 显示的菜单按钮，点击不会触发 onToggle */
@@ -38,6 +40,7 @@ const WorkspaceCollapse: React.FC<WorkspaceCollapseProps> = ({
   header,
   children,
   className,
+  closedMark,
   siderCollapsed = false,
   trailing,
   stickyHeader = false,
@@ -65,7 +68,7 @@ const WorkspaceCollapse: React.FC<WorkspaceCollapseProps> = ({
               {expanded ? (
                 <FolderOpen theme='outline' size={16} fill='currentColor' className='line-height-0' />
               ) : (
-                <FolderClose theme='outline' size={16} fill='currentColor' className='line-height-0' />
+                closedMark || <FolderClose theme='outline' size={16} fill='currentColor' className='line-height-0' />
               )}
             </span>
 
