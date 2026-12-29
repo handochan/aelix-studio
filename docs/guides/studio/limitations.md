@@ -45,8 +45,8 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **If you stop an answer before it is finished, the agent forgets your message, unless it has already used
   a tool.** Studio puts the message back into the message box if the box is empty. Send it again if you
   still need it. Studio does not do this in a Team, or if you quit the app or reload the window during
-  the answer. If you quit the app during the first seconds of an answer, your message can also be gone from the
-  conversation after the next start.
+  the answer. If you quit the app before an answer is finished, your message can also be gone from the
+  conversation after the next start. It stays in a Team, or if the agent has already used a tool.
 - An HTML file that you open from the file list shows its own styles, pictures and scripts. Links to other
   pages, video, sound, and files that a script loads while it runs do not work there. Links, video and
   sound work if you open the page in your browser: **Show in folder** in the file menu leads you to it.
