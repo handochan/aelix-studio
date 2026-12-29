@@ -81,8 +81,9 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
 - **A scheduled task runs only while Studio is running and the computer is awake.** If Studio was closed at
   that time, the task runs once at the next start, even if it missed several times. If the computer was
   asleep, Studio skips that run.
-- **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
-  member, and it goes on. The tool does not run any more, even if you allow it then.
+- **In a Team, a member whose request ran out seems to go on waiting.** Answer the request, and the member
+  goes on. If you stop the member instead, it goes on with your next message. The tool does not run any more,
+  even if you allow it then.
 - **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** An MCP
   server is a separate program or service that gives the agent more tools. The limit is about the ones that
   you choose for a conversation. Studio remembers your choice, so check it when you start the next one. In a
