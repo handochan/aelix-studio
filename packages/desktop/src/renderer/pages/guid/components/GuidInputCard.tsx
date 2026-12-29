@@ -76,7 +76,7 @@ const GuidInputCard: React.FC<GuidInputCardProps> = ({
 }) => {
   const layout = useLayoutContext();
   const isMobile = layout?.isMobile ?? false;
-  const { compositionHandlers, isComposing } = useCompositionInput();
+  const { compositionHandlers, isImeKey } = useCompositionInput();
   const inputRef = useRef<RefTextAreaType | null>(null);
   const textareaAutoSize = isMobile ? { minRows: 2, maxRows: 8 } : { minRows: 2, maxRows: 20 };
 
@@ -87,7 +87,7 @@ const GuidInputCard: React.FC<GuidInputCardProps> = ({
   }, [focusRequestKey, input, isMobile]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (isComposing.current) return;
+    if (isImeKey(e)) return;
     onKeyDown(e);
   };
 

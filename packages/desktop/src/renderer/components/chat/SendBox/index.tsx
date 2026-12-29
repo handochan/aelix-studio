@@ -55,6 +55,7 @@ import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMe
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { useCompositionInput } from '@renderer/hooks/chat/useCompositionInput';
+import { useMentionAccept } from './useMentionAccept';
 import { useConversationExport } from '@renderer/hooks/file/useConversationExport';
 import { useDragUpload } from '@renderer/hooks/file/useDragUpload';
 import { useLatestRef } from '@renderer/hooks/ui/useLatestRef';
@@ -871,6 +872,8 @@ const SendBox: React.FC<{
       conversationExport.closeExportFlow();
     }
     setInput(value);
+    // An Enter can come before the next frame, and has to find the menu of this text.
+    syncCaretPosition();
     requestAnimationFrame(() => {
       syncCaretPosition();
       syncHighlightScroll();
@@ -1486,15 +1489,48 @@ const SendBox: React.FC<{
     [applyHistoryInput, exitHistoryNavigation, historyNavigationIndex, inputHistory, latestInputRef]
   );
 
+  const handlePrimaryAction = () => {
+    sendMessageHandler();
+  };
+  const acceptAtSession = useMentionAccept({
+    isOpen: isAtSessionMenuOpen,
+    input,
+    query: activeAtSessionQuery?.query,
+    list: {
+      query: sessionMentionSearch.itemsQuery,
+      items: sessionMentionSearch.items,
+      activeIndex: atSessionMenuActiveIndex,
+      isComplete: true,
+    },
+    keyOf: (item) => item.id,
+    onAccept: insertSelectedAtSession,
+    onNothingFound: handlePrimaryAction,
+  });
+  const acceptAtFile = useMentionAccept({
+    isOpen: isAtFileMenuOpen,
+    input,
+    query: activeAtFileQuery?.query,
+    list: {
+      query: projectMention.active ? projectMention.itemsQuery : deferredAtFileQuery,
+      items: visibleAtFileMenuItems,
+      activeIndex: atFileMenuActiveIndex,
+      isComplete: projectMention.active ? !projectMention.loading : !workspaceMentionLoading,
+    },
+    keyOf: getSelectedItemKey,
+    onAccept: insertSelectedAtFile,
+    onNothingFound: handlePrimaryAction,
+    onWait: projectMention.takeBack,
+  });
+
   const handleAtSessionMenuKeyDown = useCallback(
     (event: React.KeyboardEvent): boolean => {
       if (!isAtSessionMenuOpen || !activeAtSessionTokenKey) {
         return false;
       }
-      // Key→action contract lives in the pure `resolveAtSessionMenuKey`.
+      // Key→action contract lives in the pure `resolveAtSessionMenuKey`. Accepting is up to `acceptAtSession`.
       const items = sessionMentionSearch.items;
       const action = resolveAtSessionMenuKey(event.key, items.length > 0);
-      if (!action) {
+      if (!action || action === 'accept') {
         return false;
       }
       event.preventDefault();
@@ -1506,24 +1542,10 @@ const SendBox: React.FC<{
         setAtSessionMenuActiveIndex((previous) => (previous + 1) % items.length);
         return true;
       }
-      if (action === 'up') {
-        setAtSessionMenuActiveIndex((previous) => (previous - 1 + items.length) % items.length);
-        return true;
-      }
-      const selectedItem = items[atSessionMenuActiveIndex];
-      if (!selectedItem) {
-        return false;
-      }
-      insertSelectedAtSession(selectedItem);
+      setAtSessionMenuActiveIndex((previous) => (previous - 1 + items.length) % items.length);
       return true;
     },
-    [
-      activeAtSessionTokenKey,
-      atSessionMenuActiveIndex,
-      insertSelectedAtSession,
-      isAtSessionMenuOpen,
-      sessionMentionSearch.items,
-    ]
+    [activeAtSessionTokenKey, isAtSessionMenuOpen, sessionMentionSearch.items]
   );
 
   const handleAtFileMenuKeyDown = useCallback(
@@ -1533,10 +1555,10 @@ const SendBox: React.FC<{
       }
 
       // Key→action contract lives in the pure `resolveAtFileMenuKey` (unit-tested).
-      // Enter and Tab both accept; Tab is only hijacked while the dropdown is open
-      // (guarded above), so with the menu closed Tab keeps normal focus behavior.
+      // Enter and Tab both accept, which is up to `acceptAtFile`. Tab is only hijacked while the
+      // dropdown is open, so with the menu closed Tab keeps normal focus behavior.
       const action = resolveAtFileMenuKey(event.key, visibleAtFileMenuItems.length > 0);
-      if (!action) {
+      if (!action || action === 'accept') {
         return false;
       }
 
@@ -1550,22 +1572,17 @@ const SendBox: React.FC<{
         setAtFileMenuActiveIndex((previous) => (previous + 1) % visibleAtFileMenuItems.length);
         return true;
       }
-      if (action === 'up') {
-        event.preventDefault();
-        setAtFileMenuActiveIndex((previous) => (previous === 0 ? visibleAtFileMenuItems.length - 1 : previous - 1));
-        return true;
-      }
-      // action === 'accept'
-      const selectedItem = visibleAtFileMenuItems[atFileMenuActiveIndex];
-      if (!selectedItem) {
-        return false;
-      }
       event.preventDefault();
-      insertSelectedAtFile(selectedItem);
+      setAtFileMenuActiveIndex((previous) => (previous === 0 ? visibleAtFileMenuItems.length - 1 : previous - 1));
       return true;
     },
-    [activeAtFileTokenKey, atFileMenuActiveIndex, insertSelectedAtFile, isAtFileMenuOpen, visibleAtFileMenuItems]
+    [activeAtFileTokenKey, isAtFileMenuOpen, visibleAtFileMenuItems]
   );
+  const handleMentionAcceptKeyDown = (event: React.KeyboardEvent): boolean => {
+    if (event.key !== 'Enter' && event.key !== 'Tab') return false;
+    if (isAtSessionMenuOpen) return acceptAtSession(event);
+    return isAtFileMenuOpen && acceptAtFile(event);
+  };
 
   const sendMessageHandler = () => {
     if (isUploading || (deferDraftClear && isLoading)) return;
@@ -1708,10 +1725,6 @@ const SendBox: React.FC<{
   const sendActionTooltip =
     sendDisabled && sendDisabledTooltip ? sendDisabledTooltip : `${sendNowLabel} · ${enterShortcutLabel}`;
   const draftActionBaseTooltip = addToDraftTooltip ?? addToDraftLabel;
-
-  const handlePrimaryAction = () => {
-    sendMessageHandler();
-  };
 
   const handleAddToDraftClick = () => {
     if (disabled || addToDraftDisabled || isUploading || !hasDraftToSend || !onAddToDraft) return;
@@ -2235,6 +2248,7 @@ const SendBox: React.FC<{
               onKeyDown={createKeyDownHandler(handlePrimaryAction, (event) => {
                 return (
                   handleAddToDraftShortcut(event) ||
+                  handleMentionAcceptKeyDown(event) ||
                   handleAtSessionMenuKeyDown(event) ||
                   handleAtFileMenuKeyDown(event) ||
                   handleOverlayKeyDown(event) ||
