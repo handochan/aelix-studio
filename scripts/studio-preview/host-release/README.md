@@ -4,7 +4,7 @@ Managed runtime entrypoints force `PYTHONDONTWRITEBYTECODE=1` to protect the ins
 Agent shell tools and the user-project `python`/`pytest` commands they launch inherit this setting too: implicit `.pyc` caches are not written, so cold imports may be slower.
 This performance tradeoff is intentional; the Windows module-path bootstrap remains scoped separately to the owned native interpreter.
 
-`default.json` pins `host-v0.2.2-aelix.15`, its source commit/tree, five archive
+`default.json` pins `host-v0.2.2-aelix.16`, its source commit/tree, five archive
 SHA-256 values and release provenance. `provenance.json` is the byte-preserved
 published release asset. The release also publishes `aelix-studio-host-checksums.txt`;
 its archive digests are pinned in `default.json`. The source archive/build/patch flow is retired.
@@ -217,7 +217,7 @@ remain unchanged. Only the executable and release-archive identity have changed.
 With dependencies installed and an authenticated `gh`, run:
 
 ```sh
-node scripts/studio-preview/host-release/pin.cjs host-v0.2.2-aelix.15
+node scripts/studio-preview/host-release/pin.cjs host-v0.2.2-aelix.16
 ```
 
 The generator requires an exact published immutable stable release, verifies asset
@@ -229,17 +229,21 @@ outputs before replacing files. Normal runtime preparation still verifies archiv
 binary and receipt bytes. A pin change requires fresh resource/runtime preparation,
 installer builds, and all acceptance tests; old `.local` outputs must not be reused.
 
-The current pin is `host-v0.2.2-aelix.15`. It adds:
+The current pin is `host-v0.2.2-aelix.16`. It adds:
 
-- questions, notifications and notice turns of delegated agents (host #73);
-- the Aelix profile of an assistant (host #92);
-- rules and skills that stay out of the user's messages (Studio #182);
-- forks at an earlier reply, terminal sessions and paged history (Studio #6);
-- approval cards for extension changes (ACP #80);
-- the reason for a refused send (host #84), and the sign-in rules of Studio #26.
+- a Stop in a Team that ends the work for good, and only the turn that the person saw (host #105);
+- no second run of a Team message that its agent already has, after a failed or interrupted turn (host #106, #107);
+- the remembered permission mode only for conversations that a person starts; scheduled tasks, channels and new
+  Teams ask (host #107);
+- new Teams right after a failure of the model provider (host #107);
+- the Team tools for the first Team on a new Host (host #112);
+- file names that are never read as patterns (host #111);
+- its own libgit2 on every target, so that the Host for Intel Macs needs no Homebrew library (host #110);
+- libgit2 1.9.8 (host #109).
 
-Migration 050 ends the way back: `host-v0.2.2-aelix.14` and earlier refuse a data folder that this
-release has opened. The native v0.1.1 wheels and ACP `8184db57` are pinned in `baseline.json`.
+It has no new migration, so `host-v0.2.2-aelix.15` can open the data folder again. Migration 050 of aelix.15 ended
+the way back before that: `host-v0.2.2-aelix.14` and earlier refuse a data folder that aelix.15 or later has
+opened. The native v0.1.1 wheels and ACP `8184db57` are pinned in `baseline.json`.
 Every pin change is qualified with fresh owned outputs; previous runtime/payload/resources are
 archived.
 The Linux acceptance gate is zero external attempts and zero unparsed records
