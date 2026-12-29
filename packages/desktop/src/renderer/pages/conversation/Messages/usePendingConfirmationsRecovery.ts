@@ -19,6 +19,7 @@ import {
 } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
 import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
 import { useEffect, useState } from 'react';
+import { isQuestionRow } from './acp/SubagentProgress/ChildControls/QuestionRows';
 import { useUpdateMessageList } from './hooks';
 
 export const pendingConfirmationMsgId = (confirmationId: string) => `confirmation:${confirmationId}`;
@@ -62,8 +63,10 @@ export function buildPendingConfirmationMessage(
 const callIdOf = (message: TMessage): string | undefined => {
   if (message.type === 'permission') return message.content?.call_id;
   if (message.type === 'ask') return message.content?.request_id;
+  // The scoped questions of Aelix have rows of their own, which stay when they are answered.
+  if (message.type !== 'acp_permission' || isQuestionRow(message)) return undefined;
   // The live card of Claude, Codex and other ACP agents. After a reload the Host's list gives it as a `permission`.
-  return message.type === 'acp_permission' ? message.content?.tool_call?.tool_call_id : undefined;
+  return message.content?.tool_call?.tool_call_id;
 };
 
 export function hasPermissionMessageForCallId(list: TMessage[], callId: string): boolean {

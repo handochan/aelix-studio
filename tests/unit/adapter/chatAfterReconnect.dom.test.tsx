@@ -237,6 +237,31 @@ describe('a chat after a gap in the connection', () => {
     expect(result.current.list.map(({ id }) => id)).toEqual(['open']);
   });
 
+  it('keeps the questions of Aelix where they are, answered or not', async () => {
+    const { result } = renderHook(useCards, { wrapper });
+    await settle();
+    for (const id of ['question:answered', 'question:open']) {
+      act(() =>
+        result.current.merge({
+          id,
+          msg_id: id,
+          type: 'acp_permission',
+          position: 'left',
+          conversation_id: 'chat',
+          content: { tool_call: { tool_call_id: 'call-' + id }, options: [] } as never,
+        })
+      );
+    }
+    await settle();
+    // The Host lists a scoped question with the binding of its session.
+    bridge.replies.set('conversation.confirmation.list', () => [
+      { ...card('call-question:open'), bindingId: 'binding' },
+    ]);
+    await reconnect();
+    await settle();
+    expect(result.current.list.map(({ id }) => id)).toEqual(['question:answered', 'question:open']);
+  });
+
   it('shows a whole long turn that ended in the gap, also when its last page knows nothing of the list', async () => {
     const tool = (index: number) => ({
       id: 'tool-' + index,
