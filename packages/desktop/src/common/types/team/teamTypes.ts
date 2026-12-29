@@ -137,9 +137,13 @@ export type ICancelTeamChildTurnParams = ICancelTeamRunParams & {
 
 export type IPauseTeamSlotParams = ICancelTeamChildTurnParams;
 
-export type IStopTeamAgentParams = Pick<IPauseTeamSlotParams, 'team_id' | 'slot_id' | 'reason'>;
+export type IStopTeamAgentParams = Pick<IPauseTeamSlotParams, 'team_id' | 'slot_id' | 'reason'> & {
+  /** The turn that is meant. Without it, the Stop means whatever the agent works on. */
+  turn_id?: string;
+};
 
-export type ITeamStopAgentResponse = { outcome: 'stopped' | 'nothing_to_stop' };
+/** `turn_ended`: the turn that was meant is over. The agent and its next work stay as they are. */
+export type ITeamStopAgentResponse = { outcome: 'stopped' | 'nothing_to_stop' | 'turn_ended' };
 
 export type ITeamRunEvent = {
   team_id: string;
