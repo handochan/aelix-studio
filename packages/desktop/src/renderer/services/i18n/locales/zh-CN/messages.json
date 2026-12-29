@@ -105,6 +105,7 @@
   "askOther": "其它",
   "askOtherPlaceholder": "输入你的回答",
   "requestDetails": "请求内容：",
+  "requestDetailsUnknown": "此处无法显示该请求的详细信息（例如命令或文件）。请仅在清楚其作用时才允许。",
   "delivery": {
     "pending": "未读"
   },

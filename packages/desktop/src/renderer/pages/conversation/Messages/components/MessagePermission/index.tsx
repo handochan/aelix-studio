@@ -14,8 +14,11 @@ import {
   classifyLegacyPermission,
   studioManualIntent,
   normalizePermissionOperationKind,
+  requestDetail,
   type PermissionPanelOption,
 } from './permissionOptions';
+import { pendingConfirmationMsgId } from '../../usePendingConfirmationsRecovery';
+import { useRequestedInput } from './useRequestedInput';
 
 type MessagePermissionProps = {
   message: IMessagePermission;
@@ -49,6 +52,11 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
     purpose === 'project'
       ? [t('conversation.aelixControls.manualApproval.project.description'), description].filter(Boolean).join('\n')
       : description;
+
+  // The Host's list names only the tool of an ACP request. The live card says what it wants to do, so this one does, too.
+  const isRebuilt = !manual && !action && message.msg_id === pendingConfirmationMsgId(content.id);
+  const { input, isReady } = useRequestedInput(message, isRebuilt);
+  const requested = requestDetail(input);
 
   const panelOptions = useMemo<PermissionPanelOption[]>(
     () =>
@@ -97,8 +105,11 @@ const MessagePermission: React.FC<MessagePermissionProps> = React.memo(({ messag
       testIdPrefix='message-permission'
       title={displayTitle}
       description={displayDescription && displayDescription !== displayTitle ? displayDescription : undefined}
-      operationKind={manual ? undefined : normalizePermissionOperationKind(action)}
-      detail={manual ? undefined : command_type}
+      operationKind={manual ? undefined : normalizePermissionOperationKind(isRebuilt ? command_type : action)}
+      detail={isRebuilt ? requested.detail : manual ? undefined : command_type}
+      detailLabelKey={requested.detailLabelKey}
+      caution={input === null ? t('messages.requestDetailsUnknown') : undefined}
+      isPreparing={message.isOutdated || !isReady}
       options={panelOptions}
       onConfirm={handleConfirm}
     />
@@ -112,6 +123,7 @@ export {
   getPermissionOptionsIdentity,
   getSafePermissionOptionId,
   normalizePermissionOperationKind,
+  requestDetail,
 } from './permissionOptions';
 export type { PermissionIntent, PermissionOperationKind, PermissionPanelOption } from './permissionOptions';
 export default MessagePermission;

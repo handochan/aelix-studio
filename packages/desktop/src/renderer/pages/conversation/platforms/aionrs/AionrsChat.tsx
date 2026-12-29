@@ -60,7 +60,7 @@ const AionrsChat: React.FC<{
   forkCapability,
 }) => {
   useMessageLstCache(conversation_id);
-  usePendingConfirmationsRecovery(conversation_id);
+  usePendingConfirmationsRecovery(conversation_id, true);
   usePlanRecovery(conversation_id);
   const conversationValue = useMemo<ConversationContextValue>(() => {
     return {

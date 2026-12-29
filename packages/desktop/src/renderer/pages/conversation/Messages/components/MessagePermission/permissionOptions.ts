@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
+
 export function studioManualIntent(value: string) {
   if (value === 'allow-once') return 'allow-once';
   if (value === 'reject-once') return 'reject-once';
@@ -74,6 +76,16 @@ export const normalizePermissionOperationKind = (kind?: string): PermissionOpera
     default:
       return 'tool';
   }
+};
+
+/** What a tool call wants to do, in full: its command, or all of its input. An agent can also send a plain text. */
+export const requestDetail = (input: unknown): { detail?: string; detailLabelKey?: string } => {
+  if (typeof input === 'string' && input) return { detail: input, detailLabelKey: 'messages.requestDetails' };
+  if (!isRecord(input)) return {};
+  if (typeof input.command === 'string' && input.command) return { detail: input.command };
+  const rest = Object.entries(input).filter(([key]) => key !== 'description');
+  if (rest.length === 0) return {};
+  return { detail: JSON.stringify(Object.fromEntries(rest), null, 2), detailLabelKey: 'messages.requestDetails' };
 };
 
 export const getSafePermissionOptionId = (options: PermissionPanelOption[]): string | null =>

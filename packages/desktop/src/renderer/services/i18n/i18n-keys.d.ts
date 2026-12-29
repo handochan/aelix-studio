@@ -1822,6 +1822,7 @@ export type I18nKey =
   | 'messages.remoteImageConsent'
   | 'messages.remoteImageLoad'
   | 'messages.requestDetails'
+  | 'messages.requestDetailsUnknown'
   | 'messages.responseSentSuccessfully'
   | 'messages.scrollToBottom'
   | 'messages.slash.empty'
