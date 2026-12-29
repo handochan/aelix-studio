@@ -115,7 +115,7 @@
       "existingConversation": "同じ会話",
       "newConversationHint": "毎回新しい会話から始めます",
       "existingConversationHint": "同じ会話で続きを実行します",
-      "executionModeEditHint": "作成後に実行モードは変更できません。モードを切り替えるには、タスクを削除して再作成してください。",
+      "executionModeEditHint": "実行モードはタスクの編集で変更できます。Team のタスクでは変更できません。",
       "advancedSettings": "詳細設定",
       "workspace": "プロジェクト",
       "workspaceHint": "オプション：ファイル操作のプロジェクトフォルダを設定",
@@ -127,6 +127,8 @@
       "assistantChatFirst": "先にこのアシスタントと一度チャットしてください。それまでは使うモデルが決まっていないため、タスクが失敗することがあります。",
       "permissionAsks": "タスクはコマンドを実行する前に確認します。回答がなければ、そのコマンドは実行されません。権限の固定値が「{{mode}}」のアシスタントは確認しません。",
       "permissionFullAuto": "このアシスタントの権限は固定値「{{mode}}」です。タスクは確認せずにコマンドを実行します。",
+      "permissionFollowsConversation": "このタスクの会話で権限を変更すると、次回の実行から適用されます。",
+      "modeUnconfirmed": "タスク「{{name}}」は保存されましたが、実行モードを確認できませんでした。タスクを開いて確認してください。",
       "assistantLockedExistingConversation": "同じ会話で実行するタスクは元のアシスタントを維持する必要があります。別のアシスタントを使うには新しいタスクを作成してください。",
       "teamTaskExecutionModeLockedReason": "Team のスケジュールタスクは所属する Team 会話で継続実行する必要があるため、実行モードは変更できません。"
     },

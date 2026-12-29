@@ -115,7 +115,7 @@
       "existingConversation": "Aynı konuşma",
       "newConversationHint": "Her çalıştırma yeni bir başlangıç yapar",
       "existingConversationHint": "Aynı konuşmada devam eder",
-      "executionModeEditHint": "Oluşturulduktan sonra çalıştırma modu değiştirilemez. Mod değiştirmek için görevi silip yeniden oluşturun.",
+      "executionModeEditHint": "Çalıştırma modunu görevi düzenleyerek değiştirebilirsiniz. Team görevleri modunu korur.",
       "advancedSettings": "Gelişmiş Ayarlar",
       "workspace": "Proje",
       "workspaceHint": "İsteğe bağlı: Dosya işlemleri için proje klasörü ayarlayın",
@@ -127,6 +127,8 @@
       "assistantChatFirst": "Önce bu asistanla bir kez sohbet edin. O zamana kadar kendi modeli yoktur ve görev başarısız olabilir.",
       "permissionAsks": "Görev, bir komutu çalıştırmadan önce sorar. Kimse yanıt vermezse komut çalıştırılmaz. İzni \"{{mode}}\" sabit değerinde olan bir asistan sormaz.",
       "permissionFullAuto": "Bu asistanın izni \"{{mode}}\" sabit değerinde, bu yüzden görev komutları sormadan çalıştırır.",
+      "permissionFollowsConversation": "Bu görevin konuşmasında izni değiştirirseniz sonraki çalıştırmalar buna uyar.",
+      "modeUnconfirmed": "\"{{name}}\" görevi kaydedildi ancak çalıştırma modu doğrulanamadı. Kontrol etmek için görevi açın.",
       "assistantLockedExistingConversation": "Aynı konuşma görevleri özgün yürütme asistanını korumalıdır. Başka bir asistan kullanmak için yeni bir görev oluşturun.",
       "teamTaskExecutionModeLockedReason": "Team zamanlanmış görevleri ait oldukları Team konuşmasında çalışmaya devam etmelidir, bu nedenle yürütme modu değiştirilemez."
     },

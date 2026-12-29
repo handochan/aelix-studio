@@ -29,6 +29,7 @@ import { resolveAssistantAvatar } from '@renderer/utils/model/assistantAvatar';
 import { resolveAssistantName } from '@renderer/utils/model/assistantDisplay';
 import { buildAgentRuntimeModeState } from '@renderer/utils/model/agentRuntimeCatalog';
 import { resolveCronAgentConfig } from './resolveCronAgentConfig';
+import { createTask, TaskModeUnconfirmed, updateTask } from './saveTask';
 import {
   asksBeforeCommands,
   assistantRuntimeKey,
@@ -264,6 +265,8 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
   const [queueEnabled, setQueueEnabled] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [teamOwnershipStatus, setTeamOwnershipStatus] = useState<'checking' | 'team' | 'standalone'>('standalone');
+  /** The assistant of the conversation that the edited task has, or had before it changed to new conversations. */
+  const [conversationAssistantId, setConversationAssistantId] = useState<string | undefined>(undefined);
 
   // Advanced settings state
   const [model_id, setModelId] = useState<string | undefined>(undefined);
@@ -322,6 +325,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
   }, [visible, editJob, form]);
 
   useEffect(() => {
+    setConversationAssistantId(undefined);
     if (!visible || !editJob?.metadata.conversation_id) {
       setTeamOwnershipStatus('standalone');
       return;
@@ -335,6 +339,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
         if (cancelled) return;
         const nextIsTeamOwned = Boolean(resolveTeamIdFromExtra(conversation.extra));
         setTeamOwnershipStatus(nextIsTeamOwned ? 'team' : 'standalone');
+        setConversationAssistantId(conversation.assistant?.id);
         if (nextIsTeamOwned) {
           setExecutionMode('existing');
         }
@@ -515,8 +520,18 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
   const isCheckingTeamOwnership = teamOwnershipStatus === 'checking';
   const isTeamOwnedTask = teamOwnershipStatus === 'team';
   const isExecutionModeLocked = isCheckingTeamOwnership || isTeamOwnedTask;
-  const canEditAgentConfig =
-    !isExecutionModeLocked && !isOriginalExistingConversationTask && (!isEditMode || execution_mode !== 'existing');
+  // The Host would go back to the former conversation. If the task has got another assistant since then, the runs would
+  // not be with the one that is shown here, so this mode cannot be picked.
+  const hasOtherAssistantNow =
+    isEditMode &&
+    !isOriginalExistingConversationTask &&
+    Boolean(conversationAssistantId) &&
+    conversationAssistantId !== getAssistantSelectionFromJob(editJob!);
+  // A task gets its one conversation with the first run, so until then the assistant can still be chosen. A task that
+  // had one before goes back to it, and so to the assistant of that conversation.
+  const returnsToConversation =
+    isEditMode && execution_mode === 'existing' && Boolean(editJob?.metadata.conversation_id);
+  const canEditAgentConfig = !isExecutionModeLocked && !isOriginalExistingConversationTask && !returnsToConversation;
   const assistantNote = !canEditAgentConfig
     ? t('cron.page.form.assistantLockedExistingConversation')
     : chatFirst
@@ -543,6 +558,9 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
     return asks ? t('cron.page.form.permissionAsks', { mode }) : undefined;
   };
   const permissionNote = getPermissionNote();
+  // A run in one conversation keeps the permission that somebody has chosen there.
+  const conversationNote =
+    execution_mode === 'existing' ? t('cron.page.form.permissionFollowsConversation') : undefined;
 
   const handleFrequencyChange = (value: FrequencyType) => {
     setFrequency(value);
@@ -562,6 +580,18 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
     },
     [form]
   );
+
+  const handleExecutionModeChange = (value: ExecutionMode) => {
+    setExecutionMode(value);
+    // Back to the former conversation: show the assistant that is saved, because no other one can be.
+    if (value !== 'existing' || !editJob?.metadata.conversation_id) return;
+    const { agent_config } = editJob.metadata;
+    setSelectedAssistantId(agent_config?.assistant_id);
+    form.setFieldsValue({ assistant: agent_config?.assistant_id });
+    setModelId(agent_config?.model_id ?? agent_config?.model?.model);
+    setConfigOptions(agent_config?.config_options);
+    setWorkspace(agent_config?.workspace);
+  };
 
   const handleWorkspaceClear = useCallback(() => {
     setWorkspace(undefined);
@@ -626,10 +656,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
           },
         };
 
-        await ipcBridge.cron.updateJob.invoke({
-          job_id: editJob!.id,
-          updates,
-        });
+        await updateTask(editJob!.id, updates);
         Message.success(t('cron.page.updateSuccess'));
       } else {
         // Create mode
@@ -644,12 +671,18 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
           queue_enabled: queueEnabled,
           agent_config,
         };
-        await ipcBridge.cron.addJob.invoke(params);
+        await createTask(params);
         Message.success(t('cron.page.createSuccess'));
       }
 
       onClose();
     } catch (err) {
+      if (err instanceof TaskModeUnconfirmed) {
+        // Everything that was typed is in the saved task. Saving again here would make a second one.
+        Message.error({ content: t('cron.page.form.modeUnconfirmed', { name: values.name }), duration: 10000 });
+        onClose();
+        return;
+      }
       Message.error(getConversationCreateErrorMessage(err, t));
     } finally {
       setSubmitting(false);
@@ -685,10 +718,11 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
             rules={canEditAgentConfig ? [{ required: true, message: t('cron.page.form.assistantRequired') }] : []}
             // Not a second child: the form checks a field only when it is the only child.
             extra={
-              (assistantNote || permissionNote) && (
+              (assistantNote || permissionNote || conversationNote) && (
                 <div className='mt-8px flex flex-col gap-4px text-12px leading-18px text-t-secondary'>
                   {assistantNote && <p className='m-0'>{assistantNote}</p>}
                   {permissionNote && <p className='m-0'>{permissionNote}</p>}
+                  {conversationNote && <p className='m-0'>{conversationNote}</p>}
                 </div>
               )
             }
@@ -753,7 +787,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
             <Radio.Group
               value={execution_mode}
               disabled={isExecutionModeLocked}
-              onChange={(value) => setExecutionMode(value as ExecutionMode)}
+              onChange={handleExecutionModeChange}
               className='flex flex-wrap items-center gap-20px'
             >
               {executionModeOptions.map((option) => {
@@ -761,6 +795,7 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
                   <Radio
                     key={option.value}
                     value={option.value}
+                    disabled={isExecutionModeLocked || (option.value === 'existing' && hasOtherAssistantNow)}
                     className={`m-0 min-w-0 text-14px text-t-secondary ${isExecutionModeLocked ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                   >
                     <span className='ps-4px text-14px font-medium text-t-primary'>{option.label}</span>
@@ -771,9 +806,13 @@ const CreateTaskDialog: React.FC<CreateTaskDialogProps> = ({
             <div className='mt-10px rounded-12px border border-solid border-[var(--color-border-2)] bg-fill-2 px-14px py-12px'>
               <p className='m-0 text-12px leading-18px text-t-primary'>{selectedExecutionModeOption.description}</p>
             </div>
-            {isTeamOwnedTask && (
+            {(isTeamOwnedTask || hasOtherAssistantNow) && (
               <p className='mb-0 mt-8px text-12px leading-18px text-t-secondary'>
-                {t('cron.page.form.teamTaskExecutionModeLockedReason')}
+                {t(
+                  isTeamOwnedTask
+                    ? 'cron.page.form.teamTaskExecutionModeLockedReason'
+                    : 'cron.page.form.assistantLockedExistingConversation'
+                )}
               </p>
             )}
           </FormItem>

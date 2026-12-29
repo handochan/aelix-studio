@@ -103,7 +103,7 @@
       "existingConversation": "동일 대화",
       "newConversationHint": "매번 새 대화로 시작합니다",
       "existingConversationHint": "같은 대화에서 계속 실행합니다",
-      "executionModeEditHint": "생성 후에는 실행 모드를 변경할 수 없습니다. 모드를 전환하려면 작업을 삭제한 후 다시 만드세요.",
+      "executionModeEditHint": "실행 모드는 작업을 편집해서 바꿀 수 있습니다. Team 작업은 바꿀 수 없습니다.",
       "advancedSettings": "고급 설정",
       "workspace": "프로젝트",
       "workspaceHint": "선택 사항: 파일 작업을 위한 프로젝트 폴더 설정",
@@ -115,6 +115,8 @@
       "assistantChatFirst": "먼저 이 어시스턴트와 한 번 대화하세요. 그 전에는 사용할 모델이 정해지지 않아 작업이 실패할 수 있습니다.",
       "permissionAsks": "작업은 명령을 실행하기 전에 승인을 요청합니다. 답이 없으면 그 명령은 실행되지 않습니다. 권한이 \"{{mode}}\" 고정값인 어시스턴트는 묻지 않습니다.",
       "permissionFullAuto": "이 어시스턴트는 권한이 \"{{mode}}\" 고정값이라 작업이 묻지 않고 명령을 실행합니다.",
+      "permissionFollowsConversation": "이 작업의 대화에서 권한을 바꾸면 다음 실행부터 그 권한을 따릅니다.",
+      "modeUnconfirmed": "\"{{name}}\" 작업은 저장되었지만 실행 모드를 확인할 수 없습니다. 작업을 열어 확인하세요.",
       "assistantLockedExistingConversation": "동일 대화 작업은 원래 실행 어시스턴트를 유지해야 합니다. 다른 어시스턴트를 사용하려면 새 작업을 만드세요.",
       "teamTaskExecutionModeLockedReason": "Team 예약 작업은 소속 Team 대화에서 계속 실행되어야 하므로 실행 모드를 변경할 수 없습니다."
     },

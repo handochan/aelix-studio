@@ -104,7 +104,7 @@
       "existingConversation": "Ongoing conversation",
       "newConversationHint": "Start fresh on every run",
       "existingConversationHint": "Keep building in one conversation",
-      "executionModeEditHint": "Execution mode cannot be changed after creation. Delete and recreate the task to switch modes.",
+      "executionModeEditHint": "You can change the execution mode by editing the task. Team tasks keep their mode.",
       "advancedSettings": "Advanced Settings",
       "workspace": "Project",
       "workspaceHint": "Optional: set a project folder for file operations",
@@ -116,6 +116,8 @@
       "assistantChatFirst": "Chat with this assistant once first. Until then it has no model of its own, and the task can fail.",
       "permissionAsks": "The task asks before it runs a command. If nobody answers, the command does not run. An assistant whose permission has the fixed value \"{{mode}}\" does not ask.",
       "permissionFullAuto": "The permission of this assistant has the fixed value \"{{mode}}\", so the task runs commands without asking.",
+      "permissionFollowsConversation": "If you change the permission in the conversation of this task, the next runs follow it.",
+      "modeUnconfirmed": "The task \"{{name}}\" was saved, but its execution mode could not be confirmed. Open the task to check it.",
       "assistantLockedExistingConversation": "Ongoing conversation tasks must keep their original assistant. Create a new task to use another assistant.",
       "teamTaskExecutionModeLockedReason": "Team scheduled tasks must keep running in the owning team conversation, so the execution mode cannot be changed."
     },

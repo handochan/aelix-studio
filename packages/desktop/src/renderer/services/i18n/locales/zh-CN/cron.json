@@ -105,7 +105,7 @@
       "existingConversation": "持续会话",
       "newConversationHint": "每次都从新会话开始",
       "existingConversationHint": "在同一会话中持续执行",
-      "executionModeEditHint": "创建后无法更改执行模式，如需切换请删除任务后重新创建。",
+      "executionModeEditHint": "可以通过编辑任务更改执行模式。Team 任务的执行模式不可更改。",
       "advancedSettings": "高级设置",
       "workspace": "项目",
       "workspaceHint": "可选：设置文件操作的项目文件夹",
@@ -117,6 +117,8 @@
       "assistantChatFirst": "请先与此助手对话一次。在此之前它还没有自己的模型，任务可能会失败。",
       "permissionAsks": "任务在执行命令前会先询问。如果没有人回应，该命令不会执行。权限固定值为“{{mode}}”的助手不会询问。",
       "permissionFullAuto": "此助手的权限固定值为“{{mode}}”，任务会直接执行命令，不再询问。",
+      "permissionFollowsConversation": "如果在此任务的会话中更改权限，后续执行将沿用该权限。",
+      "modeUnconfirmed": "任务“{{name}}”已保存，但无法确认其执行模式。请打开任务进行检查。",
       "assistantLockedExistingConversation": "持续会话任务必须保留原执行助手。如需更换助手，请新建任务。",
       "teamTaskExecutionModeLockedReason": "Team 定时任务必须在所属 Team 会话中持续执行，因此不能修改执行模式。"
     },

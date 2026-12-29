@@ -102,7 +102,7 @@
       "existingConversation": "Conversación continua",
       "newConversationHint": "Comenzar de cero en cada ejecución",
       "existingConversationHint": "Continuar acumulando en una conversación",
-      "executionModeEditHint": "El modo de ejecución no se puede cambiar después de la creación. Elimina y vuelve a crear la tarea para cambiar de modo.",
+      "executionModeEditHint": "Puedes cambiar el modo de ejecución al editar la tarea. Las tareas de Team mantienen su modo.",
       "advancedSettings": "Configuración avanzada",
       "workspace": "Proyecto",
       "workspaceHint": "Opcional: establece una carpeta de proyecto para operaciones de archivo",
@@ -117,6 +117,8 @@
       "assistantChatFirst": "Chatea primero una vez con este asistente. Hasta entonces no tiene un modelo propio y la tarea puede fallar.",
       "permissionAsks": "La tarea pide confirmación antes de ejecutar un comando. Si nadie responde, el comando no se ejecuta. Un asistente cuyo permiso tiene el valor fijo «{{mode}}» no pregunta.",
       "permissionFullAuto": "El permiso de este asistente tiene el valor fijo «{{mode}}», así que la tarea ejecuta comandos sin preguntar.",
+      "permissionFollowsConversation": "Si cambias el permiso en la conversación de esta tarea, se aplica a partir de la siguiente ejecución.",
+      "modeUnconfirmed": "La tarea «{{name}}» se guardó, pero no se pudo confirmar su modo de ejecución. Abre la tarea para comprobarlo.",
       "assistantLockedExistingConversation": "Ongoing conversation tasks must keep their original assistant. Create a new task to use another assistant.",
       "teamTaskExecutionModeLockedReason": "Team scheduled tasks must keep running in the owning team conversation, so the execution mode cannot be changed."
     },
