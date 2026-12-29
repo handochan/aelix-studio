@@ -6,7 +6,7 @@
 
 import type { IChannelPairingRequest, IChannelPluginStatus, IChannelUser } from '@/common/types/channel/channel';
 import { assistants, channel } from '@/common/adapter/ipcBridge';
-import { isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
+import { asksBeforeCommands, isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
 import { parseError, resolveLocaleKey } from '@/common/utils';
 import { resolveAssistantName } from '@/renderer/utils/model/assistantDisplay';
 import { formatDateTime } from '@/renderer/services/i18n/format';
@@ -405,6 +405,9 @@ const TelegramConfigForm: React.FC<TelegramConfigFormProps> = ({
           description={
             <div className='flex flex-col gap-4px'>
               <span>{t('settings.assistant.agentDescTelegram', 'Used for Telegram conversations')}</span>
+              {asksBeforeCommands(selectedAssistant) && (
+                <span>{t('settings.assistant.channelPermission', { mode: t('agentMode.yolo') })}</span>
+              )}
               {hasBrokenSavedAssistant && (
                 <span className='text-orange-6'>
                   {t(

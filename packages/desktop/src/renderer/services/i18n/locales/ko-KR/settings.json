@@ -1384,6 +1384,7 @@
     "revokeFailed": "Failed to revoke user",
     "copyCode": "페어링 코드 복사",
     "agentDescTelegram": "Telegram 대화에 사용",
+    "channelPermission": "어시스턴트의 권한이 \"{{mode}}\" 고정값이면 이 대화는 묻지 않고 명령을 실행합니다. 그렇지 않으면 명령을 실행하기 전에 Aelix Studio에서 승인을 요청합니다. 답이 없으면 그 명령은 실행되지 않습니다.",
     "autoFollowCliModel": "CLI 실행 시 모델을 자동으로 따름",
     "agentSwitched": "어시스턴트 전환 성공",
     "modelSwitched": "모델 전환 성공",

@@ -1384,6 +1384,7 @@
     "revokeFailed": "Failed to revoke user",
     "copyCode": "Copy pairing code",
     "agentDescTelegram": "Telegram sohbetleri icin kullanilir",
+    "channelPermission": "Asistanın izni \"{{mode}}\" sabit değerindeyse bu sohbetler komutları sormadan çalıştırır. Aksi hâlde bir komutu çalıştırmadan önce Aelix Studio'da sorar. Kimse yanıt vermezse komut çalıştırılmaz.",
     "autoFollowCliModel": "CLI calisirken modeli otomatik olarak takip et",
     "agentSwitched": "Asistan basariyla degistirildi",
     "modelSwitched": "Model basariyla degistirildi",

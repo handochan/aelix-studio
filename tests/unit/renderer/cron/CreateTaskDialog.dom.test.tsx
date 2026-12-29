@@ -13,10 +13,11 @@ import type { ICronJob } from '@/common/adapter/ipcBridge';
 import type { TChatConversation } from '@/common/config/storage';
 
 let currentAssistants: Assistant[] = [];
+let currentAgents: object[] = [];
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { mode?: string }) => (options?.mode ? `${key} (${options.mode})` : key),
     i18n: { language: 'zh-CN' },
   }),
 }));
@@ -65,6 +66,10 @@ vi.mock('@renderer/pages/conversation/hooks/useConversationAssistants', () => ({
   useConversationAssistants: () => ({
     presetAssistants: currentAssistants,
   }),
+}));
+
+vi.mock('@/renderer/hooks/agent/useManagedAgents', () => ({
+  useManagedAgentRuntimeCatalog: () => currentAgents,
 }));
 
 vi.mock('@renderer/hooks/agent/useModelProviderList', () => ({
@@ -238,6 +243,80 @@ describe('CreateTaskDialog', () => {
       ['continues its own chat', onAelix, detail(), ongoingConversationJob()],
     ])('says nothing when the assistant %s', async (_case, assistant, details, task) => {
       await open(assistant, details, task);
+      expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('with the permission of the assistant', () => {
+    const NOTE = /cron\.page\.form\.permission/;
+    const ASKS = 'cron.page.form.permissionAsks (agentMode.yolo)';
+    const FULL_AUTO = 'cron.page.form.permissionFullAuto (agentMode.yolo)';
+    const auto = { mode: 'auto' };
+    const fixed = (value: string) => ({ mode: 'fixed', value });
+    const details = (permission: object, last_permission_value?: string) => ({
+      defaults: { model: auto, permission, thought_level: auto, skills: auto, mcps: auto },
+      preferences: { last_permission_value },
+      capabilities: {},
+    });
+    const onAelix = { agent_id: 'builtin-aelix' };
+    const onAionCli = { agent_id: 'aion-cli', agent: { type: 'aionrs', source: 'internal' } } as Partial<Assistant>;
+    const onAnother = { agent_id: 'another-agent' };
+    let count = 0;
+
+    const open = async (agent: Partial<Assistant>, assistantDetails: unknown, task = job()) => {
+      const id = `with-permission-${++count}`;
+      currentAssistants = [{ ...assistants()[0], ...agent, id }];
+      // This agent has its own name for full auto. For the two of Studio the name is `yolo`.
+      currentAgents = [{ id: 'another-agent', yolo_id: 'bypassPermissions' }];
+      vi.mocked(ipcBridge.assistants.get.invoke).mockImplementation(async () => {
+        if (!assistantDetails) throw new Error('unreachable');
+        return assistantDetails as never;
+      });
+      task.metadata.agent_config!.assistant_id = id;
+      render(<CreateTaskDialog visible onClose={() => {}} editJob={task} />);
+      await screen.findByDisplayValue('original prompt');
+      await act(async () => {});
+    };
+
+    it.each<[string, Partial<Assistant>, unknown, string]>([
+      ['asks when nothing is fixed', onAelix, details(auto), ASKS],
+      ['asks although the last chat did not', onAelix, details(auto, 'yolo'), ASKS],
+      ['asks when the asking mode is fixed', onAelix, details(fixed('default')), ASKS],
+      [
+        'asks with an Aelix profile',
+        { aelix_profile: { name: 'p', scope: 'user', revision: 'r' } },
+        details(auto),
+        ASKS,
+      ],
+      ['asks with Aion CLI', onAionCli, details(auto), ASKS],
+      ['does not ask when full auto is fixed', onAelix, details(fixed('yolo')), FULL_AUTO],
+      [
+        'does not ask when another agent has its own full auto fixed',
+        onAnother,
+        details(fixed('bypassPermissions')),
+        FULL_AUTO.replace('yolo', 'bypassPermissions'),
+      ],
+      [
+        'does not ask when an old name of full auto is fixed',
+        onAnother,
+        details(fixed('full-access')),
+        FULL_AUTO.replace('yolo', 'bypassPermissions'),
+      ],
+    ])('says that a run %s', async (_case, agent, assistantDetails, note) => {
+      await open(agent, assistantDetails);
+      expect(await screen.findByText(note)).toBeInTheDocument();
+      expect(screen.getAllByText(NOTE)).toHaveLength(1);
+    });
+
+    it.each<[string, Partial<Assistant>, unknown, ICronJob?]>([
+      ['another mode is fixed', onAelix, details(fixed('plan'))],
+      ['the agent follows its own rules', onAnother, details(auto)],
+      ['the agent follows its own rules in its first mode', onAnother, details(fixed('default'))],
+      ['the assistant cannot be read', onAelix, null],
+      ['the task continues its own chat', onAelix, details(auto), ongoingConversationJob()],
+    ])('says nothing when %s', async (_case, agent, assistantDetails, task) => {
+      await open(agent, assistantDetails, task);
+      expect(ipcBridge.assistants.get.invoke).toHaveBeenCalled();
       expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
     });
   });

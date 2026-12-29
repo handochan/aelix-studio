@@ -1384,6 +1384,7 @@
     "revokeFailed": "Failed to revoke user",
     "copyCode": "ペアリングコードをコピー",
     "agentDescTelegram": "Telegram の会話に使用",
+    "channelPermission": "アシスタントの権限が固定値「{{mode}}」の場合、これらの会話は確認せずにコマンドを実行します。それ以外の場合は、コマンドを実行する前に Aelix Studio で確認します。回答がなければ、そのコマンドは実行されません。",
     "autoFollowCliModel": "CLI実行時のモデルに自動的に従う",
     "agentSwitched": "アシスタントの切り替えに成功しました",
     "modelSwitched": "モデルの切り替えに成功しました",

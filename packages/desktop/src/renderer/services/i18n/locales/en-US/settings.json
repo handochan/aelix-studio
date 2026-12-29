@@ -1396,6 +1396,7 @@
     "revokeFailed": "Failed to revoke user",
     "copyCode": "Copy pairing code",
     "agentDescTelegram": "Used for Telegram conversations",
+    "channelPermission": "If the permission of the assistant has the fixed value \"{{mode}}\", these conversations run commands without asking. Otherwise they ask in Aelix Studio before they run a command. If nobody answers, the command does not run.",
     "autoFollowCliModel": "Automatically follow the model when CLI is running",
     "agentSwitched": "Assistant switched successfully",
     "modelSwitched": "Model switched successfully",

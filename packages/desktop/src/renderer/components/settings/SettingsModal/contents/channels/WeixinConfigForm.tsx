@@ -6,7 +6,7 @@
 
 import type { IChannelPairingRequest, IChannelPluginStatus, IChannelUser } from '@/common/types/channel/channel';
 import { assistants, channel } from '@/common/adapter/ipcBridge';
-import { isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
+import { asksBeforeCommands, isAionrsAssistant, type Assistant } from '@/common/types/agent/assistantTypes';
 import { parseError, resolveLocaleKey } from '@/common/utils';
 import { getBaseUrl } from '@/common/adapter/httpBridge';
 import { resolveAssistantName } from '@/renderer/utils/model/assistantDisplay';
@@ -400,6 +400,9 @@ const WeixinConfigForm: React.FC<WeixinConfigFormProps> = ({ pluginStatus, model
         description={
           <div className='flex flex-col gap-4px'>
             <span>{t('settings.weixin.agentDesc', 'Used for WeChat conversations')}</span>
+            {asksBeforeCommands(selectedAssistant) && (
+              <span>{t('settings.assistant.channelPermission', { mode: t('agentMode.yolo') })}</span>
+            )}
             {hasBrokenSavedAssistant && (
               <span className='text-orange-6'>
                 {t(

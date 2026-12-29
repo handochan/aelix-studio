@@ -114,6 +114,8 @@
       "aionrsModelRequired": "Please select a model for Aion CLI",
       "aionrsNoProvider": "No available models",
       "assistantChatFirst": "Chat with this assistant once first. Until then it has no model of its own, and the task can fail.",
+      "permissionAsks": "The task asks before it runs a command. If nobody answers, the command does not run. An assistant whose permission has the fixed value \"{{mode}}\" does not ask.",
+      "permissionFullAuto": "The permission of this assistant has the fixed value \"{{mode}}\", so the task runs commands without asking.",
       "assistantLockedExistingConversation": "Ongoing conversation tasks must keep their original assistant. Create a new task to use another assistant.",
       "teamTaskExecutionModeLockedReason": "Team scheduled tasks must keep running in the owning team conversation, so the execution mode cannot be changed."
     },

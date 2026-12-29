@@ -1386,6 +1386,7 @@
     "revokeFailed": "Benutzer widerrufen fehlgeschlagen",
     "copyCode": "Kopplungscode kopieren",
     "agentDescTelegram": "Für Telegram-Gespräche",
+    "channelPermission": "Hat die Berechtigung des Assistenten den festen Wert „{{mode}}“, führen diese Gespräche Befehle ohne Nachfrage aus. Sonst fragen sie in Aelix Studio nach, bevor sie einen Befehl ausführen. Antwortet niemand, wird der Befehl nicht ausgeführt.",
     "autoFollowCliModel": "Modell automatisch folgen, wenn CLI läuft",
     "agentSwitched": "Agent erfolgreich gewechselt",
     "modelSwitched": "Modell erfolgreich gewechselt",

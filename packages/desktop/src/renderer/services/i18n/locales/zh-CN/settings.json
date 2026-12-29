@@ -1396,6 +1396,7 @@
     "revokeFailed": "撤销失败",
     "copyCode": "复制配对码",
     "agentDescTelegram": "用于与Channel进行对话",
+    "channelPermission": "如果助手的权限固定值为“{{mode}}”，这些对话会直接执行命令，不再询问。否则，执行命令前会在 Aelix Studio 中询问。如果没有人回应，该命令不会执行。",
     "autoFollowCliModel": "自动跟随CLI运行时的模型",
     "agentSwitched": "助手切换成功",
     "modelSwitched": "模型切换成功",

@@ -125,6 +125,8 @@
       "aionrsModelRequired": "Aion CLI のモデルを選択してください",
       "aionrsNoProvider": "利用可能なモデルがありません",
       "assistantChatFirst": "先にこのアシスタントと一度チャットしてください。それまでは使うモデルが決まっていないため、タスクが失敗することがあります。",
+      "permissionAsks": "タスクはコマンドを実行する前に確認します。回答がなければ、そのコマンドは実行されません。権限の固定値が「{{mode}}」のアシスタントは確認しません。",
+      "permissionFullAuto": "このアシスタントの権限は固定値「{{mode}}」です。タスクは確認せずにコマンドを実行します。",
       "assistantLockedExistingConversation": "同じ会話で実行するタスクは元のアシスタントを維持する必要があります。別のアシスタントを使うには新しいタスクを作成してください。",
       "teamTaskExecutionModeLockedReason": "Team のスケジュールタスクは所属する Team 会話で継続実行する必要があるため、実行モードは変更できません。"
     },
