@@ -37,6 +37,19 @@ const LINUX_LIBRARIES = {
   'libasound2t64 | libasound2': ['libasound.so.2'],
 };
 
+/** Frameworks and libraries of macOS that Studio's files need to start. macOS 13 has all of them. */
+const MACOS_LIBRARIES = new Set(
+  words(`AVFoundation Accelerate Accessibility AppKit ApplicationServices AudioToolbox AudioUnit AuthenticationServices
+    CFNetwork Carbon Cocoa CoreAudio CoreBluetooth CoreData CoreFoundation CoreGraphics CoreImage CoreLocation CoreMIDI
+    CoreML CoreMedia CoreServices CoreText CoreVideo CoreWLAN CryptoTokenKit DiskArbitration ForceFeedback Foundation
+    GameController IOBluetooth IOKit IOSurface ImageCaptureCore LocalAuthentication MediaAccessibility MediaPlayer Metal
+    MetalKit OpenDirectory OpenGL Quartz QuartzCore Security SecurityInterface ServiceManagement StoreKit
+    SystemConfiguration UniformTypeIdentifiers VideoToolbox Vision
+    libSystem.B.dylib libbsm.0.dylib libbz2.1.0.dylib libc++.1.dylib libcups.2.dylib libedit.3.dylib libffi.dylib
+    libiconv.2.dylib libncurses.5.4.dylib libobjc.A.dylib libpanel.5.4.dylib libpmenergy.dylib libpmsample.dylib
+    libresolv.9.dylib libsandbox.1.dylib libz.1.dylib`)
+);
+
 /** Libraries of Windows 10 that Studio's files import. The Visual C++ runtime is not one of them. */
 const WINDOWS_LIBRARIES = new Set(
   words(`aclui activeds advapi32 bcrypt bcryptprimitives bthprops.cpl cabinet cfgmgr32 comctl32 comdlg32 credui crypt32
@@ -60,6 +73,8 @@ const WINDOWS_32_BIT = /^(resources\/elevate|Uninstall [^/]+)\.exe$/;
 /** Parts of pywin32 that Aelix neither starts nor loads: its editor, its service host and the mail interface. */
 const UNUSED_PYWIN32 =
   /\/native-site\/(pythonwin\/Pythonwin\.exe|win32\/pythonservice\.exe|win32comext\/mapi\/(exchange|mapi)\.pyd)$/;
+/** Search paths inside the app start with one of these. */
+const OWN_SEARCH_PATH = /^(\$ORIGIN|@loader_path|@executable_path)(\/|$)/;
 /** Folders of the machines where Tcl (for the bundled Python) and Pillow were built. Nothing is needed from there. */
 const FOREIGN_SEARCH_PATHS = new Set(['/tools/deps/lib', '/Users/runner/work/Pillow/Pillow/build/deps/darwin/lib']);
 
@@ -68,6 +83,11 @@ function text(data, start) {
   if (end < start) throw new RangeError('a name has no end');
   return data.toString('utf8', start, end);
 }
+
+/*
+ * Each reader returns one description for each processor that a file is made for. The file needs the libraries in
+ * `needs` to start. It also starts without those in `later`: they are optional, or loaded at the first call.
+ */
 
 function readMachO(data) {
   // A universal file is a list of complete files, one for each processor.
@@ -82,13 +102,16 @@ function readMachO(data) {
 function readMachOSlice(data, start) {
   if (data.readUInt32LE(start) !== 0xfeedfacf) throw new Error('unknown kind of Mach-O file');
   const arch = { 0x1000007: 'x64', 0x100000c: 'arm64' }[data.readUInt32LE(start + 4)];
-  const file = { arch, program: data.readUInt32LE(start + 12) === 2, needs: [], searchPaths: [], versions: [] };
+  const program = data.readUInt32LE(start + 12) === 2;
+  const file = { arch, program, needs: [], later: [], searchPaths: [], versions: [] };
   let command = start + 32;
   for (let left = data.readUInt32LE(start + 16); left > 0; left -= 1) {
     const kind = data.readUInt32LE(command);
     const name = () => text(data, command + data.readUInt32LE(command + 8));
-    // LC_LOAD_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB and LC_LOAD_UPWARD_DYLIB
-    if ([0xc, 0x20, 0x80000018, 0x8000001f, 0x80000023].includes(kind)) file.needs.push(name());
+    // LC_LOAD_DYLIB, LC_LAZY_LOAD_DYLIB, LC_REEXPORT_DYLIB and LC_LOAD_UPWARD_DYLIB
+    if ([0xc, 0x20, 0x8000001f, 0x80000023].includes(kind)) file.needs.push(name());
+    // LC_LOAD_WEAK_DYLIB
+    if (kind === 0x80000018) file.later.push(name());
     // LC_RPATH
     if (kind === 0x8000001c) file.searchPaths.push(name());
     // LC_VERSION_MIN_MACOSX and LC_BUILD_VERSION
@@ -108,7 +131,7 @@ function readElf(data) {
   if (data[4] !== 2 || data[5] !== 1) throw new Error('unknown kind of ELF file');
   const number = (at) => Number(data.readBigUInt64LE(at));
   const arch = { 62: 'x64', 183: 'arm64' }[data.readUInt16LE(18)];
-  const file = { arch, needs: [], searchPaths: [], versions: [] };
+  const file = { arch, needs: [], later: [], searchPaths: [], versions: [] };
   const headers = Array.from(
     { length: data.readUInt16LE(56) },
     (_, index) => number(32) + index * data.readUInt16LE(54)
@@ -133,13 +156,15 @@ function readElf(data) {
   const strings = place(values(5)[0]);
   // DT_NEEDED, then DT_RPATH and DT_RUNPATH
   file.needs.push(...values(1).map((value) => text(data, strings + value)));
-  file.searchPaths = [...values(15), ...values(29)].flatMap((value) => text(data, strings + value).split(':'));
+  const searchPaths = [...values(15), ...values(29)].map((value) => text(data, strings + value));
+  file.searchPaths = searchPaths.filter(Boolean).flatMap((list) => list.split(':'));
   // DT_VERNEED and DT_VERNEEDNUM: for each library, the versions of its functions that this file uses
   let library = values(0x6ffffffe).map(place)[0];
   for (let left = values(0x6fffffff)[0] ?? 0; left > 0; left -= 1) {
     let version = library + data.readUInt32LE(library + 8);
     for (let more = data.readUInt16LE(library + 2); more > 0; more -= 1) {
-      const name = /^(GLIBC|GLIBCXX|CXXABI)_([\d.]+)$/.exec(text(data, strings + data.readUInt32LE(version + 8)));
+      // A name without a number, such as GLIBC_ABI_DT_RELR, counts as newer than every number.
+      const name = /^(GLIBC|GLIBCXX|CXXABI)_(.+)$/.exec(text(data, strings + data.readUInt32LE(version + 8)));
       // A file also starts without the versions that it marks as weak.
       if (name && !(data.readUInt16LE(version + 4) & 2)) file.versions.push([name[1].toLowerCase(), name[2]]);
       version += data.readUInt32LE(version + 12);
@@ -153,7 +178,7 @@ function readPe(data) {
   const header = data.readUInt32LE(60);
   if (data.toString('latin1', header, header + 4) !== 'PE\0\0') throw new Error('unknown kind of Windows file');
   const arch = { 0x8664: 'x64', 0xaa64: 'arm64', 0x14c: 'ia32' }[data.readUInt16LE(header + 4)];
-  const file = { arch, needs: [], searchPaths: [], versions: [] };
+  const file = { arch, needs: [], later: [], searchPaths: [], versions: [] };
   const optional = header + 24;
   const directories = optional + (data.readUInt16LE(optional) === 0x20b ? 112 : 96);
   const sections = Array.from(
@@ -169,15 +194,15 @@ function readPe(data) {
     return address - data.readUInt32LE(at + 12) + data.readUInt32LE(at + 20);
   };
   // The import table, and the table of imports that are only loaded at the first call
-  for (const [directory, size, name] of [
-    [1, 20, 12],
-    [13, 32, 4],
+  for (const [names, directory, size, name] of [
+    [file.needs, 1, 20, 12],
+    [file.later, 13, 32, 4],
   ]) {
     const known = directory < data.readUInt32LE(directories - 4);
     const table = known ? data.readUInt32LE(directories + directory * 8) : 0;
     if (!table) continue;
     for (let at = place(table); data.readUInt32LE(at + name) !== 0; at += size) {
-      file.needs.push(text(data, place(data.readUInt32LE(at + name))));
+      names.push(text(data, place(data.readUInt32LE(at + name))));
     }
   }
   return [file];
@@ -209,21 +234,27 @@ function filesBelow(directory) {
 
 const compareVersions = (left, right) => left.localeCompare(right, 'en', { numeric: true });
 const folder = (file) => path.posix.dirname(file.name);
+/** The bundled Python, and the Host with its Node.js, only load files from their own part of the app. */
+const part = (file) => /(^|\/)(studio-preview|bundled-aioncore)\//.exec(file.name)?.[2];
 
-/** Each finder says whether a file of the package finds a library that it needs. */
+/** Each finder says whether a file of the package finds a library, which it needs to start or only later. */
 const FINDERS = {
   macho({ files, inPackage }) {
-    const programs = files.filter((file) => file.program);
+    const programs = (file) => files.filter((other) => other.program && part(other) === part(file));
     // @loader_path is the folder of the file with this name in it, @executable_path that of the running program.
     const places = (name, holder) => {
       if (name.startsWith('@loader_path/')) return [name.replace('@loader_path', folder(holder))];
       if (!name.startsWith('@executable_path/')) return [];
-      return (holder.program ? [holder] : programs).map((program) => name.replace('@executable_path', folder(program)));
+      const starters = holder.program ? [holder] : programs(holder);
+      return starters.map((program) => name.replace('@executable_path', folder(program)));
     };
-    return (file, need) => {
-      if (/^\/(usr\/lib|System\/Library)\//.test(need)) return true;
+    return (file, need, atStart) => {
+      if (/^\/(usr\/lib|System\/Library)\//.test(need)) {
+        const [, framework] = /^\/System\/Library\/Frameworks\/([^/]+)\.framework\//.exec(need) ?? [];
+        return !atStart || MACOS_LIBRARIES.has(framework ?? need.replace('/usr/lib/', ''));
+      }
       if (!need.startsWith('@rpath/')) return places(need, file).some(inPackage);
-      return [file, ...programs]
+      return [file, ...programs(file)]
         .flatMap((holder) => holder.searchPaths.flatMap((searchPath) => places(`${searchPath}/`, holder)))
         .some((place) => inPackage(need.replace('@rpath', place)));
     };
@@ -239,11 +270,11 @@ const FINDERS = {
   },
   pe({ files }) {
     const names = new Set(files.map((file) => file.name.toLowerCase()));
-    return (file, need) => {
+    return (file, need, atStart) => {
       const name = need.toLowerCase();
       if (WINDOWS_LIBRARIES.has(name) || WINDOWS_C_RUNTIME.test(name)) return true;
-      // The running app itself takes the place of node.exe for native modules.
-      if (name === 'node.exe') return file.name.endsWith('.node');
+      // The running app itself takes the place of node.exe when a native module calls it for the first time.
+      if (name === 'node.exe') return !atStart && file.name.endsWith('.node');
       // The bundled Python also finds libraries beside python.exe, and those of pywin32.
       const [runtime] = file.name.endsWith('.exe') ? [] : (/^resources\/studio-preview\//.exec(file.name) ?? []);
       const folders = [
@@ -299,13 +330,15 @@ function nativeDependencyProblems(app, target, declared = '') {
         problems.push(`${file.name} needs ${system} ${newest}, but the oldest promised system has ${oldest}`);
       }
     }
-    for (const need of UNUSED_PYWIN32.test(file.name) ? [] : new Set(file.needs)) {
-      if (!finds(file, need))
+    const needs = new Set(UNUSED_PYWIN32.test(file.name) ? [] : [...file.needs, ...file.later]);
+    for (const need of needs) {
+      if (!finds(file, need, file.needs.includes(need)))
         problems.push(`${file.name} needs ${need}, which neither the package nor the system provides`);
     }
     for (const searchPath of new Set(file.searchPaths)) {
-      if (searchPath.startsWith('/') && !FOREIGN_SEARCH_PATHS.has(searchPath)) {
-        problems.push(`${file.name} searches the folder ${searchPath} of its build machine`);
+      // An empty or relative path means the folder in which the user starts the app.
+      if (!OWN_SEARCH_PATH.test(searchPath) && !FOREIGN_SEARCH_PATHS.has(searchPath)) {
+        problems.push(`${file.name} searches the folder "${searchPath}" outside the app`);
       }
     }
   }
