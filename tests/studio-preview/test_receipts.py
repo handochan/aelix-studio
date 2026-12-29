@@ -248,7 +248,7 @@ class FailedAuditReceiptTests(unittest.TestCase):
 
     def test_extension_capture_timeout_matches_the_installer_target_and_receipt(self):
         for target, capture_timeout, total_timeout in (
-                ('darwin-x64', 600, 600), ('darwin-arm64', 300, 300), ('win32-x64', 300, 300),
+                ('darwin-x64', 900, 900), ('darwin-arm64', 300, 300), ('win32-x64', 300, 300),
                 ('linux-x64', 660, 1500), ('linux-arm64', 660, 1500)):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
