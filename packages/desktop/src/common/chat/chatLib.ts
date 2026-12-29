@@ -111,6 +111,10 @@ interface IMessage<T extends TMessageType, Content extends Record<string, any>> 
    */
   hidden?: boolean;
   /**
+   * A card from before a gap in the connection. It takes no answer until the Host's list has replaced it.
+   */
+  isOutdated?: boolean;
+  /**
    * Backend turn anchor (codex `Turn.id`) stamped on rows persisted while that
    * turn streamed. Presence means a mid-history fork can anchor at (or after)
    * this message; absent on legacy/copied rows, live-streamed frames (until

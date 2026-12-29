@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Button, Card, Typography } from '@arco-design/web-react';
+import { Button, Card, Spin, Typography } from '@arco-design/web-react';
 import { Attention, CheckOne } from '@icon-park/react';
 import classNames from 'classnames';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -29,6 +29,10 @@ type PermissionRequestPanelProps = {
   /** i18n key for the detail block label; defaults to messages.command. Lets a
    *  non-command payload (e.g. a raw tool input dump) carry an accurate label. */
   detailLabelKey?: string;
+  /** What the person should know before the answer. */
+  caution?: string;
+  /** The answer has to wait, because the card is not complete yet. */
+  isPreparing?: boolean;
   options: PermissionPanelOption[];
   onConfirm: (optionValue: string) => Promise<void>;
 };
@@ -41,6 +45,8 @@ export const PermissionRequestPanel: React.FC<PermissionRequestPanelProps> = ({
   operationKind,
   detail,
   detailLabelKey,
+  caution,
+  isPreparing = false,
   options,
   onConfirm,
 }) => {
@@ -126,7 +132,16 @@ export const PermissionRequestPanel: React.FC<PermissionRequestPanelProps> = ({
           </div>
         )}
 
-        {!hasResponded && (
+        {caution && (
+          <div className={styles.feedback} data-testid={`${testIdPrefix}-caution`}>
+            <Attention theme='outline' size='16' aria-hidden='true' />
+            <span>{caution}</span>
+          </div>
+        )}
+
+        {isPreparing && <Spin size={16} data-testid={`${testIdPrefix}-preparing`} />}
+
+        {!hasResponded && !isPreparing && (
           <>
             <fieldset className={styles.optionsFieldset} disabled={isResponding}>
               <legend id={optionsLabelId} className={styles.optionsLegend}>

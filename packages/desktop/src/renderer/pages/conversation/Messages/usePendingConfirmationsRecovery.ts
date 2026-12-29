@@ -13,10 +13,12 @@ import {
   type IMessagePermission,
   type TMessage,
 } from '@/common/chat/chatLib';
+import { uuid } from '@/common/utils';
 import {
   extractConfirmationId,
   isWaitingConfirmationStreamMessage,
 } from '@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListSync';
+import { onReconnected } from '@/renderer/pages/conversation/runtime/afterReconnect';
 import { isRecord } from '@/renderer/services/runtime/RunningInput/transport';
 import { useEffect, useState } from 'react';
 import { isQuestionRow } from './acp/SubagentProgress/ChildControls/QuestionRows';
@@ -176,8 +178,11 @@ export function watchPendingConfirmations(conversationId: string, events: Confir
 /**
  * Keep the pending cards in the message list. Returns whether a manual approval card is waiting, or
  * undefined until the Host's list or a live card has said so.
+ *
+ * With `canReuseCallIds` the agent passes on the call ids of any provider, so after a gap in the connection an id can
+ * stand for another request. Then no card from before takes an answer, and the list brings each one anew.
  */
-export function usePendingConfirmationsRecovery(conversation_id: string): boolean | undefined {
+export function usePendingConfirmationsRecovery(conversation_id: string, canReuseCallIds = false): boolean | undefined {
   const updateMessageList = useUpdateMessageList();
   const [manualCards, setManualCards] = useState<readonly string[]>();
 
@@ -192,11 +197,12 @@ export function usePendingConfirmationsRecovery(conversation_id: string): boolea
           // Cards are not stored. One that the Host does not list has ended, and this window has missed it.
           const next = messages.filter((message) => {
             const callId = callIdOf(message);
-            return callId === undefined || pending.has(callId);
+            return callId === undefined || (pending.has(callId) && !message.isOutdated);
           });
           for (const confirmation of confirmations) {
             if (!hasPermissionMessageForCallId(next, confirmation.call_id)) {
-              next.push(buildPendingConfirmationMessage(conversation_id, confirmation));
+              // With an id of its own, nothing that a card before knew gets into this one.
+              next.push({ ...buildPendingConfirmationMessage(conversation_id, confirmation), id: uuid() });
             }
           }
           return next;
@@ -216,6 +222,22 @@ export function usePendingConfirmationsRecovery(conversation_id: string): boolea
       },
     });
   }, [conversation_id, updateMessageList]);
+
+  useEffect(() => {
+    if (!canReuseCallIds) return;
+    return onReconnected(() =>
+      updateMessageList((messages) =>
+        messages.map((message) => {
+          const callId = callIdOf(message);
+          if (callId === undefined || message.type === 'ask' || isStudioManualCallId(callId)) return message;
+          // All live requests of a turn have one `msg_id`. Without it, a new one is not merged into this card.
+          const msg_id = message.type === 'acp_permission' ? undefined : message.msg_id;
+          // The list draws a card again only when its id or its content is another one.
+          return { ...message, id: uuid(), msg_id, isOutdated: true };
+        })
+      )
+    );
+  }, [canReuseCallIds, updateMessageList]);
 
   return manualCards && manualCards.length > 0;
 }

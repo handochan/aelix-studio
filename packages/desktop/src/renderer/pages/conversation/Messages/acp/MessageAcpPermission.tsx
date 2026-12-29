@@ -10,6 +10,7 @@ import {
   classifyAcpPermission,
   normalizePermissionOperationKind,
   PermissionRequestPanel,
+  requestDetail,
 } from '../components/MessagePermission';
 import { QuestionCard, isQuestionRow } from './SubagentProgress';
 import React, { useCallback, useMemo } from 'react';
@@ -65,22 +66,7 @@ const AgentPermission: React.FC<MessageAcpPermissionProps> = ({ message }) => {
   // produced cards like「命令: AskUserQuestion」with the actual question text —
   // the only user-readable content — silently dropped). No per-agent sniffing:
   // whatever the agent sent, the user can at least read it.
-  const command =
-    typeof tool_call.raw_input?.command === 'string' && tool_call.raw_input.command
-      ? tool_call.raw_input.command
-      : undefined;
-  let rawDump: string | undefined;
-  if (!command && tool_call.raw_input && typeof tool_call.raw_input === 'object') {
-    const rest = Object.fromEntries(Object.entries(tool_call.raw_input).filter(([key]) => key !== 'description'));
-    if (Object.keys(rest).length > 0) {
-      try {
-        rawDump = JSON.stringify(rest, null, 2);
-      } catch {
-        rawDump = undefined;
-      }
-    }
-  }
-  const detail = command ?? rawDump;
+  const { detail, detailLabelKey } = requestDetail(tool_call.raw_input);
 
   return (
     <PermissionRequestPanel
@@ -90,7 +76,8 @@ const AgentPermission: React.FC<MessageAcpPermissionProps> = ({ message }) => {
       description={description && description !== title ? description : undefined}
       operationKind={normalizePermissionOperationKind(tool_call.kind)}
       detail={detail}
-      detailLabelKey={command ? undefined : 'messages.requestDetails'}
+      detailLabelKey={detailLabelKey}
+      isPreparing={message.isOutdated}
       options={panelOptions}
       onConfirm={handleConfirm}
     />

@@ -131,7 +131,7 @@ export function buildMessageIndex(list: TMessage[]): MessageIndex {
     if (msg.type === 'acp_tool_call' && msg.content?.update?.tool_call_id) {
       tool_call_idIndex.set(msg.content.update.tool_call_id, i);
     }
-    if (msg.type === 'permission' && msg.content?.call_id) {
+    if (msg.type === 'permission' && msg.content?.call_id && !msg.isOutdated) {
       permission_call_idIndex.set(msg.content.call_id, i);
     }
     if (msg.type === 'acp_terminal_output' && msg.content?.terminal_id) {
