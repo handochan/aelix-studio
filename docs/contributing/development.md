@@ -125,8 +125,8 @@ platform signatures. The first Beta needs none of the secrets below.
 | Linux    | A `.deb` without a package signature, installed from a file.                                |
 
 To rehearse the release, run **Actions → Manual Build** with `dry_run` and `rehearse_release` on.
-It builds with the same signing mode as the tag, stages the same files, and lists their SHA-256
-values in the run summary. It has read-only access and creates no tag and no release.
+It checks the code as the tag build does, builds with the same signing mode, stages the same files, and
+lists their SHA-256 values in the run summary. It has read-only access and creates no tag and no release.
 
 The owner publishes in this order:
 
@@ -152,6 +152,11 @@ The owner publishes in this order:
    its SHA-256 values with the table in the summary of the **tag run**. The rehearsal has other
    values, because the tag builds again. Download an installer with a browser and install it on a
    real computer.
+
+   If the tag run fails, use **Re-run failed jobs** within seven days, because the WebUI packages are kept
+   for that long. If code or notes must change, delete the draft, move the tag to the new commit and push
+   it again. Both are possible only before you publish.
+
 8. Publish the draft. Leave **Set as a pre-release** on.
 9. Set `PUBLISH_RELEASE` back to `false`, then update the homepage. When it is live, set **Website** in the **About**
    box of the repository to `https://handochan.github.io/aelix-ai/studio/`.

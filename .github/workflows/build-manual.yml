@@ -29,7 +29,8 @@ jobs:
     if: inputs.dry_run
     uses: ./.github/workflows/pack-web-cli.yml
     with:
-      skip_code_quality: true
+      # A tag build checks the code before anything else, so a rehearsal checks it too.
+      skip_code_quality: ${{ !inputs.rehearse_release }}
 
   rehearse-release:
     name: Rehearse the release draft
