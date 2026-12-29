@@ -59,11 +59,17 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   you. What the agent changed until then stays. It may have forgotten your message, so say again what is
   left to do. Split very long work into several messages. `/agents run` and the commands of extensions end
   after ten minutes.
+- **One message that is too long for the model blocks its conversation.** Later messages are refused too, and
+  `/compact` does not help. The error names other causes, such as the key. Start a new conversation and send
+  the text in parts.
+- After a model has refused messages, for example because of a wrong key, **Request failed.** stands at the end
+  of the conversation when you open it again. It belongs to those messages, not to the answers you got later.
 - **Delegated agents keep working when you open another conversation.** They end when you quit Studio or
   reconnect the agent of their conversation. Until they end, the terminal cannot open that session.
-- **Chat once before you schedule a task or connect a chat service.** A scheduled task and a channel such as
-  Telegram can use Aelix or an assistant on Aelix only after you had one conversation with it in the app.
-  Then Studio knows its model.
+- **Chat once before you schedule a task or connect a chat service.** With Aelix or an assistant on Aelix, a
+  scheduled task and a channel such as Telegram use the model that you last used with it. So first have one
+  conversation in the app with that same assistant. An assistant with an Aelix profile needs a model in the
+  profile instead.
 - **In a Team, a member whose request ran out seems to go on waiting.** Answer the request or stop the
   member, and it goes on. The tool does not run any more, even if you allow it then.
 - **In a Team, and in a conversation with an MCP server, Aelix cannot delegate to other agents.** An MCP
