@@ -503,7 +503,7 @@ const AionrsSendBox: React.FC<{
           if (!deferred) setCurrentMode(mode);
         }
         // A resolved deferred selection still authorizes the Team change.
-        await propagateMode?.(mode);
+        if ((await propagateMode?.(mode)) === false) return;
         if (deferred) {
           Message.info(t('agentMode.switchPendingNextTurn'));
         } else {

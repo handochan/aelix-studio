@@ -196,7 +196,9 @@ vi.mock('@/common', () => ({
         invoke: stopInvokeMock,
       },
       restartRuntime: { invoke: restartRuntimeInvokeMock },
+      turnCompleted: { on: () => () => {} },
     },
+    realtime: { reconnected: { on: () => () => {} } },
     database: { getConversationMessages: { invoke: getMessagesInvokeMock } },
   },
 }));

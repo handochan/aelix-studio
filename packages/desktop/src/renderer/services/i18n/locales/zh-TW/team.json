@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} 正在等待審批（{{pending}} 項待處理）"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}}：仍在工作，並且執行指令時不會詢問。工作完成後將套用 Leader 的權限。",
+    "waitsAsking": "{{names}}：仍在工作，並且會先詢問。工作完成後將套用 Leader 的權限。",
+    "runsWithoutAsking": "{{names}}：與 Leader 不同，執行指令時不會詢問。",
+    "asks": "{{names}}：與 Leader 不同，會先詢問。",
+    "apply": "套用 Leader 的權限"
   }
 }

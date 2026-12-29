@@ -13,6 +13,7 @@ import ConversationPlanBar from '@renderer/pages/conversation/PlanBar/Conversati
 import { usePlanRecovery } from '@renderer/pages/conversation/PlanBar/usePlanRecovery';
 import { CHAT_SURFACE_CONTAINER_CLASS } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
 import { useTeamPermission } from '@/renderer/pages/team/hooks/TeamPermissionContext';
+import FollowNotice from '@/renderer/pages/team/permission/FollowNotice';
 import type { TeamSendBoxRuntime } from '@/renderer/pages/team/components/teamSendRuntime';
 import FlexFullContainer from '@renderer/components/layout/FlexFullContainer';
 import MessageList from '@renderer/pages/conversation/Messages/MessageList';
@@ -133,6 +134,7 @@ const AcpChat: React.FC<{
             <AcpE2EStreamInjector conversationId={conversation_id} />
             <ConversationPlanBar conversation_id={conversation_id} />
             <NoticeBar />
+            {conversation_id === teamPermission?.leaderConversationId && <FollowNotice />}
             {/* Team chats prepare their runtime through the team, so the holder probe stays out of them. */}
             {!hideSendBox &&
               (!sessionView || teamPermission ? (

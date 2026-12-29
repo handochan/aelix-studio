@@ -193,5 +193,12 @@
   },
   "pendingApproval": {
     "label": "{{name}} está aguardando aprovação ({{pending}} pendentes)"
+  },
+  "followLeader": {
+    "waitsWithoutAsking": "{{names}}: ainda está trabalhando e executa comandos sem perguntar. A permissão do líder será aplicada ao terminar.",
+    "waitsAsking": "{{names}}: ainda está trabalhando e pergunta antes de executar comandos. A permissão do líder será aplicada ao terminar.",
+    "runsWithoutAsking": "{{names}}: executa comandos sem perguntar, ao contrário do líder.",
+    "asks": "{{names}}: pergunta antes de executar comandos, ao contrário do líder.",
+    "apply": "Aplicar a permissão do líder"
   }
 }

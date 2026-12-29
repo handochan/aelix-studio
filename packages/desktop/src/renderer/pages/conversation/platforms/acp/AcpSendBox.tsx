@@ -296,7 +296,7 @@ const AcpSendBox: React.FC<{
           if (!deferred) setCurrentMode(mode);
         }
         // A resolved deferred selection still authorizes the Team change.
-        await propagateTeamMode?.(mode);
+        if ((await propagateTeamMode?.(mode)) === false) return;
         if (deferred) {
           Message.info(t('agentMode.switchPendingNextTurn'));
         } else {

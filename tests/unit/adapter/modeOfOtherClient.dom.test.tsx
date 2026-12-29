@@ -123,8 +123,7 @@ describe('a permission that the leader of a Team switches', () => {
     fireEvent.click(screen.getByTestId('leader'));
     await settle();
     expect(pill()).toBe('yolo');
-    // The box of the leader knows it already.
-    expect(bridge.asked(READ).slice(before)).toEqual([{ team_id: 'team', conversation_id: chat }]);
+    expect(bridge.asked(READ).slice(before)).toContainEqual({ team_id: 'team', conversation_id: chat });
   });
 
   it('is not asked for in the box of a member that has not started', async () => {
@@ -135,7 +134,7 @@ describe('a permission that the leader of a Team switches', () => {
     fireEvent.click(screen.getByTestId('leader'));
     await settle();
     expect(bridge.asked(SWITCH)).toHaveLength(1);
-    expect(bridge.asked(READ)).toHaveLength(before);
+    expect(bridge.asked(READ).slice(before)).not.toContainEqual({ team_id: 'team', conversation_id: chat });
   });
 });
 
