@@ -126,7 +126,11 @@ export function revalidateAcpConfigOptions(conversation_id: string): Promise<Acp
   return swrMutate(getRuntimeConfigOptionsKey(conversation_id));
 }
 
-export type AcpConfigOptionLoad = (conversation_id: string) => Promise<AcpConfigOptionDto[] | null | undefined>;
+/** `quiet` is for a read of an agent that runs already, which is no news for the rest of the page. */
+export type AcpConfigOptionLoad = (
+  conversation_id: string,
+  options?: { quiet?: boolean }
+) => Promise<AcpConfigOptionDto[] | null | undefined>;
 
 export type AcpConfigOptionSetter = (
   conversation_id: string,
@@ -252,7 +256,7 @@ function subscribeConversationPending(
 
 /** Default port: talks to the conversation's own runtime. */
 const conversationConfigOptionsPort: AcpConfigOptionsPort = {
-  load: async (conversation_id: string) => (await ensureConversationRuntime(conversation_id)).config_options,
+  load: async (conversation_id, options) => (await ensureConversationRuntime(conversation_id, options)).config_options,
   loadFresh: async (conversation_id: string) =>
     (await ensureConversationRuntime(conversation_id, { fresh: true })).config_options,
 };
@@ -280,14 +284,15 @@ function isCurrentConfigOptionsRead(
 function fetchConfigOptionsOnce(
   key: AcpConfigOptionsKey,
   port: AcpConfigOptionsPort,
-  { fresh = false }: { fresh?: boolean } = {}
+  { fresh = false, quiet = false }: { fresh?: boolean; quiet?: boolean } = {}
 ): Promise<ConfigOptionsRead> {
   const [, conversation_id] = key;
   const existing = configOptionsInFlight.get(conversation_id);
   if (existing?.port === port && !fresh) return existing.result;
 
   const epoch = advanceConfigOptionsEpoch(conversation_id);
-  const load = fresh && port.loadFresh ? port.loadFresh(conversation_id) : port.load(conversation_id);
+  const loadOnce = () => (quiet ? port.load(conversation_id, { quiet }) : port.load(conversation_id));
+  const load = fresh && port.loadFresh ? port.loadFresh(conversation_id) : loadOnce();
   const promise = load
     .then((options) => ({ epoch, options: options ?? null }))
     .finally(() => {
@@ -526,9 +531,37 @@ export function useAcpConfigOptions({
     return ipcBridge.acpConversation.responseStream.on(handler);
   }, [conversation_id, enabled, reload, replaceSnapshot]);
 
+  const isRuntimeReady = enabled && loadedRuntimeGeneration === runtimeGenerationRef.current;
+
+  // Another client can switch an option between two turns, and the Host tells nobody. So the options of a running agent
+  // are read again when somebody looks at this page and when a turn starts. A switch that is made here advances the
+  // epoch, so no read that began before it can bring the old value back. The end of a turn brings nothing new, and
+  // after a failed one the Host is still ending the agent: a read would start a second one.
+  useEffect(() => {
+    if (!isRuntimeReady) return;
+    const reread = () => {
+      if (document.visibilityState === 'hidden') return;
+      void fetchConfigOptionsOnce(key, configOptionsPort, { quiet: true })
+        .then((read) => {
+          if (read.options && isCurrentConfigOptionsRead(conversation_id, read)) replaceSnapshot(read.options);
+        })
+        .catch(() => {});
+    };
+    const stopTurns = ipcBridge.acpConversation.responseStream.on((message) => {
+      if (message.conversation_id === conversation_id && message.type === 'start') reread();
+    });
+    window.addEventListener('focus', reread);
+    document.addEventListener('visibilitychange', reread);
+    return () => {
+      stopTurns();
+      window.removeEventListener('focus', reread);
+      document.removeEventListener('visibilitychange', reread);
+    };
+  }, [configOptionsPort, conversation_id, isRuntimeReady, key, replaceSnapshot]);
+
   return {
     configOptions,
-    isRuntimeReady: enabled && loadedRuntimeGeneration === runtimeGenerationRef.current,
+    isRuntimeReady,
     isLoading: enabled && !configOptions && (isLoading || isReloading),
     setStatus,
     pendingValues,

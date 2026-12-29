@@ -298,7 +298,7 @@ const ChatConversation: React.FC<{
   const viewConfigPort = useMemo<AcpConfigOptionsPort | undefined>(
     () =>
       sessionView && {
-        load: async () => (await sessionView.ensure()).config_options,
+        load: async (_, options) => (await sessionView.ensure(options)).config_options,
         loadFresh: async () => (await sessionView.ensure({ fresh: true })).config_options,
         ...(hasInitialModel && {
           setConfigOption: (conversation_id: string, option_id: string, value: string) =>
