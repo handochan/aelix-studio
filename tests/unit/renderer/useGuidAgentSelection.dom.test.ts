@@ -10,6 +10,7 @@ import { SWRConfig, useSWRConfig } from 'swr';
 import { NATIVE_AUTH_CATALOG_KEY } from '@/renderer/services/runtime/nativeAuth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
+import { getOwnDefaultMode } from '@/renderer/utils/model/agentRuntimeCatalog';
 import type { ManagedAgent } from '@/renderer/utils/model/agentTypes';
 import {
   buildAgentRuntimeModeState,
@@ -1205,6 +1206,15 @@ describe('assistant model helpers', () => {
         { value: 'full-access', label: 'Full Access', description: undefined },
       ],
     });
+  });
+
+  it('finds the own default of an agent by the id, else by the name, else it is the first mode', () => {
+    const plan = { value: 'plan', label: 'Plan' };
+    const auto = { value: 'auto', label: 'Default' };
+    expect(getOwnDefaultMode([plan, auto, { value: 'default', label: 'Ask' }])).toBe('default');
+    expect(getOwnDefaultMode([plan, auto])).toBe('auto');
+    expect(getOwnDefaultMode([{ value: 'build', label: 'build' }, plan])).toBe('build');
+    expect(getOwnDefaultMode([])).toBeUndefined();
   });
 
   it('builds slash commands from persisted agent available_commands metadata', () => {

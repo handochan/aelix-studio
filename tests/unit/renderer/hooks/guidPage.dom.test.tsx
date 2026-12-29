@@ -862,9 +862,40 @@ describe('the permission of a new chat', () => {
   let remembered: string | null;
   let hasDetail: boolean;
 
+  /** The modes of the agents, as they list them. */
+  const LISTS: Record<string, Array<[id: string, name: string]>> = {
+    'Codex CLI': [
+      ['read-only', 'Read Only'],
+      ['auto', 'Default'],
+      ['full-access', 'Full Access'],
+    ],
+    'Qwen Code': [
+      ['plan', 'Plan'],
+      ['default', 'Default'],
+      ['auto-edit', 'Auto Edit'],
+      ['auto', 'Auto'],
+      ['yolo', 'YOLO'],
+    ],
+    'Gemini CLI': [
+      ['default', 'Default'],
+      ['autoEdit', 'Auto Edit'],
+      ['yolo', 'YOLO'],
+      ['plan', 'Plan'],
+    ],
+    'Claude Code': [
+      ['default', 'Default'],
+      ['acceptEdits', 'Accept Edits'],
+      ['plan', 'Plan Mode'],
+      ['bypassPermissions', 'Bypass Permissions'],
+    ],
+    OpenCode: [
+      ['build', 'build'],
+      ['plan', 'plan'],
+    ],
+  };
   /** A session of the agent, in any chat or Team, has ended up in this mode. The catalog is read anew after it. */
-  const lastSession = (current_mode_id: string, modes = ['default', 'yolo']) => {
-    const available_modes = modes.map((id) => ({ id, name: id }));
+  const lastSession = (current_mode_id: string, modes = ['default', 'yolo'].map((id) => [id, id])) => {
+    const available_modes = modes.map(([id, name]) => ({ id, name }));
     sources.agents = [{ id: 'agent', backend: 'aelix', available_modes: { current_mode_id, available_modes } }];
   };
   const open = async () => {
@@ -917,7 +948,7 @@ describe('the permission of a new chat', () => {
     ['the remembered one', { mode: 'auto' }, 'default', 'yolo', 'default'],
     ['the remembered one, also when it is full auto', { mode: 'auto' }, 'yolo', 'default', 'yolo'],
     ['the fixed one of the assistant', { mode: 'fixed', value: 'yolo' }, 'default', 'default', 'yolo'],
-    ['the first one of the agent when nothing is known', { mode: 'auto' }, null, 'yolo', 'default'],
+    ['the own default of the agent when nothing is known', { mode: 'auto' }, null, 'yolo', 'default'],
   ])('is %s, whatever the last session of the agent used', async (_which, setting, stored, last, expected) => {
     permission = setting;
     remembered = stored;
@@ -946,7 +977,7 @@ describe('the permission of a new chat', () => {
     await refresh();
     expect(shown()).toBe(picked);
     // A longer list of modes makes the page apply the defaults of the assistant again.
-    lastSession(stored, ['default', 'yolo', 'plan']);
+    lastSession(stored, LISTS['Gemini CLI']);
     await refresh();
     expect(shown()).toBe(picked);
   });
@@ -970,13 +1001,37 @@ describe('the permission of a new chat', () => {
     expect(shown()).toBe('yolo');
   });
 
-  it('goes back to the first one when the agent no longer offers it', async () => {
+  it.each([
+    ['Codex CLI', 'full-access', 'auto'],
+    ['Qwen Code', 'yolo', 'default'],
+    ['Gemini CLI', 'yolo', 'default'],
+    ['Claude Code', 'bypassPermissions', 'default'],
+    ['OpenCode', 'plan', 'build'],
+  ])('is the own default of %s, neither its last nor simply its first mode', async (agent, last, ownDefault) => {
+    remembered = null;
+    lastSession(last, LISTS[agent]);
+    const { unmount } = await open();
+    expect(shown()).toBe(ownDefault);
+    unmount();
+    // The first chat starts before the list is known. What is remembered of it need not be in the list.
+    remembered = 'default';
+    sources.agents = [{ id: 'agent', backend: 'aelix' }];
+    capturedGuidActionRowProps.length = 0;
+    const page = render(<GuidPage />);
+    expect(shown()).toBe('default');
+    expect(capturedGuidActionRowProps.at(-1)?.dynamicModes).toHaveLength(0);
+    lastSession(last, LISTS[agent]);
+    page.rerender(<GuidPage />);
+    await waitFor(() => expect(shown()).toBe(ownDefault));
+  });
+
+  it('goes back to the own default when the agent no longer offers it', async () => {
     remembered = 'yolo';
     const { refresh } = await open();
     expect(shown()).toBe('yolo');
-    lastSession('plan', ['default', 'plan']);
+    lastSession('full-access', LISTS['Codex CLI']);
     await refresh();
-    expect(shown()).toBe('default');
+    expect(shown()).toBe('auto');
   });
 });
 

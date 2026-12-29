@@ -39,6 +39,7 @@ import { useOpenFileSelector } from '@/renderer/hooks/file/useOpenFileSelector';
 import { appendSpeechTranscript } from '@/renderer/hooks/system/useSpeechInput';
 import { useLiveTranscriptInsertion } from '@/renderer/hooks/system/useLiveTranscriptInsertion';
 import { keepPickedModel, takePickedModel } from '@/renderer/services/runtime/aelixPickedModel';
+import { getOwnDefaultMode } from '@/renderer/utils/model/agentRuntimeCatalog';
 import { ArrowRightUp } from '@icon-park/react';
 import { Button, ConfigProvider } from '@arco-design/web-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -499,7 +500,7 @@ const GuidPage: React.FC = () => {
         if (availableModeIds.size === 0 || availableModeIds.has(resolvedDefaults.permissionMode)) {
           agentSelection.setSelectedMode(resolvedDefaults.permissionMode, { persistPreference: false });
         } else {
-          const fallbackMode = agentSelection.currentAgentModeOptions[0]?.value;
+          const fallbackMode = getOwnDefaultMode(agentSelection.currentAgentModeOptions);
           if (fallbackMode) {
             agentSelection.setSelectedMode(fallbackMode, { persistPreference: false });
           }

@@ -248,6 +248,16 @@ export function buildAgentRuntimeModeState(agent: AgentRuntimeCatalog | null | u
   return { options: [] };
 }
 
+/**
+ * The mode in which a new session of the agent starts by itself: the one that its list calls "Default", otherwise the
+ * first one. For most agents that is the id; Codex has it only in the name. The current mode of the catalog does not
+ * tell it, because it belongs to the last session of the agent.
+ */
+export function getOwnDefaultMode(options: AgentModeOption[]): string | undefined {
+  const own = options.find(({ value }) => value === 'default') ?? options.find(({ label }) => label === 'Default');
+  return (own ?? options[0])?.value;
+}
+
 export function buildAgentRuntimeThoughtLevelOption(
   agent: AgentRuntimeCatalog | null | undefined
 ): AgentRuntimeDerivedOption | null {

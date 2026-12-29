@@ -15,7 +15,7 @@ import type {
   MobileActionSheetOption,
 } from '@/renderer/components/chat/MobileActionSheet/types';
 import type { AgentModeOption } from '@/renderer/utils/model/agentTypes';
-import type { AgentRuntimeDerivedOption } from '@/renderer/utils/model/agentRuntimeCatalog';
+import { getOwnDefaultMode, type AgentRuntimeDerivedOption } from '@/renderer/utils/model/agentRuntimeCatalog';
 import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
 import { getCleanFileNames, FileService } from '@/renderer/services/FileService';
 import { iconColors } from '@/renderer/styles/colors';
@@ -184,10 +184,10 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
     }
   }, []);
   const showModeSwitch = dynamicModes.length > 0;
-  // A phone keeps the mode in the sheet behind `+`. A chat that will start in another mode than the agent's first one
+  // A phone keeps the mode in the sheet behind `+`. A chat that will start in another mode than the agent's own default
   // says so on the page, whether the mode is remembered from the last chat or fixed in the settings of the assistant.
   const showConfigGroup = isMobile
-    ? showModeSwitch && selectedMode !== dynamicModes[0].value
+    ? showModeSwitch && selectedMode !== getOwnDefaultMode(dynamicModes)
     : showModeSwitch || Boolean(modelSelectorNode);
 
   // Browser file picker ref (WebUI only)
