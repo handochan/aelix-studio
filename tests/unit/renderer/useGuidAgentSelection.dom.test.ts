@@ -93,6 +93,27 @@ describe('useGuidAssistantSelection', () => {
     ];
   });
 
+  it('starts another assistant of the same agent with the first mode, not with the one of the assistant before', async () => {
+    const [claude] = mockAssistants;
+    mockAssistants = [claude, { ...claude, id: 'assistant-other', sort_order: 2 }];
+    const available_modes = ['default', 'bypassPermissions'].map((id) => ({ id, name: id }));
+    mockManagedAgents = [
+      {
+        id: 'agent-claude',
+        backend: 'claude',
+        available_modes: { current_mode_id: 'bypassPermissions', available_modes },
+      } as unknown as ManagedAgent,
+    ];
+    const { result } = renderHook(() => useGuidAssistantSelection({ resetAssistant: false }));
+    await waitFor(() => expect(result.current.selectedAssistantId).toBe('assistant-claude'));
+    // The page applies the fixed permission of the first assistant.
+    act(() => result.current.setSelectedMode('bypassPermissions'));
+    expect(result.current.selectedMode).toBe('bypassPermissions');
+    act(() => result.current.setSelectedAssistantId('assistant-other'));
+    expect(result.current.selectedAssistantId).toBe('assistant-other');
+    expect(result.current.selectedMode).toBe('default');
+  });
+
   it('derives availability and model info from assistant catalog data', async () => {
     const { result } = renderHook(() =>
       useGuidAssistantSelection({
@@ -808,7 +829,8 @@ describe('useGuidAssistantSelection', () => {
         { id: 'global.anthropic.claude-opus-4-8', label: 'Opus 4.8' },
       ],
     });
-    expect(result.current.selectedMode).toBe('bypassPermissions');
+    // The same goes for the permission: the first mode of the agent, not the one of its last session.
+    expect(result.current.selectedMode).toBe('default');
     expect(result.current.currentAgentModeOptions).toEqual([
       { value: 'default', label: 'Default', description: undefined },
       { value: 'bypassPermissions', label: 'Bypass Permissions', description: undefined },

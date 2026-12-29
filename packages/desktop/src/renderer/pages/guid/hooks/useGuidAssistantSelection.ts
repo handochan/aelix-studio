@@ -426,11 +426,18 @@ export const useGuidAssistantSelection = ({
     });
   }, [selectedAssistant, selectedAssistantId, selectedAssistantModels, selectedAgentRuntimeModelInfo]);
 
+  // An assistant starts with the first mode of its agent, until the page applies its fixed or remembered one. The
+  // current mode of the catalog belongs to the last session of the agent, so it does not count here.
+  const modeSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {
-    const fallbackMode =
-      selectedAgentRuntimeModeState.currentMode || selectedAgentRuntimeModeState.options[0]?.value || 'default';
-    _setSelectedMode(fallbackMode);
-  }, [selectedAgentRuntimeModeState]);
+    const modes = currentAgentModeOptions.map((option) => option.value);
+    const selectionScope = selectedAssistantId ?? '';
+    const scopeChanged = modeSelectionScopeRef.current !== selectionScope;
+    modeSelectionScopeRef.current = selectionScope;
+    _setSelectedMode((previousMode) =>
+      !scopeChanged && (modes.length === 0 || modes.includes(previousMode)) ? previousMode : (modes[0] ?? 'default')
+    );
+  }, [currentAgentModeOptions, selectedAssistantId]);
 
   const thoughtLevelSelectionScopeRef = useRef<string | null>(null);
   useEffect(() => {
