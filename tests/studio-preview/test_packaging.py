@@ -2,6 +2,7 @@
 import asyncio
 import importlib.util
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,34 @@ class InstalledNativeFileTests(unittest.TestCase):
                 run.assert_called_once_with(['node', str(checker), 'app', target, declared], check=True, timeout=300)
                 self.assertEqual([call.args[0] for call in read.call_args_list],
                                  [['dpkg-deb', '--field', 'installer', 'Depends']] if declared else [])
+
+
+class MacIdentityTests(unittest.TestCase):
+    """The acceptance on a Mac reads what the app tells macOS about itself."""
+
+    def test_the_bundle_must_name_the_languages_of_the_app(self):
+        spec = importlib.util.spec_from_file_location('identity_acceptance', SOURCE.with_name('acceptance.py'))
+        acceptance = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(acceptance)
+        names = ['en', 'zh_CN', 'zh_TW', 'ja', 'ko', 'tr', 'ru', 'uk', 'pt_BR', 'de', 'es', 'fr']
+        for languages, named in ((names, True), (names[:-1], False), (None, False),
+                                 ([name.replace('zh_TW', 'zh_CN') for name in names], False)):
+            with self.subTest(languages=languages), tempfile.TemporaryDirectory() as temporary:
+                app = Path(temporary) / 'Aelix Studio.app'
+                (app / 'Contents/Resources').mkdir(parents=True)
+                (app / 'Contents/Resources/icon.icns').touch()
+                info = {'CFBundleIdentifier': 'ai.aelix.studio', 'CFBundleExecutable': 'Aelix Studio',
+                        'CFBundleDisplayName': 'Aelix Studio', 'CFBundleIconFile': 'icon.icns',
+                        'CFBundleURLTypes': [{'CFBundleURLSchemes': ['aelix-studio']}]}
+                if languages:
+                    info['CFBundleLocalizations'] = languages
+                (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
+                check = lambda: acceptance.qualify_installed_identity(Path('Aelix Studio'), app, 'dmg', None)
+                if named:
+                    check()
+                else:
+                    with self.assertRaisesRegex(ValueError, 'does not name the languages'):
+                        check()
 
 
 class InstalledLicenseTests(unittest.TestCase):
