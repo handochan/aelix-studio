@@ -41,7 +41,7 @@ type LinkItem =
   | { title: string; onClick: () => void; icon: React.ReactNode; url?: never };
 
 const AboutModalContent: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const viewMode = useSettingsViewMode();
   const isPageMode = viewMode === 'page';
   const isElectron = isElectronDesktop();
@@ -156,10 +156,12 @@ const AboutModalContent: React.FC = () => {
     }
   };
 
+  // The guides are in Korean and in English. This one leads to the others.
+  const guide = i18n.language?.startsWith('ko') ? 'install.ko-KR.md' : 'install.md';
   const linkItems: LinkItem[] = [
     {
       title: t('settings.helpDocumentation'),
-      url: 'https://github.com/handochan/aelix-studio/tree/main/docs/studio-preview',
+      url: `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${guide}`,
       icon: <Right theme='outline' size='16' className='rtl-mirror' />,
     },
     {

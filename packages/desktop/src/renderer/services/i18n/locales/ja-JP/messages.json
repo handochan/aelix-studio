@@ -106,6 +106,7 @@
   "askOtherPlaceholder": "回答を入力",
   "requestDetails": "リクエスト内容:",
   "requestDetailsUnknown": "コマンドやファイルなど、この要求の詳細をここに表示できません。何をする要求か分かっている場合にのみ許可してください。",
+  "viewSteps": "ステップを表示",
   "delivery": {
     "pending": "未読"
   },

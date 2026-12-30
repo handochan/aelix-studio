@@ -106,6 +106,7 @@
   "askOtherPlaceholder": "Antwort eingeben",
   "requestDetails": "Anfragedetails:",
   "requestDetailsUnknown": "Die Details dieser Anfrage, etwa der Befehl oder die Datei, können hier nicht angezeigt werden. Erlauben Sie sie nur, wenn Sie wissen, was sie bewirkt.",
+  "viewSteps": "Schritte anzeigen",
   "delivery": {
     "pending": "Ungelesen"
   },

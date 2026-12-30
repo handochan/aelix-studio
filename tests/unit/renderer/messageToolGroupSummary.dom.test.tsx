@@ -115,7 +115,7 @@ describe('MessageToolGroupSummary', () => {
       />
     );
 
-    fireEvent.click(screen.getByText('View Steps · 1'));
+    fireEvent.click(screen.getByText('messages.viewSteps · 1'));
     fireEvent.click(screen.getByText('rg'));
 
     await waitFor(() => {

@@ -245,6 +245,7 @@ const toolsInRecords = (records: ReturnType<typeof useChildRecordsState>, messag
     .join('\u0000');
 
 const ToolGroup: React.FC<{ messages: ToolMessage[]; inRecords: string }> = React.memo(({ messages, inRecords }) => {
+  const { t } = useTranslation();
   const extensionsByCall = useMemo(
     () =>
       new Map<string, unknown>(
@@ -299,7 +300,9 @@ const ToolGroup: React.FC<{ messages: ToolMessage[]; inRecords: string }> = Reac
         <span className='tool-group-summary__icon'>
           {hasRunning ? <Spin size={12} /> : <Checklist theme='outline' size='14' />}
         </span>
-        <span className='tool-group-summary__label'>View Steps {tools.length > 0 ? `· ${tools.length}` : ''}</span>
+        <span className='tool-group-summary__label'>
+          {t('messages.viewSteps')} {tools.length > 0 ? `· ${tools.length}` : ''}
+        </span>
         <span className={`tool-group-summary__arrow${showMore ? ' tool-group-summary__arrow--open' : ''}`}>
           <Right theme='outline' size='12' />
         </span>

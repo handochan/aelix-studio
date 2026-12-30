@@ -106,6 +106,7 @@
   "askOtherPlaceholder": "Yanıtınızı yazın",
   "requestDetails": "İstek ayrıntıları:",
   "requestDetailsUnknown": "Bu isteğin komut veya dosya gibi ayrıntıları burada gösterilemiyor. Yalnızca ne yaptığını biliyorsanız izin verin.",
+  "viewSteps": "Adımları göster",
   "delivery": {
     "pending": "Okunmadı"
   },

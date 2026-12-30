@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { existsSync } from 'node:fs';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,10 +17,12 @@ const mocks = vi.hoisted(() => ({
   updateCheckMock: vi.fn(),
   messageInfoMock: vi.fn(),
   messageErrorMock: vi.fn(),
+  language: 'en-US',
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: mocks.language },
     t: (key: string, params?: Record<string, string>) =>
       key === 'update.preparingInstall'
         ? '准备安装...'
@@ -120,6 +123,22 @@ describe('AboutModalContent update ready state', () => {
     expect(screen.queryByRole('button', { name: 'settings.checkForUpdates' })).not.toBeInTheDocument();
     expect(screen.queryByText('settings.offlineUpdateHint')).not.toBeInTheDocument();
     expect(mocks.updateCheckMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ko-KR', 'install.ko-KR.md'],
+    ['ja-JP', 'install.md'],
+  ])('opens the user guide for help in %s', async (language, guide) => {
+    mocks.language = language;
+    const { openExternalUrl } = await import('@/renderer/utils/platform');
+    render(<AboutModalContent />);
+    fireEvent.click(screen.getByText('settings.helpDocumentation'));
+    expect(existsSync(`docs/guides/studio/${guide}`)).toBe(true);
+    await waitFor(() =>
+      expect(openExternalUrl).toHaveBeenCalledWith(
+        `https://github.com/handochan/aelix-studio/blob/main/docs/guides/studio/${guide}`
+      )
+    );
   });
 
   it('opens the Studio issue tracker for contact', async () => {

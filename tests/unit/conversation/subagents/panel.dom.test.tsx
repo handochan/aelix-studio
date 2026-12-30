@@ -75,7 +75,7 @@ describe('subagent progress display', () => {
 
   it('keeps the ordinary tool view for a future version', () => {
     render(<MessageToolGroupSummary messages={[message({ version: 2, children: [{ id: 'future' }] })]} />);
-    fireEvent.click(screen.getByText(/View Steps/));
+    fireEvent.click(screen.getByText(/messages\.viewSteps/));
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
     expect(screen.getByText('agent')).toBeInTheDocument();
   });
@@ -147,7 +147,7 @@ describe('subagent progress display', () => {
     const running = message(value('running'));
     running.content.update.status = 'in_progress';
     const { rerender } = render(<MessageToolGroupSummary messages={[running]} />);
-    fireEvent.click(screen.getByText(/View Steps/));
+    fireEvent.click(screen.getByText(/messages\.viewSteps/));
     const complete = value('completed');
     rerender(
       <MessageToolGroupSummary
@@ -166,7 +166,7 @@ describe('subagent progress display', () => {
     const ordinary = message(undefined);
     delete ordinary.content._meta;
     render(<MessageToolGroupSummary messages={[ordinary]} />);
-    fireEvent.click(screen.getByText(/View Steps/));
+    fireEvent.click(screen.getByText(/messages\.viewSteps/));
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -198,7 +198,7 @@ describe('subagent progress display', () => {
       });
     render(<MessageToolGroupSummary messages={[compact]} />);
     expect(ipcBridge.database.getConversationMessage.invoke).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText(/View Steps/));
+    fireEvent.click(screen.getByText(/messages\.viewSteps/));
     fireEvent.click(screen.getByText('ordinary-tool'));
     expect(await screen.findByText('ORDINARY_FULL')).toBeInTheDocument();
     expect(ipcBridge.database.getConversationMessage.invoke).toHaveBeenCalledTimes(1);

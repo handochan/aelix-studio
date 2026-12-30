@@ -106,6 +106,7 @@
   "askOtherPlaceholder": "Digite sua resposta",
   "requestDetails": "Detalhes da solicitação:",
   "requestDetailsUnknown": "Os detalhes desta solicitação, como o comando ou o arquivo, não podem ser mostrados aqui. Permita somente se souber o que ela faz.",
+  "viewSteps": "Ver etapas",
   "delivery": {
     "pending": "Não lido"
   },
