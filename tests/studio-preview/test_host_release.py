@@ -28,6 +28,26 @@ class HostReleaseSmokeTests(unittest.TestCase):
                          dict(isolated, DISPLAY=':91', XAUTHORITY='/owned-xvfb/auth'))
 
 
+class TimeLimitTests(unittest.TestCase):
+    """Only the Intel Mac runner gets longer, and the acceptance gives each check longer than the check gives itself."""
+    def load(self, name):
+        source = ROOT / 'scripts/studio-preview' / name
+        with patch.object(sys, 'path', [str(ROOT / 'scripts/studio-preview'), *sys.path]):
+            spec = importlib.util.spec_from_file_location('time_limits_' + source.stem, source)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        return module
+
+    def test_limits_of_the_installed_checks(self):
+        acceptance, provider = self.load('packaging/acceptance.py'), self.load('providerSmoke.py')
+        permission = self.load('host-release/smoke.py')
+        for target in ('darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64'):
+            with self.subTest(target=target):
+                self.assertEqual((provider.qualification_budget(target), acceptance.provider_capture_timeout(target),
+                                  permission.window_timeout(target), acceptance.permission_capture_timeout(target)),
+                                 (900, 990, 600, 780) if target == 'darwin-x64' else (450, 480, 360, 480))
+
+
 class InstalledForkTests(unittest.TestCase):
     def setUp(self):
         source = ROOT / 'scripts/studio-preview/providerSmoke.py'

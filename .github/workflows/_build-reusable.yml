@@ -77,7 +77,8 @@ jobs:
   provider-preview:
     name: Provider Preview installer (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # The checks of the installed app may take longer on the Intel Mac runner, so the job may as well.
+    timeout-minutes: ${{ matrix.target == 'darwin-x64' && 120 || 90 }}
     needs: io-uring-trace-probe
     defaults:
       run:

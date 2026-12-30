@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from localHome import bytecode_for, guard_studio_home, isolated_environment
+from prepare import host_target
 
 
 def digest(path):
@@ -31,6 +32,12 @@ def gui_environment(base, environment=None):
     # credentials and user roots still come exclusively from the isolated fixture.
     source = os.environ if environment is None else environment
     return dict(base, **{key: source[key] for key in ('DISPLAY', 'XAUTHORITY') if key in source})
+
+
+def window_timeout(target=None):
+    """Seconds for the whole flow in the window. packaging/acceptance.py gives the check itself longer."""
+    # 15 passing runs took 163 to 291s on the Intel Mac runner. A slow one can need nearly twice as long.
+    return 600 if (target or host_target()) == 'darwin-x64' else 360
 
 
 def validate_installed_python_alias(alias, python):
@@ -162,7 +169,7 @@ def setup(api):
         try:
             process = await asyncio.create_subprocess_exec('node', str(HERE / 'probes/smoke.mjs'), cwd=ROOT, env=env,
                 **({'start_new_session': True} if os.name != 'nt' else {}))
-            async with asyncio.timeout(360):
+            async with asyncio.timeout(window_timeout()):
                 if await process.wait():
                     raise RuntimeError('Installed Electron permission qualification failed')
             report.update(json.loads((args.report.parent / 'renderer-result.json').read_text()))
