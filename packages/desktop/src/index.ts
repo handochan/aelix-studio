@@ -58,7 +58,6 @@ import { registerDesktopBackendFetcher } from '@/common/adapter/desktopBackendFe
 import { getBackendResourcesPath, resolveBinaryPath } from '@process/backend';
 import './process/bridge/feedbackBridge';
 import { wasLaunchedAtLogin } from '@process/bridge/applicationBridge';
-import { onLanguageChanged } from './process/bridge/systemSettingsBridge';
 import { getRecoveryNoticeTranslator, i18nReady, setInitialLanguage } from '@process/services/i18n';
 import { setupApplicationMenu } from './process/utils/appMenu';
 import { initializeZoomFactor, setupZoomForWindow } from './process/utils/zoom';
@@ -1072,11 +1071,6 @@ const handleAppReady = async (): Promise<void> => {
     } catch (error) {
       console.error('[index] Failed to initialize i18n language:', error);
     }
-
-    // 监听语言变更，刷新托盘菜单文案 / Listen for language changes to refresh tray menu labels
-    onLanguageChanged(() => {
-      void refreshTrayMenu();
-    });
 
     if (!isE2ETestMode) {
       // 窗口创建后异步恢复 WebUI，不阻塞 UI / Restore WebUI async after window creation, non-blocking

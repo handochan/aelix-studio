@@ -106,6 +106,13 @@
   "askOtherPlaceholder": "Type your answer",
   "requestDetails": "Request details:",
   "requestDetailsUnknown": "The details of this request, such as the command or the file, cannot be shown here. Allow it only if you know what it does.",
+  "viewSteps": "View Steps",
+  "toolDetail": {
+    "input": "Input",
+    "output": "Output",
+    "loading": "Loading…",
+    "loadFailed": "The full output could not be loaded."
+  },
   "delivery": {
     "pending": "Unread"
   },

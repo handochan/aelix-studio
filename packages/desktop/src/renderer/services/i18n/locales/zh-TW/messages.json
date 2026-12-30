@@ -106,6 +106,13 @@
   "askOtherPlaceholder": "輸入你的回答",
   "requestDetails": "請求內容：",
   "requestDetailsUnknown": "此處無法顯示該請求的詳細資訊（例如命令或檔案）。請僅在清楚其作用時才允許。",
+  "viewSteps": "查看步驟",
+  "toolDetail": {
+    "input": "輸入",
+    "output": "輸出",
+    "loading": "載入中…",
+    "loadFailed": "無法載入完整輸出。"
+  },
   "delivery": {
     "pending": "未讀"
   },

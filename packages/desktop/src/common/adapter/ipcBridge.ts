@@ -1587,6 +1587,8 @@ export const systemSettings = {
     cross_session_message_enabled: p.enabled,
   })),
   languageChanged: wsEmitter<{ language: string }>('system-settings:language-changed'),
+  /** Desktop only: the window tells its language to the main process, for the tray menu and its other texts. */
+  followWindowLanguage: bridge.buildProvider<void, { language: string }>('system-settings:follow-window-language'),
   getSaveUploadToWorkspace: httpGetClientSetting<boolean>('saveUploadToWorkspace'),
   setSaveUploadToWorkspace: httpPut<void, { enabled: boolean }>('/api/settings/client', (p) => ({
     saveUploadToWorkspace: p.enabled,

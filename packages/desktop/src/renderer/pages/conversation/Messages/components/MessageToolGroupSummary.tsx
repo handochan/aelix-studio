@@ -194,17 +194,17 @@ const ToolItemDetail: React.FC<{
       )}
       {expanded && hasDetail && (
         <div className='tool-detail-panel m-l-20px m-t-4px'>
-          {loadingFull && <div className='tool-detail-label'>Loading...</div>}
-          {loadError && <div className='tool-detail-label'>Failed to load full output</div>}
+          {loadingFull && <div className='tool-detail-label'>{t('messages.toolDetail.loading')}</div>}
+          {loadError && <div className='tool-detail-label'>{t('messages.toolDetail.loadFailed')}</div>}
           {displayItem.input && (
             <div className='tool-detail-section'>
-              <div className='tool-detail-label'>Input</div>
+              <div className='tool-detail-label'>{t('messages.toolDetail.input')}</div>
               <pre className='tool-detail-content'>{displayItem.input}</pre>
             </div>
           )}
           {displayItem.output && (
             <div className='tool-detail-section'>
-              <div className='tool-detail-label'>Output</div>
+              <div className='tool-detail-label'>{t('messages.toolDetail.output')}</div>
               <pre className='tool-detail-content'>{displayItem.output}</pre>
             </div>
           )}
@@ -245,6 +245,7 @@ const toolsInRecords = (records: ReturnType<typeof useChildRecordsState>, messag
     .join('\u0000');
 
 const ToolGroup: React.FC<{ messages: ToolMessage[]; inRecords: string }> = React.memo(({ messages, inRecords }) => {
+  const { t } = useTranslation();
   const extensionsByCall = useMemo(
     () =>
       new Map<string, unknown>(
@@ -299,7 +300,9 @@ const ToolGroup: React.FC<{ messages: ToolMessage[]; inRecords: string }> = Reac
         <span className='tool-group-summary__icon'>
           {hasRunning ? <Spin size={12} /> : <Checklist theme='outline' size='14' />}
         </span>
-        <span className='tool-group-summary__label'>View Steps {tools.length > 0 ? `· ${tools.length}` : ''}</span>
+        <span className='tool-group-summary__label'>
+          {t('messages.viewSteps')} {tools.length > 0 ? `· ${tools.length}` : ''}
+        </span>
         <span className={`tool-group-summary__arrow${showMore ? ' tool-group-summary__arrow--open' : ''}`}>
           <Right theme='outline' size='12' />
         </span>

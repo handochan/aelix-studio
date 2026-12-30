@@ -22,6 +22,7 @@ import {
   writeBuildReceipt,
 } from '../../scripts/studio-preview/packaging/releaseReceipt.mjs';
 import { releaseProblems } from '../../scripts/studio-preview/packaging/releaseNotes.mjs';
+import { normalizeLanguageCode, SUPPORTED_LANGUAGES } from '@/common/config/i18n';
 
 const projectRoot = resolve(__dirname, '../..');
 const itWithBash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0 ? it : it.skip;
@@ -120,6 +121,15 @@ describe('release packaging configuration', () => {
     expect(extraResources.map(({ from }) => from)).not.toContain('resources/hub');
     expect(existsSync(resolve(projectRoot, 'scripts/prepareHubResources.js'))).toBe(false);
     expect(readProjectFile('scripts/studio-preview/packaging/build.mjs')).not.toContain('prepareHubResources');
+  });
+
+  it('tells macOS every language of the app, so that it starts in the one of the user', () => {
+    const { mac } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      mac: { extendInfo: { CFBundleLocalizations: string[] } };
+    };
+    const named = mac.extendInfo.CFBundleLocalizations.map((name) => normalizeLanguageCode(name));
+    // electron-builder.yml says why Persian is missing.
+    expect(named.toSorted()).toEqual(SUPPORTED_LANGUAGES.filter((language) => language !== 'fa-IR').toSorted());
   });
 
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {

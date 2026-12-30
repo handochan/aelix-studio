@@ -35,17 +35,7 @@ import type { PetSize } from '@process/pet/petTypes';
 import { createOrUpdateTray, destroyTray, refreshTrayMenu, setCloseToTrayEnabled } from '@process/utils/tray';
 import { readCloseToTraySetting, writeCloseToTraySetting } from '@process/utils/closeToTraySetting';
 
-type LanguageChangeListener = () => void;
-let _languageChangeListener: LanguageChangeListener | null = null;
 let offlineModeChange = Promise.resolve();
-
-/**
- * 注册语言变更监听器（供主进程 index.ts 使用）
- * Register a listener for language changes (used by main process index.ts)
- */
-export function onLanguageChanged(listener: LanguageChangeListener): void {
-  _languageChangeListener = listener;
-}
 
 export function initSystemSettingsBridge(): void {
   ipcBridge.systemSettings.prepareExtensionSettingsSession.provider(async (request) => {
@@ -131,18 +121,10 @@ export function initSystemSettingsBridge(): void {
     }
   });
 
-  // 语言变更通知，同步主进程 i18n 并通知托盘重建
-  // Language change notification, sync main process i18n and notify tray rebuild
-  ipcBridge.systemSettings.changeLanguage.provider(async ({ language }) => {
-    // Broadcast to all renderers FIRST (desktop + WebUI) for real-time sync.
-    // This must happen before the potentially slow main-process i18n switch.
-    ipcBridge.systemSettings.languageChanged.emit({ language });
-    _languageChangeListener?.();
-
-    // Update main process i18n (non-blocking – don't let a hang here block the provider)
-    changeLanguage(language).catch((error) => {
-      console.error('[SystemSettings] Main process changeLanguage failed:', error);
-    });
+  // The window knows the language: the picked one, or else that of the system. The Host stores a pick, but tells nobody.
+  ipcBridge.systemSettings.followWindowLanguage.provider(async ({ language }) => {
+    await changeLanguage(language);
+    await refreshTrayMenu();
   });
 
   // Desktop pet settings

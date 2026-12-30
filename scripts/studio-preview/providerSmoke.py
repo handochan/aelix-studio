@@ -52,16 +52,25 @@ def phase_timeout(deadline, limit):
 
 
 def qualification_budget(target=None):
-    """Seconds for all phases. packaging/acceptance.py stops the whole qualification 30s later."""
-    return 630 if (target or host_target()) == 'darwin-x64' else 450
+    """Seconds for all phases. packaging/acceptance.py gives the whole qualification longer."""
+    # The Intel Mac runner gets the sum of its two phases: 300s for the helper and 600s for the desktop and LAN flow.
+    return 900 if (target or host_target()) == 'darwin-x64' else 450
+
+
+def offline_provider_timeout(deadline, target=None):
+    """Bound the desktop turn in offline mode, which runs beside the helper."""
+    # 18 passing runs took 50 to 98s on the Intel Mac runner. Two slow ones, where the helper needed 220s instead of
+    # 120s, were stopped in the middle of the turn at the old limit of 120s for all (52585145156, 52621211606).
+    # The turn begins after at most 106s and may take 120s, which leaves time to save the evidence and close the app.
+    return phase_timeout(deadline, 300 if (target or host_target()) == 'darwin-x64' else 120)
 
 
 def provider_host_timeout(deadline, target=None):
     """Bound the desktop and LAN flow within the shared deadline."""
     # With the delegation and the Team, passing runs took 238s on the Intel Mac runner and 228s on Linux, where the
     # audit slows every process (PR Checks 52311863978). A slower Intel Mac reached the old limit of 300s for all
-    # (52325584347). The shared budget of Linux belongs to its audit and stays.
-    return phase_timeout(deadline, 480 if (target or host_target()) == 'darwin-x64' else 360)
+    # (52325584347), and another one needed 379s (52492189670). The shared budget of Linux belongs to its audit and stays.
+    return phase_timeout(deadline, 600 if (target or host_target()) == 'darwin-x64' else 360)
 
 
 def ui_stage(env):
@@ -365,7 +374,7 @@ async def qualify_offline_provider(output, helper_runtime, binary, deadline):
             await run_provider_driver(
                 'providerHostSmoke.mjs', dict(env, PROVIDER_DRIVER_PYTHON=sys.executable,
                                               STUDIO_PROVIDER_SCENARIO='offline-provider'),
-                phase_timeout(deadline, 120), 'offline-provider-ui')
+                offline_provider_timeout(deadline), 'offline-provider-ui')
             if (fixture.accepted, fixture.rejected) != (OFFLINE_ACCEPTED_REQUESTS, 0):
                 raise AssertionError('Expected one accepted provider reply and zero rejections in offline mode')
             report = json.loads(receipt.read_text(encoding='utf-8'))
@@ -427,7 +436,7 @@ async def main(args):
         env = provider_environment(sandbox, output, fixture.endpoint, helper_runtime, binary, offline_mode=False)
         offline_task = None
         try:
-            # The capture lasts 30s longer, for attach/drain and receipt work.
+            # packaging/acceptance.py lets the capture last longer, for attach/drain and receipt work.
             qualification_deadline = time.monotonic() + qualification_budget()
             # The short, separately isolated Desktop turn can run alongside the
             # native helper probes so LAN keeps its existing UI time budget.

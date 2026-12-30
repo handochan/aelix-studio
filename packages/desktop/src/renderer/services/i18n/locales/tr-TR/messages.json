@@ -106,6 +106,13 @@
   "askOtherPlaceholder": "Yanıtınızı yazın",
   "requestDetails": "İstek ayrıntıları:",
   "requestDetailsUnknown": "Bu isteğin komut veya dosya gibi ayrıntıları burada gösterilemiyor. Yalnızca ne yaptığını biliyorsanız izin verin.",
+  "viewSteps": "Adımları göster",
+  "toolDetail": {
+    "input": "Girdi",
+    "output": "Çıktı",
+    "loading": "Yükleniyor…",
+    "loadFailed": "Tam çıktı yüklenemedi."
+  },
   "delivery": {
     "pending": "Okunmadı"
   },

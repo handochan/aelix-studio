@@ -78,7 +78,7 @@ children, retain PID birth identities, terminate descendants before the root,
 and keep rescanning after forced termination. They fail if the owned tree cannot
 be cleared within its bounded grace. A standalone CLI audit also adopts and
 cleans its descendants. Provider helper/host phases share 450s inside that 480s
-capture budget, with 300s as the maximum of each.
+capture budget, with 300s and 360s as their maximum.
 
 A recapture emits a GitHub warning annotation. `outbound-sessions.json` retains
 `recaptures`, `captureAttempts` and per-capture/outer budgets on each session;
