@@ -107,6 +107,12 @@
   "requestDetails": "Detalhes da solicitação:",
   "requestDetailsUnknown": "Os detalhes desta solicitação, como o comando ou o arquivo, não podem ser mostrados aqui. Permita somente se souber o que ela faz.",
   "viewSteps": "Ver etapas",
+  "toolDetail": {
+    "input": "Entrada",
+    "output": "Saída",
+    "loading": "Carregando…",
+    "loadFailed": "Não foi possível carregar a saída completa."
+  },
   "delivery": {
     "pending": "Não lido"
   },

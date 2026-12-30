@@ -107,6 +107,12 @@
   "requestDetails": "요청 내용:",
   "requestDetailsUnknown": "이 요청의 명령이나 파일 같은 자세한 내용을 여기에 표시할 수 없습니다. 무엇을 하는 요청인지 아는 경우에만 허용하세요.",
   "viewSteps": "단계 보기",
+  "toolDetail": {
+    "input": "입력",
+    "output": "출력",
+    "loading": "불러오는 중…",
+    "loadFailed": "전체 출력을 불러오지 못했습니다."
+  },
   "delivery": {
     "pending": "읽지 않음"
   },

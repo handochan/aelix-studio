@@ -117,6 +117,7 @@ describe('MessageToolGroupSummary', () => {
 
     fireEvent.click(screen.getByText('messages.viewSteps · 1'));
     fireEvent.click(screen.getByText('rg'));
+    expect(screen.getByText('messages.toolDetail.loading')).toBeInTheDocument();
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith({
@@ -125,5 +126,8 @@ describe('MessageToolGroupSummary', () => {
       });
     });
     expect(await screen.findByText('full output')).toBeInTheDocument();
+    expect(screen.queryByText('messages.toolDetail.loading')).not.toBeInTheDocument();
+    expect(screen.getByText('messages.toolDetail.input')).toBeInTheDocument();
+    expect(screen.getByText('messages.toolDetail.output')).toBeInTheDocument();
   });
 });
