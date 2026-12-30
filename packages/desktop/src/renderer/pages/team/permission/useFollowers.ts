@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ipcBridge } from '@/common';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { findConfigOption, rereadAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { isConversationProcessing } from '@/renderer/pages/conversation/utils/conversationRuntime';
 import { recordChanged, useTeamRecord } from './teamRecords';
 
@@ -44,10 +45,11 @@ export type Follower = { conversation_id: string; fullAuto: boolean; isWaiting: 
 
 type Permission = { optionId: string; value: string; values: string[] };
 
-/** `undefined` if it cannot be read. */
-const isWorking = async (id: string): Promise<boolean | undefined> => {
+/** `null` if the conversation is gone, `undefined` if it cannot be read. */
+const isWorking = async (id: string): Promise<boolean | null | undefined> => {
   try {
-    return isConversationProcessing(await ipcBridge.conversation.get.invoke({ id }));
+    const conversation = await getConversationOrNull(id);
+    return conversation && isConversationProcessing(conversation);
   } catch {
     return undefined;
   }
@@ -148,6 +150,7 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
       const running = attemptsRef.current.get(id);
       if (running) return running;
       const choice = choiceRef.current;
+      if (!choice) return Promise.resolve();
       const attempt = async () => {
         const wanted = await readLeaderMode();
         const member = await readIfRunning(id);
@@ -196,6 +199,19 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
     [follow]
   );
 
+  /**
+   * A raise is only made by itself at the end of the turn for which it was refused. If that has ended unheard, or events
+   * were missed, somebody can have made the member ask on purpose since. Then the raise is only offered.
+   */
+  const offerRaise = useCallback(
+    async (id: string, hasGap: boolean) => {
+      const known = differencesRef.current[id];
+      if (!known?.isAutomatic || known.fullAuto || (!hasGap && (await isWorking(id)) === true)) return;
+      if (differencesRef.current[id] === known) note(id, { ...known, isAutomatic: false, isWaiting: false });
+    },
+    [differencesRef, note]
+  );
+
   /** Somebody asks for it. If the member works, it is applied when it is done, like a choice of the leader. */
   const followNow = useCallback(
     async (id: string) => {
@@ -219,10 +235,12 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
    */
   const propagateMode = useCallback(
     async (mode: string): Promise<boolean> => {
+      if (!choiceRef.current) return false;
       const choice = {};
       choiceRef.current = choice;
       // An attempt that has begun before must not land after this choice.
       await Promise.all(attemptsRef.current.values());
+      if (choiceRef.current !== choice) return false;
       try {
         await ipcBridge.team.setSessionMode.invoke({ team_id, session_mode: mode });
         if (choiceRef.current === choice) {
@@ -237,8 +255,10 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
             if (permission === 'unknown') return { id };
             if (permission === null) return { id, isBehind: false };
             if (permission) return { id, isBehind: isFullAuto(permission.value) !== isFullAuto(mode) };
-            // An agent that is starting for a turn can still come up with the former permission.
-            return { id, isBehind: await isWorking(id), isMissed: true };
+            // An agent that is starting for a turn can still come up with the former permission, whatever the last one had.
+            learn(id, undefined);
+            const isStarting = await isWorking(id);
+            return isStarting === null ? { id, isBehind: false } : { id, isBehind: isStarting, isMissed: true };
           })
         );
         const leader = await readIfRunning(leaderConversationId).catch((): undefined => undefined);
@@ -271,7 +291,7 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
         [leaderConversationId, ...known].forEach((id) => void read(id).catch(() => {}));
       }
     },
-    [followIfIdle, leaderConversationId, memberIds, note, read, readIfRunning, team_id]
+    [followIfIdle, leaderConversationId, learn, memberIds, note, read, readIfRunning, team_id]
   );
 
   /** A choice in the box of a member counts more than the one of the leader before it. */
@@ -301,10 +321,13 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
         if (permission === undefined) {
           learn(id, undefined);
           const isStarting = await isWorking(id);
-          // Without an answer the member is gone, and nothing is to come for it any more.
-          if (isStarting === undefined && missedRef.current.delete(id)) recordChanged();
+          if (isStarting === null) {
+            // The member is gone, so nothing is to come for it any more.
+            missedRef.current.delete(id);
+            note(id, undefined);
+          }
           // Without a turn there is nothing to compare. In a turn, the agent is still starting.
-          return !isStarting;
+          return isStarting === false || isStarting === null;
         }
         if (permission === null) return true;
         member = permission.value;
@@ -359,23 +382,21 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
       if (memberIds.includes(session_id) && differencesRef.current[session_id]?.isAutomatic) void follow(session_id);
     });
     // Events can have been missed, and other devices can have made a choice. A member that has to ask is made to do so.
-    // One that still asks can have been told so on purpose while nothing was heard, so it is only offered to raise it.
-    const lookAgain = (hasGap: boolean, isStart = false) => {
+    const lookAgain = (hasGap: boolean) => {
       if (hasGap) {
         missedRef.current.clear();
         recordChanged();
       }
       for (const id of memberIds) {
         const known = differencesRef.current[id];
-        if (known?.isAutomatic && (known.fullAuto || isStart)) void followIfIdle(id);
+        if (known?.isAutomatic && known.fullAuto) void followIfIdle(id);
         else {
-          if (known?.isAutomatic && hasGap) note(id, { ...known, isAutomatic: false, isWaiting: false });
+          void offerRaise(id, hasGap);
           void checkUntilDone(id);
         }
       }
     };
-    // The page and `ClosedTeams` take turns without a gap. An end of a turn can only just have been missed.
-    lookAgain(false, true);
+    lookAgain(false);
     const stopReconnects = ipcBridge.realtime.reconnected.on(() => lookAgain(true));
     const onVisible = () => {
       if (document.visibilityState !== 'hidden') lookAgain(false);
@@ -389,7 +410,7 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [checkUntilDone, follow, followIfIdle, memberIds, note]);
+  }, [checkUntilDone, follow, followIfIdle, memberIds, offerRaise]);
 
   const leaderMode = live[leaderConversationId];
   const suspects =

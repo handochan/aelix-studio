@@ -21,8 +21,11 @@ type TeamRecord = {
   versionsRef: Ref<Record<string, number>>;
   /** What the boxes show. That can be older than what was read here, so a change is read again. */
   boxesRef: Ref<Record<string, string | undefined>>;
-  /** The last choice in the box of the leader. What belongs to a former one must not change anything any more. */
-  choiceRef: Ref<object>;
+  /**
+   * The last choice in the box of the leader. What belongs to a former one must not change anything any more. `null`
+   * when the user has signed out.
+   */
+  choiceRef: Ref<object | null>;
   attemptsRef: Ref<Map<string, Promise<void>>>;
   /** Members without an agent when a choice of the leader was refused. One can still come up with the former mode. */
   missedRef: Ref<Set<string>>;
@@ -91,8 +94,9 @@ export const useClosedTeams = () => {
   });
 };
 
-/** When somebody signs out. What is still under way keeps the former records, so nothing comes of it. */
+/** When somebody signs out. What is still under way keeps the former records, and does not begin a change any more. */
 export const forgetTeams = (): void => {
+  teams.forEach(({ choiceRef }) => (choiceRef.current = null));
   teams = new Map();
   recordChanged();
 };

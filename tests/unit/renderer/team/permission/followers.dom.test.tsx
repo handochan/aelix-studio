@@ -42,7 +42,8 @@ const SWITCH = 'team.setSessionMode';
 let modes: Record<string, Mode> = {};
 const busy = new Set<string>();
 const gone = new Set<string>();
-const refused = (status: number) => new BackendHttpError({ method: 'POST', path: '/', status, body: {} });
+const refused = (status: number, code = '') =>
+  new BackendHttpError({ method: 'POST', path: '/', status, body: { code } });
 const options = (mode: Mode) => ({
   config_options: [
     {
@@ -393,6 +394,21 @@ describe('a member whose turn starts', () => {
     expect(notice()).toBeNull();
   });
 
+  it('is compared again when nothing of it can be read for a moment', async () => {
+    await open('default', 'default', 'default');
+    gone.add(long('a'));
+    modes[long('a')] = 'yolo';
+    const get = bridge.replies.get('conversation.get')!;
+    bridge.replies.set('conversation.get', () => {
+      throw refused(500);
+    });
+    await starts('a');
+    bridge.replies.set('conversation.get', get);
+    gone.delete(long('a'));
+    await settle(1100);
+    expect(notice()).toBe('runsWithoutAsking(A)apply()');
+  });
+
   it('is compared again when its agent cannot be read yet at the start of the turn', async () => {
     await open('default', 'default', 'default');
     gone.add(long('a'));
@@ -402,6 +418,19 @@ describe('a member whose turn starts', () => {
     gone.delete(long('a'));
     await settle(1100);
     expect(notice()).toBe('runsWithoutAsking(A)apply()');
+  });
+
+  it('is named while its agent is starting again, although it was last seen asking', async () => {
+    await open('yolo', 'default', 'yolo');
+    // Another device has let it run without asking since, and nothing was heard of that.
+    gone.add(long('a'));
+    busy.add(long('a'));
+    bridge.replies.set(SWITCH, () => {
+      Object.assign(modes, { [long('lead')]: 'default', [long('b')]: 'default' });
+      throw refused(400);
+    });
+    await choose('lead', 'default');
+    expect(notice()).toBe('waitsWithoutAsking(A)');
   });
 
   it('is no failure while it has no agent and nothing to do: its next agent starts with the choice', async () => {
@@ -731,23 +760,41 @@ describe('a Team page that is closed while a member works', () => {
     expect(notice()).toBeNull();
   });
 
-  it.each(directions)(
-    'does not lose an end of the turn that nobody has heard: from %s to %s',
-    async (before, after) => {
-      await chooseWhileWorking(before, after);
-      busy.delete(long('a'));
-      await show();
-      expect(real()).toBe(`${after} ${after} ${after}`);
+  it('makes a member ask whose end of the turn nobody has heard', async () => {
+    await chooseWhileWorking('yolo', 'default');
+    busy.delete(long('a'));
+    await show();
+    expect(real()).toBe('default default default');
 
-      busy.add(long('a'));
-      await show(teamPage());
-      await choose('lead', before);
-      await show();
-      busy.delete(long('a'));
-      await show(teamPage());
-      expect(real()).toBe(`${before} ${before} ${before}`);
-    }
-  );
+    await show(teamPage());
+    await choose('lead', 'yolo');
+    busy.add(long('a'));
+    await choose('lead', 'default');
+    await show();
+    busy.delete(long('a'));
+    await show(teamPage());
+    expect(real()).toBe('default default default');
+    expect(notice()).toBeNull();
+  });
+
+  it.each([
+    ['left', false],
+    ['opened again', true],
+  ])('only offers a raise when nobody has heard the end of the turn and the page is %s', async (_when, isClosed) => {
+    await chooseWhileWorking('default', 'yolo');
+    if (isClosed) await show();
+    // No events arrive. A is done, and another device has made it ask on purpose since.
+    busy.delete(long('a'));
+    await show(isClosed ? teamPage() : undefined);
+    await show(teamPage());
+    expect(notice()).toBe('asks(A)apply()');
+    await starts('a');
+    await ends('a');
+    expect(givenTo('a')).toEqual([]);
+    fireEvent.click(screen.getByTestId('team-follow-apply'));
+    await settle();
+    expect(real()).toBe('yolo yolo yolo');
+  });
 
   it.each(directions)('keeps a choice that was still on its way: from %s to %s', async (before, after) => {
     await open(before, before, before);
@@ -928,25 +975,47 @@ describe('a Team page that is closed while a member works', () => {
     expect(notice()).toBe(text);
   });
 
-  it('lets go of a Team that is deleted', async () => {
-    await chooseWhileWorking('yolo', 'default');
+  const focus = async () => {
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    await settle();
+  };
+
+  it.each(directions)('lets go of a Team that is deleted: from %s to %s', async (before, after) => {
+    await chooseWhileWorking(before, after);
     await show();
     const isGone = () => {
-      throw refused(404);
+      throw refused(404, 'NOT_FOUND');
     };
     bridge.replies.set(GET, isGone);
     bridge.replies.set('conversation.get', isGone);
-    const focus = async () => {
-      await act(async () => void window.dispatchEvent(new Event('focus')));
-      await settle();
-    };
     await focus();
     await focus();
-    const before = bridge.asked(GET).length;
+    const asked = bridge.asked(GET).length;
     await focus();
     await settle(1100);
-    expect(bridge.asked(GET)).toHaveLength(before);
+    expect(bridge.asked(GET)).toHaveLength(asked);
     expect(givenTo('a')).toEqual([]);
+  });
+
+  it('goes on watching a member that cannot be read for a moment', async () => {
+    await open('yolo', 'yolo', 'yolo');
+    gone.add(long('a'));
+    bridge.replies.set(SWITCH, () => {
+      Object.assign(modes, { [long('lead')]: 'default', [long('b')]: 'default' });
+      throw refused(400);
+    });
+    await choose('lead', 'default');
+    await show();
+    const get = bridge.replies.get('conversation.get')!;
+    bridge.replies.set('conversation.get', () => {
+      throw refused(500);
+    });
+    await focus();
+    bridge.replies.set('conversation.get', get);
+    gone.delete(long('a'));
+    await starts('a');
+    await ends('a');
+    expect(real()).toBe('default default default');
   });
 
   it('forgets it when the user signs out', async () => {
@@ -961,6 +1030,71 @@ describe('a Team page that is closed while a member works', () => {
     await ends('a');
     expect(bridge.asked(GET)).toHaveLength(before);
     expect(real()).toBe('default yolo default');
+  });
+
+  it.each([
+    ['the agents are asked', GET],
+    ['it is asked whether the member works', 'conversation.get'],
+  ])('begins no change any more when the user signs out while %s', async (_what, path) => {
+    await chooseWhileWorking('yolo', 'default');
+    await show();
+    const answer = bridge.replies.get(path)!;
+    const held: (() => void)[] = [];
+    bridge.replies.set(path, async (request: never) => {
+      await new Promise<void>((resolve) => held.push(resolve));
+      return answer(request);
+    });
+    if (path === GET) await ends('a');
+    else {
+      busy.delete(long('a'));
+      await focus();
+    }
+    expect(held.length).toBeGreaterThan(0);
+    view.rerender(<p />);
+    for (let round = 0; round < 6; round += 1) {
+      held.splice(0).forEach((release) => release());
+      await settle();
+    }
+    expect(real()).toBe('default yolo default');
+    expect(givenTo('a')).toEqual([]);
+  });
+
+  it('passes no choice on any more when the user signs out before', async () => {
+    await chooseWhileWorking('default', 'yolo');
+    const set = bridge.replies.get(SET)!;
+    const held: (() => void)[] = [];
+    bridge.replies.set(SET, async (request: never) => {
+      await new Promise<void>((resolve) => held.push(resolve));
+      return set(request);
+    });
+    // A is given the former choice, and the leader has not got the new one yet.
+    await ends('a');
+    await choose('lead', 'default');
+    expect(held).toHaveLength(2);
+    // The leader gets it, so it waits for A. Then the user signs out.
+    held.pop()!();
+    await settle();
+    view.rerender(<p />);
+    for (let round = 0; round < 4; round += 1) {
+      held.splice(0).forEach((release) => release());
+      await settle();
+    }
+    expect(bridge.asked(SWITCH)).toHaveLength(1);
+  });
+
+  it('passes no choice on any more that the leader got only after the user signed out', async () => {
+    await open('yolo', 'yolo', 'yolo');
+    const set = bridge.replies.get(SET)!;
+    let land = () => {};
+    bridge.replies.set(SET, async (request: never) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return set(request);
+    });
+    await choose('lead', 'default');
+    view.rerender(<p />);
+    land();
+    await settle();
+    expect(bridge.asked(SWITCH)).toEqual([]);
   });
 
   it('keeps two Teams apart', async () => {
