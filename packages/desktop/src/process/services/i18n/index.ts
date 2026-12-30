@@ -79,14 +79,12 @@ export const i18nReady = (async (): Promise<void> => {
 });
 
 /**
- * Set initial language (called after storage is ready). Until the user picks one, the tray menu follows the system as
- * the window does.
+ * Set initial language (called after storage is ready)
  */
-export async function setInitialLanguage(language: string | undefined, systemLocale?: string): Promise<void> {
+export async function setInitialLanguage(language: string | undefined): Promise<void> {
   await i18nReady;
-  const first = language || systemLocale;
-  if (first) {
-    await ensureAndSwitch(i18n, first, getLocaleModules);
+  if (language) {
+    await ensureAndSwitch(i18n, language, getLocaleModules);
   }
 }
 

@@ -119,7 +119,8 @@ describe('release packaging configuration', () => {
       mac: { extendInfo: { CFBundleLocalizations: string[] } };
     };
     const named = mac.extendInfo.CFBundleLocalizations.map((name) => normalizeLanguageCode(name));
-    expect(named.toSorted()).toEqual(SUPPORTED_LANGUAGES.toSorted());
+    // electron-builder.yml says why Persian is missing.
+    expect(named.toSorted()).toEqual(SUPPORTED_LANGUAGES.filter((language) => language !== 'fa-IR').toSorted());
   });
 
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {

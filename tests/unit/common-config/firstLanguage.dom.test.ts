@@ -3,12 +3,14 @@
  * Copyright 2026 Aelix
  * SPDX-License-Identifier: Apache-2.0
  *
- * The language of the app in a browser: before the sign-in the browser's own, afterwards the one of Studio.
+ * The language of the app in a browser: before the sign-in the browser's own, afterwards the one of Studio. In its own
+ * window it is that of the system until one is picked, and the main process is told.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const settings = vi.hoisted(() => ({ signedIn: false, language: undefined as string | undefined }));
+const told = vi.hoisted(() => [] as string[]);
 
 vi.mock('@/common/config/configService', () => ({
   configService: {
@@ -25,7 +27,11 @@ vi.mock('@/common/config/configService', () => ({
 
 vi.mock('@/common', () => ({
   ipcBridge: {
-    systemSettings: { languageChanged: { on: () => () => {} }, changeLanguage: { invoke: async () => undefined } },
+    systemSettings: {
+      languageChanged: { on: () => () => {} },
+      changeLanguage: { invoke: async () => undefined },
+      followWindowLanguage: { invoke: async ({ language }: { language: string }) => void told.push(language) },
+    },
   },
 }));
 
@@ -38,10 +44,46 @@ const open = async (languages: string[]) => {
   return { ...app, language: () => app.default.language };
 };
 
+describe('language of the app in its own window', () => {
+  beforeEach(() => {
+    settings.signedIn = true;
+    settings.language = undefined;
+    told.length = 0;
+    localStorage.clear();
+    vi.stubGlobal('electronAPI', {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is that of the system from the first moment, and the main process is told', async () => {
+    vi.stubGlobal('navigator', { language: 'ko', languages: ['ko'] });
+    vi.resetModules();
+    const app = await import('@/renderer/services/i18n');
+    expect(app.default.language).toBe('ko-KR');
+
+    await app.applySavedLanguage();
+    expect(app.default.language).toBe('ko-KR');
+    expect(told.at(-1)).toBe('ko-KR');
+  });
+
+  it('is the picked one after a restart, and the main process is told that one', async () => {
+    settings.language = 'en-US';
+    const app = await open(['ko']);
+    expect(app.language()).toBe('en-US');
+    expect(told.at(-1)).toBe('en-US');
+
+    await app.changeLanguage('ja-JP');
+    expect(told.at(-1)).toBe('ja-JP');
+  });
+});
+
 describe('language of the app in a browser', () => {
   beforeEach(() => {
     settings.signedIn = false;
     settings.language = undefined;
+    told.length = 0;
     localStorage.clear();
     vi.stubGlobal('electronAPI', undefined);
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -72,6 +114,8 @@ describe('language of the app in a browser', () => {
 
     expect(app.language()).toBe('ko-KR');
     expect(localStorage.getItem('i18nextLng')).toBe('ko-KR');
+    // The tray menu belongs to the computer that Studio runs on.
+    expect(told).toEqual([]);
   });
 
   it.each([

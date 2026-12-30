@@ -99,7 +99,7 @@ function getInitialLanguage(): SupportedLanguage {
   const systemLanguage = backendStartupFailed ? getElectronSystemLanguageHint() : null;
   const hint = backendStartupFailed
     ? injectedLanguage || localStorageLanguage || systemLanguage
-    : localStorageLanguage || injectedLanguage || getBrowserLanguageHint();
+    : localStorageLanguage || injectedLanguage || getBrowserLanguageHint() || getElectronSystemLanguageHint();
   return normalizeLanguageCode(hint || DEFAULT_LANGUAGE);
 }
 
@@ -193,6 +193,12 @@ i18n.on('languageChanged', (lang: string) => {
 });
 applyDocumentDirection(initialLanguage);
 
+// The tray menu and the other texts of the main process follow the window.
+i18n.on('languageChanged', (lang: string) => {
+  if (typeof window === 'undefined' || !window.electronAPI) return;
+  ipcBridge.systemSettings.followWindowLanguage.invoke({ language: normalizeLanguageCode(lang) }).catch(() => {});
+});
+
 // Initialize on module load
 void applySavedLanguage();
 
@@ -222,7 +228,7 @@ export async function changeLanguage(lang: string): Promise<void> {
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem('i18nextLng', normalized);
   }
-  // Notify main process to sync i18n (for tray menu, etc.)
+  // The Host tells the other windows
   ipcBridge.systemSettings.changeLanguage.invoke({ language: normalized }).catch(() => {});
 }
 

@@ -158,9 +158,10 @@ mac:
   minimumSystemVersion: '13.5'
   # The languages of the app, by the names that Electron uses. macOS tells the app the language of the user only if it
   # finds it here, and English otherwise. Electron names its languages with empty folders such as ko.lproj, and the
-  # build copies no empty folders.
+  # build copies no empty folders. Persian is missing on purpose: with it, macOS puts the window buttons on the right,
+  # over the buttons of our title bar.
   extendInfo:
-    CFBundleLocalizations: [en, zh_CN, zh_TW, ja, ko, tr, ru, uk, pt_BR, de, es, fr, fa]
+    CFBundleLocalizations: [en, zh_CN, zh_TW, ja, ko, tr, ru, uk, pt_BR, de, es, fr]
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: entitlements.plist

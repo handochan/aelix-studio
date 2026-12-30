@@ -105,8 +105,9 @@ class MacIdentityTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('identity_acceptance', SOURCE.with_name('acceptance.py'))
         acceptance = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(acceptance)
-        names = ['en', 'zh_CN', 'zh_TW', 'ja', 'ko', 'tr', 'ru', 'uk', 'pt_BR', 'de', 'es', 'fr', 'fa']
-        for languages, named in ((names, True), (names[:-1], False), (None, False)):
+        names = ['en', 'zh_CN', 'zh_TW', 'ja', 'ko', 'tr', 'ru', 'uk', 'pt_BR', 'de', 'es', 'fr']
+        for languages, named in ((names, True), (names[:-1], False), (None, False),
+                                 ([name.replace('zh_TW', 'zh_CN') for name in names], False)):
             with self.subTest(languages=languages), tempfile.TemporaryDirectory() as temporary:
                 app = Path(temporary) / 'Aelix Studio.app'
                 (app / 'Contents/Resources').mkdir(parents=True)

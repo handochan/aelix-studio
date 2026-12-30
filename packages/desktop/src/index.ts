@@ -1066,7 +1066,7 @@ const handleAppReady = async (): Promise<void> => {
     // Read language setting and initialize main process i18n, then refresh tray menu
     try {
       const savedLanguage = await ProcessConfig.get('language');
-      await setInitialLanguage(savedLanguage, app.getLocale());
+      await setInitialLanguage(savedLanguage);
       // After language is set, refresh tray menu if it exists
       await refreshTrayMenu();
     } catch (error) {
