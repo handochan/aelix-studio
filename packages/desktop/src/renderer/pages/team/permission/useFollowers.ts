@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ipcBridge } from '@/common';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { findConfigOption, rereadAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import { isConversationProcessing } from '@/renderer/pages/conversation/utils/conversationRuntime';
+import { recordChanged, useTeamRecord } from './teamRecords';
 
 /** The names under which the agents know the mode that never asks. */
 const FULL_AUTO = new Set([
@@ -27,7 +28,7 @@ const SETTLE_MS = 500;
 const CHECK_TRIES = 60;
 const CHECK_WAIT_MS = 1000;
 
-type Difference = {
+export type Difference = {
   /** What the member did when this was found: it ran commands without asking, or it asked. */
   fullAuto: boolean;
   /** The choice of the leader was refused for it. Otherwise it is only known that the two differ. */
@@ -65,30 +66,26 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
   const memberKey = allConversationIds.filter((id) => id !== leaderConversationId).join('\n');
   const memberIds = useMemo(() => (memberKey ? memberKey.split('\n') : []), [memberKey]);
 
-  const [differences, setDifferences] = useState<Record<string, Difference>>({});
-  const differencesRef = useRef(differences);
-  const note = useCallback((id: string, difference: Difference | undefined) => {
-    const { [id]: _known, ...others } = differencesRef.current;
-    differencesRef.current = difference ? { ...others, [id]: difference } : others;
-    setDifferences(differencesRef.current);
-  }, []);
-
-  /** The modes of the agents as last read, by a box of the page or by this hook. */
-  const [live, setLive] = useState<Record<string, string | undefined>>({});
-  const liveRef = useRef(live);
-  const versionsRef = useRef<Record<string, number>>({});
-  const learn = useCallback((id: string, mode: string | undefined) => {
-    versionsRef.current[id] = (versionsRef.current[id] ?? 0) + 1;
-    if (liveRef.current[id] === mode) return;
-    liveRef.current = { ...liveRef.current, [id]: mode };
-    setLive(liveRef.current);
-  }, []);
-
-  /** The last choice in the box of the leader. What belongs to a former one must not change anything any more. */
-  const choiceRef = useRef({});
-  const attemptsRef = useRef(new Map<string, Promise<void>>());
-  /** Members without an agent when a choice of the leader was refused. One can still come up with the former mode. */
-  const missedRef = useRef(new Set<string>());
+  const { differencesRef, liveRef, versionsRef, boxesRef, choiceRef, attemptsRef, missedRef } = useTeamRecord(team_id);
+  const differences = differencesRef.current;
+  const live = liveRef.current;
+  const note = useCallback(
+    (id: string, difference: Difference | undefined) => {
+      const { [id]: _known, ...others } = differencesRef.current;
+      differencesRef.current = difference ? { ...others, [id]: difference } : others;
+      recordChanged();
+    },
+    [differencesRef]
+  );
+  const learn = useCallback(
+    (id: string, mode: string | undefined) => {
+      versionsRef.current[id] = (versionsRef.current[id] ?? 0) + 1;
+      if (liveRef.current[id] === mode) return;
+      liveRef.current = { ...liveRef.current, [id]: mode };
+      recordChanged();
+    },
+    [liveRef, versionsRef]
+  );
 
   /** `null` for an agent without such an option. */
   const read = useCallback(
@@ -108,14 +105,14 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
     },
     [learn, team_id]
   );
-  /** What the boxes show. That can be older than what was read here, so a change is read again. */
-  const boxesRef = useRef<Record<string, string | undefined>>({});
   const onBoxMode = useCallback(
     (id: string, mode: string | undefined) => {
-      const isKnown = liveRef.current[id] === mode;
       boxesRef.current[id] = mode;
+      // A box that goes with its page says nothing about the agent.
+      if (mode === undefined) return;
+      const isKnown = liveRef.current[id] === mode;
       learn(id, mode);
-      if (mode !== undefined && !isKnown) void read(id).catch(() => {});
+      if (!isKnown) void read(id).catch(() => {});
     },
     [learn, read]
   );
@@ -303,8 +300,11 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
         const permission = await readIfRunning(id);
         if (permission === undefined) {
           learn(id, undefined);
+          const isStarting = await isWorking(id);
+          // Without an answer the member is gone, and nothing is to come for it any more.
+          if (isStarting === undefined && missedRef.current.delete(id)) recordChanged();
           // Without a turn there is nothing to compare. In a turn, the agent is still starting.
-          return (await isWorking(id)) === false;
+          return !isStarting;
         }
         if (permission === null) return true;
         member = permission.value;
@@ -322,6 +322,7 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
       if (differencesRef.current[id]) return true;
 
       const isMissed = missedRef.current.delete(id);
+      if (isMissed) recordChanged();
       const fullAuto = isFullAuto(member);
       if (isFullAuto(leader) === fullAuto || (!fullAuto && !isMissed)) return true;
       const isAutomatic = isMissed && fullAuto;
@@ -359,18 +360,22 @@ export function useFollowers(team_id: string, leaderConversationId: string, allC
     });
     // Events can have been missed, and other devices can have made a choice. A member that has to ask is made to do so.
     // One that still asks can have been told so on purpose while nothing was heard, so it is only offered to raise it.
-    const lookAgain = (hasGap: boolean) => {
-      if (hasGap) missedRef.current.clear();
+    const lookAgain = (hasGap: boolean, isStart = false) => {
+      if (hasGap) {
+        missedRef.current.clear();
+        recordChanged();
+      }
       for (const id of memberIds) {
         const known = differencesRef.current[id];
-        if (known?.isAutomatic && known.fullAuto) void followIfIdle(id);
+        if (known?.isAutomatic && (known.fullAuto || isStart)) void followIfIdle(id);
         else {
           if (known?.isAutomatic && hasGap) note(id, { ...known, isAutomatic: false, isWaiting: false });
           void checkUntilDone(id);
         }
       }
     };
-    lookAgain(false);
+    // The page and `ClosedTeams` take turns without a gap. An end of a turn can only just have been missed.
+    lookAgain(false, true);
     const stopReconnects = ipcBridge.realtime.reconnected.on(() => lookAgain(true));
     const onVisible = () => {
       if (document.visibilityState !== 'hidden') lookAgain(false);

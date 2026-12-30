@@ -30,6 +30,7 @@ vi.mock('@/renderer/pages/team/hooks/TeamTabsContext', () => ({
 
 import { useAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import { TeamPermissionProvider, useTeamPermission } from '@/renderer/pages/team/hooks/TeamPermissionContext';
+import ClosedTeams from '@/renderer/pages/team/permission/ClosedTeams';
 import FollowNotice from '@/renderer/pages/team/permission/FollowNotice';
 
 type Mode = 'default' | 'yolo';
@@ -83,24 +84,36 @@ const Box: React.FC<{ id: string }> = ({ id }) => {
 let results: unknown[] = [];
 
 const settle = (ms = 15) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
-const page = (ids = [long('lead'), long('a'), long('b')]) =>
-  render(
-    <TeamPermissionProvider
-      team_id='team'
-      isLeaderAgent
-      leaderConversationId={ids[0]}
-      allConversationIds={ids}
-      runtimeStartingConversationIds={new Set()}
-    >
-      {ids.map((id) => (
-        <Box key={id} id={id} />
-      ))}
-      <FollowNotice />
-    </TeamPermissionProvider>
-  );
+const Page: React.FC<{ team_id: string; ids: string[] }> = ({ team_id, ids }) => (
+  <TeamPermissionProvider
+    team_id={team_id}
+    isLeaderAgent
+    leaderConversationId={ids[0]}
+    allConversationIds={ids}
+    runtimeStartingConversationIds={new Set()}
+  >
+    {ids.map((id) => (
+      <Box key={id} id={id} />
+    ))}
+    <FollowNotice />
+  </TeamPermissionProvider>
+);
+/** The window: what works without a page, and the page of a Team if one is open. */
+const App: React.FC<{ page?: React.ReactNode }> = ({ page }) => (
+  <>
+    <ClosedTeams />
+    {page}
+  </>
+);
+const teamPage = () => <Page key='team' team_id='team' ids={['lead', 'a', 'b'].map(long)} />;
+let view: ReturnType<typeof render>;
 const open = async (lead: Mode, a: Mode, b: Mode) => {
   Object.assign(modes, { [long('lead')]: lead, [long('a')]: a, [long('b')]: b });
-  page();
+  view = render(<App page={teamPage()} />);
+  await settle();
+};
+const show = async (page?: React.ReactNode) => {
+  view.rerender(<App page={page} />);
   await settle();
 };
 const choose = async (id: string, mode: Mode) => {
@@ -679,5 +692,296 @@ describe('a Team page that is opened again', () => {
     expect(notice()).toBe('runsWithoutAsking(A)apply()');
     await choose('a', 'default');
     expect(notice()).toBeNull();
+  });
+});
+
+describe('a Team page that is closed while a member works', () => {
+  const directions: [Mode, Mode, string][] = [
+    ['yolo', 'default', 'waitsWithoutAsking(A)'],
+    ['default', 'yolo', 'waitsAsking(A)'],
+  ];
+  /** A works, and the choice for the leader is refused for it. */
+  const chooseWhileWorking = async (before: Mode, after: Mode) => {
+    await open(before, before, before);
+    busy.add(long('a'));
+    await choose('lead', after);
+    expect(real()).toBe(`${after} ${before} ${after}`);
+  };
+  const givenTo = (id: string) => given().filter((step) => step.startsWith(`${id}=`));
+
+  it.each(directions)('gives it the choice at the end of the turn: from %s to %s', async (before, after) => {
+    await chooseWhileWorking(before, after);
+    await show();
+    await ends('a');
+    expect(real()).toBe(`${after} ${after} ${after}`);
+    expect(givenTo('a')).toEqual([`a=${after}`]);
+    await show(teamPage());
+    expect(notice()).toBeNull();
+    expect(screen.getByTestId('a-shows')).toHaveTextContent(after);
+  });
+
+  it.each(directions)('waits on when it is opened before the end: from %s to %s', async (before, after, text) => {
+    await chooseWhileWorking(before, after);
+    await show();
+    await show(teamPage());
+    expect(notice()).toBe(text);
+    await ends('a');
+    expect(real()).toBe(`${after} ${after} ${after}`);
+    expect(givenTo('a')).toEqual([`a=${after}`]);
+    expect(notice()).toBeNull();
+  });
+
+  it.each(directions)(
+    'does not lose an end of the turn that nobody has heard: from %s to %s',
+    async (before, after) => {
+      await chooseWhileWorking(before, after);
+      busy.delete(long('a'));
+      await show();
+      expect(real()).toBe(`${after} ${after} ${after}`);
+
+      busy.add(long('a'));
+      await show(teamPage());
+      await choose('lead', before);
+      await show();
+      busy.delete(long('a'));
+      await show(teamPage());
+      expect(real()).toBe(`${before} ${before} ${before}`);
+    }
+  );
+
+  it.each(directions)('keeps a choice that was still on its way: from %s to %s', async (before, after) => {
+    await open(before, before, before);
+    busy.add(long('a'));
+    const answer = bridge.replies.get(SWITCH)!;
+    let land = () => {};
+    bridge.replies.set(SWITCH, async (request: never) => {
+      await new Promise<void>((resolve) => (land = resolve));
+      return answer(request);
+    });
+    await choose('lead', after);
+    await show();
+    land();
+    await settle();
+    expect(real()).toBe(`${after} ${before} ${after}`);
+    await ends('a');
+    expect(real()).toBe(`${after} ${after} ${after}`);
+  });
+
+  it('tries again when the next turn has begun at once', async () => {
+    await chooseWhileWorking('yolo', 'default');
+    await show();
+    await act(async () => bridge.emit('conversation.turnCompleted', { session_id: long('a') }));
+    await settle();
+    expect(real()).toBe('default yolo default');
+    await ends('a');
+    expect(real()).toBe('default default default');
+  });
+
+  it('makes it ask also when the leader has no agent then', async () => {
+    await chooseWhileWorking('yolo', 'default');
+    await show();
+    gone.add(long('lead'));
+    await ends('a');
+    expect(modes[long('a')]).toBe('default');
+  });
+
+  it('changes nothing any more afterwards', async () => {
+    await chooseWhileWorking('yolo', 'default');
+    await show();
+    await ends('a');
+    // Later, on another device.
+    modes[long('a')] = 'yolo';
+    const before = bridge.asked(GET).length;
+    await starts('a');
+    await ends('a');
+    expect(real()).toBe('default yolo default');
+    expect(bridge.asked(GET)).toHaveLength(before);
+  });
+
+  it('leaves a member alone that was only different, and asks the agents when it is opened again', async () => {
+    await open('default', 'yolo', 'default');
+    await settle(560);
+    expect(notice()).toBe('runsWithoutAsking(A)apply()');
+    await show();
+    await starts('a');
+    await ends('a');
+    expect(real()).toBe('default yolo default');
+    // Another device makes it ask. The page must not say from memory that it does not.
+    modes[long('a')] = 'default';
+    view.rerender(<App page={teamPage()} />);
+    expect(notice()).toBeNull();
+    await settle(560);
+    expect(notice()).toBeNull();
+  });
+
+  it('watches a member whose turn has failed, because its next agent can start with its own permission', async () => {
+    await open('default', 'yolo', 'default');
+    await starts('a');
+    expect(notice()).toBe('runsWithoutAsking(A)apply()');
+    fireEvent.click(screen.getByTestId('team-follow-apply'));
+    await settle();
+    await show();
+    gone.add(long('a'));
+    await ends('a');
+    gone.delete(long('a'));
+    await starts('a');
+    await ends('a');
+    expect(real()).toBe('default default default');
+  });
+
+  it.each<[Mode, Mode, string | null]>([
+    ['yolo', 'default', null],
+    ['default', 'yolo', 'asks(A)apply()'],
+  ])('watches a member that had no agent at the choice: from %s to %s', async (before, after, text) => {
+    await open(before, before, before);
+    gone.add(long('a'));
+    bridge.replies.set(SWITCH, () => {
+      Object.assign(modes, { [long('lead')]: after, [long('b')]: after });
+      throw refused(400);
+    });
+    await choose('lead', after);
+    await show();
+    // It comes up with what it had before.
+    gone.delete(long('a'));
+    await starts('a');
+    await ends('a');
+    // It is only made to ask by itself.
+    expect(modes[long('a')]).toBe('default');
+    await show(teamPage());
+    expect(notice()).toBe(text);
+  });
+
+  it('lets go of a member that had no agent as soon as it is seen to follow', async () => {
+    await open('yolo', 'yolo', 'yolo');
+    gone.add(long('a'));
+    bridge.replies.set(SWITCH, () => {
+      Object.assign(modes, { [long('lead')]: 'default', [long('a')]: 'default', [long('b')]: 'default' });
+      throw refused(400);
+    });
+    await choose('lead', 'default');
+    expect(results).toEqual([true]);
+    await show();
+    gone.delete(long('a'));
+    await starts('a');
+    const before = bridge.asked(GET).length;
+    await ends('a');
+    await starts('a');
+    expect(bridge.asked(GET)).toHaveLength(before);
+    expect(real()).toBe('default default default');
+  });
+
+  it('follows a later choice, on the page that is opened again or on another device', async () => {
+    await chooseWhileWorking('default', 'yolo');
+    await show();
+    await show(teamPage());
+    await choose('lead', 'default');
+    await show();
+    await ends('a');
+    expect(real()).toBe('default default default');
+
+    busy.add(long('a'));
+    await show(teamPage());
+    await choose('lead', 'yolo');
+    await show();
+    modes[long('lead')] = 'default';
+    await ends('a');
+    expect(real()).toBe('default default yolo');
+    expect(givenTo('a')).toEqual([]);
+  });
+
+  it('lets a new choice wait for an attempt that began without the page', async () => {
+    await chooseWhileWorking('default', 'yolo');
+    await show();
+    const set = bridge.replies.get(SET)!;
+    let land = () => {};
+    bridge.replies.set(SET, async (request: never) => {
+      if ((request as { conversation_id: string }).conversation_id === long('a'))
+        await new Promise<void>((resolve) => (land = resolve));
+      return set(request);
+    });
+    await ends('a');
+    await show(teamPage());
+    await choose('lead', 'default');
+    expect(bridge.asked(SWITCH)).toHaveLength(1);
+    land();
+    await settle();
+    land();
+    await settle();
+    expect(bridge.asked(SWITCH)).toHaveLength(2);
+    expect(real()).toBe('default default default');
+  });
+
+  it.each<[Mode, Mode, string, string | null]>([
+    ['yolo', 'default', 'default default default', null],
+    // Somebody can have made it ask on purpose while nothing was heard.
+    ['default', 'yolo', 'yolo default yolo', 'asks(A)apply()'],
+  ])('only makes it ask by itself after a lost connection: from %s to %s', async (before, after, result, text) => {
+    await chooseWhileWorking(before, after);
+    await show();
+    busy.delete(long('a'));
+    await act(async () => bridge.emit('realtime.reconnected'));
+    await settle();
+    await starts('a');
+    await ends('a');
+    expect(real()).toBe(result);
+    await show(teamPage());
+    expect(notice()).toBe(text);
+  });
+
+  it('lets go of a Team that is deleted', async () => {
+    await chooseWhileWorking('yolo', 'default');
+    await show();
+    const isGone = () => {
+      throw refused(404);
+    };
+    bridge.replies.set(GET, isGone);
+    bridge.replies.set('conversation.get', isGone);
+    const focus = async () => {
+      await act(async () => void window.dispatchEvent(new Event('focus')));
+      await settle();
+    };
+    await focus();
+    await focus();
+    const before = bridge.asked(GET).length;
+    await focus();
+    await settle(1100);
+    expect(bridge.asked(GET)).toHaveLength(before);
+    expect(givenTo('a')).toEqual([]);
+  });
+
+  it('forgets it when the user signs out', async () => {
+    await chooseWhileWorking('yolo', 'default');
+    await show();
+    // The layout goes, and comes back for whoever signs in next.
+    view.rerender(<p />);
+    const before = bridge.asked(GET).length;
+    await ends('a');
+    await show();
+    await starts('a');
+    await ends('a');
+    expect(bridge.asked(GET)).toHaveLength(before);
+    expect(real()).toBe('default yolo default');
+  });
+
+  it('keeps two Teams apart', async () => {
+    const other = () => <Page key='other' team_id='other' ids={['boss', 'c'].map(long)} />;
+    await chooseWhileWorking('yolo', 'default');
+    await show(other());
+    Object.assign(modes, { [long('boss')]: 'default', [long('c')]: 'default' });
+    bridge.replies.set(SWITCH, () => {
+      modes[long('boss')] = 'yolo';
+      throw refused(400);
+    });
+    busy.add(long('c'));
+    await show();
+    await show(other());
+    await choose('boss', 'yolo');
+    await show();
+    await ends('a');
+    expect(real()).toBe('default default default');
+    expect(modes[long('c')]).toBe('default');
+    await ends('c');
+    expect([modes[long('boss')], modes[long('c')]]).toEqual(['yolo', 'yolo']);
+    expect(bridge.asked(SET).slice(-2)).toMatchObject([{ team_id: 'team' }, { team_id: 'other' }]);
   });
 });
