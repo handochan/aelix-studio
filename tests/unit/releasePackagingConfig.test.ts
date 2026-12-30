@@ -113,6 +113,14 @@ describe('release packaging configuration', () => {
     expect(deb.depends.at(-1)).toBe(`libc6 (>= ${oldestSystems.glibc})`);
   });
 
+  it('ships no agent packages of AionHub, which nothing reads and which come from a moving tag', () => {
+    const { extraResources } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      extraResources: { from: string }[];
+    };
+    expect(extraResources.map(({ from }) => from)).not.toContain('resources/hub');
+    expect(readProjectFile('scripts/studio-preview/packaging/build.mjs')).not.toContain('AionHub');
+  });
+
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {
     const { afterPack } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as { afterPack: string };
     expect(readProjectFile(afterPack)).toContain('writeThirdPartyNotices(resourcesDir, [');
