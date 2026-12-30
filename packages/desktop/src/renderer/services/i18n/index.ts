@@ -193,11 +193,13 @@ i18n.on('languageChanged', (lang: string) => {
 });
 applyDocumentDirection(initialLanguage);
 
-// The tray menu and the other texts of the main process follow the window.
-i18n.on('languageChanged', (lang: string) => {
+/** The tray menu and the other texts of the main process follow the window. */
+const tellMainProcess = (lang: string): void => {
   if (typeof window === 'undefined' || !window.electronAPI) return;
   ipcBridge.systemSettings.followWindowLanguage.invoke({ language: normalizeLanguageCode(lang) }).catch(() => {});
-});
+};
+i18n.on('languageChanged', tellMainProcess);
+tellMainProcess(initialLanguage);
 
 // Initialize on module load
 void applySavedLanguage();
@@ -228,7 +230,7 @@ export async function changeLanguage(lang: string): Promise<void> {
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem('i18nextLng', normalized);
   }
-  // The Host tells the other windows
+  // The Host has a column of its own for the language
   ipcBridge.systemSettings.changeLanguage.invoke({ language: normalized }).catch(() => {});
 }
 

@@ -35,17 +35,7 @@ import type { PetSize } from '@process/pet/petTypes';
 import { createOrUpdateTray, destroyTray, refreshTrayMenu, setCloseToTrayEnabled } from '@process/utils/tray';
 import { readCloseToTraySetting, writeCloseToTraySetting } from '@process/utils/closeToTraySetting';
 
-type LanguageChangeListener = () => void;
-let _languageChangeListener: LanguageChangeListener | null = null;
 let offlineModeChange = Promise.resolve();
-
-/**
- * 注册语言变更监听器（供主进程 index.ts 使用）
- * Register a listener for language changes (used by main process index.ts)
- */
-export function onLanguageChanged(listener: LanguageChangeListener): void {
-  _languageChangeListener = listener;
-}
 
 export function initSystemSettingsBridge(): void {
   ipcBridge.systemSettings.prepareExtensionSettingsSession.provider(async (request) => {
@@ -131,11 +121,10 @@ export function initSystemSettingsBridge(): void {
     }
   });
 
-  // The window knows the language: the picked one, or else that of the system. The Host stores a pick and tells the
-  // other windows, but not this process.
+  // The window knows the language: the picked one, or else that of the system. The Host stores a pick, but tells nobody.
   ipcBridge.systemSettings.followWindowLanguage.provider(async ({ language }) => {
     await changeLanguage(language);
-    _languageChangeListener?.();
+    await refreshTrayMenu();
   });
 
   // Desktop pet settings

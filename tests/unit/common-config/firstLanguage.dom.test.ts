@@ -9,12 +9,17 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const settings = vi.hoisted(() => ({ signedIn: false, language: undefined as string | undefined }));
+const settings = vi.hoisted(() => ({
+  signedIn: false,
+  language: undefined as string | undefined,
+  answered: Promise.resolve(),
+}));
 const told = vi.hoisted(() => [] as string[]);
 
 vi.mock('@/common/config/configService', () => ({
   configService: {
     whenReady: async () => {
+      await settings.answered;
       if (!settings.signedIn) throw new Error('401');
     },
     get: () => settings.language,
@@ -58,11 +63,16 @@ describe('language of the app in its own window', () => {
   });
 
   it('is that of the system from the first moment, and the main process is told', async () => {
+    let answer = () => {};
+    settings.answered = new Promise((resolve) => (answer = resolve));
     vi.stubGlobal('navigator', { language: 'ko', languages: ['ko'] });
     vi.resetModules();
     const app = await import('@/renderer/services/i18n');
+    // The Host has not answered yet, and after a failed start it never does.
     expect(app.default.language).toBe('ko-KR');
+    expect(told).toEqual(['ko-KR']);
 
+    answer();
     await app.applySavedLanguage();
     expect(app.default.language).toBe('ko-KR');
     expect(told.at(-1)).toBe('ko-KR');
