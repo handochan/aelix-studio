@@ -447,7 +447,7 @@ describe('S3 nested child tools', () => {
   it('shows a child’s own tool in its records only', async () => {
     await openChat(createChatHost(), [parent(), nested()]);
     expect(screen.queryByText('write notes')).toBeNull();
-    expect(steps()).toHaveTextContent('View Steps · 1');
+    expect(steps()).toHaveTextContent('messages.viewSteps · 1');
   });
 
   it('keeps the row for a child whose records this chat does not have', async () => {
@@ -459,7 +459,7 @@ describe('S3 nested child tools', () => {
     const image = { rawOutput: { image: { path: '/work/child/chart.png' } } };
     await openChat(createChatHost(), [parent(), nested('sub-b:t9', EPOCH, image)]);
     expect(screen.getByAltText('tool output')).toBeInTheDocument();
-    expect(steps()).toHaveTextContent('View Steps · 2');
+    expect(steps()).toHaveTextContent('messages.viewSteps · 2');
   });
 
   it('does not render a step group again for a hint that changes none of its rows', async () => {

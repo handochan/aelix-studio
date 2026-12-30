@@ -31,7 +31,7 @@ vi.mock('@/renderer/utils/platform', () => ({
 vi.mock('@/renderer/utils/discontinuedBuild', () => ({ IS_DISCONTINUED_BUILD: true }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key }),
 }));
 
 // AboutModalContent pulls in several context/hooks; mock the heavy ones so the

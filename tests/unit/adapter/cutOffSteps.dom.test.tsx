@@ -131,7 +131,7 @@ describe('a step that nothing ends any more', () => {
     open();
     await settle();
     // A group that has not been at work is closed.
-    if (status === 'pending') act(() => screen.getByText(/View Steps/).click());
+    if (status === 'pending') act(() => screen.getByText(/messages\.viewSteps/).click());
     expect(shown()).toBe('0 spinning, 1 cut off');
   });
 
@@ -227,7 +227,7 @@ describe('a step that nothing ends any more', () => {
       bridge.replies.set(PAGE, () => chat(say('one'), text('done'), step('bash', status)));
       open('aelix with background agents');
       await settle();
-      if (status === 'pending') act(() => screen.getByText(/View Steps/).click());
+      if (status === 'pending') act(() => screen.getByText(/messages\.viewSteps/).click());
       expect(shown()).toBe(status === 'pending' ? '0 spinning, 0 cut off' : '1 spinning, 0 cut off');
       // Without its process, nothing is left that could go on.
       says(quit);

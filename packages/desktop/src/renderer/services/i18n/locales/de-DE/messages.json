@@ -106,6 +106,13 @@
   "askOtherPlaceholder": "Antwort eingeben",
   "requestDetails": "Anfragedetails:",
   "requestDetailsUnknown": "Die Details dieser Anfrage, etwa der Befehl oder die Datei, können hier nicht angezeigt werden. Erlauben Sie sie nur, wenn Sie wissen, was sie bewirkt.",
+  "viewSteps": "Schritte anzeigen",
+  "toolDetail": {
+    "input": "Eingabe",
+    "output": "Ausgabe",
+    "loading": "Wird geladen…",
+    "loadFailed": "Die vollständige Ausgabe konnte nicht geladen werden."
+  },
   "delivery": {
     "pending": "Ungelesen"
   },

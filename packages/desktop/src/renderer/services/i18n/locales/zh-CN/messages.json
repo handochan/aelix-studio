@@ -106,6 +106,13 @@
   "askOtherPlaceholder": "输入你的回答",
   "requestDetails": "请求内容：",
   "requestDetailsUnknown": "此处无法显示该请求的详细信息（例如命令或文件）。请仅在清楚其作用时才允许。",
+  "viewSteps": "查看步骤",
+  "toolDetail": {
+    "input": "输入",
+    "output": "输出",
+    "loading": "加载中…",
+    "loadFailed": "无法加载完整输出。"
+  },
   "delivery": {
     "pending": "未读"
   },
