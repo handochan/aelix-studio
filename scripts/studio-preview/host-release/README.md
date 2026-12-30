@@ -272,10 +272,6 @@ errors preserve `protocol_code` and opaque camelCase `data`; the four new error
 codes provide guidance without replay/reconnect actions. MCP warning reasons and
 `supersedes_key` survive both live display and history reload.
 
-The default Hub preparation paths (`dist-latest`, and the packaging workflow's
-`dist-ebc6a2b`) were inspected on 2026-11-03: their seven/four ZIPs contain no npx
-agent launch or npx installation command. Several contain bunx launch recipes and
-Bun install hooks; these are cached installation candidates, not preinstalled
-extension agents. No extension is installed by this change. The source examples
-and test fixtures are not bundled extension installs. This check does not promise
-that a future mutable Hub index is unchanged.
+The installers contain no agent packages of AionHub. Until 2026-12-30 the build
+downloaded seven from a moving tag, but neither the app nor the Host read them.
+The source examples and test fixtures are not bundled extension installs.

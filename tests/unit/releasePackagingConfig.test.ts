@@ -118,7 +118,8 @@ describe('release packaging configuration', () => {
       extraResources: { from: string }[];
     };
     expect(extraResources.map(({ from }) => from)).not.toContain('resources/hub');
-    expect(readProjectFile('scripts/studio-preview/packaging/build.mjs')).not.toContain('AionHub');
+    expect(existsSync(resolve(projectRoot, 'scripts/prepareHubResources.js'))).toBe(false);
+    expect(readProjectFile('scripts/studio-preview/packaging/build.mjs')).not.toContain('prepareHubResources');
   });
 
   it('writes the notices of the npm packages into the installers and the WebUI package', () => {
