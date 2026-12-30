@@ -83,9 +83,11 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   rules. We tried it with scheduled tasks, but not with a real chat service.
 - **A Team asks, too.** It has its own permission. If all members are on Aelix or Aion CLI, what you choose
   under **Permission** in the leader's message box applies to all of them. A member that is working follows when
-  its work is done. Until then, a notice above the leader's message box names it. With other agents in the Team,
-  check the permission in each member's message box. For Aelix and Aion CLI, the permission in the settings of an
-  assistant does not count in a Team.
+  its work is done. Until then, a notice above the leader's message box names it. You can open other pages
+  meanwhile, but keep the window open. If you close or reload it before (in a browser, the tab) or sign out, the
+  member may go on running commands without asking. Then open the Team again and press **Apply the leader's
+  permission** in the notice. With other agents in the Team, check the permission in each member's message box.
+  For Aelix and Aion CLI, the permission in the settings of an assistant does not count in a Team.
 - **A scheduled task runs only while Studio is running and the computer is awake.** If Studio was closed at
   that time, the task runs once at the next start, even if it missed several times. If the computer was
   asleep, Studio skips that run, and the list of tasks shows an error for it.

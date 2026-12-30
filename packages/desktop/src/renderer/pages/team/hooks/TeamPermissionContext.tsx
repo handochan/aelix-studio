@@ -1,6 +1,7 @@
 import { ipcBridge } from '@/common';
-import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import BoxMode from '../permission/BoxMode';
+import { openTeam } from '../permission/teamRecords';
 import { useFollowers, type Follower } from '../permission/useFollowers';
 import { createTeamConfigOptionsPort, type TeamConfigOptionsPort } from './teamConfigOptions';
 
@@ -49,6 +50,7 @@ export const TeamPermissionProvider: React.FC<{
     leaderConversationId,
     allConversationIds
   );
+  useEffect(() => openTeam(team_id, leaderConversationId), [leaderConversationId, team_id]);
 
   const warmupSession = useCallback((): Promise<void> => {
     if (warmupPromiseRef.current) {
