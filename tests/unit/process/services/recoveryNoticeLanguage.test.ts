@@ -4,7 +4,7 @@ const { setPreference } = vi.hoisted(() => ({ setPreference: vi.fn() }));
 vi.mock('@process/utils/initStorage', () => ({
   ProcessConfig: { get: vi.fn().mockResolvedValue(undefined), set: setPreference },
 }));
-import mainI18n, { getRecoveryNoticeTranslator, i18nReady } from '@/process/services/i18n';
+import mainI18n, { getRecoveryNoticeTranslator, i18nReady, setInitialLanguage } from '@/process/services/i18n';
 
 describe('recovery notice language', () => {
   it.each([
@@ -23,4 +23,17 @@ describe('recovery notice language', () => {
       expect(setPreference).not.toHaveBeenCalled();
     }
   );
+});
+
+describe('first language of the tray menu', () => {
+  it.each([
+    [undefined, 'ko', 'ko-KR'],
+    ['', 'zh-TW', 'zh-TW'],
+    [undefined, 'it', 'en-US'],
+    ['ja-JP', 'ko', 'ja-JP'],
+  ] as const)('is the picked one or that of the system: saved=%s, system=%s', async (saved, system, language) => {
+    await setInitialLanguage(saved, system);
+    expect(mainI18n.language).toBe(language);
+    expect(setPreference).not.toHaveBeenCalled();
+  });
 });

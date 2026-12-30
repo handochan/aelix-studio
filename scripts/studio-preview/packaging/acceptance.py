@@ -473,6 +473,11 @@ def qualify_installed_identity(executable, app, kind, package):
         if (info['CFBundleIdentifier'] != 'ai.aelix.studio' or info['CFBundleExecutable'] != executable.name
                 or info['CFBundleDisplayName'] != 'Aelix Studio' or schemes != ['aelix-studio']):
             raise ValueError('Unexpected macOS bundle identity')
+        # macOS tells the app the language of the user only if the bundle names it, and English otherwise.
+        languages = json.loads((ROOT / 'packages/desktop/src/common/config/i18n-config.json').read_text(encoding='utf-8'))
+        if (sorted(name[:2] for name in info.get('CFBundleLocalizations', []))
+                != sorted(name[:2] for name in languages['supportedLanguages'])):
+            raise ValueError('The macOS bundle does not name the languages of the app')
         icon = info['CFBundleIconFile']
         if not icon.endswith('.icns'):
             icon += '.icns'

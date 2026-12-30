@@ -156,6 +156,11 @@ mac:
   category: public.app-category.productivity
   # An older macOS then says that it cannot open the app. The value is that of scripts/studio-preview/baseline.json.
   minimumSystemVersion: '13.5'
+  # The languages of the app, by the names that Electron uses. macOS tells the app the language of the user only if it
+  # finds it here, and English otherwise. Electron names its languages with empty folders such as ko.lproj, and the
+  # build copies no empty folders.
+  extendInfo:
+    CFBundleLocalizations: [en, zh_CN, zh_TW, ja, ko, tr, ru, uk, pt_BR, de, es, fr, fa]
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: entitlements.plist
