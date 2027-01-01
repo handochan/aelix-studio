@@ -646,6 +646,58 @@ describe('HTMLRenderer for a page from the file list', () => {
       return { document: opened.document, location: opened.location, errors, scrolledTo };
     };
 
+    describe('when something on the page leads elsewhere', () => {
+      /** Press `#go`: whether the page was made to stay. It has an address here, as in the WebUI. */
+      const press = async (body: string) => {
+        const { document: page } = await run(body, 'https://studio.example/');
+        let stays: boolean | undefined;
+        for (const type of ['click', 'submit']) {
+          page.defaultView?.addEventListener(type, (event) => (stays = event.defaultPrevented));
+        }
+        page
+          .getElementById('go')
+          ?.dispatchEvent(new page.defaultView!.MouseEvent('click', { bubbles: true, cancelable: true }));
+        return { stays, title: page.title };
+      };
+
+      it.each([
+        ['a link', '<a href="other.html"><b id="go">x</b></a>'],
+        ['a link into another folder', '<a id="go" href="../site/other.html#part">x</a>'],
+        ['a link from the root', '<a id="go" href="/other.html">x</a>'],
+        ['a link with only a query', '<a id="go" href="?page=2">x</a>'],
+        ['an empty link', '<a id="go" href="">x</a>'],
+        ['a link for a new tab', '<a id="go" href="other.html" target="_blank">x</a>'],
+        ['a link in an image map', '<map name="m"><area id="go" href="other.html"></map>'],
+        ['a link below a folder of the project', '<base href="site/"><a id="go" href="other.html">x</a>'],
+        ['a form', '<form action="result.html"><button id="go">x</button></form>'],
+        ['a button', '<form action="https://example.com/"><button id="go" formaction="a.html">x</button></form>'],
+      ])('stays for %s to another page of the project', async (_what, body) => {
+        expect(await press(body)).toMatchObject({ stays: true });
+      });
+
+      it.each([
+        ['a website', '<a id="go" href="https://example.com/">x</a>'],
+        ['a website that is named without its scheme', '<a id="go" href="//example.com/">x</a>'],
+        [
+          'a page of the website that the page starts from',
+          '<base href="https://example.com/"><a id="go" href="a">x</a>',
+        ],
+        ['a mail address', '<a id="go" href="mailto:me@example.com">x</a>'],
+        ['a form for a website', '<form action="https://example.com/"><button id="go">x</button></form>'],
+        ['a form that only the page itself reads', '<form><button id="go">x</button></form>'],
+      ])('leaves %s alone', async (_what, body) => {
+        expect(await press(body)).toMatchObject({ stays: false });
+      });
+
+      it('comes after the page, which may show the other view itself', async () => {
+        const open = "if (!event.defaultPrevented) { event.preventDefault(); document.title = 'other'; }";
+        const body = `<body><a id="go" href="other.html">x</a><script>
+          var matches = 0; document.addEventListener('click', (event) => { ${open} });
+        </script></body>`;
+        expect(await press(body)).toEqual({ stays: true, title: 'other' });
+      });
+    });
+
     it('lets a page remember things while it is open', async () => {
       const { document: page, errors } = await run(`<body><script>
         const theme = localStorage.getItem('theme') ?? 'light';

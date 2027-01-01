@@ -9,7 +9,8 @@
  * Such a page has no address of its own. The browser engine gives it no storage, and asking
  * for it is an error that stops the script right there. A link to a place within the page is
  * refused as well. So the page gets storage that lasts until it is closed or refreshed, with
- * nothing saved, and its links scroll to their place.
+ * nothing saved, and its links scroll to their place. The preview shows one page of the project:
+ * it stays when a link or a form leads to another one.
  */
 export const PROJECT_PAGE_SCRIPT = `{
   // The items are plain properties, so that localStorage.theme works like getItem('theme').
@@ -36,12 +37,24 @@ export const PROJECT_PAGE_SCRIPT = `{
     );
 
   const find = (name) => document.getElementById(name) ?? document.getElementsByName(name)[0];
+  const isFullAddress = (address) => /^\\s*(?:[a-z][a-z\\d+.-]*:|\\/\\/)/i.test(address ?? '');
+  // An address without a scheme, unless the page says that it starts from a website.
+  const isProjectPage = (address) =>
+    !isFullAddress(address) && !isFullAddress(document.querySelector('base[href]')?.getAttribute('href'));
   // On the window, to come after the page's own listeners.
+  window.addEventListener('submit', (event) => {
+    const address = event.submitter?.getAttribute('formaction') ?? event.target.getAttribute('action');
+    if (address !== null && isProjectPage(address)) event.preventDefault();
+  });
   window.addEventListener('click', (event) => {
-    const link = event.target.closest?.('a[href^="#"]');
+    const link = event.composedPath().find((node) => node instanceof Element && node.matches('a[href], area[href]'));
     if (!link || event.defaultPrevented) return;
-    event.preventDefault();
     const hash = link.getAttribute('href');
+    if (!hash.startsWith('#')) {
+      if (isProjectPage(hash)) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
     const oldURL = location.href;
     try {
       // Pages that switch views by their address wait for this event.
