@@ -578,6 +578,70 @@ describe('static-server', () => {
     expect(json.path).toBe('/api/anything');
   });
 
+  it.each([
+    ['/api/fs/stream?kind=project&relative_path=index.html', 'text/html', 'sandbox'],
+    ['/api/fs/stream?kind=project&relative_path=picture.svg', 'image/svg+xml', 'sandbox'],
+    ['/api/fs/stream?kind=project&relative_path=feed.atom', 'application/atom+xml', 'sandbox'],
+    ['/api/fs/stream?kind=project&relative_path=plan.pdf', 'application/pdf', undefined],
+    ['/api/fs/stream?kind=project&relative_path=talk.mp3', 'audio/mpeg', undefined],
+    ['/api/fs/stream?kind=project&relative_path=clip.mp4', 'video/mp4', undefined],
+    ['/api/ppt-proxy/1/index.html', 'text/html; charset=utf-8', undefined],
+    ['/api/office-watch-proxy/1/', 'text/html; charset=utf-8', undefined],
+    ['/api/extensions/feishu/assets/settings.html', 'text/html', undefined],
+    ['/qr-login?token=1', 'text/html; charset=utf-8', undefined],
+  ])('hands %s on as %s', async (path, type, policy) => {
+    const backend = await startMockBackend((_req, res) => {
+      res.writeHead(200, { 'content-type': type });
+      res.end('<title>a file</title>');
+    });
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    const answer = await fetch(handle.localUrl + path);
+    expect(answer.headers.get('content-type')).toBe(type);
+    expect(answer.headers.get('content-security-policy') ?? undefined).toBe(policy);
+  });
+
+  it.each([
+    ['application/pdf', 'SAMEORIGIN'],
+    ['text/html', 'DENY'],
+  ])('lets a frame of the WebUI show %s: %s', async (type, frame) => {
+    const backend = await startMockBackend((_req, res) => {
+      res.writeHead(200, { 'content-type': type, 'x-frame-options': 'DENY' });
+      res.end();
+    });
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    const answer = await fetch(`${handle.localUrl}/api/fs/stream?kind=project&relative_path=a`);
+    expect(answer.headers.get('x-frame-options')).toBe(frame);
+  });
+
+  it('keeps to what it said about a file when the file has not changed', async () => {
+    const backend = await startMockBackend((_req, res) => {
+      res.writeHead(304, { 'x-frame-options': 'DENY', 'last-modified': 'Sat, 02 Jan 2027 00:00:00 GMT' });
+      res.end();
+    });
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    const answer = await fetch(`${handle.localUrl}/api/fs/stream?kind=project&relative_path=plan.pdf`);
+    expect(answer.status).toBe(304);
+    expect(answer.headers.get('content-security-policy')).toBeNull();
+    expect(answer.headers.get('x-frame-options')).toBeNull();
+  });
+
+  it.each([
+    [undefined, 'no-cache'],
+    ['public, max-age=3600', 'public, max-age=3600'],
+  ])('lets a browser ask again before it shows its own copy: %s', async (said, expected) => {
+    const backend = await startMockBackend((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/pdf', ...(said && { 'cache-control': said }) });
+      res.end();
+    });
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    const answer = await fetch(`${handle.localUrl}/api/fs/stream?kind=project&relative_path=plan.pdf`);
+    expect(answer.headers.get('cache-control')).toBe(expected);
+  });
+
   it('keeps proxy metadata and CORS decisions at the WebUI listener', async () => {
     const backend = await startMockBackend((req, res) => {
       res.writeHead(200, { 'access-control-allow-origin': '*' });

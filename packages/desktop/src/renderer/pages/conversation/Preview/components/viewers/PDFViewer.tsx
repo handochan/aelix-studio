@@ -6,6 +6,7 @@
 
 import { ipcBridge } from '@/common';
 import type { ChatFileRef } from '@/common/types/chatFile';
+import { isElectronDesktop } from '@/renderer/utils/platform';
 import { buildPdfSrc } from '../../previewUrls';
 import { registerTabReloader } from '../../context/tabReloaderRegistry';
 import { usePreviewToolbarExtras } from '../../context/PreviewToolbarExtrasContext';
@@ -37,6 +38,8 @@ interface PDFPreviewProps {
    * PDF 内容（base64 或 blob URL）
    */
   content?: string;
+  /** When the file was last changed, as read when it was opened. */
+  lastModified?: number;
   hideToolbar?: boolean;
 }
 
@@ -49,24 +52,42 @@ interface ElectronWebView extends HTMLElement {
    * changes is a no-op — the address is identical and the stale document stays.
    */
   reload: () => void;
+  getURL: () => string;
+  loadURL: (url: string) => Promise<void>;
 }
 
-const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, content, hideToolbar = false }) => {
+const PDFPreview: React.FC<PDFPreviewProps> = ({
+  tabId,
+  fileRef,
+  file_path,
+  content,
+  lastModified,
+  hideToolbar = false,
+}) => {
   const { t } = useTranslation();
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const webviewRef = useRef<ElectronWebView>(null);
+  /** How often the frame in a browser was told to load the file again. */
+  const [reloads, setReloads] = useState(0);
   const [messageApi, messageContextHolder] = Message.useMessage();
   const toolbarExtrasContext = usePreviewToolbarExtras();
+
+  const pdfSrc = buildPdfSrc(fileRef, content);
+  // Another file, or the file after a change, is shown anew. The same file keeps its place.
+  const shown = `${pdfSrc} ${lastModified ?? ''}`;
+  const isMissing = !fileRef && !file_path && !content;
 
   // Expose "reload this document" to the refresh control. Registered from an effect
   // and removed on unmount, so a closed tab cannot be reloaded through a stale entry.
   useEffect(() => {
     if (!tabId) return;
     return registerTabReloader(tabId, () => {
-      webviewRef.current?.reload();
+      const view = webviewRef.current;
+      if (!isElectronDesktop()) setReloads((count) => count + 1);
+      else if (view?.getURL() === URL.parse(pdfSrc, window.location.href)?.href) view?.reload();
+      // A link in the file has led to a website.
+      else void view?.loadURL(pdfSrc).catch(console.error);
     });
-  }, [tabId]);
+  }, [tabId, pdfSrc]);
   const usePortalToolbar = Boolean(toolbarExtrasContext) && !hideToolbar;
 
   const handleOpenInSystem = useCallback(async () => {
@@ -83,49 +104,10 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
     }
   }, [file_path, messageApi, t]);
 
-  useEffect(() => {
-    try {
-      setLoading(true);
-      setError(null);
-
-      if (!fileRef && !file_path && !content) {
-        setError(t('preview.pdf.pathMissing'));
-        setLoading(false);
-        return;
-      }
-
-      // webview 加载成功后隐藏 loading
-      // Hide loading after webview finishes loading
-      const webview = webviewRef.current;
-      if (webview) {
-        const handleLoad = () => {
-          setLoading(false);
-        };
-        const handleError = () => {
-          setError(t('preview.pdf.loadFailed'));
-          setLoading(false);
-        };
-
-        webview.addEventListener('did-finish-load', handleLoad);
-        webview.addEventListener('did-fail-load', handleError);
-
-        return () => {
-          webview.removeEventListener('did-finish-load', handleLoad);
-          webview.removeEventListener('did-fail-load', handleError);
-        };
-      } else {
-        setLoading(false);
-      }
-    } catch (err) {
-      setError(`${t('preview.pdf.loadFailed')}: ${err instanceof Error ? err.message : String(err)}`);
-      setLoading(false);
-    }
-  }, [fileRef, file_path, content, t]);
-
   // 设置工具栏扩展（必须在所有条件返回之前调用）
   // Set toolbar extras (must be called before any conditional returns)
   useEffect(() => {
-    if (!usePortalToolbar || !toolbarExtrasContext || loading || error) return;
+    if (!usePortalToolbar || !toolbarExtrasContext || isMissing) return;
     toolbarExtrasContext.setExtras({
       left: (
         <div className='flex items-center gap-8px'>
@@ -136,29 +118,16 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
       right: null,
     });
     return () => toolbarExtrasContext.setExtras(null);
-  }, [usePortalToolbar, toolbarExtrasContext, t, loading, error]);
+  }, [usePortalToolbar, toolbarExtrasContext, t, isMissing]);
 
-  // 使用 Electron webview 加载本地 PDF 文件
-  // Use Electron webview to load local PDF files
-  const pdfSrc = buildPdfSrc(fileRef, content);
-
-  if (error) {
+  if (isMissing) {
     return (
       <div className='flex items-center justify-center h-full'>
         {messageContextHolder}
         <div className='text-center'>
-          <div className='text-16px text-t-error mb-8px'>❌ {error}</div>
+          <div className='text-16px text-t-error mb-8px'>❌ {t('preview.pdf.pathMissing')}</div>
           <div className='text-12px text-t-secondary'>{t('preview.pdf.unableDisplay')}</div>
         </div>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className='flex items-center justify-center h-full'>
-        {messageContextHolder}
-        <div className='text-14px text-t-secondary'>{t('preview.loading')}</div>
       </div>
     );
   }
@@ -186,14 +155,22 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
       )}
       {/* PDF 内容区域 / PDF content area */}
       <div className='flex-1 overflow-hidden bg-bg-1'>
-        {/* key 确保文件路径改变时 webview 重新挂载 / key ensures webview remounts when file path changes */}
-        <webview
-          key={pdfSrc}
-          ref={webviewRef}
-          src={pdfSrc}
-          className='w-full h-full'
-          style={{ display: 'inline-flex' }}
-        />
+        {isElectronDesktop() ? (
+          <webview
+            key={shown}
+            ref={webviewRef}
+            src={pdfSrc}
+            className='w-full h-full'
+            style={{ display: 'inline-flex' }}
+          />
+        ) : (
+          <iframe
+            key={`${shown} ${reloads}`}
+            src={pdfSrc}
+            title={t('preview.pdf.title')}
+            className='w-full h-full border-0'
+          />
+        )}
       </div>
     </div>
   );

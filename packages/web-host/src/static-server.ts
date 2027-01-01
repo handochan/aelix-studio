@@ -132,6 +132,16 @@ export function pickLanIP(nets: ReturnType<typeof networkInterfaces>): string | 
   return candidates[0]?.address ?? null;
 }
 
+// Pages of the Host for a frame of the WebUI: Office documents and the settings of extensions.
+const HOST_PAGES = /^\/api\/(?:(?:ppt|office-watch)-proxy\/|extensions\/[^/]+\/assets\/)/;
+
+/**
+ * What the Host gives out is data, for example a file. Opened as a page of its own it is shown, runs no script and is
+ * no part of the WebUI. Browsers show a PDF file and play sound and video only without this.
+ */
+const isData = (path: string, type = ''): boolean =>
+  path.startsWith('/api/') && !HOST_PAGES.test(path) && !/^(?:application\/pdf|audio\/|video\/)/i.test(type);
+
 function forwardToBackend(
   req: IncomingMessage,
   res: ServerResponse,
@@ -185,6 +195,14 @@ function forwardToBackend(
     const cookies = toStudioSetCookie(cookieAuthority, proxyRes.headers['set-cookie'] ?? [], secureOrigin);
     if (cookies.length) responseHeaders['set-cookie'] = cookies;
     else delete responseHeaders['set-cookie'];
+    const type = proxyRes.headers['content-type'];
+    // An answer without a file, because it has not changed: what the browser was told with the file still counts.
+    if (proxyRes.statusCode === 304) delete responseHeaders['x-frame-options'];
+    else if (isData(req.url ?? '', type)) responseHeaders['content-security-policy'] = 'sandbox';
+    // The preview of the WebUI shows a PDF file in a frame.
+    if (/^application\/pdf\b/i.test(type ?? '')) responseHeaders['x-frame-options'] = 'SAMEORIGIN';
+    // A file can change at any time, so a browser asks before it shows its own copy.
+    if (req.url?.startsWith('/api/')) responseHeaders['cache-control'] ??= 'no-cache';
     res.writeHead(proxyRes.statusCode ?? 502, responseHeaders);
     proxyRes.pipe(res);
   });

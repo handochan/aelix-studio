@@ -1140,6 +1140,7 @@ const PreviewPanel: React.FC = () => {
           fileRef={metadata?.fileRef}
           file_path={metadata?.file_path}
           content={content}
+          lastModified={metadata?.lastModified}
         />
       );
     } else if (content_type === 'ppt') {

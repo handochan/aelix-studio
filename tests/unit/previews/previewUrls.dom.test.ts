@@ -8,9 +8,19 @@
 // match the backend GET /api/fs/stream contract (kind + pe_id/relative_path |
 // path) and percent-encode values so they round-trip through serde_urlencoded.
 
-import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import PDFPreview from '@/renderer/pages/conversation/Preview/components/viewers/PDFViewer';
+import { reloadViaViewer } from '@/renderer/pages/conversation/Preview/context/tabReloaderRegistry';
 import { buildPdfSrc, buildStreamUrl } from '@/renderer/pages/conversation/Preview/previewUrls';
+
+// As in the app, the same function at every render.
+vi.mock('react-i18next', () => {
+  const t = (key: string): string => key;
+  return { useTranslation: () => ({ t }) };
+});
 
 describe('buildStreamUrl', () => {
   it('project ref → kind + pe_id + relative_path (no path)', () => {
@@ -55,5 +65,74 @@ describe('buildPdfSrc', () => {
   it('falls back to inline content when no fileRef', () => {
     expect(buildPdfSrc(undefined, 'blob:abc')).toBe('blob:abc');
     expect(buildPdfSrc(undefined, undefined)).toBe('');
+  });
+});
+
+describe('the view of a PDF file', () => {
+  const file = { kind: 'project', pe_id: 'pe-1', relative_path: 'plan.pdf' } as const;
+  const show = (): ReturnType<typeof render> => render(createElement(PDFPreview, { tabId: 'tab-1', fileRef: file }));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('is a frame in a browser, and loads the file again when it has changed', () => {
+    vi.stubGlobal('electronAPI', undefined);
+    const { container } = show();
+    const frame = container.querySelector('iframe');
+    expect(frame?.getAttribute('src')).toBe(buildStreamUrl(file));
+    expect(container.querySelector('webview')).toBeNull();
+
+    act(() => void reloadViaViewer('tab-1'));
+    expect(container.querySelector('iframe')).not.toBe(frame);
+    expect(container.querySelector('iframe')?.getAttribute('src')).toBe(buildStreamUrl(file));
+  });
+
+  it('is the webview in the desktop app', () => {
+    vi.stubGlobal('electronAPI', {});
+    const { container } = show();
+    const view = container.querySelector('webview');
+    expect(view?.getAttribute('src')).toBe(buildStreamUrl(file));
+    expect(container.querySelector('iframe')).toBeNull();
+
+    let address = new URL(buildStreamUrl(file), window.location.href).href;
+    const calls = { getURL: () => address, reload: vi.fn(), loadURL: vi.fn(async () => {}) };
+    Object.assign(view!, calls);
+    reloadViaViewer('tab-1');
+    expect([calls.reload.mock.calls.length, calls.loadURL.mock.calls.length]).toEqual([1, 0]);
+    // A link in the file has led to a website.
+    address = 'https://example.com/';
+    reloadViaViewer('tab-1');
+    expect(calls.loadURL).toHaveBeenCalledWith(buildStreamUrl(file));
+  });
+
+  it.each([
+    ['the desktop app', {}, 'webview'],
+    ['a browser', undefined, 'iframe'],
+  ])('goes on with what is opened in the same tab: %s', (_where, electronAPI, kind) => {
+    vi.stubGlobal('electronAPI', electronAPI);
+    const { container, rerender } = show();
+    const open = (fileRef: object, lastModified?: number): Element | null => {
+      rerender(createElement(PDFPreview, { tabId: 'tab-1', fileRef: { ...file, ...fileRef }, lastModified }));
+      return container.querySelector(kind);
+    };
+    for (const relative_path of ['next.pdf', 'last.pdf']) {
+      expect(open({ relative_path })?.getAttribute('src')).toBe(buildStreamUrl({ ...file, relative_path }));
+    }
+
+    // The same file keeps its place in the document, until it has changed.
+    const view = open({}, 1);
+    expect(view).not.toBeNull();
+    expect(open({}, 1)).toBe(view);
+    const changed = open({}, 2);
+    expect(changed).not.toBe(view);
+    expect(changed?.getAttribute('src')).toBe(buildStreamUrl(file));
+  });
+
+  it('says so when there is no file to show', () => {
+    vi.stubGlobal('electronAPI', {});
+    const { container } = render(createElement(PDFPreview, { tabId: 'tab-1' }));
+    expect(container.querySelector('webview')).toBeNull();
+    expect(container.textContent).toContain('preview.pdf.pathMissing');
   });
 });
