@@ -55,6 +55,13 @@ const WAVE = JSON.stringify({
   ],
 });
 
+/** The drawing stands in the page as a picture: read it from there. */
+const drawingIn = (place: Element): Element => {
+  const address = place.querySelector('svg > image')?.getAttribute('href') ?? '';
+  const text = decodeURIComponent(address.slice('data:image/svg+xml,'.length));
+  return new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+};
+
 describe('WavedromBlock integration (real wavedrom)', () => {
   beforeEach(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -70,11 +77,8 @@ describe('WavedromBlock integration (real wavedrom)', () => {
 
     const diagrams = await screen.findAllByTestId('wavedrom-diagram');
     expect(diagrams).toHaveLength(2);
-    const svgs = diagrams.map((diagram) => diagram.querySelector('svg'));
-    expect(svgs[0]).not.toBeNull();
-    expect(svgs[1]).not.toBeNull();
-
-    const ids = svgs.map((svg) => svg?.getAttribute('id'));
+    const svgs = diagrams.map(drawingIn);
+    const ids = svgs.map((svg) => svg.getAttribute('id'));
     for (const id of ids) {
       expect(id).toMatch(/^svgcontent_\d+$/);
     }
@@ -82,7 +86,7 @@ describe('WavedromBlock integration (real wavedrom)', () => {
     // both instances mount in the same commit.
     expect(new Set(ids).size).toBe(2);
 
-    for (const svg of svgs as Element[]) {
+    for (const svg of svgs) {
       // The light skin paints black strokes (no dark skin in light-only mode).
       expect(svg.querySelector('style')?.textContent).toContain('.s1{fill:none;stroke:#000');
       // Real skin geometry: wave paths and lane labels come from the actual
@@ -106,7 +110,7 @@ describe('WavedromBlock integration (real wavedrom)', () => {
     // module counter — it must not reuse an id from the earlier mounts.
     render(<WavedromBlock code={WAVE} />);
     const thirdDiagram = (await screen.findAllByTestId('wavedrom-diagram')).at(-1);
-    const thirdId = thirdDiagram?.querySelector('svg')?.getAttribute('id');
+    const thirdId = drawingIn(thirdDiagram!).getAttribute('id');
     expect(thirdId).toMatch(/^svgcontent_\d+$/);
     expect(ids).not.toContain(thirdId);
   });
@@ -117,8 +121,33 @@ describe('WavedromBlock integration (real wavedrom)', () => {
     fireEvent.click(diagram);
     const content = await screen.findByTestId('diagram-zoom-content');
     const svg = content.querySelector('svg');
-    expect(svg).not.toBeNull();
-    expect(svg?.getAttribute('id')).toMatch(/^svgcontent_\d+$/);
+    expect(drawingIn(content).getAttribute('id')).toMatch(/^svgcontent_\d+$/);
     expect(svg?.getAttribute('style')).toContain('width: 100%; height: 100%;');
+  });
+
+  it.each([
+    ['a label with parts of its own', { signal: [{ name: ['tspan', { class: 'info h3' }, 'R&D <1>'], wave: 'p.' }] }],
+    ['a heading with parts of its own', { signal: [{ wave: 'p.' }], head: { text: ['tspan', {}, 'R&D <1>'] } }],
+    ['registers', { reg: [{ bits: 8, name: 'R&D <1>' }] }],
+    ['gates', { assign: [['out', ['|', 'R&D <1>', 'b']]] }],
+  ])('shows %s as one picture', async (_what, source) => {
+    render(<WavedromBlock code={JSON.stringify(source)} />);
+    const place = await screen.findByTestId('wavedrom-diagram');
+    expect([...place.querySelectorAll('*')].map((part) => part.localName)).toEqual(['svg', 'image']);
+    expect(drawingIn(place).textContent).toContain('R&D <1>');
+  });
+
+  it.each([
+    ['quotation marks in the name of a register', { reg: [{ bits: 8, name: 'mode "A"', type: 2 }] }],
+    ['a control character in a label', { signal: [{ name: 'a\u0001b', wave: '01' }] }],
+  ])('shows the source when no picture can be read: %s', async (_what, source) => {
+    render(
+      <>
+        <WavedromBlock code={WAVE} />
+        <WavedromBlock code={JSON.stringify(source)} />
+      </>
+    );
+    expect(await screen.findAllByTestId('wavedrom-diagram')).toHaveLength(1);
+    expect(screen.getByTestId('wavedrom-source')).toHaveTextContent(Object.keys(source)[0]);
   });
 });

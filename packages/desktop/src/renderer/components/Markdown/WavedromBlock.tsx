@@ -18,7 +18,7 @@ import { Copy, PreviewOpen, Refresh, ZoomIn, ZoomOut } from '@icon-park/react';
 import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
 import { copyText } from '@/renderer/utils/ui/clipboard';
 import DiagramZoomOverlay from './DiagramZoomOverlay';
-import { withResponsiveSvg } from './markdownUtils';
+import { asPicture, withResponsiveSvg } from './markdownUtils';
 
 type WavedromBlockProps = {
   code: string;
@@ -153,7 +153,8 @@ const renderWaveSvg = (code: string, isDark: boolean, index: number): string | n
     const hasLanes = Array.isArray(source.signal) || Array.isArray(source.assign) || Array.isArray(source.reg);
     if (!hasLanes) return null;
     const tree = WaveDrom.renderAny(index, source, skin);
-    return withResponsiveSvg(WaveDrom.onml.stringify(tree));
+    const picture = asPicture(WaveDrom.onml.stringify(tree));
+    return picture && withResponsiveSvg(picture);
   } catch {
     return null;
   }
