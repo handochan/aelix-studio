@@ -223,6 +223,24 @@ export const toLocalFileHref = (filePath: string): string => {
 };
 
 /**
+ * A link without a scheme names a file in the folder of its chat: give it the full path, for
+ * `resolveLocalFileLinkReference`. Any other link stays as it is.
+ */
+export const addFolderToLink = (href: string, folder?: string): string => {
+  // `a.ts:12` is a file with a line, `localhost:3000` is not.
+  const isOther = /^(?:$|[#/?]|[a-z][a-z\d+-]*:|[a-z][a-z\d+.-]*:(?!\d+(?::\d+)?$))/i.test(href);
+  // There are no links with the full path into a network folder of Windows.
+  if (!folder || /^[\\/]{2}/.test(folder) || isOther) return href;
+  const base = new URL('file:///');
+  base.pathname = folder.replace(/%/g, '%25').replace(/[\\/]*$/, '/');
+  const url = new URL(`./${href}`, base);
+  // A preview can go to a line, but not to a heading.
+  if (!/^#L\d+(?:-L\d+)?$/.test(url.hash)) url.hash = '';
+  // That function decodes a file address twice.
+  return encodeURI(url.href);
+};
+
+/**
  * Get line background style for diff rendering.
  * Highlights additions (green), deletions (red), and hunk headers (blue).
  */
@@ -260,6 +278,22 @@ export const withResponsiveSvg = (svg: string): string => {
     }
     return `<svg${attrs} style="max-width: ${maxWidth}; height: auto; display: block;">`;
   });
+};
+
+/**
+ * A drawing as a picture in an SVG of its own size. The styles and names in it count within the picture only, and
+ * the page around it keeps its own. Null when the drawing does not say how large it is, or when it holds something
+ * that no picture can: there would be an empty place.
+ */
+export const asPicture = (svg: string): string | null => {
+  const drawing = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg');
+  const size = getSvgIntrinsicSize(svg);
+  if (!drawing || !size) return null;
+  const source = new XMLSerializer().serializeToString(drawing);
+  if (new DOMParser().parseFromString(source, 'image/svg+xml').querySelector('parsererror')) return null;
+  const box = `width="${size.width}" height="${size.height}"`;
+  const address = `data:image/svg+xml,${encodeURIComponent(source)}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${box} viewBox="0 0 ${size.width} ${size.height}"><image ${box} href="${address}"/></svg>`;
 };
 
 /**
