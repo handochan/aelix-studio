@@ -132,6 +132,16 @@ export function pickLanIP(nets: ReturnType<typeof networkInterfaces>): string | 
   return candidates[0]?.address ?? null;
 }
 
+// Pages of the Host for a frame of the WebUI: Office documents and the settings of extensions.
+const HOST_PAGES = /^\/api\/(?:(?:ppt|office-watch)-proxy\/|extensions\/[^/]+\/assets\/)/;
+
+/**
+ * What the Host gives out is data, for example a file. Opened as a page of its own it is shown, runs no script and is
+ * no part of the WebUI. Browsers show a PDF file only without this.
+ */
+const isData = (path: string, type = ''): boolean =>
+  path.startsWith('/api/') && !HOST_PAGES.test(path) && !/^application\/pdf\b/i.test(type);
+
 function forwardToBackend(
   req: IncomingMessage,
   res: ServerResponse,
@@ -185,6 +195,7 @@ function forwardToBackend(
     const cookies = toStudioSetCookie(cookieAuthority, proxyRes.headers['set-cookie'] ?? [], secureOrigin);
     if (cookies.length) responseHeaders['set-cookie'] = cookies;
     else delete responseHeaders['set-cookie'];
+    if (isData(req.url ?? '', proxyRes.headers['content-type'])) responseHeaders['content-security-policy'] = 'sandbox';
     res.writeHead(proxyRes.statusCode ?? 502, responseHeaders);
     proxyRes.pipe(res);
   });

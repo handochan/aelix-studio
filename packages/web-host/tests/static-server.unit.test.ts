@@ -578,6 +578,27 @@ describe('static-server', () => {
     expect(json.path).toBe('/api/anything');
   });
 
+  it.each([
+    ['/api/fs/stream?kind=project&relative_path=index.html', 'text/html', 'sandbox'],
+    ['/api/fs/stream?kind=project&relative_path=picture.svg', 'image/svg+xml', 'sandbox'],
+    ['/api/fs/stream?kind=project&relative_path=feed.atom', 'application/atom+xml', 'sandbox'],
+    ['/api/fs/stream?kind=project&relative_path=plan.pdf', 'application/pdf', undefined],
+    ['/api/ppt-proxy/1/index.html', 'text/html; charset=utf-8', undefined],
+    ['/api/office-watch-proxy/1/', 'text/html; charset=utf-8', undefined],
+    ['/api/extensions/feishu/assets/settings.html', 'text/html', undefined],
+    ['/qr-login?token=1', 'text/html; charset=utf-8', undefined],
+  ])('hands %s on as %s', async (path, type, policy) => {
+    const backend = await startMockBackend((_req, res) => {
+      res.writeHead(200, { 'content-type': type });
+      res.end('<title>a file</title>');
+    });
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    const answer = await fetch(handle.localUrl + path);
+    expect(answer.headers.get('content-type')).toBe(type);
+    expect(answer.headers.get('content-security-policy') ?? undefined).toBe(policy);
+  });
+
   it('keeps proxy metadata and CORS decisions at the WebUI listener', async () => {
     const backend = await startMockBackend((req, res) => {
       res.writeHead(200, { 'access-control-allow-origin': '*' });
