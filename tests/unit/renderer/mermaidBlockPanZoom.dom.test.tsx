@@ -11,7 +11,14 @@ import React from 'react';
 const renderMock = vi.hoisted(() => vi.fn());
 
 vi.mock('mermaid', () => ({
-  default: { initialize: vi.fn(), render: renderMock },
+  default: {
+    initialize: vi.fn(),
+    mermaidAPI: { reset: vi.fn(), getDiagramFromText: () => Promise.resolve({ type: 'flowchart-v2', db: {} }) },
+    // Mermaid gives a drawing as the page of a frame.
+    render: async () => ({
+      svg: `<iframe src="data:text/html;charset=UTF-8;base64,${btoa(`<body>${await renderMock()}</body>`)}"></iframe>`,
+    }),
+  },
 }));
 
 vi.mock('@/renderer/pages/conversation/Preview', () => ({
@@ -89,7 +96,7 @@ beforeAll(() => {
 
 describe('MermaidBlock pan/zoom', () => {
   beforeEach(() => {
-    renderMock.mockReset().mockResolvedValue({ svg: '<svg width="120" height="80"></svg>' });
+    renderMock.mockReset().mockResolvedValue('<svg width="120" height="80"></svg>');
     document.documentElement.setAttribute('data-theme', 'light');
   });
 
@@ -123,14 +130,14 @@ describe('MermaidBlock pan/zoom', () => {
   });
 
   it('caps narrow diagrams at their natural width so they render 1:1', async () => {
-    renderMock.mockResolvedValue({ svg: '<svg viewBox="0 0 100 200" width="100%"></svg>' });
+    renderMock.mockResolvedValue('<svg viewBox="0 0 100 200" width="100%"></svg>');
     await renderSettled(<MermaidBlock code={'graph TD; A-->B'} />);
     const diagram = await screen.findByTestId('mermaid-diagram');
     expect(diagram.querySelector('svg')?.getAttribute('style')).toContain('max-width: min(100%, 100px)');
   });
 
   it('caps wide diagrams at the container width', async () => {
-    renderMock.mockResolvedValue({ svg: '<svg viewBox="0 0 2000 100" width="100%"></svg>' });
+    renderMock.mockResolvedValue('<svg viewBox="0 0 2000 100" width="100%"></svg>');
     await renderSettled(<MermaidBlock code={'graph TD; A-->B'} />);
     const diagram = await screen.findByTestId('mermaid-diagram');
     expect(diagram.querySelector('svg')?.getAttribute('style')).toContain('max-width: min(100%, 2000px)');
