@@ -648,15 +648,15 @@ describe('HTMLRenderer for a page from the file list', () => {
 
     describe('when something on the page leads elsewhere', () => {
       /** Press `#go`: whether the page was made to stay. It has an address here, as in the WebUI. */
-      const press = async (body: string) => {
+      const press = async (body: string, times = 1) => {
         const { document: page } = await run(body, 'https://studio.example/');
         const events: Event[] = [];
-        for (const type of ['click', 'submit']) {
-          page.defaultView?.addEventListener(type, (event) => events.push(event));
+        for (const type of ['click', 'submit']) page.addEventListener(type, (event) => events.push(event), true);
+        for (let time = 0; time < times; time++) {
+          page
+            .getElementById('go')
+            ?.dispatchEvent(new page.defaultView!.MouseEvent('click', { bubbles: true, cancelable: true }));
         }
-        page
-          .getElementById('go')
-          ?.dispatchEvent(new page.defaultView!.MouseEvent('click', { bubbles: true, cancelable: true }));
         return { stays: events.some((event) => event.defaultPrevented), title: page.title };
       };
 
@@ -668,6 +668,8 @@ describe('HTMLRenderer for a page from the file list', () => {
         ['an empty link', '<a id="go" href="">x</a>'],
         ['a link for a new tab', '<a id="go" href="other.html" target="_blank">x</a>'],
         ['a link in an image map', '<map name="m"><area id="go" href="other.html"></map>'],
+        ['a link in a drawing', '<svg><a href="other.html"><text id="go">x</text></a></svg>'],
+        ['an older link in a drawing', '<svg><a xlink:href="other.html"><text id="go">x</text></a></svg>'],
         ['a link below a folder of the project', '<base href="site/"><a id="go" href="other.html">x</a>'],
         ['a form', '<form action="result.html"><button id="go">x</button></form>'],
         ['a button', '<form action="https://example.com/"><button id="go" formaction="a.html">x</button></form>'],
@@ -685,16 +687,53 @@ describe('HTMLRenderer for a page from the file list', () => {
         ['a mail address', '<a id="go" href="mailto:me@example.com">x</a>'],
         ['a form for a website', '<form action="https://example.com/"><button id="go">x</button></form>'],
         ['a form that only the page itself reads', '<form><button id="go">x</button></form>'],
+        ['a form that closes a dialog', '<form method="dialog" action="a"><button id="go">x</button></form>'],
+        ['a button that closes a dialog', '<form action="a"><button id="go" formmethod="dialog">x</button></form>'],
       ])('leaves %s alone', async (_what, body) => {
         expect(await press(body)).toMatchObject({ stays: false });
       });
 
-      it('comes after the page, which may show the other view itself', async () => {
-        const open = "if (!event.defaultPrevented) { event.preventDefault(); document.title = 'other'; }";
+      it.each([
+        ['has an Element of its own', 'class Element {}'],
+        ['has no addEventListener any more', 'window.addEventListener = undefined;'],
+        [
+          'presses something else during the click',
+          "addEventListener('click', () => document.body.click(), { once: true });",
+        ],
+      ])('stays although the page %s', async (_what, script) => {
+        const { stays } = await press(`<body><script>${script}</script><a id="go" href="other.html">x</a></body>`);
+        expect(stays).toBe(true);
+      });
+
+      it('adds nothing with each click, also when the page wraps its listeners', async () => {
         const body = `<body><a id="go" href="other.html">x</a><script>
-          var matches = 0; document.addEventListener('click', (event) => { ${open} });
+          const add = window.addEventListener;
+          window.addEventListener = (type, listener, options) => {
+            document.title += 'added ';
+            add.call(window, type, (event) => listener(event), options);
+          };
         </script></body>`;
-        expect(await press(body)).toEqual({ stays: true, title: 'other' });
+        expect(await press(body, 3)).toEqual({ stays: true, title: '' });
+      });
+
+      it('leaves events of the page alone that have the same name', async () => {
+        const { document: page, errors } = await run(`<body><x-form action="save"></x-form><script>
+          const send = (target) => target.dispatchEvent(new CustomEvent('submit', { bubbles: true, cancelable: true }));
+          document.title = [document.querySelector('x-form'), document, window].map(send).join();
+        </script></body>`);
+        expect([page.title, errors]).toEqual(['true,true,true', []]);
+      });
+
+      it.each([
+        ['document', 'click', '<a id="go" href="other.html">x</a>'],
+        ['window', 'click', '<a id="go" href="other.html">x</a>'],
+        ['window', 'click', '<a id="go" href="#other">x</a>'],
+        ['window', 'submit', '<form action="other.html"><button id="go">x</button></form>'],
+      ])('comes after the page, which may listen on %s for a %s and do it itself', async (target, type, body) => {
+        const script = `var matches = 0; ${target}.addEventListener('${type}', (event) => {
+          if (!event.defaultPrevented) { event.preventDefault(); document.title = 'other'; }
+        });`;
+        expect(await press(`<body>${body}<script>${script}</script></body>`)).toEqual({ stays: true, title: 'other' });
       });
     });
 
@@ -755,6 +794,18 @@ describe('HTMLRenderer for a page from the file list', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(page.querySelector('h1')?.textContent).toBe('#/settings 1');
       expect(location.hash).toBe('#/settings');
+    });
+
+    it('switches the view at once in a page that has a history of its own', async () => {
+      const { document: page } = await run(
+        `<a href="#/two">x</a><script>
+          let history = [];
+          window.addEventListener('hashchange', () => { history.push(location.hash); document.title = history.join(); });
+        </script>`,
+        'https://example.com/'
+      );
+      page.querySelector('a')?.click();
+      expect(page.title).toBe('#/two');
     });
 
     it('comes before the content policy of the page, which would refuse it', async () => {

@@ -41,18 +41,26 @@ export const PROJECT_PAGE_SCRIPT = `{
   // An address without a scheme, unless the page says that it starts from a website.
   const isProjectPage = (address) =>
     !isFullAddress(address) && !isFullAddress(document.querySelector('base[href]')?.getAttribute('href'));
-  // The page may have an Element of its own.
-  const { Element } = window;
+  // The page may have an Element or a history of its own, and may wrap the other two.
+  const { Element, history, addEventListener, removeEventListener } = window;
   // On the window, and at the end there, to come after the page's own listeners.
-  const listenLast = (type, listener) =>
-    window.addEventListener(type, () => {
-      window.removeEventListener(type, listener);
-      window.addEventListener(type, listener);
+  const listenLast = (type, listener) => {
+    let latest;
+    addEventListener(type, (event) => {
+      // Within another event of its kind the listener is in place. Moving it would skip the outer one.
+      if (latest?.eventPhase) return;
+      latest = event;
+      removeEventListener(type, listener);
+      addEventListener(type, listener);
     }, true);
+  };
   listenLast('submit', (event) => {
-    const method = event.submitter?.getAttribute('formmethod') ?? event.target.getAttribute('method');
-    if (/^dialog$/i.test(method ?? '')) return;
-    const address = event.submitter?.getAttribute('formaction') ?? event.target.getAttribute('action');
+    const { target, submitter } = event;
+    // Pages also give events of their own this name.
+    if (target.localName !== 'form') return;
+    const read = (name) => submitter?.getAttribute('form' + name) ?? target.getAttribute(name);
+    if (/^dialog$/i.test(read('method') ?? '')) return;
+    const address = read('action');
     if (address !== null && isProjectPage(address)) event.preventDefault();
   });
   listenLast('click', (event) => {
