@@ -136,4 +136,18 @@ describe('WavedromBlock integration (real wavedrom)', () => {
     expect([...place.querySelectorAll('*')].map((part) => part.localName)).toEqual(['svg', 'image']);
     expect(drawingIn(place).textContent).toContain('R&D <1>');
   });
+
+  it.each([
+    ['quotation marks in the name of a register', { reg: [{ bits: 8, name: 'mode "A"', type: 2 }] }],
+    ['a control character in a label', { signal: [{ name: 'a\u0001b', wave: '01' }] }],
+  ])('shows the source when no picture can be read: %s', async (_what, source) => {
+    render(
+      <>
+        <WavedromBlock code={WAVE} />
+        <WavedromBlock code={JSON.stringify(source)} />
+      </>
+    );
+    expect(await screen.findAllByTestId('wavedrom-diagram')).toHaveLength(1);
+    expect(screen.getByTestId('wavedrom-source')).toHaveTextContent(Object.keys(source)[0]);
+  });
 });

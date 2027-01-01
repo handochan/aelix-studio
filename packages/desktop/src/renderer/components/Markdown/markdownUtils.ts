@@ -264,14 +264,17 @@ export const withResponsiveSvg = (svg: string): string => {
 
 /**
  * A drawing as a picture in an SVG of its own size. The styles and names in it count within the picture only, and
- * the page around it keeps its own. Null when the drawing does not say how large it is.
+ * the page around it keeps its own. Null when the drawing does not say how large it is, or when it holds something
+ * that no picture can: there would be an empty place.
  */
 export const asPicture = (svg: string): string | null => {
   const drawing = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg');
   const size = getSvgIntrinsicSize(svg);
   if (!drawing || !size) return null;
+  const source = new XMLSerializer().serializeToString(drawing);
+  if (new DOMParser().parseFromString(source, 'image/svg+xml').querySelector('parsererror')) return null;
   const box = `width="${size.width}" height="${size.height}"`;
-  const address = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(drawing))}`;
+  const address = `data:image/svg+xml,${encodeURIComponent(source)}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" ${box} viewBox="0 0 ${size.width} ${size.height}"><image ${box} href="${address}"/></svg>`;
 };
 
