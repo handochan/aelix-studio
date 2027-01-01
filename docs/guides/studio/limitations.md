@@ -57,6 +57,7 @@ These are the limits of version 0.1.0-beta.1, the first public Beta. [한국어]
   stores is kept only while it is open. For links, video and sound, open the page in your browser: choose
   **Open in system app** (the icon with the arrow) above the page. Files that a script loads need a web
   server. The desktop app shows an HTML file from outside your project's folders as text.
+- In the preview of a Markdown file, a link to another file opens it only if the link has the full path.
 - A page in a preview or in the in-app browser cannot use the microphone, the camera, your location or
   notifications, and a mail link does nothing there. Open such a site in your own browser.
 - The in-app browser opens web addresses only, for you and for the agent. Open an HTML file from the file
