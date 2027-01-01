@@ -263,6 +263,19 @@ export const withResponsiveSvg = (svg: string): string => {
 };
 
 /**
+ * A drawing as a picture in an SVG of its own size. The styles and names in it count within the picture only, and
+ * the page around it keeps its own. Null when the drawing does not say how large it is.
+ */
+export const asPicture = (svg: string): string | null => {
+  const drawing = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg');
+  const size = getSvgIntrinsicSize(svg);
+  if (!drawing || !size) return null;
+  const box = `width="${size.width}" height="${size.height}"`;
+  const address = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(drawing))}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${box} viewBox="0 0 ${size.width} ${size.height}"><image ${box} href="${address}"/></svg>`;
+};
+
+/**
  * Extract a diagram SVG's natural size from its markup so callers can size it by
  * its own aspect ratio instead of by the container. Mermaid always emits a
  * viewBox; numeric width/height attributes are a fallback for hand-written SVGs.
