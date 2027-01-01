@@ -196,9 +196,13 @@ function forwardToBackend(
     if (cookies.length) responseHeaders['set-cookie'] = cookies;
     else delete responseHeaders['set-cookie'];
     const type = proxyRes.headers['content-type'];
-    if (isData(req.url ?? '', type)) responseHeaders['content-security-policy'] = 'sandbox';
+    // An answer without a file, because it has not changed: what the browser was told with the file still counts.
+    if (proxyRes.statusCode === 304) delete responseHeaders['x-frame-options'];
+    else if (isData(req.url ?? '', type)) responseHeaders['content-security-policy'] = 'sandbox';
     // The preview of the WebUI shows a PDF file in a frame.
     if (/^application\/pdf\b/i.test(type ?? '')) responseHeaders['x-frame-options'] = 'SAMEORIGIN';
+    // A file can change at any time, so a browser asks before it shows its own copy.
+    if (req.url?.startsWith('/api/')) responseHeaders['cache-control'] ??= 'no-cache';
     res.writeHead(proxyRes.statusCode ?? 502, responseHeaders);
     proxyRes.pipe(res);
   });
