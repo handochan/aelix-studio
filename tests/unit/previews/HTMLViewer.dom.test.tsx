@@ -650,14 +650,14 @@ describe('HTMLRenderer for a page from the file list', () => {
       /** Press `#go`: whether the page was made to stay. It has an address here, as in the WebUI. */
       const press = async (body: string) => {
         const { document: page } = await run(body, 'https://studio.example/');
-        let stays: boolean | undefined;
+        const events: Event[] = [];
         for (const type of ['click', 'submit']) {
-          page.defaultView?.addEventListener(type, (event) => (stays = event.defaultPrevented));
+          page.defaultView?.addEventListener(type, (event) => events.push(event));
         }
         page
           .getElementById('go')
           ?.dispatchEvent(new page.defaultView!.MouseEvent('click', { bubbles: true, cancelable: true }));
-        return { stays, title: page.title };
+        return { stays: events.some((event) => event.defaultPrevented), title: page.title };
       };
 
       it.each([

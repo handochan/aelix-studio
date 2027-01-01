@@ -41,15 +41,25 @@ export const PROJECT_PAGE_SCRIPT = `{
   // An address without a scheme, unless the page says that it starts from a website.
   const isProjectPage = (address) =>
     !isFullAddress(address) && !isFullAddress(document.querySelector('base[href]')?.getAttribute('href'));
-  // On the window, to come after the page's own listeners.
-  window.addEventListener('submit', (event) => {
+  // The page may have an Element of its own.
+  const { Element } = window;
+  // On the window, and at the end there, to come after the page's own listeners.
+  const listenLast = (type, listener) =>
+    window.addEventListener(type, () => {
+      window.removeEventListener(type, listener);
+      window.addEventListener(type, listener);
+    }, true);
+  listenLast('submit', (event) => {
+    const method = event.submitter?.getAttribute('formmethod') ?? event.target.getAttribute('method');
+    if (/^dialog$/i.test(method ?? '')) return;
     const address = event.submitter?.getAttribute('formaction') ?? event.target.getAttribute('action');
     if (address !== null && isProjectPage(address)) event.preventDefault();
   });
-  window.addEventListener('click', (event) => {
-    const link = event.composedPath().find((node) => node instanceof Element && node.matches('a[href], area[href]'));
-    if (!link || event.defaultPrevented) return;
-    const hash = link.getAttribute('href');
+  listenLast('click', (event) => {
+    const link = event.composedPath().find((node) => node instanceof Element && node.matches('a, area'));
+    // A drawing may have the older form of the address.
+    const hash = link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    if (typeof hash !== 'string' || event.defaultPrevented) return;
     if (!hash.startsWith('#')) {
       if (isProjectPage(hash)) event.preventDefault();
       return;
