@@ -583,6 +583,8 @@ describe('static-server', () => {
     ['/api/fs/stream?kind=project&relative_path=picture.svg', 'image/svg+xml', 'sandbox'],
     ['/api/fs/stream?kind=project&relative_path=feed.atom', 'application/atom+xml', 'sandbox'],
     ['/api/fs/stream?kind=project&relative_path=plan.pdf', 'application/pdf', undefined],
+    ['/api/fs/stream?kind=project&relative_path=talk.mp3', 'audio/mpeg', undefined],
+    ['/api/fs/stream?kind=project&relative_path=clip.mp4', 'video/mp4', undefined],
     ['/api/ppt-proxy/1/index.html', 'text/html; charset=utf-8', undefined],
     ['/api/office-watch-proxy/1/', 'text/html; charset=utf-8', undefined],
     ['/api/extensions/feishu/assets/settings.html', 'text/html', undefined],
@@ -597,6 +599,20 @@ describe('static-server', () => {
     const answer = await fetch(handle.localUrl + path);
     expect(answer.headers.get('content-type')).toBe(type);
     expect(answer.headers.get('content-security-policy') ?? undefined).toBe(policy);
+  });
+
+  it.each([
+    ['application/pdf', 'SAMEORIGIN'],
+    ['text/html', 'DENY'],
+  ])('lets a frame of the WebUI show %s: %s', async (type, frame) => {
+    const backend = await startMockBackend((_req, res) => {
+      res.writeHead(200, { 'content-type': type, 'x-frame-options': 'DENY' });
+      res.end();
+    });
+    stopBackend = backend.close;
+    handle = await startStaticServer({ staticDir, backendPort: backend.port, port: 0 });
+    const answer = await fetch(`${handle.localUrl}/api/fs/stream?kind=project&relative_path=a`);
+    expect(answer.headers.get('x-frame-options')).toBe(frame);
   });
 
   it('keeps proxy metadata and CORS decisions at the WebUI listener', async () => {

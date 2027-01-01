@@ -137,10 +137,10 @@ const HOST_PAGES = /^\/api\/(?:(?:ppt|office-watch)-proxy\/|extensions\/[^/]+\/a
 
 /**
  * What the Host gives out is data, for example a file. Opened as a page of its own it is shown, runs no script and is
- * no part of the WebUI. Browsers show a PDF file only without this.
+ * no part of the WebUI. Browsers show a PDF file and play sound and video only without this.
  */
 const isData = (path: string, type = ''): boolean =>
-  path.startsWith('/api/') && !HOST_PAGES.test(path) && !/^application\/pdf\b/i.test(type);
+  path.startsWith('/api/') && !HOST_PAGES.test(path) && !/^(?:application\/pdf|audio\/|video\/)/i.test(type);
 
 function forwardToBackend(
   req: IncomingMessage,
@@ -195,7 +195,10 @@ function forwardToBackend(
     const cookies = toStudioSetCookie(cookieAuthority, proxyRes.headers['set-cookie'] ?? [], secureOrigin);
     if (cookies.length) responseHeaders['set-cookie'] = cookies;
     else delete responseHeaders['set-cookie'];
-    if (isData(req.url ?? '', proxyRes.headers['content-type'])) responseHeaders['content-security-policy'] = 'sandbox';
+    const type = proxyRes.headers['content-type'];
+    if (isData(req.url ?? '', type)) responseHeaders['content-security-policy'] = 'sandbox';
+    // The preview of the WebUI shows a PDF file in a frame.
+    if (/^application\/pdf\b/i.test(type ?? '')) responseHeaders['x-frame-options'] = 'SAMEORIGIN';
     res.writeHead(proxyRes.statusCode ?? 502, responseHeaders);
     proxyRes.pipe(res);
   });

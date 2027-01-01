@@ -6,6 +6,7 @@
 
 import { ipcBridge } from '@/common';
 import type { ChatFileRef } from '@/common/types/chatFile';
+import { isElectronDesktop } from '@/renderer/utils/platform';
 import { buildPdfSrc } from '../../previewUrls';
 import { registerTabReloader } from '../../context/tabReloaderRegistry';
 import { usePreviewToolbarExtras } from '../../context/PreviewToolbarExtrasContext';
@@ -56,6 +57,8 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const webviewRef = useRef<ElectronWebView>(null);
+  /** How often the frame in a browser was told to load the file again. */
+  const [reloads, setReloads] = useState(0);
   const [messageApi, messageContextHolder] = Message.useMessage();
   const toolbarExtrasContext = usePreviewToolbarExtras();
 
@@ -64,7 +67,8 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
   useEffect(() => {
     if (!tabId) return;
     return registerTabReloader(tabId, () => {
-      webviewRef.current?.reload();
+      if (isElectronDesktop()) webviewRef.current?.reload();
+      else setReloads((count) => count + 1);
     });
   }, [tabId]);
   const usePortalToolbar = Boolean(toolbarExtrasContext) && !hideToolbar;
@@ -187,13 +191,22 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
       {/* PDF 内容区域 / PDF content area */}
       <div className='flex-1 overflow-hidden bg-bg-1'>
         {/* key 确保文件路径改变时 webview 重新挂载 / key ensures webview remounts when file path changes */}
-        <webview
-          key={pdfSrc}
-          ref={webviewRef}
-          src={pdfSrc}
-          className='w-full h-full'
-          style={{ display: 'inline-flex' }}
-        />
+        {isElectronDesktop() ? (
+          <webview
+            key={pdfSrc}
+            ref={webviewRef}
+            src={pdfSrc}
+            className='w-full h-full'
+            style={{ display: 'inline-flex' }}
+          />
+        ) : (
+          <iframe
+            key={`${pdfSrc} ${reloads}`}
+            src={pdfSrc}
+            title={t('preview.pdf.title')}
+            className='w-full h-full border-0'
+          />
+        )}
       </div>
     </div>
   );
