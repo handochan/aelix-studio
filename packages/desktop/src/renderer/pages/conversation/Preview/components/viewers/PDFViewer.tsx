@@ -50,6 +50,8 @@ interface ElectronWebView extends HTMLElement {
    * changes is a no-op — the address is identical and the stale document stays.
    */
   reload: () => void;
+  getURL: () => string;
+  loadURL: (url: string) => Promise<void>;
 }
 
 const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, content, hideToolbar = false }) => {
@@ -62,15 +64,20 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
   const [messageApi, messageContextHolder] = Message.useMessage();
   const toolbarExtrasContext = usePreviewToolbarExtras();
 
+  const pdfSrc = buildPdfSrc(fileRef, content);
+
   // Expose "reload this document" to the refresh control. Registered from an effect
   // and removed on unmount, so a closed tab cannot be reloaded through a stale entry.
   useEffect(() => {
     if (!tabId) return;
     return registerTabReloader(tabId, () => {
-      if (isElectronDesktop()) webviewRef.current?.reload();
-      else setReloads((count) => count + 1);
+      const view = webviewRef.current;
+      if (!isElectronDesktop()) setReloads((count) => count + 1);
+      else if (view?.getURL() === URL.parse(pdfSrc, window.location.href)?.href) view?.reload();
+      // A link in the file has led to a website.
+      else void view?.loadURL(pdfSrc).catch(console.error);
     });
-  }, [tabId]);
+  }, [tabId, pdfSrc]);
   const usePortalToolbar = Boolean(toolbarExtrasContext) && !hideToolbar;
 
   const handleOpenInSystem = useCallback(async () => {
@@ -141,10 +148,6 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
     });
     return () => toolbarExtrasContext.setExtras(null);
   }, [usePortalToolbar, toolbarExtrasContext, t, loading, error]);
-
-  // 使用 Electron webview 加载本地 PDF 文件
-  // Use Electron webview to load local PDF files
-  const pdfSrc = buildPdfSrc(fileRef, content);
 
   if (error) {
     return (

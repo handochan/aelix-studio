@@ -11,6 +11,15 @@ function isTrustedDocument(contents: WebContents, rendererUrls: ReadonlySet<stri
   return rendererUrls.has(url.href);
 }
 
+/** The address of a PDF file. The Host tells the kind of a file by its name, so nothing else comes from there. */
+const isPdfFile = ({ pathname, searchParams }: URL): boolean =>
+  pathname === '/api/fs/stream' &&
+  /\.pdf$/i.test(
+    searchParams.get('kind') === 'project'
+      ? (searchParams.get('relative_path') ?? '')
+      : (searchParams.get('path') ?? '')
+  );
+
 export function protectStudioRequests(session: Session, windows: ReadonlyMap<number, ReadonlySet<string>>): void {
   if (sessions.has(session)) return;
   sessions.add(session);
@@ -39,6 +48,16 @@ export function protectStudioRequests(session: Session, windows: ReadonlyMap<num
         !['mainFrame', 'subFrame'].includes(details.resourceType) &&
         rendererUrls &&
         isTrustedDocument(contents, rendererUrls);
+      // The preview shows a PDF file in a view of its own, which loads the file itself.
+      const host = contents.hostWebContents;
+      const hostUrls = host && windows.get(host.id);
+      const pdfView =
+        mainFrame &&
+        details.resourceType === 'mainFrame' &&
+        hostUrls &&
+        isTrustedDocument(host, hostUrls) &&
+        isPdfFile(url);
+      if (pdfView && details.method === 'GET') headers[STUDIO_CREDENTIAL_HEADER] = credential;
       if (desktop) {
         // The supervisor has verified the originating Electron document.
         // Forward the canonical source expected by the loopback host.

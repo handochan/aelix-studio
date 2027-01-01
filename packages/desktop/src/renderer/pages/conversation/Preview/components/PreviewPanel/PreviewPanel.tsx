@@ -1136,6 +1136,7 @@ const PreviewPanel: React.FC = () => {
     } else if (content_type === 'pdf') {
       return (
         <PDFPreview
+          key={activeTabId ?? undefined}
           tabId={activeTabId ?? undefined}
           fileRef={metadata?.fileRef}
           file_path={metadata?.file_path}

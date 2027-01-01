@@ -91,7 +91,18 @@ describe('the view of a PDF file', () => {
   it('is the webview in the desktop app', () => {
     vi.stubGlobal('electronAPI', {});
     const { container } = show();
-    expect(container.querySelector('webview')?.getAttribute('src')).toBe(buildStreamUrl(file));
+    const view = container.querySelector('webview');
+    expect(view?.getAttribute('src')).toBe(buildStreamUrl(file));
     expect(container.querySelector('iframe')).toBeNull();
+
+    let address = new URL(buildStreamUrl(file), window.location.href).href;
+    const calls = { getURL: () => address, reload: vi.fn(), loadURL: vi.fn(async () => {}) };
+    Object.assign(view!, calls);
+    reloadViaViewer('tab-1');
+    expect([calls.reload.mock.calls.length, calls.loadURL.mock.calls.length]).toEqual([1, 0]);
+    // A link in the file has led to a website.
+    address = 'https://example.com/';
+    reloadViaViewer('tab-1');
+    expect(calls.loadURL).toHaveBeenCalledWith(buildStreamUrl(file));
   });
 });

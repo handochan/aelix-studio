@@ -84,6 +84,38 @@ describe('Studio desktop backend request authority', () => {
     expect(request()).toEqual({});
   });
 
+  const PDF = '/api/fs/stream?kind=project&pe_id=1&relative_path=docs%2FPlan.PDF';
+  const view = (path: string, details = {}, host = {}) => {
+    const { request, window } = requester();
+    const mainFrame = {};
+    const guest = { ...window, id: 10, mainFrame, hostWebContents: { ...window, ...host } } as unknown as WebContents;
+    const url = `http://127.0.0.1:28751${path}`;
+    return request({
+      webContents: guest,
+      frame: guest.mainFrame,
+      resourceType: 'mainFrame',
+      method: 'GET',
+      url,
+      ...details,
+    });
+  };
+
+  it.each([PDF, '/api/fs/stream?kind=local&path=%2Ftmp%2Fplan.pdf'])('lets the PDF view in Studio load %s', (path) => {
+    expect(view(path)).toEqual({ 'x-aionui-studio-auth': 'synthetic-launch-credential' });
+  });
+
+  it.each([
+    ['/api/fs/stream?kind=local&path=%2Ftmp%2Findex.html'],
+    ['/api/fs/stream?kind=project&pe_id=1&relative_path=index.html&path=plan.pdf'],
+    ['/api/conversations?path=plan.pdf'],
+    [PDF, { resourceType: 'subFrame' }],
+    [PDF, { resourceType: 'xhr' }],
+    [PDF, { method: 'POST' }],
+    [PDF, {}, { getURL: () => 'https://elsewhere.invalid/' }],
+  ])('keeps the credential from the view for anything else: %s %j', (path, details, host) => {
+    expect(view(path, details, host)).toEqual({});
+  });
+
   it('keeps credentials out of an unregistered guest', () => {
     const { request, window } = requester();
     const guest = { ...window, id: 10, hostWebContents: window } as WebContents;
