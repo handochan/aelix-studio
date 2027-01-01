@@ -72,6 +72,15 @@ describe('MermaidBlock with the real parser', () => {
     ['a style without a scheme', withStyle('url("//example.com/a.png")')],
     ['a style in other characters', withStyle(`\\75 rl#lpar;${ADDRESS}#rpar;`)],
     ['a choice of pictures', withStyle(`image-set("${ADDRESS}" 1x)`)],
+    [
+      'a style that the parser puts together',
+      `stateDiagram-v2\nclassDef k background-image:u;rl(${ADDRESS})\n[*] --> s1:::k`,
+    ],
+    [
+      'an address that the parser puts together',
+      `stateDiagram-v2\nclassDef k background-image:url(ht;tps://example.com/a)\n[*] --> s1:::k`,
+    ],
+    ['the same in a block diagram', `block-beta\na\nclassDef k background-image:u;rl(${ADDRESS})\nclass a k`],
     ['a style sheet of its own', withSettings({ themeCSS: `*{background:url(${ADDRESS})}` })],
     ['a font of its own', withSettings({ fontFamily: `x;background:u/**/rl(${ADDRESS})` })],
   ])('shows the source of a diagram with %s', async (_what, code) => {

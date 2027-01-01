@@ -53,9 +53,11 @@ const ensureMermaidInitialized = (theme: 'light' | 'dark') => {
   initializedTheme = theme;
 };
 
+let place: HTMLTextAreaElement | null = null;
+
 /** The text as a style sheet reads it: no comments, and every character that is written as a code is itself. */
 const asStyleText = (text: string): string => {
-  const place = new DOMParser().parseFromString('<textarea></textarea>', 'text/html').querySelector('textarea')!;
+  place ??= new DOMParser().parseFromString('<textarea></textarea>', 'text/html').querySelector('textarea')!;
   // Mermaid keeps `#117;` and `#lpar;` in these marks until it has drawn.
   place.innerHTML = text.replaceAll('ﬂ°°', '&#').replaceAll('ﬂ°', '&').replaceAll('¶ß', ';').replaceAll('<', '&lt;');
   return place.value
@@ -71,9 +73,31 @@ const asStyleText = (text: string): string => {
 const LOADS_BY_STYLE =
   /(?:url|src)\(\s*["']?\s*(?!data:)(?:[a-z][\w+.-]*:|[\\/]{2})|(?:image-set|cross-fade)\(|@import/i;
 
-const textsIn = (value: unknown): string[] => {
+/** Every text in a value, however deep. */
+const textsIn = (value: unknown, seen = new Set<unknown>()): string[] => {
   if (typeof value === 'string') return [value];
-  return value && typeof value === 'object' ? Object.values(value).flatMap(textsIn) : [];
+  if (!value || typeof value !== 'object' || seen.has(value)) return [];
+  seen.add(value);
+  const parts = value instanceof Map || value instanceof Set ? [...value.values()] : Object.values(value);
+  return parts.flatMap((part) => textsIn(part, seen));
+};
+
+/** What the parser keeps of a diagram: some kinds show it as fields, others give it out by functions such as `getClasses`. */
+const keptBy = (db: object): unknown[] => {
+  const names = new Set<string>();
+  for (let level = db; level && level !== Object.prototype; level = Object.getPrototypeOf(level)) {
+    Object.getOwnPropertyNames(level).forEach((name) => names.add(name));
+  }
+  const given = [...names].map((name) => {
+    try {
+      const give: unknown = name.startsWith('get') && Reflect.get(db, name);
+      return typeof give === 'function' && give.length === 0 ? give.call(db) : undefined;
+    } catch {
+      // A part that this diagram does not have.
+      return undefined;
+    }
+  });
+  return [db, ...given];
 };
 
 type DiagramParts = {
@@ -89,7 +113,9 @@ const loadsWhileDrawn = async (source: string): Promise<boolean> => {
   const pictures = [...(parts.getVertices?.().values() ?? [])].map((node) => node.img);
   const icons = [...(parts.getActors?.().values() ?? [])].map((actor) => actor.properties?.icon);
   if ([...pictures, ...icons].some(Boolean)) return true;
-  return [diagram.text, ...textsIn(config)].some((text) => LOADS_BY_STYLE.test(asStyleText(text)));
+  // What the parser has made of the text counts as well: it puts some values together again.
+  const texts = new Set([diagram.text, ...textsIn(config), ...textsIn(keptBy(diagram.db))]);
+  return [...texts].some((text) => LOADS_BY_STYLE.test(asStyleText(text)));
 };
 
 // Mermaid keeps one diagram of some kinds at a time, so one is read and drawn before the next begins.
