@@ -9,6 +9,8 @@
  * Shared constants and address-bar input parsing for in-app browser tabs
  */
 
+import { isFileAddress } from '@/common/utils/urlValidation';
+
 /**
  * 从 common 重新导出，方便浏览器相关代码就近取用。
  * 定义在 common 是因为主进程清理登录态时也要用同一个值。
@@ -56,7 +58,8 @@ const EXPLICIT_SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
  * TLD-ish suffix, or localhost/IP with a port.
  */
 const HOST_LIKE_RE = /^(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#].*)?$/i;
-const LOCALHOST_RE = /^localhost(?::\d+)?(?:[/?#].*)?$/i;
+/** This computer. A small server here has no certificate, so it opens with http. */
+const LOOPBACK_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#].*)?$/i;
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#].*)?$/;
 
 /**
@@ -72,7 +75,7 @@ const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#].*)?$/;
  */
 export const resolveAddressBarDestination = (raw: string): { url: string; search: boolean } | null => {
   const input = raw.trim();
-  if (!input) return null;
+  if (!input || isFileAddress(input)) return null;
 
   const lower = input.toLowerCase();
   if (PASSTHROUGH_SCHEMES.some((scheme) => lower.startsWith(scheme))) return { url: input, search: false };
@@ -80,9 +83,8 @@ export const resolveAddressBarDestination = (raw: string): { url: string; search
 
   // Whitespace never appears in a hostname, so this is a search phrase.
   if (!/\s/.test(input)) {
-    if (LOCALHOST_RE.test(input) || IPV4_RE.test(input) || HOST_LIKE_RE.test(input)) {
-      return { url: `https://${input}`, search: false };
-    }
+    if (LOOPBACK_RE.test(input)) return { url: `http://${input}`, search: false };
+    if (IPV4_RE.test(input) || HOST_LIKE_RE.test(input)) return { url: `https://${input}`, search: false };
   }
 
   return { url: SEARCH_URL_TEMPLATE.replace('{query}', encodeURIComponent(input)), search: true };

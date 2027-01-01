@@ -1,6 +1,6 @@
 import type { App, Session, WebContents } from 'electron';
 import { createServer } from 'node:net';
-import { isExternalStudioResource } from '@/common/utils/urlValidation';
+import { isExternalStudioResource, isFileAddress } from '@/common/utils/urlValidation';
 
 // electron-updater's HTTP executor uses a separate, in-memory session.
 export const STUDIO_UPDATER_PARTITION = 'electron-updater';
@@ -102,6 +102,68 @@ export function applyStudioRendererNetworkPolicy(contents: WebContents): void {
   if (managedSessions.has(contents.session)) {
     contents.setWebRTCIPHandlingPolicy(rendererOffline ? 'disable_non_proxied_udp' : 'default');
   }
+}
+
+/** What a page may do in a preview or in the in-app browser. Nothing here reaches a device. */
+const PAGE_PERMISSIONS = new Set([
+  'fullscreen',
+  'pointerLock',
+  'clipboard-sanitized-write',
+  // A sign-in that is embedded in another site needs its own cookies.
+  'storage-access',
+  'top-level-storage-access',
+]);
+
+/**
+ * The in-app browser and previews ask for no device permissions. Studio's own window keeps
+ * what Electron gives to a session without these handlers. Any other window counts as a page.
+ */
+export function limitPagePermissions(
+  session: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'setDevicePermissionHandler'>,
+  isStudioWindow: (contents: WebContents) => boolean = () => false
+): void {
+  // A frame from another site in a page comes without contents.
+  const isStudio = (contents: WebContents | null) => contents !== null && isStudioWindow(contents);
+  session.setPermissionRequestHandler((contents, permission, callback) =>
+    callback(isStudio(contents) || PAGE_PERMISSIONS.has(permission))
+  );
+  session.setPermissionCheckHandler((contents, permission) =>
+    isStudio(contents) ? permission !== 'deprecated-sync-clipboard-read' : PAGE_PERMISSIONS.has(permission)
+  );
+  // USB, serial and HID. Studio does not offer to choose such a device either.
+  session.setDevicePermissionHandler(() => false);
+}
+
+const withoutHash = (address: string): string | undefined => {
+  const url = URL.parse(address);
+  if (url) url.hash = '';
+  return url?.href;
+};
+
+/** Studio's own window shows only Studio. A link to a website opens in the browser of the computer. */
+export function keepStudioInItsWindow(
+  contents: Pick<WebContents, 'setWindowOpenHandler' | 'on'>,
+  rendererUrls: string[],
+  openInBrowser: (url: string) => Promise<void>
+): void {
+  const studio = new Set(rendererUrls.map(withoutHash));
+  const leave = (url: string): void => {
+    if (/^(https?|mailto):/i.test(url)) void openInBrowser(url).catch(console.error);
+  };
+  contents.setWindowOpenHandler(({ url }) => {
+    leave(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event) => {
+    if (studio.has(withoutHash(event.url))) return;
+    event.preventDefault();
+    leave(event.url);
+  });
+}
+
+/** The in-app browser opens web addresses. An HTML file of a project has its place in a preview. */
+export function refuseFiles(session: Pick<Session, 'webRequest'>): void {
+  session.webRequest.onBeforeRequest(({ url }, reply) => reply({ cancel: isFileAddress(url) }));
 }
 
 /** Switch every app-managed renderer partition together, preserving explicit browser partitions. */

@@ -1,11 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { App, Session, WebContents } from 'electron';
 import {
   applyStudioRendererNetworkPolicy,
   configureBackgroundNetworking,
   isManagedStudioRendererSession,
+  keepStudioInItsWindow,
+  limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
+  refuseFiles,
   setStudioRenderersOffline,
 } from '@/process/startup/backgroundNetworking';
 
@@ -41,6 +44,162 @@ describe('Chromium background network policy', () => {
       })
     ).toThrow('engine unavailable');
   });
+});
+
+describe('permissions of pages in previews and in the in-app browser', () => {
+  type Handlers = {
+    request: Parameters<Session['setPermissionRequestHandler']>[0];
+    check: Parameters<Session['setPermissionCheckHandler']>[0];
+    device: Parameters<Session['setDevicePermissionHandler']>[0];
+  };
+  const contents = (type: string) => ({ getType: () => type }) as unknown as WebContents;
+  const page = contents('webview');
+  const studio = contents('window');
+  const install = (isStudioWindow?: (contents: WebContents) => boolean): Handlers => {
+    const installed = {} as Handlers;
+    limitPagePermissions(
+      {
+        setPermissionRequestHandler: (handler) => (installed.request = handler),
+        setPermissionCheckHandler: (handler) => (installed.check = handler),
+        setDevicePermissionHandler: (handler) => (installed.device = handler),
+      },
+      isStudioWindow
+    );
+    return installed;
+  };
+  const handlers = install((from) => from === studio);
+  const requested = (from: WebContents, permission: string, { request } = handlers): boolean => {
+    let answer: boolean | undefined;
+    request?.(from, permission as never, (allowed) => (answer = allowed), {} as never);
+    if (answer === undefined) throw new Error('The request got no answer');
+    return answer;
+  };
+  const checked = (from: WebContents | null, permission: string, { check } = handlers) =>
+    check?.(from, permission as never, 'https://example.com', {} as never);
+
+  it.each([
+    'media',
+    'geolocation',
+    'notifications',
+    'clipboard-read',
+    'midi',
+    'midiSysex',
+    'idle-detection',
+    'window-management',
+    'display-capture',
+    'openExternal',
+    'hid',
+    'serial',
+    'usb',
+    'unknown',
+  ])('refuses %s to a page and leaves it to Studio', (permission) => {
+    expect([requested(page, permission), checked(page, permission)]).toEqual([false, false]);
+    expect([requested(studio, permission), checked(studio, permission)]).toEqual([true, true]);
+  });
+
+  it.each(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access'])(
+    'allows %s to a page',
+    (permission) => {
+      expect([requested(page, permission), checked(page, permission)]).toEqual([true, true]);
+    }
+  );
+
+  it('treats every window but the one of Studio like a page, and in the in-app browser all', () => {
+    const opened = contents('window');
+    for (const permission of ['media', 'geolocation', 'notifications', 'display-capture']) {
+      expect([requested(opened, permission), checked(opened, permission)]).toEqual([false, false]);
+      const browser = install();
+      expect([requested(studio, permission, browser), checked(studio, permission, browser)]).toEqual([false, false]);
+    }
+    expect([requested(opened, 'fullscreen'), checked(opened, 'fullscreen')]).toEqual([true, true]);
+  });
+
+  it('treats a frame without contents like a page', () => {
+    expect(checked(null, 'media')).toBe(false);
+    expect(checked(null, 'fullscreen')).toBe(true);
+  });
+
+  it('gives Studio nothing that it did not have without the handlers', () => {
+    expect(checked(studio, 'deprecated-sync-clipboard-read')).toBe(false);
+  });
+
+  it('remembers no USB, serial or HID device', () => {
+    expect(handlers.device?.({} as never)).toBe(false);
+  });
+});
+
+describe('the own window of Studio', () => {
+  const inBrowser: string[] = [];
+  let open: Parameters<WebContents['setWindowOpenHandler']>[0] | undefined;
+  let navigate: ((event: { url: string; preventDefault: () => void }) => void) | undefined;
+  keepStudioInItsWindow(
+    {
+      setWindowOpenHandler: (handler: typeof open) => (open = handler),
+      on: (_name: string, handler: typeof navigate) => (navigate = handler),
+    } as unknown as WebContents,
+    ['file:///Applications/Aelix%20Studio.app/index.html', 'http://localhost:5173'],
+    async (url) => void inBrowser.push(url)
+  );
+  const leaves = (url: string): boolean => {
+    const preventDefault = vi.fn();
+    navigate?.({ url, preventDefault });
+    return preventDefault.mock.calls.length === 0;
+  };
+  beforeEach(() => {
+    inBrowser.length = 0;
+  });
+
+  it.each(['https://example.com/a', 'HTTP://example.com/', 'mailto:me@example.com'])(
+    'opens %s outside instead of a window',
+    (url) => {
+      expect(open?.({ url } as never)).toEqual({ action: 'deny' });
+      expect(inBrowser).toEqual([url]);
+    }
+  );
+
+  it.each(['file:///Users/me/index.html', 'file://server/share/index.html', 'about:blank', 'data:text/html,a', ''])(
+    'opens no window for "%s"',
+    (url) => {
+      expect(open?.({ url } as never)).toEqual({ action: 'deny' });
+      expect(inBrowser).toEqual([]);
+    }
+  );
+
+  it('stays at Studio, also when a link names no window', () => {
+    expect(leaves('file:///Users/me/index.html')).toBe(false);
+    expect(leaves('https://example.com/')).toBe(false);
+    expect(inBrowser).toEqual(['https://example.com/']);
+  });
+
+  it('may load itself again', () => {
+    expect(leaves('file:///Applications/Aelix%20Studio.app/index.html#/guid')).toBe(true);
+    expect(leaves('http://localhost:5173/#/settings')).toBe(true);
+    expect(inBrowser).toEqual([]);
+  });
+});
+
+describe('addresses in the in-app browser', () => {
+  type Listener = (request: { url: string }, reply: (answer: { cancel?: boolean }) => void) => void;
+  let listener: Listener | undefined;
+  refuseFiles({
+    webRequest: { onBeforeRequest: (value: Listener) => (listener = value) },
+  } as unknown as Pick<Session, 'webRequest'>);
+  const isRefused = (url: string): boolean | undefined => {
+    let answer: boolean | undefined;
+    listener?.({ url }, ({ cancel }) => (answer = cancel));
+    return answer;
+  };
+
+  it.each(['file:///Users/me/index.html', 'file://localhost/index.html'])('does not load %s', (url) => {
+    expect(isRefused(url)).toBe(true);
+  });
+
+  it.each(['http://localhost:8000/', 'https://example.com/?next=file:///a', 'data:text/html,a', 'blob:null/1'])(
+    'loads %s',
+    (url) => {
+      expect(isRefused(url)).toBe(false);
+    }
+  );
 });
 
 describe('Studio offline request policy', () => {

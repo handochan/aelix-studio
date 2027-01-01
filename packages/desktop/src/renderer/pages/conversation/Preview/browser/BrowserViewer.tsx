@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WebviewHost from '@/renderer/components/media/WebviewHost';
 import { ipcBridge } from '@/common';
+import { isFileAddress } from '@/common/utils/urlValidation';
 import {
   BROWSER_BLANK_URL,
   BROWSER_SESSION_PARTITION,
@@ -87,6 +88,10 @@ const BrowserViewer: React.FC<BrowserViewerProps> = ({
   const resolveInput = useCallback(
     (raw: string): string | null => {
       const request = ++intent.current;
+      if (isFileAddress(raw)) {
+        Message.info(t('preview.browser.webAddressesOnly'));
+        return null;
+      }
       const destination = resolveAddressBarDestination(raw);
       if (!destination || !destination.search) return destination?.url ?? null;
       try {
@@ -143,7 +148,7 @@ const BrowserViewer: React.FC<BrowserViewerProps> = ({
 
   return (
     <WebviewHost
-      url={waitingForRestore ? BROWSER_BLANK_URL : url || BROWSER_BLANK_URL}
+      url={waitingForRestore || !url || isFileAddress(url) ? BROWSER_BLANK_URL : url}
       partition={BROWSER_SESSION_PARTITION}
       showNavBar
       className='bg-bg-1'

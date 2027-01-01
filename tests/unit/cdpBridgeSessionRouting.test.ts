@@ -41,7 +41,10 @@
  * misses this easily: the success and catch paths were both correct.
  */
 
-import { describe, expect, it } from 'vitest';
+import { request } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
+import { startCdpBridge, type CdpBridgeHandle } from '@process/resources/builtinMcp/cdpBridge';
 import {
   SINGLE_SESSION_ID,
   SINGLE_TARGET_ID,
@@ -50,6 +53,8 @@ import {
   isAcceptableSessionId,
   tokensMatch,
 } from '@process/resources/builtinMcp/cdpTargetProtocol';
+
+vi.mock('electron', () => ({ webContents: { fromId: () => undefined } }));
 
 const targetInfo = () => buildTargetInfo('Example', 'https://example.com');
 
@@ -225,5 +230,53 @@ describe('cdpBridge reply shape — sessionId must be echoed', () => {
      */
     const reply = buildErrorReply(1, 'nope', undefined);
     expect('sessionId' in reply).toBe(false);
+  });
+});
+
+describe('who the CDP bridge answers', () => {
+  let bridge: CdpBridgeHandle;
+  beforeAll(async () => {
+    bridge = await startCdpBridge();
+  });
+  afterAll(() => bridge.close());
+
+  const ask = (headers: Record<string, string>): Promise<number | undefined> =>
+    new Promise((resolve, reject) => {
+      request({ host: '127.0.0.1', port: bridge.port, path: '/json/version', headers }, (answer) => {
+        answer.resume();
+        resolve(answer.statusCode);
+      })
+        .once('error', reject)
+        .end();
+    });
+  /** The status of the handshake. 101 means that the socket is open. */
+  const connect = (headers: Record<string, string>): Promise<number | undefined> =>
+    new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${bridge.port}/aionui-cdp?token=${bridge.token}`, { headers });
+      socket.once('open', () => {
+        socket.close();
+        resolve(101);
+      });
+      socket.once('unexpected-response', (_request, answer) => {
+        answer.resume();
+        resolve(answer.statusCode);
+      });
+      socket.once('error', reject);
+    });
+
+  it('answers the MCP, which names the address of this computer', async () => {
+    expect(await ask({ Host: `127.0.0.1:${bridge.port}` })).toBe(200);
+    expect(await ask({ Host: `localhost:${bridge.port}` })).toBe(200);
+    expect(await connect({})).toBe(101);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['another name', { Host: 'example.com' }],
+    ['another port', { Host: '127.0.0.1:1' }],
+    ['a page of a website', { Origin: 'https://example.com' }],
+    ['a page without an address', { Origin: 'null' }],
+  ])('does not answer %s', async (_case, headers) => {
+    expect(await ask(headers)).toBe(403);
+    expect(await connect(headers)).toBe(403);
   });
 });

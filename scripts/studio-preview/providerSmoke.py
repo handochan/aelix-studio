@@ -398,7 +398,8 @@ async def main(args):
     include_offline = os.environ.get('STUDIO_PROVIDER_OFFLINE_MODE') == '1'
     output = ROOT / '.local/studio-provider'
     output.mkdir(parents=True, exist_ok=True)
-    for name in ('first-window.json', 'offline-first-window.json', 'offline-host.json'):
+    for name in ('first-window.json', 'offline-first-window.json', 'offline-host.json', 'ui-stage.json',
+                 'offline-ui-stage.json'):
         (output / name).unlink(missing_ok=True)
     for name in ('host.json', 'helper.json'):
         (output / name).write_text(json.dumps({'status': 'running'}) + '\n')

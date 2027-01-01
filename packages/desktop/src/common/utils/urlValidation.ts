@@ -98,6 +98,14 @@ export function isAnthropicHost(urlString: string): boolean {
   return isOfficialHost(urlString, Object.values(API_HOST_CONFIG.anthropic));
 }
 
+/**
+ * Whether an address names a file of a computer: with `file:`, or as the path that a file manager
+ * copies, such as `/home/me/a.html`, `~/a.html`, `C:\a.html`, `\\server\a.html` or one of them in
+ * quotes. The in-app browser opens web addresses only.
+ */
+export const isFileAddress = (address: string): boolean =>
+  /^\s*["']?(?:(?:view-source:\s*)?file:|~?\/[^/\s]|[a-z]:[\\/]|\\\\[^\\\s])/i.test(address);
+
 /** Canonical URL parsing recognizes alternate spellings of loopback IPv4 and IPv6. */
 export function isExternalStudioResource(url: URL): boolean {
   if (url.protocol === 'file:') return url.hostname !== '' && url.hostname !== 'localhost';

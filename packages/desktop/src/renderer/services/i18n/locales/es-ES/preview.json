@@ -53,8 +53,7 @@
   "readOnlyLabel": "Vista previa de solo lectura",
   "pathLabel": "Ruta",
   "missingFile": {
-    "title": "Archivo no encontrado",
-    "openInNewTab": "Intentar abrir en una nueva pestaña"
+    "title": "Archivo no encontrado"
   },
   "noTabs": "Sin pestañas abiertas",
   "openInPanelTooltip": "Ver en panel de vista previa",
@@ -157,7 +156,8 @@
     "agentFirstUseAction": "Abrir ajustes",
     "searchConsentTitle": "¿Permitir la búsqueda de Bing?",
     "searchConsentDescription": "La consulta se envía a {{host}}. ¿Permitir búsquedas de Bing en este dispositivo?",
-    "searchDeclined": "No se envió la búsqueda porque no se autorizó el acceso a Bing. Aún puede introducir una URL."
+    "searchDeclined": "No se envió la búsqueda porque no se autorizó el acceso a Bing. Aún puede introducir una URL.",
+    "webAddressesOnly": "Este navegador solo abre direcciones web. Abra los archivos desde la lista de archivos."
   },
   "saveConflict": "No se pudo guardar: este archivo cambió en el disco después de que lo abrieras. Vuelve a cargarlo para ver los otros cambios; tus ediciones siguen aquí, sin guardar.",
   "persistQuotaExceeded": "El almacenamiento local está lleno, así que ya no se pueden recordar las pestañas abiertas de este proyecto. Cierra algunas pestañas o borra los datos del sitio.",

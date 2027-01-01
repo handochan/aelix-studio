@@ -53,7 +53,7 @@ export const isOpenableFileRef = (fileRef?: ChatFileRef): boolean => {
  *    leaves a tab that says "please open this in a system editor" above no button
  *    at all.
  * 2. **Convenience — by type.** For formats that render but are better handled by a
- *    real application (Office, PDF), offer it as a shortcut.
+ *    real application (Office, PDF, a web page in the browser), offer it as a shortcut.
  *
  * Everything else — markdown, code, csv, images — renders fine here and gets no
  * button, which is what keeps the toolbar from filling with actions that add
