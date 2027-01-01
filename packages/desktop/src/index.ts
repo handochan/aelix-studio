@@ -16,7 +16,7 @@ import type { UncaughtErrorDiagnostics } from './process/utils/describeUncaughtE
 import { createRendererRecoveryPolicy } from './process/utils/rendererRecovery';
 
 import './process/utils/configureConsoleLog';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, session, webContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, session, shell, webContents } from 'electron';
 import fixPath from 'fix-path';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -32,6 +32,7 @@ import { ConfigRecovery, ProcessConfig, readAutoCheckPreference, readOfflineMode
 import {
   applyStudioRendererNetworkPolicy,
   isManagedStudioRendererSession,
+  keepStudioInItsWindow,
   limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
@@ -618,6 +619,7 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
   const rendererUrls = [pathToFileURL(fallbackFile).href, ...(!app.isPackaged && rendererUrl ? [rendererUrl] : [])];
   registerNativeAuthWindow(mainWindow, rendererUrls);
   registerAnalyticsPreviewWindow(mainWindow.webContents, rendererUrls);
+  keepStudioInItsWindow(mainWindow.webContents, rendererUrls, (url) => shell.openExternal(url));
   mainWindow.webContents.on('will-attach-webview', (event, preferences, params) => {
     if (!params.partition?.startsWith(EXTENSION_SETTINGS_PARTITION_PREFIX)) return;
     const extensionSession = session.fromPartition(params.partition);
@@ -787,9 +789,12 @@ const handleAppReady = async (): Promise<void> => {
   app.on('web-contents-created', (_event, contents) => applyStudioRendererNetworkPolicy(contents));
   // electron-updater uses this separate Chromium session for its feed and assets.
   protectStudioResources(session.fromPartition(STUDIO_UPDATER_PARTITION, { cache: false }), readOfflineMode);
-  limitPagePermissions(session.defaultSession);
+  limitPagePermissions(
+    session.defaultSession,
+    (contents) => mainWindow && !mainWindow.isDestroyed() && contents === mainWindow.webContents
+  );
   const browserSession = session.fromPartition(BROWSER_SESSION_PARTITION);
-  limitPagePermissions(browserSession, { onlyPages: true });
+  limitPagePermissions(browserSession);
   refuseFiles(browserSession);
 
   try {

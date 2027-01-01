@@ -53,8 +53,7 @@
   "readOnlyLabel": "Schreibgeschützte Vorschau",
   "pathLabel": "Pfad",
   "missingFile": {
-    "title": "Datei nicht gefunden",
-    "openInNewTab": "In neuem Tab öffnen versuchen"
+    "title": "Datei nicht gefunden"
   },
   "noTabs": "Keine Tabs geöffnet",
   "openInPanelTooltip": "Im Vorschau-Panel anzeigen",

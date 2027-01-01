@@ -53,8 +53,7 @@
   "readOnlyLabel": "Aperçu en lecture seule",
   "pathLabel": "Chemin",
   "missingFile": {
-    "title": "Fichier introuvable",
-    "openInNewTab": "Essayez d'ouvrir dans un nouvel onglet"
+    "title": "Fichier introuvable"
   },
   "noTabs": "Aucun onglet ouvert",
   "openInPanelTooltip": "Voir dans le panneau d'aperçu",

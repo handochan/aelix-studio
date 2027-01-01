@@ -53,8 +53,7 @@
   "readOnlyLabel": "唯讀預覽",
   "pathLabel": "路徑",
   "missingFile": {
-    "title": "檔案不存在",
-    "openInNewTab": "嘗試在新分頁開啟"
+    "title": "檔案不存在"
   },
   "noTabs": "尚無標籤",
   "openInPanelTooltip": "在預覽面板中查看",

@@ -1933,7 +1933,6 @@ export type I18nKey =
   | 'preview.localSpellingUnavailableTitle'
   | 'preview.maximizePanel'
   | 'preview.mermaidTitle'
-  | 'preview.missingFile.openInNewTab'
   | 'preview.missingFile.title'
   | 'preview.noTabs'
   | 'preview.office.errors.installFailed'

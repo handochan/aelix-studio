@@ -53,8 +53,7 @@
   "readOnlyLabel": "閲覧専用",
   "pathLabel": "パス",
   "missingFile": {
-    "title": "ファイルが見つかりません",
-    "openInNewTab": "新しいタブで開いてみる"
+    "title": "ファイルが見つかりません"
   },
   "noTabs": "タブはありません",
   "openInPanelTooltip": "プレビューパネルで表示",

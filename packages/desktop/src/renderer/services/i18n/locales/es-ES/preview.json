@@ -53,8 +53,7 @@
   "readOnlyLabel": "Vista previa de solo lectura",
   "pathLabel": "Ruta",
   "missingFile": {
-    "title": "Archivo no encontrado",
-    "openInNewTab": "Intentar abrir en una nueva pestaña"
+    "title": "Archivo no encontrado"
   },
   "noTabs": "Sin pestañas abiertas",
   "openInPanelTooltip": "Ver en panel de vista previa",

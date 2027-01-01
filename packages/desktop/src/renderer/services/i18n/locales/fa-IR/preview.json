@@ -53,8 +53,7 @@
   "readOnlyLabel": "پیش‌نمایش فقط‌خواندنی",
   "pathLabel": "مسیر",
   "missingFile": {
-    "title": "فایل یافت نشد",
-    "openInNewTab": "در تب جدید باز کنید"
+    "title": "فایل یافت نشد"
   },
   "noTabs": "تبی باز نیست",
   "openInPanelTooltip": "مشاهده در پنل پیش‌نمایش",

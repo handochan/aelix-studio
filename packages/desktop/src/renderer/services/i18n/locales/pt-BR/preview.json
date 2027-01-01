@@ -53,8 +53,7 @@
   "readOnlyLabel": "Pré-visualização somente leitura",
   "pathLabel": "Caminho",
   "missingFile": {
-    "title": "Arquivo não encontrado",
-    "openInNewTab": "Tentar abrir em uma nova aba"
+    "title": "Arquivo não encontrado"
   },
   "noTabs": "Nenhuma guia aberta",
   "openInPanelTooltip": "Ver no painel de visualização",

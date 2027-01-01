@@ -116,15 +116,14 @@ const PAGE_PERMISSIONS = new Set([
 
 /**
  * The in-app browser and previews ask for no device permissions. Studio's own window keeps
- * what Electron gives to a session without these handlers. The session of the in-app browser
- * has only pages: a window there belongs to the page that opened it.
+ * what Electron gives to a session without these handlers. Any other window counts as a page.
  */
 export function limitPagePermissions(
   session: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'setDevicePermissionHandler'>,
-  { onlyPages = false } = {}
+  isStudioWindow: (contents: WebContents) => boolean = () => false
 ): void {
   // A frame from another site in a page comes without contents.
-  const isStudio = (contents: WebContents | null) => !onlyPages && contents?.getType() === 'window';
+  const isStudio = (contents: WebContents | null) => contents !== null && isStudioWindow(contents);
   session.setPermissionRequestHandler((contents, permission, callback) =>
     callback(isStudio(contents) || PAGE_PERMISSIONS.has(permission))
   );
@@ -133,6 +132,33 @@ export function limitPagePermissions(
   );
   // USB, serial and HID. Studio does not offer to choose such a device either.
   session.setDevicePermissionHandler(() => false);
+}
+
+const withoutHash = (address: string): string | undefined => {
+  const url = URL.parse(address);
+  if (url) url.hash = '';
+  return url?.href;
+};
+
+/** Studio's own window shows only Studio. A link to a website opens in the browser of the computer. */
+export function keepStudioInItsWindow(
+  contents: Pick<WebContents, 'setWindowOpenHandler' | 'on'>,
+  rendererUrls: string[],
+  openInBrowser: (url: string) => Promise<void>
+): void {
+  const studio = new Set(rendererUrls.map(withoutHash));
+  const leave = (url: string): void => {
+    if (/^(https?|mailto):/i.test(url)) void openInBrowser(url).catch(console.error);
+  };
+  contents.setWindowOpenHandler(({ url }) => {
+    leave(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event) => {
+    if (studio.has(withoutHash(event.url))) return;
+    event.preventDefault();
+    leave(event.url);
+  });
 }
 
 /** The in-app browser opens web addresses. An HTML file of a project has its place in a preview. */
