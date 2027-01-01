@@ -109,13 +109,30 @@ describe('the view of a PDF file', () => {
   it.each([
     ['the desktop app', {}, 'webview'],
     ['a browser', undefined, 'iframe'],
-  ])('goes on to another file in the same tab: %s', (_where, electronAPI, view) => {
+  ])('goes on with what is opened in the same tab: %s', (_where, electronAPI, kind) => {
     vi.stubGlobal('electronAPI', electronAPI);
     const { container, rerender } = show();
+    const open = (fileRef: object, lastModified?: number): Element | null => {
+      rerender(createElement(PDFPreview, { tabId: 'tab-1', fileRef: { ...file, ...fileRef }, lastModified }));
+      return container.querySelector(kind);
+    };
     for (const relative_path of ['next.pdf', 'last.pdf']) {
-      const other = { ...file, relative_path };
-      rerender(createElement(PDFPreview, { tabId: 'tab-1', fileRef: other }));
-      expect(container.querySelector(view)?.getAttribute('src')).toBe(buildStreamUrl(other));
+      expect(open({ relative_path })?.getAttribute('src')).toBe(buildStreamUrl({ ...file, relative_path }));
     }
+
+    // The same file keeps its place in the document, until it has changed.
+    const view = open({}, 1);
+    expect(view).not.toBeNull();
+    expect(open({}, 1)).toBe(view);
+    const changed = open({}, 2);
+    expect(changed).not.toBe(view);
+    expect(changed?.getAttribute('src')).toBe(buildStreamUrl(file));
+  });
+
+  it('says so when there is no file to show', () => {
+    vi.stubGlobal('electronAPI', {});
+    const { container } = render(createElement(PDFPreview, { tabId: 'tab-1' }));
+    expect(container.querySelector('webview')).toBeNull();
+    expect(container.textContent).toContain('preview.pdf.pathMissing');
   });
 });
