@@ -7,7 +7,6 @@
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 
 import rehypeKatex from 'rehype-katex';
-import rehypeRaw from 'rehype-raw';
 
 // Import KaTeX CSS to make it available in the document
 import 'katex/dist/katex.min.css';
@@ -25,7 +24,12 @@ import CodeBlock from './CodeBlock';
 import LocalFileLink from './LocalFileLink';
 import RemoteImage from './RemoteImage';
 import ShadowView from './ShadowView';
-import { MARKDOWN_REMARK_PLUGINS, MarkdownTable, MarkdownTd } from './markdownComponents';
+import {
+  MARKDOWN_REMARK_PLUGINS,
+  MarkdownTable,
+  MarkdownTd,
+  SANITIZED_HTML_REHYPE_PLUGINS,
+} from './markdownComponents';
 import { addFolderToLink, resolveLocalFileLinkPath, resolveLocalFileLinkReference } from './markdownUtils';
 import type { LocalFileLinkReference } from './markdownUtils';
 
@@ -36,7 +40,7 @@ type MarkdownViewProps = {
   className?: string;
   onRef?: (el?: HTMLDivElement | null) => void;
   onLocalFileLink?: (path: string, reference?: LocalFileLinkReference) => void | Promise<void>;
-  /** Enable raw HTML rendering in markdown content. Use with caution — only for trusted sources. */
+  /** Show HTML in the text, such as tables and folded parts. Scripts, frames and styles are left out. */
   allowHtml?: boolean;
 };
 
@@ -127,7 +131,7 @@ const MarkdownView: React.FC<MarkdownViewProps> = React.memo(
       [codeStyle, hiddenCodeCopyButton, handleLinkClick, onLocalFileLink, folder]
     );
 
-    const rehypePlugins = useMemo(() => (allowHtml ? [rehypeRaw, rehypeKatex] : [rehypeKatex]), [allowHtml]);
+    const rehypePlugins = useMemo(() => (allowHtml ? SANITIZED_HTML_REHYPE_PLUGINS : [rehypeKatex]), [allowHtml]);
 
     return (
       <div className={classNames('relative w-full', className)}>

@@ -246,4 +246,21 @@ describe('MarkdownView local file links', () => {
     expect(image).toHaveAttribute('alt', '');
     expect(image).not.toHaveAttribute('srcset');
   });
+
+  it('shows folded parts and tables of HTML, and leaves frames, scripts and styles out', () => {
+    const { container } = render(
+      <MarkdownView allowHtml>
+        {[
+          '<details open><summary>More</summary><table><tr><td>cell</td></tr></table></details>',
+          '<iframe srcdoc="<p>frame</p>"></iframe><script>document.title = "x"</script><style>p { color: red }</style>',
+          '<p style="color: red" onclick="document.title = 1">text</p>',
+        ].join('\n\n')}
+      </MarkdownView>
+    );
+
+    expect(container.querySelector('details > summary')).toHaveTextContent('More');
+    expect(container.querySelector('td')).toHaveTextContent('cell');
+    expect(screen.getByText('text')).not.toHaveAttribute('style');
+    expect(container.querySelector('iframe, script, style, [onclick]')).toBeNull();
+  });
 });
