@@ -17,7 +17,7 @@
 
 import React from 'react';
 import { act, render } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/common', () => ({
   ipcBridge: {
@@ -57,6 +57,25 @@ const browserTabs = () => ctx.tabs.filter((tab) => tab.content_type === 'browser
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('electronAPI', {});
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('a web address in the WebUI', () => {
+  it('opens in a tab of the browser, not in the preview', () => {
+    vi.stubGlobal('electronAPI', undefined);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderProvider();
+    act(() => ctx.openBrowserTab(' https://example.com/a '));
+
+    expect(open).toHaveBeenCalledWith('https://example.com/a', '_blank', 'noopener,noreferrer');
+    expect(browserTabs()).toHaveLength(0);
+    expect(ctx.isOpen).toBe(false);
+    open.mockRestore();
+  });
 });
 
 describe('PreviewContext browser tabs', () => {

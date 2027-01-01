@@ -223,6 +223,24 @@ export const toLocalFileHref = (filePath: string): string => {
 };
 
 /**
+ * A link without a scheme names a file in the folder of its chat: give it the full path, for
+ * `resolveLocalFileLinkReference`. Any other link stays as it is.
+ */
+export const addFolderToLink = (href: string, folder?: string): string => {
+  // `a.ts:12` is a file with a line, `localhost:3000` is not.
+  const isOther = /^(?:$|[#/?]|[a-z][a-z\d+-]*:|[a-z][a-z\d+.-]*:(?!\d+(?::\d+)?$))/i.test(href);
+  // There are no links with the full path into a network folder of Windows.
+  if (!folder || /^[\\/]{2}/.test(folder) || isOther) return href;
+  const base = new URL('file:///');
+  base.pathname = folder.replace(/%/g, '%25').replace(/[\\/]*$/, '/');
+  const url = new URL(`./${href}`, base);
+  // A preview can go to a line, but not to a heading.
+  if (!/^#L\d+(?:-L\d+)?$/.test(url.hash)) url.hash = '';
+  // That function decodes a file address twice.
+  return encodeURI(url.href);
+};
+
+/**
  * Get line background style for diff rendering.
  * Highlights additions (green), deletions (red), and hunk headers (blue).
  */
