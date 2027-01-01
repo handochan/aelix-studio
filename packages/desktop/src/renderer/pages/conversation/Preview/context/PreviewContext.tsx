@@ -10,6 +10,7 @@ import type { ChatFileRef, ContentEncoding } from '@/common/types/chatFile';
 import { chatFileRefKey, isChatFileRef } from '@/common/types/chatFile';
 import { emitter } from '@/renderer/utils/emitter';
 import { resolvePreviewPayload } from '@/renderer/utils/file/previewPayload';
+import { isElectronDesktop, openExternalUrl } from '@/renderer/utils/platform';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BROWSER_BLANK_URL, BROWSER_TAB_FALLBACK_TITLE, MAX_BROWSER_TABS } from '../browser/constants';
 import { isBrowserMcpActivity, isBrowserMcpSettled } from '../browser/agentActivity';
@@ -889,7 +890,10 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
    */
   const openBrowserTab = useCallback(
     (url?: string) => {
-      openPreview(url?.trim() || BROWSER_BLANK_URL, 'browser');
+      const address = url?.trim();
+      // The browser inside the app is part of the desktop app. A browser has tabs of its own.
+      if (address && !isElectronDesktop()) void openExternalUrl(address);
+      else openPreview(address || BROWSER_BLANK_URL, 'browser');
     },
     [openPreview]
   );
