@@ -54,7 +54,7 @@ interface ElectronWebView extends HTMLElement {
   loadURL: (url: string) => Promise<void>;
 }
 
-const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, content, hideToolbar = false }) => {
+const PDFView: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, content, hideToolbar = false }) => {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -214,5 +214,10 @@ const PDFPreview: React.FC<PDFPreviewProps> = ({ tabId, fileRef, file_path, cont
     </div>
   );
 };
+
+/** Each file has a view of its own, also when a tab goes on to another file. */
+const PDFPreview: React.FC<PDFPreviewProps> = (props) => (
+  <PDFView key={`${props.tabId} ${buildPdfSrc(props.fileRef, props.content)}`} {...props} />
+);
 
 export default PDFPreview;

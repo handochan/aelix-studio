@@ -105,4 +105,17 @@ describe('the view of a PDF file', () => {
     reloadViaViewer('tab-1');
     expect(calls.loadURL).toHaveBeenCalledWith(buildStreamUrl(file));
   });
+
+  it.each([
+    ['the desktop app', {}, 'webview'],
+    ['a browser', undefined, 'iframe'],
+  ])('goes on to another file in the same tab: %s', (_where, electronAPI, view) => {
+    vi.stubGlobal('electronAPI', electronAPI);
+    const { container, rerender } = show();
+    for (const relative_path of ['next.pdf', 'last.pdf']) {
+      const other = { ...file, relative_path };
+      rerender(createElement(PDFPreview, { tabId: 'tab-1', fileRef: other }));
+      expect(container.querySelector(view)?.getAttribute('src')).toBe(buildStreamUrl(other));
+    }
+  });
 });
