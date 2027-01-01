@@ -116,13 +116,15 @@ const PAGE_PERMISSIONS = new Set([
 
 /**
  * The in-app browser and previews ask for no device permissions. Studio's own window keeps
- * what Electron gives to a session without these handlers.
+ * what Electron gives to a session without these handlers. The session of the in-app browser
+ * has only pages: a window there belongs to the page that opened it.
  */
 export function limitPagePermissions(
-  session: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'setDevicePermissionHandler'>
+  session: Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler' | 'setDevicePermissionHandler'>,
+  { onlyPages = false } = {}
 ): void {
   // A frame from another site in a page comes without contents.
-  const isStudio = (contents: WebContents | null) => contents?.getType() === 'window';
+  const isStudio = (contents: WebContents | null) => !onlyPages && contents?.getType() === 'window';
   session.setPermissionRequestHandler((contents, permission, callback) =>
     callback(isStudio(contents) || PAGE_PERMISSIONS.has(permission))
   );

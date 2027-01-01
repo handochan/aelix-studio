@@ -51,23 +51,30 @@ describe('permissions of pages in previews and in the in-app browser', () => {
     check: Parameters<Session['setPermissionCheckHandler']>[0];
     device: Parameters<Session['setDevicePermissionHandler']>[0];
   };
-  const handlers = {} as Handlers;
-  limitPagePermissions({
-    setPermissionRequestHandler: (handler) => (handlers.request = handler),
-    setPermissionCheckHandler: (handler) => (handlers.check = handler),
-    setDevicePermissionHandler: (handler) => (handlers.device = handler),
-  });
+  const install = (options?: { onlyPages: boolean }): Handlers => {
+    const installed = {} as Handlers;
+    limitPagePermissions(
+      {
+        setPermissionRequestHandler: (handler) => (installed.request = handler),
+        setPermissionCheckHandler: (handler) => (installed.check = handler),
+        setDevicePermissionHandler: (handler) => (installed.device = handler),
+      },
+      options
+    );
+    return installed;
+  };
+  const handlers = install();
   const contents = (type: string) => ({ getType: () => type }) as unknown as WebContents;
   const page = contents('webview');
   const studio = contents('window');
-  const requested = (from: WebContents, permission: string): boolean => {
+  const requested = (from: WebContents, permission: string, { request } = handlers): boolean => {
     let answer: boolean | undefined;
-    handlers.request?.(from, permission as never, (allowed) => (answer = allowed), {} as never);
+    request?.(from, permission as never, (allowed) => (answer = allowed), {} as never);
     if (answer === undefined) throw new Error('The request got no answer');
     return answer;
   };
-  const checked = (from: WebContents | null, permission: string) =>
-    handlers.check?.(from, permission as never, 'https://example.com', {} as never);
+  const checked = (from: WebContents | null, permission: string, { check } = handlers) =>
+    check?.(from, permission as never, 'https://example.com', {} as never);
 
   it.each([
     'media',
@@ -95,6 +102,15 @@ describe('permissions of pages in previews and in the in-app browser', () => {
       expect([requested(page, permission), checked(page, permission)]).toEqual([true, true]);
     }
   );
+
+  it('treats a window that a page opened in the in-app browser like a page', () => {
+    const browser = install({ onlyPages: true });
+    const opened = contents('window');
+    for (const permission of ['media', 'geolocation', 'notifications', 'display-capture']) {
+      expect([requested(opened, permission, browser), checked(opened, permission, browser)]).toEqual([false, false]);
+    }
+    expect([requested(opened, 'fullscreen', browser), checked(opened, 'fullscreen', browser)]).toEqual([true, true]);
+  });
 
   it('treats a frame without contents like a page', () => {
     expect(checked(null, 'media')).toBe(false);

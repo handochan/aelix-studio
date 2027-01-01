@@ -789,7 +789,7 @@ const handleAppReady = async (): Promise<void> => {
   protectStudioResources(session.fromPartition(STUDIO_UPDATER_PARTITION, { cache: false }), readOfflineMode);
   limitPagePermissions(session.defaultSession);
   const browserSession = session.fromPartition(BROWSER_SESSION_PARTITION);
-  limitPagePermissions(browserSession);
+  limitPagePermissions(browserSession, { onlyPages: true });
   refuseFiles(browserSession);
 
   try {
