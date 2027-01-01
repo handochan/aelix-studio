@@ -111,6 +111,22 @@ it('navigates with a URL retrieved from the webview instead of the console signa
   await waitFor(() => expect(webview).toHaveAttribute('src', targetUrl));
 });
 
+it.each(['file:///Users/me/index.html', 'javascript:alert(1)'])('does not follow a page to %s', async (targetUrl) => {
+  const { container } = render(<WebviewHost url='https://example.test/' />);
+  const webview = container.querySelector('webview');
+  const executeJavaScript = vi.fn().mockResolvedValue(targetUrl);
+  Object.defineProperty(webview, 'executeJavaScript', { value: executeJavaScript });
+
+  await act(async () => {
+    webview?.dispatchEvent(
+      createConsoleMessageEvent({ level: 1, line: 0, message: '__WEBVIEW_HOST_NAVIGATE__:1', sourceId: 'private' })
+    );
+  });
+
+  expect(executeJavaScript).toHaveBeenCalledOnce();
+  expect(webview).toHaveAttribute('src', 'https://example.test/');
+});
+
 it.each(['newer lookup', 'external URL', 'main-frame navigation'])(
   'ignores a lookup superseded by a %s',
   async (kind) => {
@@ -155,22 +171,19 @@ describe('HTMLRenderer', () => {
     vi.clearAllMocks();
   });
 
-  it('loads clean local HTML files through file URL in Electron', () => {
+  it('does not load an HTML file by its path in Electron', () => {
     Object.defineProperty(window, 'electronAPI', {
       configurable: true,
       value: electronAPI,
     });
 
     const { container } = render(
-      <HTMLRenderer
-        content='<script src="https://cdn.example.com/app.js"></script><script>localStorage.getItem("theme")</script>'
-        file_path='/workspace/financial-wechat-miniapp.html'
-      />
+      <HTMLRenderer content='<h1>Page</h1><img src="a.png">' file_path='/workspace/financial-wechat-miniapp.html' />
     );
 
-    const webview = container.querySelector('webview');
-    expect(webview).toBeInTheDocument();
-    expect(webview?.getAttribute('src')).toBe('file:///workspace/financial-wechat-miniapp.html');
+    const src = container.querySelector('webview')?.getAttribute('src') ?? '';
+    expect(src).toMatch(/^data:text\/html/);
+    expect(decodeURIComponent(src)).not.toContain('/workspace');
   });
 
   it('keeps dirty local HTML content in memory in Electron', () => {
@@ -207,8 +220,6 @@ describe('HTMLRenderer', () => {
         tag: 'HTMLRenderer',
         message: 'html_preview_source_selected',
         data: {
-          source: 'file',
-          reason: 'clean-local-file',
           hasFilePath: true,
           isDirty: false,
           contentLength: 13,
@@ -694,6 +705,14 @@ describe('HTMLRenderer for a page from the file list', () => {
       expect(location.hash).toBe('#/settings');
     });
 
+    it('comes before the content policy of the page, which would refuse it', async () => {
+      const page = await show(
+        `<title>Page</title><meta http-equiv="Content-Security-Policy" content="script-src 'self'">`
+      );
+
+      expect(page.head.firstElementChild?.localName).toBe('script');
+    });
+
     it('keeps out of the way of names and elements in the page', async () => {
       const { document: page, errors } = await run(
         '<script>class PageStorage {} const define = 1, find = 2; document.title = String(document.scripts.length)</script>'
@@ -866,13 +885,20 @@ describe('HTMLRenderer for a page from the file list', () => {
     expect(executeJavaScript.mock.calls.every(([script]) => !script.includes('document.write'))).toBe(true);
   });
 
-  it('keeps loading a page from a chat link from the disk', () => {
-    const { container } = render(
-      <HTMLRenderer content='<img src="a.png">' fileRef={pageFile()} file_path='/project/index.html' />
-    );
+  it('shows a page from a chat link the same way as one from the file list', async () => {
+    files = { 'style.css': 'p {}', 'a.png': 'picture' };
+    const html = '<link rel="stylesheet" href="style.css"><img src="a.png"><h1>Page</h1>';
+    const fromList = render(<HTMLRenderer content={html} fileRef={pageFile()} />).container;
+    const fromLink = render(
+      <HTMLRenderer content={html} fileRef={pageFile()} file_path='/project/index.html' workspace='/project' />
+    ).container;
+    await waitFor(() => expect(shownIn(fromLink)).toBeDefined());
+    await waitFor(() => expect(shownIn(fromList)).toBeDefined());
 
-    expect(container.querySelector('webview')?.getAttribute('src')).toBe('file:///project/index.html');
-    expect(host.getContentMetadata).not.toHaveBeenCalled();
+    expect(load(shownIn(fromLink)?.querySelector('img')?.getAttribute('src'))).toBe('picture');
+    expect(fromLink.querySelector('webview')?.getAttribute('src')).toBe(
+      fromList.querySelector('webview')?.getAttribute('src')
+    );
   });
 
   it('gives a browser the same page in its closed frame', async () => {

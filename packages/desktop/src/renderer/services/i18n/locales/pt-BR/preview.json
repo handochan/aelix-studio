@@ -53,8 +53,7 @@
   "readOnlyLabel": "Pré-visualização somente leitura",
   "pathLabel": "Caminho",
   "missingFile": {
-    "title": "Arquivo não encontrado",
-    "openInNewTab": "Tentar abrir em uma nova aba"
+    "title": "Arquivo não encontrado"
   },
   "noTabs": "Nenhuma guia aberta",
   "openInPanelTooltip": "Ver no painel de visualização",
@@ -157,7 +156,8 @@
     "agentFirstUseAction": "Abrir configurações",
     "searchConsentTitle": "Permitir pesquisa do Bing?",
     "searchConsentDescription": "A pesquisa envia sua consulta para {{host}}. Permitir pesquisas do Bing neste dispositivo?",
-    "searchDeclined": "A pesquisa não foi enviada porque o acesso ao Bing não foi aprovado. Você ainda pode inserir uma URL."
+    "searchDeclined": "A pesquisa não foi enviada porque o acesso ao Bing não foi aprovado. Você ainda pode inserir uma URL.",
+    "webAddressesOnly": "Este navegador abre apenas endereços da web. Abra os arquivos pela lista de arquivos."
   },
   "saveConflict": "Não foi possível salvar: este arquivo mudou no disco depois que você o abriu. Recarregue para ver as outras alterações — suas edições continuam aqui, não salvas.",
   "persistQuotaExceeded": "O armazenamento local está cheio, então as abas abertas deste projeto não podem mais ser lembradas. Feche algumas abas ou limpe os dados do site.",

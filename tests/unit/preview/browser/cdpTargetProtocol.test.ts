@@ -117,6 +117,23 @@ describe('cdpTargetProtocol — refusals that protect the app', () => {
     expect(decision.kind).toBe('error');
   });
 
+  it.each(['file:///Users/me/index.html', '/Users/me/index.html', 'C:\\Users\\me\\index.html'])(
+    'tells the agent what to do instead of opening %s',
+    (url) => {
+      const decision = decideCdpCommand({ id: 1, method: 'Page.navigate', params: { url } }, targetInfo);
+      expect(decision).toEqual({ kind: 'error', message: expect.stringMatching(/http and https.*web server/) });
+    }
+  );
+
+  it.each(['http://localhost:8000/', 'https://example.com/', 'about:blank', 'data:text/html,a'])(
+    'lets the agent open %s',
+    (url) => {
+      expect(decideCdpCommand({ id: 1, method: 'Page.navigate', params: { url } }, targetInfo)).toEqual({
+        kind: 'forward',
+      });
+    }
+  );
+
   it('refuses additional browser contexts', () => {
     expect(decideCdpCommand({ id: 9, method: 'Target.createBrowserContext' }, targetInfo).kind).toBe('error');
   });

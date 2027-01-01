@@ -89,3 +89,25 @@ describe('saved browser addresses', () => {
     expect(resolveInput('http://127.0.0.1/explicit')).toBe('http://127.0.0.1/explicit');
   });
 });
+
+describe('addresses that are files', () => {
+  it.each(['file:///Users/me/index.html', '/Users/me/index.html', 'C:\\Users\\me\\index.html'])(
+    'stays where it is for %s and says where to open a file, also when searches are allowed',
+    (address) => {
+      localStorage.setItem('studio.bingSearchConsent', '1');
+      const { navigate } = setup();
+      expect(resolveInput(address)).toBeNull();
+      expect(mocks.info).toHaveBeenCalledExactlyOnceWith('preview.browser.webAddressesOnly');
+      expect(mocks.confirm).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('shows an empty page in a tab that has such an address', () => {
+    const { view, props } = setup();
+    view.rerender(<BrowserViewer {...props} url='file:///Users/me/index.html' />);
+    expect(screen.getByTestId('browser-guest').textContent).toBe('about:blank');
+    view.rerender(<BrowserViewer {...props} url='http://localhost:3000/' />);
+    expect(screen.getByTestId('browser-guest').textContent).toBe('http://localhost:3000/');
+  });
+});

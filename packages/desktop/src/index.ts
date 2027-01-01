@@ -16,7 +16,7 @@ import type { UncaughtErrorDiagnostics } from './process/utils/describeUncaughtE
 import { createRendererRecoveryPolicy } from './process/utils/rendererRecovery';
 
 import './process/utils/configureConsoleLog';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, session, webContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, session, shell, webContents } from 'electron';
 import fixPath from 'fix-path';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -32,8 +32,11 @@ import { ConfigRecovery, ProcessConfig, readAutoCheckPreference, readOfflineMode
 import {
   applyStudioRendererNetworkPolicy,
   isManagedStudioRendererSession,
+  keepStudioInItsWindow,
+  limitPagePermissions,
   prepareStudioRendererSession,
   protectStudioResources,
+  refuseFiles,
   setStudioRenderersOffline,
   STUDIO_UPDATER_PARTITION,
 } from './process/startup/backgroundNetworking';
@@ -53,7 +56,7 @@ import {
   studioBackendCredential,
   studioNetworkRelayBlockCode,
 } from '@aionui/web-host';
-import { EXTENSION_SETTINGS_PARTITION_PREFIX } from '@/common/config/constants';
+import { BROWSER_SESSION_PARTITION, EXTENSION_SETTINGS_PARTITION_PREFIX } from '@/common/config/constants';
 import { registerDesktopBackendFetcher } from '@/common/adapter/desktopBackendFetch';
 import { getBackendResourcesPath, resolveBinaryPath } from '@process/backend';
 import './process/bridge/feedbackBridge';
@@ -616,6 +619,7 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
   const rendererUrls = [pathToFileURL(fallbackFile).href, ...(!app.isPackaged && rendererUrl ? [rendererUrl] : [])];
   registerNativeAuthWindow(mainWindow, rendererUrls);
   registerAnalyticsPreviewWindow(mainWindow.webContents, rendererUrls);
+  keepStudioInItsWindow(mainWindow.webContents, rendererUrls, (url) => shell.openExternal(url));
   mainWindow.webContents.on('will-attach-webview', (event, preferences, params) => {
     if (!params.partition?.startsWith(EXTENSION_SETTINGS_PARTITION_PREFIX)) return;
     const extensionSession = session.fromPartition(params.partition);
@@ -775,8 +779,8 @@ const handleAppReady = async (): Promise<void> => {
   // surfaces the 'local-fonts' permission as 'unknown' and denies it when no
   // request handler is installed. Grant it here; other permissions are granted
   // too so installing this handler preserves Electron's default-grant behaviour
-  // and regresses no capability the app already relies on. Runs once, before any
-  // window is created.
+  // and regresses no capability the app already relies on. Pages in a preview or in the
+  // in-app browser get none of them. Runs once, before any window is created.
   await initializeOfflineSpellcheck();
   await prepareStudioRendererSession(app, session.defaultSession, readOfflineMode, (url) =>
     Boolean(studioNetworkRelayBlockCode(url.pathname) && studioBackendCredential(url))
@@ -785,9 +789,13 @@ const handleAppReady = async (): Promise<void> => {
   app.on('web-contents-created', (_event, contents) => applyStudioRendererNetworkPolicy(contents));
   // electron-updater uses this separate Chromium session for its feed and assets.
   protectStudioResources(session.fromPartition(STUDIO_UPDATER_PARTITION, { cache: false }), readOfflineMode);
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(true);
-  });
+  limitPagePermissions(
+    session.defaultSession,
+    (contents) => mainWindow && !mainWindow.isDestroyed() && contents === mainWindow.webContents
+  );
+  const browserSession = session.fromPartition(BROWSER_SESSION_PARTITION);
+  limitPagePermissions(browserSession);
+  refuseFiles(browserSession);
 
   try {
     await initializeProcess();

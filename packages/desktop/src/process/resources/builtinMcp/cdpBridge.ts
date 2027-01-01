@@ -340,7 +340,15 @@ const writeJson = (res: ServerResponse, body: unknown) => {
 export const startCdpBridge = async (): Promise<CdpBridgeHandle> => {
   const token = randomBytes(24).toString('hex');
 
+  // The MCP names this address and sends no origin. Only a page of a website does, and the bridge is not for pages.
+  const isForMcp = ({ headers }: IncomingMessage): boolean =>
+    headers.origin === undefined && [`${HOST}:${port}`, `localhost:${port}`].includes(headers.host ?? '');
+
   const httpServer: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    if (!isForMcp(req)) {
+      res.writeHead(403).end();
+      return;
+    }
     const url = new URL(req.url ?? '/', `http://${HOST}`);
     const wsUrl = `ws://${HOST}:${port}${WS_PATH}?token=${token}`;
     const info = currentTargetInfo();
@@ -360,7 +368,7 @@ export const startCdpBridge = async (): Promise<CdpBridgeHandle> => {
 
   httpServer.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', `http://${HOST}`);
-    if (url.pathname !== WS_PATH || !tokensMatch(token, url.searchParams.get('token') ?? '')) {
+    if (!isForMcp(req) || url.pathname !== WS_PATH || !tokensMatch(token, url.searchParams.get('token') ?? '')) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;

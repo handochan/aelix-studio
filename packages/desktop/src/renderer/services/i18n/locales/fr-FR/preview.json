@@ -53,8 +53,7 @@
   "readOnlyLabel": "Aperçu en lecture seule",
   "pathLabel": "Chemin",
   "missingFile": {
-    "title": "Fichier introuvable",
-    "openInNewTab": "Essayez d'ouvrir dans un nouvel onglet"
+    "title": "Fichier introuvable"
   },
   "noTabs": "Aucun onglet ouvert",
   "openInPanelTooltip": "Voir dans le panneau d'aperçu",
@@ -157,7 +156,8 @@
     "agentFirstUseAction": "Ouvrir les paramètres",
     "searchConsentTitle": "Autoriser la recherche Bing ?",
     "searchConsentDescription": "La recherche envoie votre requête à {{host}}. Autoriser Bing sur cet appareil ?",
-    "searchDeclined": "La recherche n’a pas été envoyée car l’accès à Bing n’a pas été approuvé. Vous pouvez toujours saisir une URL."
+    "searchDeclined": "La recherche n’a pas été envoyée car l’accès à Bing n’a pas été approuvé. Vous pouvez toujours saisir une URL.",
+    "webAddressesOnly": "Ce navigateur n’ouvre que des adresses web. Ouvrez les fichiers depuis la liste des fichiers."
   },
   "saveConflict": "Échec de l'enregistrement : ce fichier a changé sur le disque depuis que vous l'avez ouvert. Rechargez pour voir les autres modifications — vos modifications sont toujours là, non enregistrées.",
   "persistQuotaExceeded": "Le stockage local est plein : les onglets ouverts de ce projet ne peuvent plus être mémorisés. Fermez des onglets ou effacez les données du site.",

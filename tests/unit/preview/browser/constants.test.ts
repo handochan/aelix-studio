@@ -9,6 +9,7 @@ import {
   BROWSER_BLANK_URL,
   BROWSER_TAB_FALLBACK_TITLE,
   browserTabLabelFromUrl,
+  resolveAddressBarDestination,
   resolveAddressBarInput,
 } from '@/renderer/pages/conversation/Preview/browser/constants';
 
@@ -23,6 +24,45 @@ describe('resolveAddressBarInput', () => {
     expect(resolveAddressBarInput('http://example.com')).toBe('http://example.com');
   });
 
+  it.each([
+    'file:///Users/me/index.html',
+    ' FILE:///C:/index.html',
+    'file:index.html',
+    'view-source:file:///index.html',
+    '/Users/me/my site/index.html',
+    '~/site/index.html',
+    'C:\\Users\\me\\index.html',
+    'd:/site/index.html',
+    '\\\\server\\share\\index.html',
+    '"C:\\Users\\me\\my site\\index.html"',
+    "'/Users/me/index.html'",
+  ])('does not open the file %s, nor search for it', (address) => {
+    expect(resolveAddressBarDestination(address)).toBeNull();
+  });
+
+  it.each([
+    'and/or',
+    'tcp/ip',
+    '"and/or" meaning',
+    'a/b testing',
+    'what is C:\\Users',
+    '7:30 train',
+    '/ sign',
+    '\\n in C',
+  ])('still searches for %s', (phrase) => {
+    expect(resolveAddressBarDestination(phrase)).toEqual({
+      url: `https://www.bing.com/search?q=${encodeURIComponent(phrase)}`,
+      search: true,
+    });
+  });
+
+  it.each(['http://localhost:3000/', 'http://127.0.0.1:8000/file:a', 'blob:https://example.com/1', 'data:text/html,a'])(
+    'still opens %s',
+    (address) => {
+      expect(resolveAddressBarDestination(address)).toEqual({ url: address, search: false });
+    }
+  );
+
   it('passes through host-less schemes untouched', () => {
     expect(resolveAddressBarInput('about:blank')).toBe('about:blank');
     expect(resolveAddressBarInput('data:text/html,<p>hi</p>')).toBe('data:text/html,<p>hi</p>');
@@ -34,10 +74,27 @@ describe('resolveAddressBarInput', () => {
     expect(resolveAddressBarInput('sub.example.co.uk/path')).toBe('https://sub.example.co.uk/path');
   });
 
-  it('upgrades localhost and IPv4 addresses, with or without a port', () => {
-    expect(resolveAddressBarInput('localhost:3000')).toBe('https://localhost:3000');
-    expect(resolveAddressBarInput('localhost')).toBe('https://localhost');
-    expect(resolveAddressBarInput('127.0.0.1:8080/health')).toBe('https://127.0.0.1:8080/health');
+  it.each([
+    'localhost',
+    'localhost:3000',
+    'LOCALHOST:8000/a?b=1',
+    '127.0.0.1',
+    '127.0.0.1:8000/#c',
+    '[::1]',
+    '[::1]:5173/',
+  ])('opens %s, which is this computer, with http', (input) => {
+    expect(resolveAddressBarInput(input)).toBe(`http://${input}`);
+  });
+
+  it.each(['192.168.1.5', '192.168.1.5:8080/x', '127.0.0.10', 'localhost.example.com', 'example.com:8443'])(
+    'opens %s, which is another computer, with https',
+    (input) => {
+      expect(resolveAddressBarInput(input)).toBe(`https://${input}`);
+    }
+  );
+
+  it('keeps a scheme that was typed for this computer', () => {
+    expect(resolveAddressBarInput('https://localhost:3000/')).toBe('https://localhost:3000/');
   });
 
   it('treats input containing whitespace as a search query', () => {
