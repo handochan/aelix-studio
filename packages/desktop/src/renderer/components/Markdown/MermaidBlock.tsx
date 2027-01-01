@@ -44,8 +44,63 @@ const ensureMermaidInitialized = (theme: 'light' | 'dark') => {
     suppressErrorRendering: true,
     theme: theme === 'dark' ? 'dark' : 'default',
     fontFamily: 'inherit',
+    // A label keeps its text, breaks and emphasis. Pictures and styles of its own are left out.
+    dompurifyConfig: {
+      FORBID_TAGS: ['style', 'svg'],
+      FORBID_ATTR: ['src', 'srcset', 'poster', 'background', 'style'],
+    },
   });
   initializedTheme = theme;
+};
+
+/** The text as a style sheet reads it: no comments, and every character that is written as a code is itself. */
+const asStyleText = (text: string): string => {
+  const place = new DOMParser().parseFromString('<textarea></textarea>', 'text/html').querySelector('textarea')!;
+  // Mermaid keeps `#117;` and `#lpar;` in these marks until it has drawn.
+  place.innerHTML = text.replaceAll('ﬂ°°', '&#').replaceAll('ﬂ°', '&').replaceAll('¶ß', ';').replaceAll('<', '&lt;');
+  return place.value
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\\(?:\r\n|[\n\r\f])/g, '')
+    .replace(/\\([\da-f]{1,6})(?:\r\n|\s)?|\\(.)/gi, (_all, code?: string, plain?: string) =>
+      code ? String.fromCodePoint(Math.min(parseInt(code, 16), 0x10ffff)) : (plain ?? '')
+    )
+    .replace(/\p{Cc}/gu, '');
+};
+
+// An address of its own, as in `url(https://…)` and `url("//…")`. `+url() String` of a class is none.
+const LOADS_BY_STYLE =
+  /(?:url|src)\(\s*["']?\s*(?!data:)(?:[a-z][\w+.-]*:|[\\/]{2})|(?:image-set|cross-fade)\(|@import/i;
+
+const textsIn = (value: unknown): string[] => {
+  if (typeof value === 'string') return [value];
+  return value && typeof value === 'object' ? Object.values(value).flatMap(textsIn) : [];
+};
+
+type DiagramParts = {
+  getVertices?: () => Map<string, { img?: string }>;
+  getActors?: () => Map<string, { properties?: { icon?: unknown } }>;
+};
+
+/** Whether a diagram names a picture, a font or a style that is loaded while it is drawn. */
+const loadsWhileDrawn = async (source: string): Promise<boolean> => {
+  const { config } = await mermaid.parse(source);
+  const diagram = await mermaid.mermaidAPI.getDiagramFromText(source);
+  const parts = diagram.db as DiagramParts;
+  const pictures = [...(parts.getVertices?.().values() ?? [])].map((node) => node.img);
+  const icons = [...(parts.getActors?.().values() ?? [])].map((actor) => actor.properties?.icon);
+  if ([...pictures, ...icons].some(Boolean)) return true;
+  return [diagram.text, ...textsIn(config)].some((text) => LOADS_BY_STYLE.test(asStyleText(text)));
+};
+
+// Mermaid keeps one diagram of some kinds at a time, so one is read and drawn before the next begins.
+let lastDrawing: Promise<unknown> = Promise.resolve();
+
+/** The diagram as an SVG, or null when it loads something from outside: a message does that after a click only. */
+const drawDiagram = (id: string, source: string): Promise<string | null> => {
+  const draw = async () => ((await loadsWhileDrawn(source)) ? null : (await mermaid.render(id, source)).svg);
+  const drawing = lastDrawing.then(draw, draw);
+  lastDrawing = drawing;
+  return drawing;
 };
 
 function MermaidBlock({ code, style, showOpenInPanelButton = true, enablePanZoom = false }: MermaidBlockProps) {
@@ -175,12 +230,12 @@ function MermaidBlock({ code, style, showOpenInPanelButton = true, enablePanZoom
       try {
         ensureMermaidInitialized(currentTheme);
 
-        const { svg: renderedSvg } = await mermaid.render(`${blockIdRef.current}-${Date.now()}`, source);
+        const renderedSvg = await drawDiagram(`${blockIdRef.current}-${Date.now()}`, source);
 
         if (!cancelled) {
-          setSvg(withResponsiveSvg(renderedSvg));
+          setSvg(renderedSvg && withResponsiveSvg(renderedSvg));
           setIsRendering(false);
-          setViewMode(preferredViewModeRef.current === 'source' ? 'source' : 'preview');
+          setViewMode(!renderedSvg || preferredViewModeRef.current === 'source' ? 'source' : 'preview');
         }
       } catch {
         if (!cancelled) {

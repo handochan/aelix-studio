@@ -11,7 +11,12 @@ import React from 'react';
 const renderMock = vi.hoisted(() => vi.fn());
 
 vi.mock('mermaid', () => ({
-  default: { initialize: vi.fn(), render: renderMock },
+  default: {
+    initialize: vi.fn(),
+    parse: () => Promise.resolve({ config: {} }),
+    mermaidAPI: { getDiagramFromText: (text: string) => Promise.resolve({ text, db: {} }) },
+    render: renderMock,
+  },
 }));
 
 vi.mock('@/renderer/pages/conversation/Preview', () => ({
