@@ -672,6 +672,8 @@ const WebviewHost: React.FC<WebviewHostProps> = ({
     allowpopups: 'false',
     webpreferences: 'contextIsolation=yes, nodeIntegration=no, nativeWindowOpen=no',
   };
+  // A website has a background of its own, as in any browser. A page inside Studio's own screens shows the one around it.
+  if (showNavBar) webviewAttrs.webpreferences += ', transparent=no';
   if (partition) {
     webviewAttrs.partition = partition;
   }

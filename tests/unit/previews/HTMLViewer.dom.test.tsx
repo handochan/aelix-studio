@@ -96,6 +96,16 @@ describe('HTMLViewer', () => {
   });
 });
 
+it.each([
+  ['a website has a background of its own', true],
+  ['a page inside a screen of Studio shows the one around it', false],
+])('%s', (_what, showNavBar) => {
+  const { container } = render(<WebviewHost url='https://example.test/' showNavBar={showNavBar} />);
+  const settings = container.querySelector('webview')?.getAttribute('webpreferences')?.split(', ');
+  expect(settings?.includes('transparent=no')).toBe(showNavBar);
+  expect(settings).toContain('nodeIntegration=no');
+});
+
 it('navigates with a URL retrieved from the webview instead of the console signal', async () => {
   const targetUrl = 'https://example.test/private-preview?grant=private-token';
   const { container } = render(<WebviewHost url='https://example.test/' />);
@@ -169,6 +179,21 @@ describe('HTMLRenderer', () => {
   afterEach(() => {
     Reflect.deleteProperty(window, 'electronAPI');
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ['the desktop app', electronAPI, 'webview'],
+    ['a browser', undefined, 'iframe'],
+  ])('gives a page without a background a white one in the dark theme: %s', (_where, value, view) => {
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value });
+    document.documentElement.setAttribute('data-theme', 'dark');
+    const { container } = render(<HTMLRenderer content='<h1>Page</h1>' />);
+    document.documentElement.removeAttribute('data-theme');
+
+    const page = container.querySelector(view);
+    expect(page?.parentElement).toHaveClass('bg-white');
+    // The view of a page is see-through in Electron by default.
+    if (view === 'webview') expect(page?.getAttribute('webpreferences')).toContain('transparent=no');
   });
 
   it('does not load an HTML file by its path in Electron', () => {
