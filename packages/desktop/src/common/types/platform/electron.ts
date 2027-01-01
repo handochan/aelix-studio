@@ -73,7 +73,6 @@ export interface BackendStartupFailureInfo {
   hostBlockKind?: BackendHostBlockKind;
   missingBackendBinary?: boolean;
   missingBundledAioncoreDir?: boolean;
-  missingHubDir?: boolean;
   missingPetStatesDir?: boolean;
   missingPwaDir?: boolean;
   reason: BackendStartupFailureReason;

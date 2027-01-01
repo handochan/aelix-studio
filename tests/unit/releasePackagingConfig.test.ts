@@ -114,6 +114,15 @@ describe('release packaging configuration', () => {
     expect(deb.depends.at(-1)).toBe(`libc6 (>= ${oldestSystems.glibc})`);
   });
 
+  it('ships no agent packages of AionHub, which nothing reads and which come from a moving tag', () => {
+    const { extraResources } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
+      extraResources: { from: string }[];
+    };
+    expect(extraResources.map(({ from }) => from)).not.toContain('resources/hub');
+    expect(existsSync(resolve(projectRoot, 'scripts/prepareHubResources.js'))).toBe(false);
+    expect(readProjectFile('scripts/studio-preview/packaging/build.mjs')).not.toContain('prepareHubResources');
+  });
+
   it('tells macOS every language of the app, so that it starts in the one of the user', () => {
     const { mac } = yaml.load(readProjectFile('packages/desktop/electron-builder.yml')) as {
       mac: { extendInfo: { CFBundleLocalizations: string[] } };
