@@ -6,10 +6,60 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  addFolderToLink,
   resolveLocalFileLinkPath,
   resolveLocalFileLinkReference,
   toLocalFileHref,
 } from '@/renderer/components/Markdown/markdownUtils';
+
+describe('addFolderToLink', () => {
+  const resolve = (href: string, folder: string) => resolveLocalFileLinkReference(addFolderToLink(href, folder));
+
+  it.each([
+    ['index.html', '/Users/me/site', '/Users/me/site/index.html'],
+    ['./docs/plan.md', '/Users/me/site/', '/Users/me/site/docs/plan.md'],
+    ['../other/plan.md', '/Users/me/site', '/Users/me/other/plan.md'],
+    ['docs/%EA%B3%84%ED%9A%8D%201.md', '/Users/me/내 일', '/Users/me/내 일/docs/계획 1.md'],
+    ['C%23/100%25.md', '/Users/me/50%20 #1?', '/Users/me/50%20 #1?/C#/100%.md'],
+    ['docs/plan.md', 'C:\\Users\\me\\site', 'C:/Users/me/site/docs/plan.md'],
+    ['docs/plan.md', 'C:\\', 'C:/docs/plan.md'],
+    ['docs/plan.md', 'my [site] folder', '/my [site] folder/docs/plan.md'],
+    ['docs/plan.md#goals', '/Users/me/site', '/Users/me/site/docs/plan.md'],
+  ])('finds %s from %s', (href, folder, filePath) => {
+    expect(resolve(href, folder)).toEqual({ filePath, rawReference: filePath });
+  });
+
+  it.each([
+    ['src/a.ts:12', '/Users/me/site/src/a.ts', { line: 12 }, ':12'],
+    ['a.ts:12:4', '/Users/me/site/a.ts', { line: 12, column: 4 }, ':12:4'],
+    ['a.ts#L3-L9', '/Users/me/site/a.ts', { line: 3, endLine: 9 }, '#L3-L9'],
+  ])('keeps the line of %s', (href, filePath, lines, suffix) => {
+    expect(resolve(href, '/Users/me/site')).toEqual({ filePath, rawReference: filePath + suffix, ...lines });
+  });
+
+  it.each([
+    'https://example.com/a.md',
+    'mailto:me@example.com',
+    'tel:12345',
+    'localhost:3000',
+    'example.com:8080/a',
+    '#part',
+    '?page=2',
+    '/docs/plan',
+    '/Users/me/a.md',
+    'C:/Users/me/a.md',
+    '',
+  ])('leaves "%s" as it is', (href) => {
+    expect(addFolderToLink(href, '/Users/me/site')).toBe(href);
+  });
+
+  it.each([undefined, '', '\\\\server\\share\\site'])(
+    'leaves a link as it is in a chat with the folder %s',
+    (folder) => {
+      expect(addFolderToLink('docs/plan.md', folder)).toBe('docs/plan.md');
+    }
+  );
+});
 
 describe('resolveLocalFileLinkPath', () => {
   it('recognizes Windows absolute paths emitted as root-relative markdown links', () => {

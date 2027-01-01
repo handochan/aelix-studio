@@ -8,6 +8,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarkdownView from '@/renderer/components/Markdown';
+import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
 
 const copyTextMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
@@ -170,6 +171,41 @@ describe('MarkdownView local file links', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(copyTextMock).toHaveBeenCalledWith('/Users/demo/project/user.js#L1-L260');
+  });
+
+  describe('without a folder in the link', () => {
+    const answer = (text: string, workspace?: string) => {
+      const onLocalFileLink = vi.fn();
+      render(
+        <ConversationProvider value={{ conversation_id: 'c-1', type: 'acp', workspace }}>
+          <MarkdownView onLocalFileLink={onLocalFileLink}>{text}</MarkdownView>
+        </ConversationProvider>
+      );
+      return onLocalFileLink;
+    };
+
+    it.each([
+      ['[계획](index.html)', '계획', '/Users/me/site/index.html', undefined],
+      ['[x](<docs/my plan.md>)', 'x', '/Users/me/site/docs/my plan.md', undefined],
+      ['[a.ts](a.ts:12)', 'a.ts L12', '/Users/me/site/a.ts', 12],
+    ])('opens %s from the folder of the chat', (text, name, path, line) => {
+      const onLocalFileLink = answer(text, '/Users/me/site');
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(onLocalFileLink).toHaveBeenCalledExactlyOnceWith(path, expect.objectContaining({ filePath: path }));
+      expect(onLocalFileLink.mock.calls[0][1].line).toBe(line);
+    });
+
+    it('keeps other links of the chat', () => {
+      answer('[site](https://example.com/a.html) [part](#part)', '/Users/me/site');
+      expect(screen.getByRole('link', { name: 'site' })).toHaveAttribute('href', 'https://example.com/a.html');
+      expect(screen.getByRole('link', { name: 'part' })).toHaveAttribute('href', '#part');
+    });
+
+    it('keeps the link in a chat without a folder', () => {
+      answer('[계획](index.html)');
+      expect(screen.getByRole('link', { name: '계획' })).toHaveAttribute('href', 'index.html');
+    });
   });
 
   it('does not render a no-op open button when no local file handler is provided', () => {
