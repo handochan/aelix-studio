@@ -15,7 +15,7 @@ import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import DiagramZoomOverlay from './DiagramZoomOverlay';
-import { withResponsiveSvg } from './markdownUtils';
+import { asPicture, withResponsiveSvg } from './markdownUtils';
 
 type MermaidBlockProps = {
   code: string;
@@ -35,95 +35,85 @@ const MERMAID_ZOOM_STEP = 0.25;
 // overlay) instead of a pan, when drag-to-pan is enabled.
 const PAN_CLICK_THRESHOLD = 4;
 
-let initializedTheme: 'light' | 'dark' | null = null;
-const ensureMermaidInitialized = (theme: 'light' | 'dark') => {
-  if (initializedTheme === theme) return;
+type DiagramLook = { theme: 'light' | 'dark'; fontFamily: string };
+
+const setUpMermaid = ({ theme, fontFamily }: DiagramLook, isSequence: boolean): void => {
+  // The settings of the diagram before would count as well, and a wrong one would stop every diagram after it.
+  mermaid.mermaidAPI.reset();
   mermaid.initialize({
     startOnLoad: false,
-    securityLevel: 'strict',
+    // Mermaid draws in a frame of its own, see drawInFrame.
+    securityLevel: 'sandbox',
     suppressErrorRendering: true,
     theme: theme === 'dark' ? 'dark' : 'default',
-    fontFamily: 'inherit',
-    // A label keeps its text, breaks and emphasis. Pictures and styles of its own are left out.
-    dompurifyConfig: {
-      FORBID_TAGS: ['style', 'svg'],
-      FORBID_ATTR: ['src', 'srcset', 'poster', 'background', 'style'],
-    },
+    // By name: neither the frame nor a picture takes over the font of the page.
+    fontFamily,
+    // Formulas of a sequence diagram are measured in the page, so they bring no pictures and styles along.
+    dompurifyConfig: isSequence
+      ? { FORBID_TAGS: ['style', 'svg'], FORBID_ATTR: ['src', 'srcset', 'poster', 'background', 'style'] }
+      : {},
   });
-  initializedTheme = theme;
 };
 
-let place: HTMLTextAreaElement | null = null;
+/** What a diagram can load while it is drawn: nothing from outside. */
+const FRAME_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
 
-/** The text as a style sheet reads it: no comments, and every character that is written as a code is itself. */
-const asStyleText = (text: string): string => {
-  place ??= new DOMParser().parseFromString('<textarea></textarea>', 'text/html').querySelector('textarea')!;
-  // Mermaid keeps `#117;` and `#lpar;` in these marks until it has drawn.
-  place.innerHTML = text.replaceAll('ﬂ°°', '&#').replaceAll('ﬂ°', '&').replaceAll('¶ß', ';').replaceAll('<', '&lt;');
-  return place.value
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\\(?:\r\n|[\n\r\f])/g, '')
-    .replace(/\\([\da-f]{1,6})(?:\r\n|\s)?|\\(.)/gi, (_all, code?: string, plain?: string) =>
-      code ? String.fromCodePoint(Math.min(parseInt(code, 16), 0x10ffff)) : (plain ?? '')
-    )
-    .replace(/\p{Cc}/gu, '');
-};
-
-// An address of its own, as in `url(https://…)` and `url("//…")`. `+url() String` of a class is none.
-const LOADS_BY_STYLE =
-  /(?:url|src)\(\s*["']?\s*(?!data:)(?:[a-z][\w+.-]*:|[\\/]{2})|(?:image-set|cross-fade)\(|@import/i;
-
-/** Every text in a value, however deep. */
-const textsIn = (value: unknown, seen = new Set<unknown>()): string[] => {
-  if (typeof value === 'string') return [value];
-  if (!value || typeof value !== 'object' || seen.has(value)) return [];
-  seen.add(value);
-  const parts = value instanceof Map || value instanceof Set ? [...value.values()] : Object.values(value);
-  return parts.flatMap((part) => textsIn(part, seen));
-};
-
-/** What the parser keeps of a diagram: some kinds show it as fields, others give it out by functions such as `getClasses`. */
-const keptBy = (db: object): unknown[] => {
-  const names = new Set<string>();
-  for (let level = db; level && level !== Object.prototype; level = Object.getPrototypeOf(level)) {
-    Object.getOwnPropertyNames(level).forEach((name) => names.add(name));
+/** Draws a diagram in a frame that loads nothing from outside, and gives its SVG. */
+const drawInFrame = async (id: string, source: string): Promise<string> => {
+  let page: Document | null = null;
+  const place = document.createElement('div');
+  place.style.cssText = 'position: fixed; inset: 0; visibility: hidden; pointer-events: none;';
+  // Mermaid puts its frame here. The policy is in the frame before anything is drawn.
+  place.appendChild = <T extends Node>(frame: T): T => {
+    Node.prototype.appendChild.call(place, frame);
+    page = (frame as Node as HTMLIFrameElement).contentDocument!;
+    const policy = page.createElement('meta');
+    policy.httpEquiv = 'Content-Security-Policy';
+    policy.content = FRAME_POLICY;
+    page.head.append(policy);
+    return frame;
+  };
+  // A git graph and coloured arrow heads are looked for by their name in the page around the frame.
+  const inFrame = <T,>(name: string, find: (page: Document) => T | null): T | null =>
+    page && name.includes(id) ? find(page) : null;
+  document.getElementById = (name) =>
+    Document.prototype.getElementById.call(document, name) ?? inFrame(name, (frame) => frame.getElementById(name));
+  document.querySelector = (selector: string) =>
+    Document.prototype.querySelector.call(document, selector) ??
+    inFrame(selector, (frame) => frame.querySelector(selector));
+  document.body.append(place);
+  try {
+    const { svg } = await mermaid.render(id, source, place);
+    // The drawing comes as the page of another frame.
+    const address = new DOMParser().parseFromString(svg, 'text/html').querySelector('iframe')!.src;
+    const bytes = Uint8Array.from(atob(address.slice(address.indexOf(',') + 1)), (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  } finally {
+    place.remove();
+    Reflect.deleteProperty(document, 'getElementById');
+    Reflect.deleteProperty(document, 'querySelector');
   }
-  const given = [...names].map((name) => {
-    try {
-      const give: unknown = name.startsWith('get') && Reflect.get(db, name);
-      return typeof give === 'function' && give.length === 0 ? give.call(db) : undefined;
-    } catch {
-      // A part that this diagram does not have.
-      return undefined;
-    }
-  });
-  return [db, ...given];
 };
 
-type DiagramParts = {
-  getVertices?: () => Map<string, { img?: string }>;
-  getActors?: () => Map<string, { properties?: { icon?: unknown } }>;
-};
+type DiagramNodes = { getVertices?: () => Map<string, { img?: string }> };
 
-/** Whether a diagram names a picture, a font or a style that is loaded while it is drawn. */
-const loadsWhileDrawn = async (source: string): Promise<boolean> => {
-  const { config } = await mermaid.parse(source);
-  const diagram = await mermaid.mermaidAPI.getDiagramFromText(source);
-  const parts = diagram.db as DiagramParts;
-  const pictures = [...(parts.getVertices?.().values() ?? [])].map((node) => node.img);
-  const icons = [...(parts.getActors?.().values() ?? [])].map((actor) => actor.properties?.icon);
-  if ([...pictures, ...icons].some(Boolean)) return true;
-  // What the parser has made of the text counts as well: it puts some values together again.
-  const texts = new Set([diagram.text, ...textsIn(config), ...textsIn(keptBy(diagram.db))]);
-  return [...texts].some((text) => LOADS_BY_STYLE.test(asStyleText(text)));
-};
-
-// Mermaid keeps one diagram of some kinds at a time, so one is read and drawn before the next begins.
+// Mermaid keeps one setup, and one diagram of some kinds, at a time. So one is drawn before the next begins.
 let lastDrawing: Promise<unknown> = Promise.resolve();
 
-/** The diagram as an SVG, or null when it loads something from outside: a message does that after a click only. */
-const drawDiagram = (id: string, source: string): Promise<string | null> => {
-  const draw = async () => ((await loadsWhileDrawn(source)) ? null : (await mermaid.render(id, source)).svg);
+/**
+ * The diagram as a picture, which loads nothing from outside either: a message does that after a click only. Null
+ * when it cannot be one.
+ */
+const drawDiagram = (id: string, source: string, look: DiagramLook): Promise<string | null> => {
+  const draw = async (): Promise<string | null> => {
+    setUpMermaid(look, true);
+    const { type, db } = await mermaid.mermaidAPI.getDiagramFromText(source);
+    // A node that is a picture is loaded in the page, to see how large it is.
+    const nodes = [...((db as DiagramNodes).getVertices?.().values() ?? [])];
+    if (nodes.some((node) => node.img)) return null;
+    setUpMermaid(look, type === 'sequence');
+    return asPicture(await drawInFrame(id, source));
+  };
   const drawing = lastDrawing.then(draw, draw);
   lastDrawing = drawing;
   return drawing;
@@ -132,6 +122,7 @@ const drawDiagram = (id: string, source: string): Promise<string | null> => {
 function MermaidBlock({ code, style, showOpenInPanelButton = true, enablePanZoom = false }: MermaidBlockProps) {
   const { t } = useTranslation();
   const { openPreview } = usePreviewContext();
+  const blockRef = useRef<HTMLDivElement>(null);
   const blockIdRef = useRef(`mermaid-${Math.random().toString(36).slice(2, 10)}`);
   const preferredViewModeRef = useRef<'preview' | 'source' | null>(null);
   const [svg, setSvg] = useState<string | null>(null);
@@ -254,9 +245,9 @@ function MermaidBlock({ code, style, showOpenInPanelButton = true, enablePanZoom
 
     const renderDiagram = async () => {
       try {
-        ensureMermaidInitialized(currentTheme);
-
-        const renderedSvg = await drawDiagram(`${blockIdRef.current}-${Date.now()}`, source);
+        const { fontFamily } = getComputedStyle(blockRef.current ?? document.body);
+        const look = { theme: currentTheme, fontFamily };
+        const renderedSvg = await drawDiagram(`${blockIdRef.current}-${Date.now()}`, source, look);
 
         if (!cancelled) {
           setSvg(renderedSvg && withResponsiveSvg(renderedSvg));
@@ -291,7 +282,7 @@ function MermaidBlock({ code, style, showOpenInPanelButton = true, enablePanZoom
       : t('preview.mermaidTitle');
 
   return (
-    <div style={{ width: '100%', minWidth: 0, maxWidth: '100%', ...style }}>
+    <div ref={blockRef} style={{ width: '100%', minWidth: 0, maxWidth: '100%', ...style }}>
       <div
         style={{
           border: '1px solid var(--bg-3)',
