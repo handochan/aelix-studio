@@ -685,8 +685,12 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
   const proxyHeight = webviewContentHeight > 0 ? webviewContentHeight : '100%';
 
   return (
-    // Black text is the default of a page without a background, so it stands on white in the dark theme too.
-    <div ref={containerRef || divRef} className='h-full w-full overflow-auto relative bg-white'>
+    // A page without a background has black text, so it stands on white in the dark theme too. The view of the desktop
+    // app brings the white along. A frame does not.
+    <div
+      ref={containerRef || divRef}
+      className={`h-full w-full overflow-auto relative ${isElectron ? 'bg-bg-1' : 'bg-white'}`}
+    >
       {isElectron ? (
         <>
           {/* 代理滚动层：使容器可滚动 / Proxy scroll layer: makes container scrollable */}

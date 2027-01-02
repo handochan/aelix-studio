@@ -181,19 +181,18 @@ describe('HTMLRenderer', () => {
     vi.clearAllMocks();
   });
 
-  it.each([
-    ['the desktop app', electronAPI, 'webview'],
-    ['a browser', undefined, 'iframe'],
-  ])('gives a page without a background a white one in the dark theme: %s', (_where, value, view) => {
-    Object.defineProperty(window, 'electronAPI', { configurable: true, value });
-    document.documentElement.setAttribute('data-theme', 'dark');
+  it('shows a page without a background on white in the desktop app', () => {
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: electronAPI });
     const { container } = render(<HTMLRenderer content='<h1>Page</h1>' />);
-    document.documentElement.removeAttribute('data-theme');
+    const page = container.querySelector('webview');
+    // The view is see-through by default. White behind it would flash before a dark page is there.
+    expect(page?.getAttribute('webpreferences')).toContain('transparent=no');
+    expect(page?.parentElement).not.toHaveClass('bg-white');
+  });
 
-    const page = container.querySelector(view);
-    expect(page?.parentElement).toHaveClass('bg-white');
-    // The view of a page is see-through in Electron by default.
-    if (view === 'webview') expect(page?.getAttribute('webpreferences')).toContain('transparent=no');
+  it('shows a page without a background on white in a browser', () => {
+    const { container } = render(<HTMLRenderer content='<h1>Page</h1>' />);
+    expect(container.querySelector('iframe')?.parentElement).toHaveClass('bg-white');
   });
 
   it('does not load an HTML file by its path in Electron', () => {
