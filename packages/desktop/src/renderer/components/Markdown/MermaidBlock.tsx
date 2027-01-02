@@ -245,7 +245,9 @@ function MermaidBlock({ code, style, showOpenInPanelButton = true, enablePanZoom
 
     const renderDiagram = async () => {
       try {
-        const { fontFamily } = getComputedStyle(blockRef.current ?? document.body);
+        // The font of the text around it: the block itself stands where a message shows code.
+        const text = blockRef.current?.closest('pre')?.parentElement ?? blockRef.current ?? document.body;
+        const { fontFamily } = getComputedStyle(text);
         const look = { theme: currentTheme, fontFamily };
         const renderedSvg = await drawDiagram(`${blockIdRef.current}-${Date.now()}`, source, look);
 

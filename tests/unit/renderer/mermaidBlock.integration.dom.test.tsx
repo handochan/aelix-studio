@@ -138,6 +138,18 @@ describe('MermaidBlock with the real mermaid', () => {
     expect(shown().querySelector(`[id="${name}"] path`)?.getAttribute('stroke')).toBe('red');
   });
 
+  it('draws in the font of the text around it', async () => {
+    render(
+      <div style={{ fontFamily: 'Georgia' }}>
+        <pre style={{ fontFamily: 'monospace' }}>
+          <MermaidBlock code={'flowchart LR\nA --> B'} />
+        </pre>
+      </div>
+    );
+    await waitFor(() => expect(screen.queryByTestId('mermaid-loading')).toBeNull());
+    expect(shown().querySelector('style')?.textContent).toMatch(/^#\S+?\{font-family:Georgia;/);
+  });
+
   it('draws a style, a font and a label with an address in the frame only', async () => {
     const settings = JSON.stringify({
       themeCSS: `*{background:url(${ADDRESS})}`,

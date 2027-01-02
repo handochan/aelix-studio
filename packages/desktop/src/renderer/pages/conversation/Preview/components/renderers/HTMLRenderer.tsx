@@ -292,28 +292,9 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
   const isSyncingScrollRef = useRef(false); // 防止滚动同步循环 / Prevent scroll sync loops
   const [webviewContentHeight, setWebviewContentHeight] = useState(0); // webview 内容高度 / webview content height
   const [inlinedHtmlContent, setInlinedHtmlContent] = useState<string>(''); // 内联化后的 HTML（用于 browser iframe）/ Inlined HTML (for browser iframe)
-  const [currentTheme, setCurrentTheme] = useState<'light' | 'dark'>(() => {
-    return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'light';
-  });
 
   // 检测是否在 Electron 环境 / Detect if in Electron environment
   const isElectron = useMemo(() => typeof window !== 'undefined' && window.electronAPI !== undefined, []);
-
-  // 监听主题变化 / Monitor theme changes
-  useEffect(() => {
-    const updateTheme = () => {
-      const theme = (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'light';
-      setCurrentTheme(theme);
-    };
-
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-
-    return () => observer.disconnect();
-  }, []);
 
   // 检查是否有相对资源（用于 browser inline 处理）
   // Check if has relative resources (for browser inline processing)
@@ -704,9 +685,11 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
   const proxyHeight = webviewContentHeight > 0 ? webviewContentHeight : '100%';
 
   return (
+    // A page without a background has black text, so it stands on white in the dark theme too. The view of the desktop
+    // app brings the white along. A frame does not.
     <div
       ref={containerRef || divRef}
-      className={`h-full w-full overflow-auto relative ${currentTheme === 'dark' ? 'bg-bg-1' : 'bg-white'}`}
+      className={`h-full w-full overflow-auto relative ${isElectron ? 'bg-bg-1' : 'bg-white'}`}
     >
       {isElectron ? (
         <>
@@ -728,7 +711,7 @@ const HTMLPage: React.FC<HTMLPageProps> = ({
               bottom: 0,
               height: '100%',
             }}
-            webpreferences='allowRunningInsecureContent, javascript=yes'
+            webpreferences='allowRunningInsecureContent, javascript=yes, transparent=no'
           />
         </>
       ) : (
